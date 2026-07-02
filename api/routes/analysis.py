@@ -1,6 +1,7 @@
 """Analysis and execution endpoints."""
 
 import json
+import time
 from pathlib import Path
 from typing import Optional
 
@@ -54,13 +55,33 @@ def _validate_mode(mode: str) -> str:
     return mode
 
 
+_ANALYZE_COOLDOWN_SECONDS = 60
+
+
 @router.post("/analyze")
 def analyze(
     portfolio_id: str = Depends(validate_portfolio_id),
     mode: str = Query(default="full"),
+    force: bool = Query(default=False),
 ):
-    """Run unified analysis (dry run). Mode controls scope and slot file."""
+    """Run unified analysis (dry run). Mode controls scope and slot file.
+
+    Returns cached result if the last analysis for this portfolio+mode is less
+    than _ANALYZE_COOLDOWN_SECONDS old, unless force=true is passed.
+    """
     mode = _validate_mode(mode)
+
+    if not force:
+        analysis_file = _analysis_file(portfolio_id, mode)
+        if analysis_file.exists():
+            age = time.time() - analysis_file.stat().st_mtime
+            if age < _ANALYZE_COOLDOWN_SECONDS:
+                try:
+                    with open(analysis_file) as f:
+                        return json.load(f)
+                except Exception:
+                    pass  # fall through to fresh run if cache is unreadable
+
     try:
         result = run_unified_analysis(dry_run=True, portfolio_id=portfolio_id, mode=mode)
         analysis_file = _analysis_file(portfolio_id, mode)
