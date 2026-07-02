@@ -60,6 +60,31 @@ FAILED=0
 for PORTFOLIO in $PORTFOLIOS; do
     log "Analyzing: $PORTFOLIO"
 
+    # Self-heal: if this portfolio's watchlist is stale (>2h) — e.g. the 6:30 AM
+    # scan was missed (Mac asleep) or failed — scan it now so we don't allocate
+    # against stale candidates. 180s timeout matches scan.sh (warm ~12s, cold ~80s).
+    WATCHLIST="$DIR/data/portfolios/$PORTFOLIO/watchlist.jsonl"
+    STALE_SECS=7200  # 2 hours
+    NEEDS_SCAN=0
+    if [ ! -f "$WATCHLIST" ]; then
+        log "  watchlist missing -- scanning before analyze"
+        NEEDS_SCAN=1
+    else
+        AGE=$(( $(date +%s) - $(stat -f %m "$WATCHLIST" 2>/dev/null || echo 0) ))
+        if [ "$AGE" -ge "$STALE_SECS" ]; then
+            log "  watchlist stale (${AGE}s > 2h) -- scanning before analyze"
+            NEEDS_SCAN=1
+        fi
+    fi
+    if [ "$NEEDS_SCAN" -eq 1 ]; then
+        if timeout 180 python3 scripts/watchlist_manager.py --update --portfolio "$PORTFOLIO" >> "$LOG" 2>&1; then
+            log "  pre-analyze scan ok: $PORTFOLIO"
+        else
+            SCAN_EXIT=$?
+            log "  pre-analyze scan failed (exit $SCAN_EXIT) -- analyzing on existing watchlist"
+        fi
+    fi
+
     # Call the analyze API endpoint — writes .last_analysis.json, returns HTTP 200 on success.
     # --max-time 300 is the per-portfolio timeout.
     HTTP_STATUS=$(curl -s -o /dev/null -w "%{http_code}" \
