@@ -1091,7 +1091,6 @@ function LogsPanel({ scanStatus }: { scanStatus?: ScanJobStatus }) {
             {[
               { l: "EVALUATED", v: scanStatus.result.evaluated ?? scanStatus.result.discovered },
               { l: "ADDED", v: scanStatus.result.added },
-              { l: "MARKED STALE", v: scanStatus.result.marked_stale },
               { l: "REMOVED", v: scanStatus.result.removed },
               { l: "POOR REMOVED", v: scanStatus.result.poor_performers_removed },
               { l: "TOTAL ACTIVE", v: scanStatus.result.total_active },
