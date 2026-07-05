@@ -11,6 +11,13 @@
 
 ---
 
+## Recently Completed (2026-07-05, session 3) — P0 Roadmap Complete (commit d3a31d92)
+
+All six P0 safety items from the true-north roadmap, plus H3 pulled forward:
+book backups (`scripts/backup_books.py`, manual-first, 30d retention, pre-execute snapshots — first snapshot taken; the ledgers were previously unversioned); verify_ledger runs post-execute with Telegram alert on divergence (`telegram_notifier.send_alert`); AI-bypass fallback alerts + traces (H2); stop_reason=max_tokens is failure everywhere — allocator refuses truncated plans, ai_review FAILS CLOSED (VETO) on client-None/exception/truncation/unreviewed actions (H6); sells require live price + 30% sanity band, blocked protective sells alert (H4); universe-membership guard on AI buys (H3); API bound to 127.0.0.1 (C1; token middleware is the upgrade path for remote access). 20 new tests; suite 428 green ×10; integration conftest isolates backups to tmp. NEXT: P1 — the `mcr` CLI (manual-first command surface incl. `mcr trade` and `mcr approve`).
+
+---
+
 ## Recently Completed (2026-07-05, session 2) — Ledger Incident Repair + True-North Roadmap
 
 - **Discovered + repaired a live book error via ledger-replay test** (commit 3d79302a): the C2 race fired in production 2026-06-29 — execute #1 (13:12) sold 6 positions in unloved-microcap-cash-cows, its positions.csv update was clobbered, a fresh 13:56 analyze re-sold the same six → $143,378.66 phantom proceeds, cash overstated 56% for 6 days, 06-29 snapshot showed a fake +13% day, 6 duplicate post-mortems fed factor learning. Repair: removed 6 phantom SELLs (TXO sell + INVA/SD buys at same ts legit, kept), corrected 7 snapshot rows (06-29 day_pnl +139,389.59 → -3,989.07), deduped post-mortems. Cash now $255,478.42. All 7 portfolios reconcile.

@@ -28,25 +28,25 @@ is the costume.**
 
 ---
 
-## P0 — Safety on the live book (days)
+## P0 — Safety on the live book (days) — ✅ DONE 2026-07-05 (commit d3a31d92)
 
-- [ ] **Book backups.** The ledgers have NO git history (`data/portfolios/*/*.csv`
+- [x] **Book backups.** The ledgers have NO git history (`data/portfolios/*/*.csv`
       gitignored — discovered 2026-07-05, CLAUDE.md corrected). Nightly + pre-execute
       snapshot of {transactions, positions, daily_snapshots}.csv per portfolio into
       `data/backups/{date}/` with retention, and run on every `mcr` invocation if
       last backup >24h (manual-first: no scheduler dependency).
-- [ ] **verify_ledger in the loop.** Run post-execute inside the pipeline + on API
+- [x] **verify_ledger in the loop.** Run post-execute inside the pipeline + on API
       health path; divergence → Telegram alert immediately (the 06-29 incident sat
       invisible for 6 days).
-- [ ] **C1: bind API to 127.0.0.1** in restart.sh (dashboard unaffected; zero-auth
+- [x] **C1: bind API to 127.0.0.1** in restart.sh (dashboard unaffected; zero-auth
       trade/config endpoints currently open to the LAN).
-- [ ] **H2: alert on AI-bypass.** Allocator fallback (API error/timeout/parse fail)
+- [x] **H2: alert on AI-bypass.** Allocator fallback (API error/timeout/parse fail)
       → Telegram alert + decision-trace step. Silent sells-only degradation is a
       directional behavior change nobody sees.
-- [ ] **H6: check stop_reason.** Allocator + ai_review must treat `max_tokens`
+- [x] **H6: check stop_reason.** Allocator + ai_review must treat `max_tokens`
       truncation as failure (currently a truncated review AUTO-APPROVES missing
       tickers). ai_review fails closed, not open.
-- [ ] **H4: SELL-side price guard.** Sells currently execute at stale analyze-time
+- [x] **H4: SELL-side price guard.** Sells currently execute at stale analyze-time
       prices when live fetch fails; 30% sanity band is BUY-only. Extend both to
       sells; no live price → block + alert (never fill on stale data).
 
