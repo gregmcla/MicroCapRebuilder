@@ -229,7 +229,11 @@ class StockScorer:
         if self._benchmark_data is not None:
             return self._benchmark_data
 
-        for symbol in [self.config["benchmark_symbol"], self.config.get("fallback_benchmark", "IWM")]:
+        # .get with fallback — configs are not guaranteed to carry this key
+        # (minimal/test configs, hand-edited portfolios). Matches the convention
+        # in analytics.py / digest_service.py; bracket access here broke 13 tests
+        # when the fixture template portfolio was retired (2026-07-05).
+        for symbol in [self.config.get("benchmark_symbol", "^RUT"), self.config.get("fallback_benchmark", "IWM")]:
             df = self._fetch_price_data(symbol, period="1mo")
             if df is not None and not df.empty:
                 self._benchmark_data = df

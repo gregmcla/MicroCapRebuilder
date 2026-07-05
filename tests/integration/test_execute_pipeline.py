@@ -409,7 +409,10 @@ def test_execute_atomic_last_analysis(api_client, seed_portfolio, mock_yfinance,
 
     with patch.object(Path, "replace", _broken_replace):
         mock_anthropic.next_response = ai_allocator_buy_basket(["AAPL"], shares_each=999, price_each=999.0)
-        r2 = api_client.post(f"/api/{sp.portfolio_id}/analyze")
+        # force=true bypasses the 60s analyze cooldown (added 2026-07-02) —
+        # without it this request returns the cached analysis and never
+        # reaches the atomic replace this test exists to break.
+        r2 = api_client.post(f"/api/{sp.portfolio_id}/analyze?force=true")
         assert r2.status_code == 500
 
     # File still has the original payload (NOT the failed second call's payload)

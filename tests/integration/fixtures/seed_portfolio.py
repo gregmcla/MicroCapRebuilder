@@ -25,12 +25,17 @@ TEST_ID_PREFIX = "_test_pipeline_"
 
 
 def _baseline_config(starting_capital: float) -> dict:
-    """Minimal config matching the real schema. Tests override what they need."""
-    base = REPO_ROOT / "data" / "portfolios" / "microcap" / "config.json"
-    if base.exists():
-        cfg = json.loads(base.read_text())
-    else:
-        cfg = {}
+    """Realistic full config. Tests override what they need.
+
+    Reads the static baseline_config.json vendored next to this file — a
+    snapshot of the retired `microcap` portfolio's config. Do NOT template
+    from a live portfolio dir: when the original template portfolio was
+    deleted (556c835f), the old `if exists else {}` fallback silently ran
+    the whole integration suite on empty configs for days (2026-07-05
+    KeyError incident). Missing fixture file = hard failure, on purpose.
+    """
+    base = Path(__file__).parent / "baseline_config.json"
+    cfg = json.loads(base.read_text())  # let FileNotFoundError propagate loudly
     cfg = deepcopy(cfg)
     cfg["starting_capital"] = starting_capital
     # mode="live" — is_paper_mode() reads this and chooses positions.csv vs
