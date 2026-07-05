@@ -202,3 +202,10 @@ def test_parallel_executes_both_land_in_ledger(
     assert final.cash == pytest.approx(980_000.0), (
         f"cash {final.cash} inconsistent with both trades landing"
     )
+
+    # Ledger↔positions reconciliation (the 2026-06-29 double-execute left
+    # phantom sells in a live ledger for 6 days): after any execute, the
+    # position table must be exactly reproducible by replaying the ledger.
+    from verify_ledger import verify_portfolio
+    problems = verify_portfolio(sp.portfolio_id)
+    assert problems == [], f"ledger does not reconcile with positions: {problems}"
