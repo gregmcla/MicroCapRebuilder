@@ -11,6 +11,15 @@
 
 ---
 
+## Recently Completed (2026-07-05, session 2) — Ledger Incident Repair + True-North Roadmap
+
+- **Discovered + repaired a live book error via ledger-replay test** (commit 3d79302a): the C2 race fired in production 2026-06-29 — execute #1 (13:12) sold 6 positions in unloved-microcap-cash-cows, its positions.csv update was clobbered, a fresh 13:56 analyze re-sold the same six → $143,378.66 phantom proceeds, cash overstated 56% for 6 days, 06-29 snapshot showed a fake +13% day, 6 duplicate post-mortems fed factor learning. Repair: removed 6 phantom SELLs (TXO sell + INVA/SD buys at same ts legit, kept), corrected 7 snapshot rows (06-29 day_pnl +139,389.59 → -3,989.07), deduped post-mortems. Cash now $255,478.42. All 7 portfolios reconcile.
+- **New guard:** `scripts/verify_ledger.py` (replay ledger → diff positions; exit 1 on divergence, cron-friendly) + reconciliation assertion in execute tests.
+- **Git-tracking correction:** `data/portfolios/*/*.csv` are gitignored, NOT tracked (CLAUDE.md corrected) — the books have no version history; backups are a P0 item.
+- **Roadmap:** `docs/plans/2026-07-05-true-north-roadmap.md` — first-principles rebuild plan, manual-first constraint (laptop not always on; every op an idempotent on-demand `mcr` command, cron is just another caller). P0 = backups, verify-in-loop, localhost bind, AI-bypass alert, stop_reason, SELL price guard. P1 = `mcr` CLI. P2 = event-sourced positions, per-portfolio journal, data store, delete dead quant layer.
+
+---
+
 ## Recently Completed (2026-07-05) — Full-Codebase Audit + Critical Fixes (commits 5b75e55f, 8d22caa4, 76c6a7db)
 
 Six-agent parallel audit of the whole codebase (execution/data-integrity, AI integration, API+observability, performance/yfinance, dashboard, testing/security). Full report delivered in-session: 3 CRITICAL, 10 HIGH, 13 MEDIUM, 8 quick wins. Three items fixed same-session, suite 405→413 green (was 391 passing / 14 flaky-failing):
