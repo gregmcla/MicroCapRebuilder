@@ -373,11 +373,14 @@ def maybe_refine_with_claude(tickers: list, refinement_config: dict, portfolio_i
     if portfolio_id:
         refinement_key = _refinement_key(prompt_text, tickers)
         cached = _load_refinement_cache(portfolio_id, refinement_key)
-        if cached is not None:
+        # Empty cache = poisoned, not "zero matches" (the empty-screener-cache
+        # incident class, but with a 7-day TTL). Treat as a miss and re-call.
+        if cached:
             # Validate cached tickers against current ticker set
             original_set = set(tickers)
             valid = [t for t in cached if t in original_set]
-            return valid
+            if valid:
+                return valid
 
     # Call Claude
     try:
@@ -424,6 +427,14 @@ def maybe_refine_with_claude(tickers: list, refinement_config: dict, portfolio_i
         filtered = [t.upper() for t in raw_filtered if isinstance(t, str) and t.upper() in original_set]
 
         print(f"[refinement] Claude filtered {len(tickers)} → {len(filtered)} tickers")
+
+        # Empty result = malformed/hallucinated response (the prompt contract
+        # says "aim for 30-100"), not a legitimate zero-match. Same handling as
+        # the parse-failure branch: never cache it, return the originals.
+        # Mirrors the screener cache's non-empty guard.
+        if not filtered:
+            print("[refinement] Warning: Claude returned no valid tickers — returning original")
+            return tickers
 
         if portfolio_id and refinement_key:
             _save_refinement_cache(filtered, portfolio_id, refinement_key)

@@ -186,7 +186,14 @@ def get_position_headlines(
                         "summary": _clean_summary(summary),
                     })
 
-            _save_cached_headlines(ticker_uc, parsed)
+            # Only cache when the fetch actually returned items — an empty
+            # raw_news is indistinguishable from a transient yfinance failure,
+            # and caching it suppresses this ticker's news for the full TTL
+            # (same class as the empty-screener-cache incident). An empty
+            # `parsed` with non-empty raw_news is legitimate (all items stale)
+            # and safe to cache.
+            if raw_news:
+                _save_cached_headlines(ticker_uc, parsed)
             result[ticker_uc] = parsed
         except Exception as e:
             logger.warning("macro_context: headline fetch failed for %s: %s", ticker, e)

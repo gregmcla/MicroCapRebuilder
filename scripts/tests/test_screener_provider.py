@@ -134,3 +134,79 @@ def test_refinement_skipped_when_no_prompt():
     config = {"enabled": True, "prompt": ""}
     result = maybe_refine_with_claude(tickers, config, portfolio_id="test")
     assert result == tickers
+
+
+# ── Empty-refinement poisoning guards (2026-07-05 audit C3) ──────────────────
+# The screener cache never stores empty results (the 24h empty-cache incident);
+# the refinement cache must hold the same line, with 7x the TTL blast radius.
+
+
+def _mock_claude_response(text):
+    """Build a MagicMock anthropic client whose messages.create returns text."""
+    from unittest.mock import MagicMock
+
+    client = MagicMock()
+    msg = MagicMock()
+    block = MagicMock()
+    block.text = text
+    msg.content = [block]
+    client.messages.create.return_value = msg
+    return client
+
+
+def _refine(tickers, tmp_path, monkeypatch, response_text):
+    """Run maybe_refine_with_claude with Claude + cache dir mocked to tmp."""
+    import screener_provider as sp
+    from unittest.mock import patch
+
+    monkeypatch.setattr(sp, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(sp, "_get_api_key", lambda: "test-key")
+    config = {"enabled": True, "prompt": "infrastructure names only"}
+    fake_anthropic = type(
+        "M", (), {"Anthropic": staticmethod(lambda **kw: _mock_claude_response(response_text))}
+    )
+    with patch.dict(sys.modules, {"anthropic": fake_anthropic}):
+        return sp.maybe_refine_with_claude(tickers, config, portfolio_id="_test_refine")
+
+
+def _cache_files(tmp_path):
+    d = tmp_path / "portfolios" / "_test_refine"
+    return list(d.glob("refinement_cache.*.json")) if d.exists() else []
+
+
+def test_refinement_empty_result_returns_originals_and_is_not_cached(tmp_path, monkeypatch):
+    """All-hallucinated response (no overlap with universe) = failure, not 'zero matches'."""
+    tickers = [f"T{i:03d}" for i in range(60)]
+    result = _refine(tickers, tmp_path, monkeypatch, '["FAKE1", "FAKE2"]')
+    assert result == tickers, "empty filtered result must fall back to original universe"
+    assert _cache_files(tmp_path) == [], "empty result must never be written to cache"
+
+
+def test_refinement_nonempty_result_is_cached(tmp_path, monkeypatch):
+    """Sanity: the guard must not break normal caching."""
+    tickers = [f"T{i:03d}" for i in range(60)]
+    result = _refine(tickers, tmp_path, monkeypatch, '["T001", "T002", "T003"]')
+    assert result == ["T001", "T002", "T003"]
+    assert len(_cache_files(tmp_path)) == 1
+
+
+def test_refinement_poisoned_empty_cache_on_disk_is_treated_as_miss(tmp_path, monkeypatch):
+    """Defense in depth: a pre-existing empty cache file must not be honored."""
+    import json as _json
+    from datetime import datetime, timezone
+    import screener_provider as sp
+
+    tickers = [f"T{i:03d}" for i in range(60)]
+    # Plant a poisoned (empty) cache file at the exact key the call will compute
+    monkeypatch.setattr(sp, "DATA_DIR", tmp_path)
+    key = sp._refinement_key("infrastructure names only", tickers)
+    path = sp._refinement_cache_path("_test_refine", key)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(_json.dumps({
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "count": 0,
+        "tickers": [],
+    }))
+
+    result = _refine(tickers, tmp_path, monkeypatch, '["T005", "T006"]')
+    assert result == ["T005", "T006"], "poisoned empty cache must be bypassed and refreshed"
