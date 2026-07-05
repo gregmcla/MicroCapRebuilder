@@ -299,13 +299,16 @@ def review_proposed_actions(
     client = get_ai_client()
 
     if client is None:
-        # No AI available - approve based on quant score
+        # FAIL CLOSED (2026-07-05 audit H6): this is the risk-veto layer — an
+        # unavailable reviewer must block the batch, not wave it through. The
+        # old behavior auto-approved everything on outage, deleting the veto
+        # exactly when the AI stack was failing.
         return [
             ReviewedAction(
                 original=action,
-                decision=ReviewDecision.APPROVE,
-                ai_reasoning=f"AI unavailable - approved based on quant score {action.quant_score:.0f}/100",
-                confidence=min(0.3 + (action.quant_score / 100) * 0.4, 0.7),
+                decision=ReviewDecision.VETO,
+                ai_reasoning="AI review unavailable — failing closed (no unreviewed trades)",
+                confidence=0.0,
             )
             for action in proposed_actions
         ]
@@ -368,6 +371,14 @@ def _review_batch(client, proposed_actions: list, portfolio_context: dict,
         if not response_text or not response_text.strip():
             raise ValueError("Empty response from AI")
 
+        # H6: a truncated response yields a SHORTER reviews array, and every
+        # action missing from it used to default to APPROVE — the risk layer
+        # silently vanished for the tail of the batch. Treat truncation as
+        # total failure (except handler fails closed).
+        _stop_reason = str(getattr(response, "stop_reason", "") or "")
+        if _stop_reason == "max_tokens":
+            raise ValueError("AI review truncated (stop_reason=max_tokens) — refusing partial review")
+
         # Parse JSON response
         # Handle potential markdown code blocks and extra text
         clean_text = response_text.strip()
@@ -413,12 +424,23 @@ def _review_batch(client, proposed_actions: list, portfolio_context: dict,
 
         reviewed_actions = []
         for action in proposed_actions:
-            review = reviews_by_ticker.get(action.ticker, {})
+            review = reviews_by_ticker.get(action.ticker)
+            if review is None:
+                # H6: the reviewer didn't cover this action — that's a missing
+                # review, not an approval. Fail closed per-action.
+                reviewed_actions.append(ReviewedAction(
+                    original=action,
+                    decision=ReviewDecision.VETO,
+                    ai_reasoning="No review returned for this action — failing closed",
+                    confidence=0.0,
+                    ai_model=response_model,
+                ))
+                continue
 
             reviewed_actions.append(ReviewedAction(
                 original=action,
-                decision=review.get("decision", ReviewDecision.APPROVE),
-                ai_reasoning=review.get("reasoning", "No specific review provided"),
+                decision=review.get("decision", ReviewDecision.VETO),
+                ai_reasoning=review.get("reasoning", "No reasoning provided"),
                 confidence=review.get("confidence", 0.5),
                 modified_shares=review.get("modified_shares"),
                 modified_stop=review.get("modified_stop"),
@@ -429,13 +451,14 @@ def _review_batch(client, proposed_actions: list, portfolio_context: dict,
         return reviewed_actions
 
     except Exception as e:
-        # On error, approve all with low confidence
+        # FAIL CLOSED (H6): a broken reviewer blocks the batch. The old
+        # auto-approve-on-error deleted the risk veto during outages.
         return [
             ReviewedAction(
                 original=action,
-                decision=ReviewDecision.APPROVE,
-                ai_reasoning=f"AI review error: {str(e)} - auto-approved",
-                confidence=0.3,
+                decision=ReviewDecision.VETO,
+                ai_reasoning=f"AI review error: {str(e)[:200]} — failing closed",
+                confidence=0.0,
             )
             for action in proposed_actions
         ]

@@ -10,7 +10,7 @@ sleep 2
 
 # Start everything
 source .venv/bin/activate
-DISABLE_SOCIAL=true nohup uvicorn api.main:app --host 0.0.0.0 --port 8001 > /tmp/mcr_api.log 2>&1 &
+DISABLE_SOCIAL=true nohup uvicorn api.main:app --host 127.0.0.1 --port 8001 > /tmp/mcr_api.log 2>&1 &
 DISABLE_SOCIAL=true nohup python3 scripts/telegram_bot.py > cron/logs/telegram_bot.log 2>&1 &
 (cd dashboard && nohup npm run dev > /tmp/mcr_dashboard.log 2>&1 &)
 

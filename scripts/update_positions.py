@@ -29,6 +29,13 @@ def main(portfolio_id: str = None):
         from portfolio_registry import get_default_portfolio_id
         portfolio_id = get_default_portfolio_id()
 
+    # Manual-first daily backup (P0) — no-op if a snapshot <24h old exists.
+    try:
+        from backup_books import ensure_daily_backup
+        ensure_daily_backup()
+    except Exception as bk_exc:
+        print(f"[backup] daily snapshot failed: {bk_exc}")
+
     # Hold the portfolio lock across the FULL load→save cycle. This cron runs
     # while the API is live; an unlocked load→save here overwrote positions
     # with a stale frame whenever a trade executed in between (2026-07-05

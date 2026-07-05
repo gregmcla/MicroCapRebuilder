@@ -924,6 +924,14 @@ def run_unified_analysis(dry_run: bool = True, portfolio_id: str = None, mode: s
     print(f"UNIFIED ANALYSIS - {get_mode_indicator()}")
     print(f"{'='*60}\n")
 
+    # Manual-first daily backup (P0): snapshots the books whenever the system
+    # is actually used — no scheduler dependency. No-op if <24h old.
+    try:
+        from backup_books import ensure_daily_backup as _ensure_daily_backup
+        _ensure_daily_backup()
+    except Exception as _bk_exc:
+        print(f"[backup] daily snapshot failed: {_bk_exc}")
+
     # Single state load replaces 5 separate loads
     state = load_portfolio_state(fetch_prices=True, portfolio_id=portfolio_id)
     config = state.config
@@ -1291,6 +1299,15 @@ def execute_approved_actions(
     if not actions_to_execute and not user_rejected_proposals:
         return {"executed": 0, "message": "No actions to execute"}
 
+    # Pre-trade snapshot (P0, 2026-07-05): the book CSVs are gitignored — this
+    # backup is the only pre-state we'll have if this execute goes wrong.
+    # backup_books never raises; a failed backup must not block a trade.
+    try:
+        from backup_books import backup_books as _backup_books
+        _backup_books(portfolio_id)
+    except Exception as _bk_exc:
+        print(f"  [backup] pre-execute snapshot failed: {_bk_exc}")
+
     proposed_buys = len([r for r in actions_to_execute if r.original.action_type == "BUY"])
     proposed_sells = len([r for r in actions_to_execute if r.original.action_type == "SELL"])
     # dropped_actions: each entry MAY include proposal_id + dropped_at when
@@ -1363,17 +1380,20 @@ def execute_approved_actions(
             action = reviewed.original
             fresh = live_prices.get(action.ticker)
             if not fresh or fresh <= 0:
-                if action.action_type == "BUY":
-                    print(f"  ⛔ {action.ticker}: no live price — buy skipped (won't use stale data)")
+                # H4 (2026-07-05 audit): applies to SELLS too now. A sell with
+                # no live price used to fall through and fill at the stale
+                # analyze-time price — recording fiction in the ledger. Both
+                # sides are dropped by the confirmed_live sweep below.
+                print(f"  ⛔ {action.ticker}: no live price — {action.action_type.lower()} skipped (won't use stale data)")
                 continue
-            # Sanity-check vs prev_close — applied to ALL sources now. A stock
-            # shouldn't move >30% intraday without a clear news catalyst; treat
-            # larger moves as likely bad data and skip the buy.
+            # Sanity-check vs prev_close — applied to ALL sources and BOTH
+            # action types (H4: the 30% band was BUY-only; a mis-fetched sell
+            # price mis-states realized proceeds and corrupts cash the same way).
             prev = prev_closes.get(action.ticker)
-            if prev and prev > 0 and action.action_type == "BUY":
+            if prev and prev > 0:
                 ratio = fresh / prev
                 if ratio > 1.30 or ratio < 0.70:
-                    print(f"  ⛔ {action.ticker}: live price ${fresh:.2f} is {ratio:.2f}× prev_close ${prev:.2f} — bad data, buy skipped")
+                    print(f"  ⛔ {action.ticker}: live price ${fresh:.2f} is {ratio:.2f}× prev_close ${prev:.2f} — bad data, {action.action_type.lower()} skipped")
                     bad_data_tickers.add(action.ticker)
                     # Also tracked below in the "no confirmed live price" sweep,
                     # but mark the proposal_id explicitly so the trace shows the
@@ -1399,10 +1419,14 @@ def execute_approved_actions(
                 action.price = round(fresh, 4)
                 print(f"  🔄 {action.ticker}: refreshed SELL price ${old_price:.2f} → ${fresh:.2f}")
 
-    # Drop any BUY that didn't get a confirmed live price
+    # Drop ANY action (H4: sells included) that didn't get a confirmed live
+    # price. A blocked protective sell is alerted so a human can act — filling
+    # it at a stale price wouldn't protect anything, it would just record a
+    # fictional price in the ledger.
     before = len(actions_to_execute)
+    blocked_sells = []
     for r in actions_to_execute:
-        if r.original.action_type == "BUY" and r.original.ticker not in confirmed_live:
+        if r.original.ticker not in confirmed_live:
             reason = "bad price data" if r.original.ticker in bad_data_tickers else "no live price"
             dropped_actions.append({
                 "ticker": r.original.ticker,
@@ -1410,13 +1434,23 @@ def execute_approved_actions(
                 "proposal_id": r.original.proposal_id,
                 "dropped_at": "price_validation",
             })
+            if r.original.action_type == "SELL":
+                blocked_sells.append(f"{r.original.ticker} ({reason}; {r.original.reason})")
     actions_to_execute = [
-        r for r in actions_to_execute
-        if r.original.action_type != "BUY" or r.original.ticker in confirmed_live
+        r for r in actions_to_execute if r.original.ticker in confirmed_live
     ]
     skipped = before - len(actions_to_execute)
     if skipped:
-        print(f"  ⛔ Dropped {skipped} buy(s) with no confirmed live price")
+        print(f"  ⛔ Dropped {skipped} action(s) with no confirmed live price")
+    if blocked_sells:
+        try:
+            from telegram_notifier import send_alert
+            send_alert(
+                f"[{portfolio_id}] SELL(s) BLOCKED on price validation — handle manually if protective:\n"
+                + "\n".join(blocked_sells)
+            )
+        except Exception as _alert_exc:
+            print(f"  [alert] delivery failed: {_alert_exc}")
 
     # ── Critical section: the FULL read-modify-write cycle runs under the
     # portfolio lock. Loading state before the lock and saving after it was
@@ -1618,6 +1652,26 @@ def execute_approved_actions(
                 print(f"     AI: {reviewed.ai_reasoning}")
 
             save_positions(state)
+
+    # Ledger↔positions reconciliation immediately after the writes (P0): the
+    # 2026-06-29 double-execute sat invisible for 6 days. Divergence here means
+    # the books just corrupted — alert loudly, don't fail the response (the
+    # trades DID happen; the operator needs to reconcile, not retry).
+    try:
+        from verify_ledger import verify_portfolio as _verify_portfolio
+        _problems = _verify_portfolio(portfolio_id) if portfolio_id else []
+        if _problems:
+            print(f"  🚨 LEDGER DIVERGENCE after execute: {_problems}")
+            try:
+                from telegram_notifier import send_alert
+                send_alert(
+                    f"[{portfolio_id}] LEDGER DIVERGENCE detected right after execute — "
+                    f"books need manual reconciliation:\n" + "\n".join(_problems[:10])
+                )
+            except Exception as _alert_exc:
+                print(f"  [alert] delivery failed: {_alert_exc}")
+    except Exception as _verify_exc:
+        print(f"  [verify] post-execute reconciliation failed to run: {_verify_exc}")
 
     # Generate post-mortems for sells
     sell_data = sell_pairs

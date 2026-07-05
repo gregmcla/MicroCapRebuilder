@@ -575,3 +575,31 @@ class TestValidateAllocationHeldPriceCorrection:
             held_tickers={"ZZZ"}, held_shares_map={"ZZZ": 100}, held_price_map={},
         )
         assert sells[0]["price"] == 12.34
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# H3 (2026-07-05 audit): universe membership — Claude may only buy tickers it
+# was shown (scored candidates) or already holds. Off-universe/hallucinated
+# picks must be rejected even when every other numeric check passes.
+# ═══════════════════════════════════════════════════════════════════════════════
+
+class TestUniverseMembership:
+    def test_off_universe_buy_rejected(self):
+        """A real-looking ticker never shown to Claude must not pass validation."""
+        data = {"allocation_plan": [_buy("NVDA", 10, 100.0, stop=90.0, take=120.0)]}
+        buys, _ = _validate_allocation(data, 10_000, 50_000, _candidates(("AAPL", 150.0)))
+        assert buys == [], "off-universe BUY passed validation"
+
+    def test_candidate_buy_still_accepted(self):
+        data = {"allocation_plan": [_buy("AAPL", 10, 150.0, stop=140.0, take=170.0)]}
+        buys, _ = _validate_allocation(data, 10_000, 50_000, _candidates(("AAPL", 150.0)))
+        assert len(buys) == 1
+
+    def test_held_ticker_buy_accepted_even_if_not_candidate(self):
+        """Press-a-winner: buying more of a held position not in the candidate list."""
+        data = {"allocation_plan": [_buy("MSFT", 5, 300.0, stop=280.0, take=340.0)]}
+        buys, _ = _validate_allocation(
+            data, 10_000, 50_000, _candidates(("AAPL", 150.0)),
+            held_tickers={"MSFT"}, held_price_map={"MSFT": 300.0},
+        )
+        assert len(buys) == 1

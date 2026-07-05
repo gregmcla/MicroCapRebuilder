@@ -55,6 +55,7 @@ def test_analyze_ai_driven_path(
     mock_yfinance,
     mock_public_com,
     mock_news_off,
+    mock_bars,
 ):
     """
     Smoke test: AI-driven analysis returns a result with ai_mode='claude'
@@ -69,11 +70,19 @@ def test_analyze_ai_driven_path(
     of the suite (tests 2-17) can be built on top with confidence.
     """
     # Mock yfinance regardless — needed for benchmark/regime fetch in
-    # load_portfolio_state. Empty positions means no per-ticker fetch.
-    mock_yfinance.prices = {}
+    # load_portfolio_state.
+    mock_yfinance.prices = {"AAPL": 100.0, "MSFT": 100.0}
+    mock_public_com.prices = {"AAPL": 100.0, "MSFT": 100.0}
 
-    # Mock Public.com — empty since no positions
-    mock_public_com.prices = {}
+    # H3 universe guard (2026-07-05): Claude may only buy tickers it was
+    # actually shown. Seed bars so AAPL/MSFT become scored candidates —
+    # the old empty-watchlist shortcut meant Claude was "buying" tickers
+    # the pipeline never surfaced, which is now (correctly) rejected.
+    for tkr in ("AAPL", "MSFT"):
+        bars = _bars([90.0 + i * 0.3 for i in range(70)])
+        mock_bars.bars[tkr] = bars
+        mock_bars.bars_by_period[(tkr, "3mo")] = bars
+        mock_bars.bars_by_period[(tkr, "1y")] = bars
 
     # Queue Claude's response for the AI allocator call.
     mock_anthropic.next_response = ai_allocator_buy_basket(
@@ -92,7 +101,7 @@ def test_analyze_ai_driven_path(
         },
         positions=[],
         transactions=[],
-        watchlist=[],
+        watchlist=[_wl_entry("AAPL", 82.0), _wl_entry("MSFT", 78.0)],
     )
 
     # Import here so the fixture-injected sys.path is in effect
@@ -375,6 +384,7 @@ def test_ai_allocator_caps_buys_to_max_positions(
     mock_yfinance,
     mock_public_com,
     mock_news_off,
+    mock_bars,
 ):
     """
     Regression for the live bug Greg hit 2026-05-06: cluster-ignition with
@@ -384,8 +394,17 @@ def test_ai_allocator_caps_buys_to_max_positions(
     With the fix in place: Claude proposes 10 BUYs, _validate_allocation drops
     the marginal extras so only `max_positions - held` BUYs reach reviewed.
     """
-    mock_yfinance.prices = {}
-    mock_public_com.prices = {}
+    mock_yfinance.prices = {"AAA": 50.0, "BBB": 50.0, "CCC": 50.0, "DDD": 50.0, "EEE": 50.0, "FFF": 50.0, "GGG": 50.0, "HHH": 50.0, "III": 50.0, "JJJ": 50.0}
+    mock_public_com.prices = {"AAA": 50.0, "BBB": 50.0, "CCC": 50.0, "DDD": 50.0, "EEE": 50.0, "FFF": 50.0, "GGG": 50.0, "HHH": 50.0, "III": 50.0, "JJJ": 50.0}
+
+    # H3 universe guard: seed bars + watchlist so all 10 tickers are real
+    # scored candidates (Claude may only buy what it was shown).
+    for _i, tkr in enumerate(['AAA', 'BBB', 'CCC', 'DDD', 'EEE', 'FFF', 'GGG', 'HHH', 'III', 'JJJ']):
+        bars = _bars([90.0 + _i + i * 0.3 for i in range(70)])
+        mock_bars.bars[tkr] = bars
+        mock_bars.bars_by_period[(tkr, "3mo")] = bars
+        mock_bars.bars_by_period[(tkr, "1y")] = bars
+
 
     sp = seed_portfolio(
         starting_capital=1_000_000.0,
@@ -398,7 +417,7 @@ def test_ai_allocator_caps_buys_to_max_positions(
         },
         positions=[],
         transactions=[],
-        watchlist=[],
+        watchlist=[_wl_entry("AAA", 85), _wl_entry("BBB", 84), _wl_entry("CCC", 83), _wl_entry("DDD", 82), _wl_entry("EEE", 81), _wl_entry("FFF", 80), _wl_entry("GGG", 79), _wl_entry("HHH", 78), _wl_entry("III", 77), _wl_entry("JJJ", 76)],
     )
 
     mock_anthropic.next_response = ai_allocator_buy_basket(
@@ -430,6 +449,7 @@ def test_ai_allocator_no_cap_when_flag_absent(
     mock_yfinance,
     mock_public_com,
     mock_news_off,
+    mock_bars,
 ):
     """
     Backward-compatibility guard: portfolios without `enforce_max_positions`
@@ -440,8 +460,17 @@ def test_ai_allocator_no_cap_when_flag_absent(
     and accidentally makes the cap default-on, this test fails and the
     existing 35 portfolios are protected.
     """
-    mock_yfinance.prices = {}
-    mock_public_com.prices = {}
+    mock_yfinance.prices = {"AAA": 50.0, "BBB": 50.0, "CCC": 50.0, "DDD": 50.0, "EEE": 50.0, "FFF": 50.0, "GGG": 50.0, "HHH": 50.0, "III": 50.0, "JJJ": 50.0}
+    mock_public_com.prices = {"AAA": 50.0, "BBB": 50.0, "CCC": 50.0, "DDD": 50.0, "EEE": 50.0, "FFF": 50.0, "GGG": 50.0, "HHH": 50.0, "III": 50.0, "JJJ": 50.0}
+
+    # H3 universe guard: seed bars + watchlist so all 10 tickers are real
+    # scored candidates (Claude may only buy what it was shown).
+    for _i, tkr in enumerate(['AAA', 'BBB', 'CCC', 'DDD', 'EEE', 'FFF', 'GGG', 'HHH', 'III', 'JJJ']):
+        bars = _bars([90.0 + _i + i * 0.3 for i in range(70)])
+        mock_bars.bars[tkr] = bars
+        mock_bars.bars_by_period[(tkr, "3mo")] = bars
+        mock_bars.bars_by_period[(tkr, "1y")] = bars
+
 
     sp = seed_portfolio(
         starting_capital=1_000_000.0,
@@ -452,7 +481,8 @@ def test_ai_allocator_no_cap_when_flag_absent(
             # NOTE: no `enforce_max_positions` key → opt-out (old behavior)
             "enhanced_trading": {"enable_layers": False},
         },
-        positions=[], transactions=[], watchlist=[],
+        positions=[], transactions=[],
+        watchlist=[_wl_entry("AAA", 85), _wl_entry("BBB", 84), _wl_entry("CCC", 83), _wl_entry("DDD", 82), _wl_entry("EEE", 81), _wl_entry("FFF", 80), _wl_entry("GGG", 79), _wl_entry("HHH", 78), _wl_entry("III", 77), _wl_entry("JJJ", 76)],
     )
 
     mock_anthropic.next_response = ai_allocator_buy_basket(
@@ -1184,3 +1214,41 @@ def test_ai_driven_factor_scores_use_fundamentals(
         f"quality score is {buy_factors.get('quality')} — expected >60 from seeded fundamentals. "
         f"info_cache is not reaching score_watchlist() in the AI-driven path."
     )
+
+
+def test_truncated_allocator_response_falls_back_no_buys(
+    seed_portfolio, mock_anthropic, mock_yfinance, mock_public_com,
+    mock_bars, mock_news_off,
+):
+    """H6 (2026-07-05): stop_reason=max_tokens means a possibly-partial plan —
+    the allocator must refuse to parse it and fall back (no buys proposed)."""
+    from unittest.mock import MagicMock
+
+    resp = MagicMock()
+    resp.content = [MagicMock(type="text", text='{"allocation_plan": [{"ticker": "AAPL", "shares": 10, "price": 100.0, "stop_loss": 90.0, "take_profit": 120.0, "reasoning": "x"}], "sells": []}')]
+    resp.stop_reason = "max_tokens"  # truncated!
+    mock_anthropic.next_response = resp
+    mock_yfinance.prices = {"AAPL": 100.0}
+    mock_public_com.prices = {"AAPL": 100.0}
+
+    aapl_bars = _bars([100.0 + i * 0.3 for i in range(70)])
+    mock_bars.bars["AAPL"] = aapl_bars
+    mock_bars.bars_by_period[("AAPL", "3mo")] = aapl_bars
+    mock_bars.bars_by_period[("AAPL", "1y")] = aapl_bars
+
+    sp = seed_portfolio(
+        starting_capital=50_000.0,
+        config_overrides={"ai_driven": True, "full_watchlist_prompt": False},
+        watchlist=[_wl_entry("AAPL", 80.0)],
+    )
+
+    from unified_analysis import run_unified_analysis
+    result = run_unified_analysis(dry_run=True, portfolio_id=sp.portfolio_id)
+
+    assert result.get("ai_mode") == "mechanical_fallback", (
+        f"expected mechanical_fallback after truncation, got {result.get('ai_mode')}"
+    )
+    buys = [a for a in result.get("approved", []) + result.get("modified", [])
+            if getattr(getattr(a, "original", None), "action_type", None) == "BUY"
+            or (isinstance(a, dict) and (a.get("original") or {}).get("action_type") == "BUY")]
+    assert buys == [], "truncated allocation was parsed and produced buys"

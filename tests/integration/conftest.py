@@ -58,6 +58,15 @@ def seed_portfolio(request):
         sp.cleanup()
 
 
+@pytest.fixture(autouse=True)
+def isolate_backups(tmp_path, monkeypatch):
+    """The execute path snapshots books via backup_books (P0 2026-07-05).
+    Redirect backups to tmp so tests never write into the real data/backups
+    (the test-pollution class flagged in the same audit)."""
+    import backup_books
+    monkeypatch.setattr(backup_books, "DATA_DIR", tmp_path / "backup_data")
+
+
 # ─── External service mocks ───────────────────────────────────────────────────
 
 

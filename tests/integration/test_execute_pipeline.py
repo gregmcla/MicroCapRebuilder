@@ -501,3 +501,89 @@ def test_executing_one_mode_does_not_block_others(seed_portfolio, mock_anthropic
         assert r2.status_code == 200, f"sells_only execute was blocked: {r2.status_code} {r2.text}"
     finally:
         (sp.portfolio_dir / ".executing.buys.json").unlink(missing_ok=True)
+
+
+# ── H4 (2026-07-05 audit): sells must never fill at stale prices ─────────────
+
+
+def test_sell_without_live_price_is_blocked(
+    seed_portfolio, mock_yfinance, mock_public_com
+):
+    """A SELL whose ticker gets no live price must be DROPPED, not filled at
+    the stale analyze-time price (which records fiction in the ledger)."""
+    # Simulate live-fetch failure for MSFT (the mock defaults unknown tickers
+    # to $50, so an explicit 0 = "no usable price" from both sources)
+    mock_yfinance.prices = {"MSFT": 0}
+    mock_public_com.prices = {"MSFT": 0}
+
+    sp = seed_portfolio(
+        starting_capital=100_000.0,
+        config_overrides={"ai_driven": True},
+        positions=[{
+            "ticker": "MSFT", "shares": 50, "avg_cost_basis": 280.0,
+            "current_price": 300.0, "market_value": 15_000.0,
+            "unrealized_pnl": 1_000.0, "unrealized_pnl_pct": 7.1,
+            "stop_loss": 250.0, "take_profit": 350.0,
+            "entry_date": "2026-04-01", "day_change": 0.0,
+            "day_change_pct": 0.0, "price_high": 305.0,
+        }],
+        transactions=[{
+            "transaction_id": "seed-msft", "date": "2026-04-01T09:30:00",
+            "ticker": "MSFT", "action": "BUY", "shares": 50, "price": 280.0,
+            "total_value": 14_000.0, "stop_loss": 250.0, "take_profit": 350.0,
+            "reason": "MIGRATION", "regime_at_entry": "BULL",
+            "composite_score": 70.0, "factor_scores": "{}", "signal_rank": 1,
+            "trade_rationale": "{}",
+        }],
+    )
+
+    analysis = _analysis_result([_proposed_sell("MSFT", 50, 300.0, reason="STOP_LOSS")])
+
+    from unified_analysis import execute_approved_actions
+    result = execute_approved_actions(analysis, portfolio_id=sp.portfolio_id)
+
+    txns = pd.read_csv(sp.transactions_path())
+    sells = txns[txns["action"] == "SELL"]
+    assert len(sells) == 0, "SELL executed at a stale price with no live quote"
+    # Position must still be held
+    pos = pd.read_csv(sp.positions_path())
+    assert "MSFT" in set(pos["ticker"])
+
+
+def test_sell_with_insane_price_vs_prev_close_is_blocked(
+    seed_portfolio, mock_yfinance, mock_public_com
+):
+    """The 30% prev-close sanity band now applies to sells too (was BUY-only)."""
+    mock_yfinance.prices = {"MSFT": 90.0}       # vs prev_close 300 = 0.30x — bad data
+    mock_yfinance.prev_closes = {"MSFT": 300.0}
+    mock_public_com.prices = {}
+
+    sp = seed_portfolio(
+        starting_capital=100_000.0,
+        config_overrides={"ai_driven": True},
+        positions=[{
+            "ticker": "MSFT", "shares": 50, "avg_cost_basis": 280.0,
+            "current_price": 300.0, "market_value": 15_000.0,
+            "unrealized_pnl": 1_000.0, "unrealized_pnl_pct": 7.1,
+            "stop_loss": 250.0, "take_profit": 350.0,
+            "entry_date": "2026-04-01", "day_change": 0.0,
+            "day_change_pct": 0.0, "price_high": 305.0,
+        }],
+        transactions=[{
+            "transaction_id": "seed-msft2", "date": "2026-04-01T09:30:00",
+            "ticker": "MSFT", "action": "BUY", "shares": 50, "price": 280.0,
+            "total_value": 14_000.0, "stop_loss": 250.0, "take_profit": 350.0,
+            "reason": "MIGRATION", "regime_at_entry": "BULL",
+            "composite_score": 70.0, "factor_scores": "{}", "signal_rank": 1,
+            "trade_rationale": "{}",
+        }],
+    )
+
+    analysis = _analysis_result([_proposed_sell("MSFT", 50, 300.0)])
+    from unified_analysis import execute_approved_actions
+    execute_approved_actions(analysis, portfolio_id=sp.portfolio_id)
+
+    txns = pd.read_csv(sp.transactions_path())
+    assert len(txns[txns["action"] == "SELL"]) == 0, (
+        "SELL filled at a price 0.30x prev_close — sanity band not applied to sells"
+    )

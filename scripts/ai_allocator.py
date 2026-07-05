@@ -84,6 +84,8 @@ def run_ai_allocation(
     if client is None:
         _last_ai_mode = "mechanical_fallback"
         print("  [AI Allocator] No AI client available — falling back to Layer 1 mechanical sells")
+        _alert_ai_bypass(state.portfolio_id, "no AI client (missing key / import failure)",
+                         len(layer1_sells), trace)
         for sell_action in layer1_sells:
             reviewed.append(ReviewedAction(
                 original=sell_action,
@@ -199,6 +201,17 @@ def run_ai_allocation(
         if not response_text or not response_text.strip():
             raise ValueError("Empty response from AI allocator")
 
+        # H6 (2026-07-05 audit): a truncated response can parse as valid JSON
+        # with a PARTIAL allocation plan (e.g. thinking consumed the budget and
+        # the buys array got cut). Never act on a partial plan — raise so the
+        # fallback path (which alerts) takes over.
+        _stop_reason = str(getattr(response, "stop_reason", "") or "")
+        if _stop_reason == "max_tokens":
+            raise ValueError(
+                f"AI allocation truncated (stop_reason=max_tokens, "
+                f"{len(response_text)} chars) — refusing to parse a partial plan"
+            )
+
         _parse_start = _time.time()
         _parse_started_at = _dt.now().isoformat()
         allocation_data = _parse_json(response_text)
@@ -275,6 +288,8 @@ def run_ai_allocation(
         _last_ai_mode = "mechanical_fallback"
         print(f"  [AI Allocator] Error during AI allocation: {e}")
         print("  [AI Allocator] Falling back to Layer 1 mechanical sells")
+        _alert_ai_bypass(state.portfolio_id, f"{type(e).__name__}: {str(e)[:200]}",
+                         len(layer1_sells), trace)
         for sell_action in layer1_sells:
             reviewed.append(ReviewedAction(
                 original=sell_action,
@@ -284,6 +299,34 @@ def run_ai_allocation(
             ))
 
     return reviewed
+
+
+def _alert_ai_bypass(portfolio_id, reason: str, n_mech_sells: int, trace=None) -> None:
+    """H2 (2026-07-05 audit): the AI-bypass fallback was SILENT — an expired
+    key or Opus outage put every portfolio in unmonitored sells-only mode
+    indefinitely, a directional behavior change nobody saw. Alert the operator
+    and record it in the decision trace. Never raises.
+    """
+    msg = (f"[{portfolio_id}] AI allocator BYPASSED — {reason}\n"
+           f"All buys dropped; {n_mech_sells} mechanical stop-loss sell(s) only. "
+           f"Fix the AI path or the portfolio trades sells-only until then.")
+    try:
+        from telegram_notifier import send_alert
+        send_alert(msg)
+    except Exception as alert_exc:
+        print(f"  [AI Allocator] alert delivery failed: {alert_exc}")
+    if trace is not None:
+        try:
+            from decision_trace import BaseStep as _BStep
+            from datetime import datetime as _dt
+            trace.add_step(_BStep(
+                step_name="ai_allocator_fallback",
+                started_at=_dt.now().isoformat(),
+                duration_ms=0,
+                error=f"{reason} (mechanical_sells={n_mech_sells})",
+            ))
+        except Exception as trace_exc:
+            print(f"  [AI Allocator] fallback trace failed: {trace_exc}")
 
 
 # ─── Prompt Builder ────────────────────────────────────────────────────────────
@@ -833,6 +876,15 @@ def _validate_allocation(
     for buy in allocation_data.get("allocation_plan", []):
         ticker = str(buy.get("ticker", "")).strip().upper()
         if not ticker:
+            continue
+
+        # H3 (2026-07-05 audit): universe membership. Claude may only buy
+        # tickers it was actually shown (scored candidates) or already holds
+        # (press-a-winner). Anything else is a hallucinated or off-universe
+        # pick — a real ticker outside the screened universe would fetch a
+        # live price fine and sail through every other check.
+        if ticker not in price_map and ticker not in held_tickers:
+            print(f"  [Validate] Skipping {ticker}: not in scored candidates or held positions (off-universe)")
             continue
 
         shares = buy.get("shares", 0)

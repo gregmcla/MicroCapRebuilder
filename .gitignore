@@ -63,3 +63,4 @@ ds-bundle/
 .design-sync/learnings/
 .design-sync/node_modules
 dashboard/dist/styles.css
+data/backups/

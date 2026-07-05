@@ -30,7 +30,7 @@ else
 
     # Redirect API stdout/stderr to a separate file so it never bloats api_watchdog.log.
     API_STDOUT="/tmp/mcr_api.log"
-    DISABLE_SOCIAL=true nohup uvicorn api.main:app --host 0.0.0.0 --port 8001 \
+    DISABLE_SOCIAL=true nohup uvicorn api.main:app --host 127.0.0.1 --port 8001 \
         >> "$API_STDOUT" 2>&1 &
 
     sleep 8

@@ -182,6 +182,14 @@ def _build_scan_message(stats_map: dict, failed: list, elapsed_seconds: float) -
     return "\n".join(lines).strip()
 
 
+def send_alert(text: str) -> None:
+    """Operator alert — book-integrity divergence, AI-bypass fallback, blocked
+    trades. Fire-and-forget: an alert failure must never break the pipeline
+    (_send_message already retries and degrades to None when unconfigured).
+    """
+    _send_message(f"🚨 MCR ALERT\n{text}")
+
+
 def send_scan_summary(ok_portfolios: list, failed_portfolios: list) -> None:
     start = time.monotonic()
     stats_map: dict = {}
