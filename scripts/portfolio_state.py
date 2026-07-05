@@ -742,15 +742,27 @@ def save_transactions_batch(state: PortfolioState, transactions: list) -> Portfo
     df_new = pd.DataFrame(transactions)
     tx_file = get_transactions_file(state.portfolio_id)
 
-    # Combine with existing
-    if not state.transactions.empty:
-        df_combined = pd.concat([state.transactions, df_new], ignore_index=True)
-    else:
-        df_combined = df_new
-
-    # Cross-process lock — blocks concurrent writers (cron + API races)
+    # Cross-process lock — blocks concurrent writers (cron + API races).
+    # The ledger is append-only, so we re-read the ON-DISK file under the
+    # lock and append to THAT — never to state.transactions, which may be
+    # stale by the time we get here. Rebuilding from in-memory state was
+    # the 2026-07-05 lost-update bug: two writers loading state seconds
+    # apart erased each other's rows, last-writer-wins.
     from portfolio_lock import portfolio_lock
     with portfolio_lock(state.portfolio_id):
+        if tx_file.exists():
+            try:
+                df_disk = pd.read_csv(tx_file)
+            except Exception as e:
+                # Unreadable ledger is a stop-the-world problem — never
+                # overwrite it with a partial view. Surface loudly.
+                raise RuntimeError(
+                    f"transactions.csv unreadable — refusing to write over it: {e}"
+                ) from e
+            df_combined = pd.concat([df_disk, df_new], ignore_index=True)
+        else:
+            df_combined = df_new
+
         # Persist to disk (atomic write — prevents corruption on crash)
         tmp_file = tx_file.with_name(tx_file.name + ".tmp")
         try:

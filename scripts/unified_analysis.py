@@ -1233,21 +1233,31 @@ def _atomic_state_writes(portfolio_id: str | None):
     txn_path = get_transactions_file(portfolio_id)
     snap_path = get_daily_snapshots_file(portfolio_id)
     paths = (pos_path, txn_path, snap_path)
-    backups: dict[Path, bytes | None] = {
-        p: p.read_bytes() if p.exists() else None for p in paths
-    }
-    try:
-        yield
-    except Exception:
-        for p, content in backups.items():
-            try:
-                if content is None:
-                    p.unlink(missing_ok=True)
-                else:
-                    p.write_bytes(content)
-            except OSError as restore_exc:
-                print(f"  [atomic-rollback] Could not restore {p}: {restore_exc}")
-        raise
+    # Capture backups and restore UNDER the portfolio lock (reentrant — free
+    # when the caller already holds it, as execute does). Pre-lock capture
+    # could snapshot another writer's in-flight state and roll back THEIR
+    # committed write on our exception (2026-07-05 audit M3).
+    from portfolio_lock import portfolio_lock
+    with portfolio_lock(portfolio_id):
+        backups: dict[Path, bytes | None] = {
+            p: p.read_bytes() if p.exists() else None for p in paths
+        }
+        try:
+            yield
+        except Exception:
+            for p, content in backups.items():
+                try:
+                    if content is None:
+                        p.unlink(missing_ok=True)
+                    else:
+                        # tmp + replace: a bare write_bytes exposes a torn
+                        # file to concurrent readers mid-restore.
+                        tmp = p.with_name(p.name + ".rollback.tmp")
+                        tmp.write_bytes(content)
+                        tmp.replace(p)
+                except OSError as restore_exc:
+                    print(f"  [atomic-rollback] Could not restore {p}: {restore_exc}")
+            raise
 
 
 def execute_approved_actions(
@@ -1306,8 +1316,6 @@ def execute_approved_actions(
     _exec_start = time.time()
     _exec_started_at = datetime.now().isoformat()
 
-    # Load fresh state for execution with live prices so stop/target checks use today's prices
-    state = load_portfolio_state(fetch_prices=True, portfolio_id=portfolio_id)
     transactions = []
 
     # Fetch live prices for ALL tickers (buys and sells) so we record the real
@@ -1410,195 +1418,206 @@ def execute_approved_actions(
     if skipped:
         print(f"  ⛔ Dropped {skipped} buy(s) with no confirmed live price")
 
-    print(f"\n{'='*60}")
-    print("EXECUTING APPROVED ACTIONS")
-    print(f"{'='*60}\n")
+    # ── Critical section: the FULL read-modify-write cycle runs under the
+    # portfolio lock. Loading state before the lock and saving after it was
+    # the 2026-07-05 lost-update bug: concurrent executes (or cron) rebuilt
+    # positions.csv from stale state, last-writer-wins. Live fill-price
+    # fetches above stay OUTSIDE the lock — but the state load (which also
+    # batch-refreshes held-position prices) must happen inside it so cash
+    # and held-share validation run against the true current books.
+    from portfolio_lock import portfolio_lock
+    with portfolio_lock(portfolio_id):
+        state = load_portfolio_state(fetch_prices=True, portfolio_id=portfolio_id)
 
-    # Sort: sells first so freed cash is available for buy validation
-    actions_to_execute.sort(key=lambda r: 0 if r.original.action_type == "SELL" else 1)
+        print(f"\n{'='*60}")
+        print("EXECUTING APPROVED ACTIONS")
+        print(f"{'='*60}\n")
 
-    # Build transactions with running cash validation — one clean pass
-    available_cash = state.cash
-    validated = []  # list of (reviewed, tx) pairs that passed cash check
+        # Sort: sells first so freed cash is available for buy validation
+        actions_to_execute.sort(key=lambda r: 0 if r.original.action_type == "SELL" else 1)
 
-    for reviewed in actions_to_execute:
-        action = reviewed.original
-        shares = reviewed.modified_shares or action.shares
-        stop_loss = reviewed.modified_stop or action.stop_loss
-        take_profit = reviewed.modified_target or action.take_profit
+        # Build transactions with running cash validation — one clean pass
+        available_cash = state.cash
+        validated = []  # list of (reviewed, tx) pairs that passed cash check
 
-        if action.action_type == "SELL":
-            available_cash += shares * action.price
-        else:
-            # BUY: reject micro-positions (AI may modify shares to tiny numbers)
-            min_notional = max(action.price * 5, 250.0)  # at least 5 shares or $250
-            if shares * action.price < min_notional:
-                print(f"  ⏭️  Skipping BUY {action.ticker}: position too small ({shares} shares = ${shares * action.price:.0f} < ${min_notional:.0f} minimum)")
-                dropped_actions.append({"ticker": action.ticker, "reason": "position too small",
-                                         "proposal_id": action.proposal_id, "dropped_at": "size_floor"})
-                continue
-            # BUY: cap to what cash can afford
-            if action.price > 0:
-                max_affordable = int(available_cash / action.price)
-            else:
-                max_affordable = 0
-            if max_affordable < 1:
-                print(f"  ⏭️  Skipping BUY {action.ticker}: insufficient cash (need ${shares * action.price:,.0f}, have ${available_cash:,.0f})")
-                dropped_actions.append({"ticker": action.ticker, "reason": "insufficient cash",
-                                         "proposal_id": action.proposal_id, "dropped_at": "cash"})
-                continue
-            if shares > max_affordable:
-                print(f"  ⚠️  {action.ticker}: Capping shares {shares} → {max_affordable} (cash constraint)")
-                shares = max_affordable
-            available_cash -= shares * action.price
-
-        # Build trade rationale JSON so the UI can display "why was this trade made"
-        _fs = action.factor_scores or {}
-        _top_factors = sorted(
-            [{"name": k, "score": round(float(v), 1)} for k, v in _fs.items() if k != "composite"],
-            key=lambda x: x["score"], reverse=True
-        )[:3]
-        _ai_decision = reviewed.decision.value if hasattr(reviewed.decision, "value") else str(reviewed.decision)
-        _trade_rationale = json.dumps({
-            "ai_decision": _ai_decision,
-            "ai_confidence": round(float(reviewed.confidence or 0), 3),
-            "ai_reasoning": (reviewed.ai_reasoning or "")[:500],
-            "ai_model": getattr(reviewed, "ai_model", None) or "",
-            "quant_reason": action.reason or "",
-            "regime": action.regime or "",
-            "top_factors": _top_factors,
-        })
-
-        tx = {
-            "transaction_id": str(uuid.uuid4())[:8],
-            "date": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"),
-            "ticker": action.ticker,
-            "action": action.action_type,
-            "shares": shares,
-            "price": round(action.price, 2),
-            "total_value": round(shares * action.price, 2),
-            "stop_loss": round(stop_loss, 2) if action.action_type == "BUY" else "",
-            "take_profit": round(take_profit, 2) if action.action_type == "BUY" else "",
-            "reason": "SIGNAL" if action.action_type == "BUY" else (
-                "STOP_LOSS" if "STOP LOSS" in action.reason else
-                "TAKE_PROFIT" if "TAKE PROFIT" in action.reason else
-                "STOP_LOSS" if "QUALITY DEGRADATION" in action.reason else
-                "MANUAL" if "MANUAL" in action.reason else "INTELLIGENCE"
-            ),
-            "regime_at_entry": action.regime if action.action_type == "BUY" else "",
-            "composite_score": action.quant_score if action.action_type == "BUY" else "",
-            "factor_scores": json.dumps(action.factor_scores) if action.action_type == "BUY" else "",
-            "signal_rank": "",
-            "trade_rationale": _trade_rationale,
-            # Decision Trace linkage — preserved on every transaction so the UI
-            # can deep-link from a transaction back to its decision tree.
-            "source_proposal_id": action.proposal_id or "",
-            "source_trace_id": _trace_id,
-        }
-        validated.append((reviewed, tx))
-
-    # Filter out sells for tickers not actually held (prevents phantom cash)
-    held_tickers = set(state.positions["ticker"].tolist()) if not state.positions.empty else set()
-    phantom_sells = [tx["ticker"] for r, tx in validated
-                     if r.original.action_type == "SELL" and tx["ticker"] not in held_tickers]
-    if phantom_sells:
-        print(f"  ⚠️  [Guard] Blocked phantom sells for unheld tickers: {phantom_sells}")
-        # Lookup proposal_ids for phantom-sold tickers from the validated list
-        _phantom_proposal_lookup = {tx["ticker"]: r.original.proposal_id for r, tx in validated}
-        for ticker in phantom_sells:
-            dropped_actions.append({"ticker": ticker, "reason": "not held (phantom sell blocked)",
-                                     "proposal_id": _phantom_proposal_lookup.get(ticker),
-                                     "dropped_at": "phantom_sell_guard"})
-    validated = [
-        (r, tx) for r, tx in validated
-        if r.original.action_type != "SELL" or tx["ticker"] in held_tickers
-    ]
-    transactions = [tx for _, tx in validated]
-
-    # Save sells first so cash is updated before buy validation runs
-    sell_pairs = [(r, tx) for r, tx in validated if r.original.action_type == "SELL"]
-    buy_pairs  = [(r, tx) for r, tx in validated if r.original.action_type == "BUY"]
-
-    # All writes from here through save_positions are wrapped in a single
-    # rollback guard (Fix 3). If any write raises mid-flight, we restore the
-    # original CSV files to their pre-execute state. Without this, a failure
-    # between save_transactions_batch and save_positions would leave the books
-    # divergent — transactions logged but positions not updated.
-    with _atomic_state_writes(portfolio_id):
-        if sell_pairs:
-            state = save_transactions_batch(state, [tx for _, tx in sell_pairs])
-        if buy_pairs:
-            state = save_transactions_batch(state, [tx for _, tx in buy_pairs])
-
-        # Now update positions and print results
-        for reviewed, tx in validated:
+        for reviewed in actions_to_execute:
             action = reviewed.original
-            shares = tx["shares"]
+            shares = reviewed.modified_shares or action.shares
+            stop_loss = reviewed.modified_stop or action.stop_loss
+            take_profit = reviewed.modified_target or action.take_profit
 
-            if action.action_type == "BUY":
-                ticker_sector = analysis_result.get("portfolio_context", {}).get(
-                    "sector_map", {}
-                ).get(action.ticker, "")
-                # Last-mile fallback: if sector_map returned blank (ticker
-                # wasn't in watchlist — happens on manual buys + "press an
-                # existing winner" presses where the held ticker isn't in
-                # the candidate list), try a fresh yfinance lookup. ~1-3s
-                # per blank-sector buy; rare enough to be tolerable, and
-                # without it the position stays sectorless forever (no
-                # mechanism healed it after this point).
-                if not ticker_sector or ticker_sector in ("Unknown", "nan", "None"):
-                    try:
-                        import yfinance as _yf
-                        _info = _yf.Ticker(action.ticker).info or {}
-                        _resolved = (_info.get("sector") or "").strip()
-                        if _resolved:
-                            ticker_sector = _resolved
-                        elif (_info.get("quoteType") or "").upper() == "ETF":
-                            # ETFs/SPACs don't carry a GICS sector — stamp
-                            # explicitly so the field isn't empty.
-                            ticker_sector = "ETF"
-                    except Exception as _se:
-                        _diag.warning("inline sector lookup failed for %s: %s",
-                                      action.ticker, _se)
-                state = update_position(state, action.ticker, shares, action.price,
-                                        tx["stop_loss"], tx["take_profit"],
-                                        sector=ticker_sector)
-            elif action.action_type == "SELL":
-                pos_row = state.positions[state.positions["ticker"] == action.ticker]
-                if pos_row.empty:
-                    print(f"  ⚠️  Skipping sell {action.ticker}: not in positions")
-                    dropped_actions.append({"ticker": action.ticker, "reason": "not in positions",
-                                             "proposal_id": action.proposal_id,
-                                             "dropped_at": "position_lookup"})
+            if action.action_type == "SELL":
+                available_cash += shares * action.price
+            else:
+                # BUY: reject micro-positions (AI may modify shares to tiny numbers)
+                min_notional = max(action.price * 5, 250.0)  # at least 5 shares or $250
+                if shares * action.price < min_notional:
+                    print(f"  ⏭️  Skipping BUY {action.ticker}: position too small ({shares} shares = ${shares * action.price:.0f} < ${min_notional:.0f} minimum)")
+                    dropped_actions.append({"ticker": action.ticker, "reason": "position too small",
+                                             "proposal_id": action.proposal_id, "dropped_at": "size_floor"})
                     continue
-                held_shares = int(pos_row["shares"].iloc[0])
-                if shares > held_shares:
-                    print(f"  ⚠️  {action.ticker}: capping sell {shares} → {held_shares} (held)")
-                    shares = held_shares
-                if shares < held_shares:
-                    # Partial sell: reduce shares, keep avg_cost_basis unchanged
-                    df = state.positions.copy()
-                    idx = df[df["ticker"] == action.ticker].index[0]
-                    remaining = held_shares - shares
-                    cost = df.at[idx, "avg_cost_basis"]
-                    df.at[idx, "shares"] = remaining
-                    df.at[idx, "market_value"] = round(remaining * action.price, 2)
-                    df.at[idx, "current_price"] = action.price
-                    df.at[idx, "unrealized_pnl"] = round(remaining * (action.price - cost), 2)
-                    df.at[idx, "unrealized_pnl_pct"] = round((action.price - cost) / cost * 100 if cost > 0 else 0, 2)
-                    positions_value = float(df["market_value"].sum())
-                    from dataclasses import replace as _replace
-                    state = _replace(state, positions=df, positions_value=positions_value,
-                                     total_equity=positions_value + state.cash,
-                                     num_positions=len(df))
+                # BUY: cap to what cash can afford
+                if action.price > 0:
+                    max_affordable = int(available_cash / action.price)
                 else:
-                    state = remove_position(state, action.ticker)
+                    max_affordable = 0
+                if max_affordable < 1:
+                    print(f"  ⏭️  Skipping BUY {action.ticker}: insufficient cash (need ${shares * action.price:,.0f}, have ${available_cash:,.0f})")
+                    dropped_actions.append({"ticker": action.ticker, "reason": "insufficient cash",
+                                             "proposal_id": action.proposal_id, "dropped_at": "cash"})
+                    continue
+                if shares > max_affordable:
+                    print(f"  ⚠️  {action.ticker}: Capping shares {shares} → {max_affordable} (cash constraint)")
+                    shares = max_affordable
+                available_cash -= shares * action.price
 
-            mod_note = " (MODIFIED)" if reviewed.decision == ReviewDecision.MODIFY else ""
-            print(f"  ✅ {action.action_type} {action.ticker}: {shares} shares @ ${action.price:.2f}{mod_note}")
-            print(f"     AI: {reviewed.ai_reasoning}")
+            # Build trade rationale JSON so the UI can display "why was this trade made"
+            _fs = action.factor_scores or {}
+            _top_factors = sorted(
+                [{"name": k, "score": round(float(v), 1)} for k, v in _fs.items() if k != "composite"],
+                key=lambda x: x["score"], reverse=True
+            )[:3]
+            _ai_decision = reviewed.decision.value if hasattr(reviewed.decision, "value") else str(reviewed.decision)
+            _trade_rationale = json.dumps({
+                "ai_decision": _ai_decision,
+                "ai_confidence": round(float(reviewed.confidence or 0), 3),
+                "ai_reasoning": (reviewed.ai_reasoning or "")[:500],
+                "ai_model": getattr(reviewed, "ai_model", None) or "",
+                "quant_reason": action.reason or "",
+                "regime": action.regime or "",
+                "top_factors": _top_factors,
+            })
 
-        save_positions(state)
+            tx = {
+                "transaction_id": str(uuid.uuid4())[:8],
+                "date": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"),
+                "ticker": action.ticker,
+                "action": action.action_type,
+                "shares": shares,
+                "price": round(action.price, 2),
+                "total_value": round(shares * action.price, 2),
+                "stop_loss": round(stop_loss, 2) if action.action_type == "BUY" else "",
+                "take_profit": round(take_profit, 2) if action.action_type == "BUY" else "",
+                "reason": "SIGNAL" if action.action_type == "BUY" else (
+                    "STOP_LOSS" if "STOP LOSS" in action.reason else
+                    "TAKE_PROFIT" if "TAKE PROFIT" in action.reason else
+                    "STOP_LOSS" if "QUALITY DEGRADATION" in action.reason else
+                    "MANUAL" if "MANUAL" in action.reason else "INTELLIGENCE"
+                ),
+                "regime_at_entry": action.regime if action.action_type == "BUY" else "",
+                "composite_score": action.quant_score if action.action_type == "BUY" else "",
+                "factor_scores": json.dumps(action.factor_scores) if action.action_type == "BUY" else "",
+                "signal_rank": "",
+                "trade_rationale": _trade_rationale,
+                # Decision Trace linkage — preserved on every transaction so the UI
+                # can deep-link from a transaction back to its decision tree.
+                "source_proposal_id": action.proposal_id or "",
+                "source_trace_id": _trace_id,
+            }
+            validated.append((reviewed, tx))
+
+        # Filter out sells for tickers not actually held (prevents phantom cash)
+        held_tickers = set(state.positions["ticker"].tolist()) if not state.positions.empty else set()
+        phantom_sells = [tx["ticker"] for r, tx in validated
+                         if r.original.action_type == "SELL" and tx["ticker"] not in held_tickers]
+        if phantom_sells:
+            print(f"  ⚠️  [Guard] Blocked phantom sells for unheld tickers: {phantom_sells}")
+            # Lookup proposal_ids for phantom-sold tickers from the validated list
+            _phantom_proposal_lookup = {tx["ticker"]: r.original.proposal_id for r, tx in validated}
+            for ticker in phantom_sells:
+                dropped_actions.append({"ticker": ticker, "reason": "not held (phantom sell blocked)",
+                                         "proposal_id": _phantom_proposal_lookup.get(ticker),
+                                         "dropped_at": "phantom_sell_guard"})
+        validated = [
+            (r, tx) for r, tx in validated
+            if r.original.action_type != "SELL" or tx["ticker"] in held_tickers
+        ]
+        transactions = [tx for _, tx in validated]
+
+        # Save sells first so cash is updated before buy validation runs
+        sell_pairs = [(r, tx) for r, tx in validated if r.original.action_type == "SELL"]
+        buy_pairs  = [(r, tx) for r, tx in validated if r.original.action_type == "BUY"]
+
+        # All writes from here through save_positions are wrapped in a single
+        # rollback guard (Fix 3). If any write raises mid-flight, we restore the
+        # original CSV files to their pre-execute state. Without this, a failure
+        # between save_transactions_batch and save_positions would leave the books
+        # divergent — transactions logged but positions not updated.
+        with _atomic_state_writes(portfolio_id):
+            if sell_pairs:
+                state = save_transactions_batch(state, [tx for _, tx in sell_pairs])
+            if buy_pairs:
+                state = save_transactions_batch(state, [tx for _, tx in buy_pairs])
+
+            # Now update positions and print results
+            for reviewed, tx in validated:
+                action = reviewed.original
+                shares = tx["shares"]
+
+                if action.action_type == "BUY":
+                    ticker_sector = analysis_result.get("portfolio_context", {}).get(
+                        "sector_map", {}
+                    ).get(action.ticker, "")
+                    # Last-mile fallback: if sector_map returned blank (ticker
+                    # wasn't in watchlist — happens on manual buys + "press an
+                    # existing winner" presses where the held ticker isn't in
+                    # the candidate list), try a fresh yfinance lookup. ~1-3s
+                    # per blank-sector buy; rare enough to be tolerable, and
+                    # without it the position stays sectorless forever (no
+                    # mechanism healed it after this point).
+                    if not ticker_sector or ticker_sector in ("Unknown", "nan", "None"):
+                        try:
+                            import yfinance as _yf
+                            _info = _yf.Ticker(action.ticker).info or {}
+                            _resolved = (_info.get("sector") or "").strip()
+                            if _resolved:
+                                ticker_sector = _resolved
+                            elif (_info.get("quoteType") or "").upper() == "ETF":
+                                # ETFs/SPACs don't carry a GICS sector — stamp
+                                # explicitly so the field isn't empty.
+                                ticker_sector = "ETF"
+                        except Exception as _se:
+                            _diag.warning("inline sector lookup failed for %s: %s",
+                                          action.ticker, _se)
+                    state = update_position(state, action.ticker, shares, action.price,
+                                            tx["stop_loss"], tx["take_profit"],
+                                            sector=ticker_sector)
+                elif action.action_type == "SELL":
+                    pos_row = state.positions[state.positions["ticker"] == action.ticker]
+                    if pos_row.empty:
+                        print(f"  ⚠️  Skipping sell {action.ticker}: not in positions")
+                        dropped_actions.append({"ticker": action.ticker, "reason": "not in positions",
+                                                 "proposal_id": action.proposal_id,
+                                                 "dropped_at": "position_lookup"})
+                        continue
+                    held_shares = int(pos_row["shares"].iloc[0])
+                    if shares > held_shares:
+                        print(f"  ⚠️  {action.ticker}: capping sell {shares} → {held_shares} (held)")
+                        shares = held_shares
+                    if shares < held_shares:
+                        # Partial sell: reduce shares, keep avg_cost_basis unchanged
+                        df = state.positions.copy()
+                        idx = df[df["ticker"] == action.ticker].index[0]
+                        remaining = held_shares - shares
+                        cost = df.at[idx, "avg_cost_basis"]
+                        df.at[idx, "shares"] = remaining
+                        df.at[idx, "market_value"] = round(remaining * action.price, 2)
+                        df.at[idx, "current_price"] = action.price
+                        df.at[idx, "unrealized_pnl"] = round(remaining * (action.price - cost), 2)
+                        df.at[idx, "unrealized_pnl_pct"] = round((action.price - cost) / cost * 100 if cost > 0 else 0, 2)
+                        positions_value = float(df["market_value"].sum())
+                        from dataclasses import replace as _replace
+                        state = _replace(state, positions=df, positions_value=positions_value,
+                                         total_equity=positions_value + state.cash,
+                                         num_positions=len(df))
+                    else:
+                        state = remove_position(state, action.ticker)
+
+                mod_note = " (MODIFIED)" if reviewed.decision == ReviewDecision.MODIFY else ""
+                print(f"  ✅ {action.action_type} {action.ticker}: {shares} shares @ ${action.price:.2f}{mod_note}")
+                print(f"     AI: {reviewed.ai_reasoning}")
+
+            save_positions(state)
 
     # Generate post-mortems for sells
     sell_data = sell_pairs

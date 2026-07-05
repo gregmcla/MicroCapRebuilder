@@ -195,83 +195,93 @@ def main(portfolio_id: str = None):
     print(f"\n─── Execute Sells {mode_indicator} ───\n")
 
     # Load portfolio state with current prices
-    state = load_portfolio_state(fetch_prices=True, portfolio_id=portfolio_id)
+    # Full read-modify-write under the portfolio lock (2026-07-05 audit C2/H10):
+    # this legacy path previously wrote transactions + positions from state
+    # loaded unlocked, racing the API and cron. NOTE: unlike the unified path,
+    # these writes are still not wrapped in _atomic_state_writes — this is the
+    # UNIFIED_MODE=false fallback; see the kill-or-bless decision in the audit.
+    from portfolio_lock import portfolio_lock
+    if portfolio_id is None:
+        from portfolio_registry import get_default_portfolio_id
+        portfolio_id = get_default_portfolio_id()
+    with portfolio_lock(portfolio_id):
+        state = load_portfolio_state(fetch_prices=True, portfolio_id=portfolio_id)
 
-    if state.num_positions == 0:
-        print("  No positions to check")
-        return
+        if state.num_positions == 0:
+            print("  No positions to check")
+            return
 
-    print(f"  Checking {state.num_positions} positions for stop loss / take profit...")
+        print(f"  Checking {state.num_positions} positions for stop loss / take profit...")
 
-    if state.price_failures:
-        for ticker in state.price_failures:
-            print(f"    [warn] No price for {ticker} - using last known price")
+        if state.price_failures:
+            for ticker in state.price_failures:
+                print(f"    [warn] No price for {ticker} - using last known price")
 
-    if state.stale_alerts:
-        for ticker, days in state.stale_alerts.items():
-            print(f"    ⚠️  STALE PRICE: {ticker} - no price for {days} consecutive days")
+        if state.stale_alerts:
+            for ticker, days in state.stale_alerts.items():
+                print(f"    ⚠️  STALE PRICE: {ticker} - no price for {days} consecutive days")
 
-    # Check for sell signals using price cache
-    rm = RiskManager()
-    signals = rm.get_all_sell_signals(state.positions, state.price_cache)
+        # Check for sell signals using price cache
+        rm = RiskManager()
+        signals = rm.get_all_sell_signals(state.positions, state.price_cache)
 
-    # --- Additional exit checks ---
-    print("  Checking liquidity (volume) conditions...")
-    liquidity_signals = check_liquidity_signals(state.positions, state.price_cache)
-    signals.extend(liquidity_signals)
+        # --- Additional exit checks ---
+        print("  Checking liquidity (volume) conditions...")
+        liquidity_signals = check_liquidity_signals(state.positions, state.price_cache)
+        signals.extend(liquidity_signals)
 
-    print("  Checking for stagnant positions...")
-    stagnation_signals = check_stagnation_signals(state.positions, state.price_cache)
-    signals.extend(stagnation_signals)
+        print("  Checking for stagnant positions...")
+        stagnation_signals = check_stagnation_signals(state.positions, state.price_cache)
+        signals.extend(stagnation_signals)
 
-    # Deduplicate: if a ticker already has a price-based signal, skip redundant extras
-    seen_tickers = set()
-    deduped_signals = []
-    for sig in signals:
-        if sig.ticker not in seen_tickers:
-            seen_tickers.add(sig.ticker)
-            deduped_signals.append(sig)
-        else:
-            print(f"    [skip] {sig.ticker} already has a sell signal ({sig.reason} suppressed)")
-    signals = deduped_signals
+        # Deduplicate: if a ticker already has a price-based signal, skip redundant extras
+        seen_tickers = set()
+        deduped_signals = []
+        for sig in signals:
+            if sig.ticker not in seen_tickers:
+                seen_tickers.add(sig.ticker)
+                deduped_signals.append(sig)
+            else:
+                print(f"    [skip] {sig.ticker} already has a sell signal ({sig.reason} suppressed)")
+        signals = deduped_signals
 
-    if not signals:
-        print("  No sell triggers (stop loss, take profit, liquidity, or stagnation)")
-        return
+        if not signals:
+            print("  No sell triggers (stop loss, take profit, liquidity, or stagnation)")
+            return
 
-    # Process signals
-    print(f"\n  Found {len(signals)} sell signal(s):\n")
+        # Process signals
+        print(f"\n  Found {len(signals)} sell signal(s):\n")
 
-    transactions = []
-    total_value = 0
+        transactions = []
+        total_value = 0
 
-    REASON_EMOJI = {
-        Reason.STOP_LOSS: "🛑",
-        Reason.TAKE_PROFIT: "🎯",
-        Reason.LIQUIDITY_DROP: "💧",
-        Reason.STAGNATION: "🪨",
-    }
-    for signal in signals:
-        reason_emoji = REASON_EMOJI.get(signal.reason, "📤")
-        print(f"  {reason_emoji} {signal.ticker}: {signal.reason}")
-        print(f"      Shares: {signal.shares}")
-        print(f"      Trigger: ${signal.trigger_price:.2f}")
-        print(f"      Current: ${signal.current_price:.2f}")
-        print(f"      Value: ${signal.shares * signal.current_price:,.2f}")
-        print()
+        REASON_EMOJI = {
+            Reason.STOP_LOSS: "🛑",
+            Reason.TAKE_PROFIT: "🎯",
+            Reason.LIQUIDITY_DROP: "💧",
+            Reason.STAGNATION: "🪨",
+        }
+        for signal in signals:
+            reason_emoji = REASON_EMOJI.get(signal.reason, "📤")
+            print(f"  {reason_emoji} {signal.ticker}: {signal.reason}")
+            print(f"      Shares: {signal.shares}")
+            print(f"      Trigger: ${signal.trigger_price:.2f}")
+            print(f"      Current: ${signal.current_price:.2f}")
+            print(f"      Value: ${signal.shares * signal.current_price:,.2f}")
+            print()
 
-        transactions.append(record_sell_transaction(signal))
-        total_value += signal.shares * signal.current_price
+            transactions.append(record_sell_transaction(signal))
+            total_value += signal.shares * signal.current_price
 
-    # Save transactions
-    print("  Recording transactions...")
-    state = save_transactions_batch(state, transactions)
+        # Save transactions
+        print("  Recording transactions...")
+        state = save_transactions_batch(state, transactions)
 
-    # Remove sold positions
-    print("  Updating positions...")
-    for signal in signals:
-        state = remove_position(state, signal.ticker)
-    save_positions(state)
+        # Remove sold positions
+        print("  Updating positions...")
+        for signal in signals:
+            state = remove_position(state, signal.ticker)
+        save_positions(state)
 
     # Generate post-mortems for closed trades
     print("  Generating post-mortems...")

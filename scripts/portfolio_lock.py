@@ -17,11 +17,20 @@ The lock file lives at data/portfolios/{id}/.write.lock — created lazily.
 """
 
 import fcntl
+import threading
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Optional
 
 _DATA_DIR = Path(__file__).parent.parent / "data" / "portfolios"
+
+# Per-thread reentrancy bookkeeping. flock treats every open fd as an
+# independent lock holder — even within one process/thread — so a nested
+# `with portfolio_lock(pid)` (e.g. execute's whole-RMW lock around
+# save_transactions_batch, which locks internally) would self-deadlock
+# without this. Only the outermost frame per (thread, portfolio) touches
+# the kernel lock; inner frames just bump a depth counter.
+_local = threading.local()
 
 
 def _lock_path(portfolio_id: str) -> Path:
@@ -30,24 +39,47 @@ def _lock_path(portfolio_id: str) -> Path:
 
 @contextmanager
 def portfolio_lock(portfolio_id: Optional[str]):
-    """Exclusive lock on a portfolio's write operations.
+    """Reentrant (per-thread) exclusive lock on a portfolio's writes.
 
     If portfolio_id is None or empty, this is a no-op (some legacy code
     paths don't carry a portfolio_id). Lock acquisition blocks until the
     holder releases — fine for the typical seconds-long write critical
     section, would need timeout handling if writes ever became long.
+
+    Hold it across the FULL read-modify-write cycle (load → mutate → save),
+    not just the save — a lock around the write alone still allows
+    last-writer-wins erasure from state loaded before acquisition
+    (the 2026-07-05 ledger lost-update audit finding).
     """
     if not portfolio_id:
         yield
+        return
+
+    if not hasattr(_local, "held"):
+        _local.held = {}  # portfolio_id -> [depth, file_object]
+
+    entry = _local.held.get(portfolio_id)
+    if entry is not None:
+        # Re-entrant acquire in the same thread: bump depth, no kernel call.
+        entry[0] += 1
+        try:
+            yield
+        finally:
+            entry[0] -= 1
         return
 
     lock_file = _lock_path(portfolio_id)
     lock_file.parent.mkdir(parents=True, exist_ok=True)
     # Open in append mode so the file is created if missing without
     # truncating an existing one. The fd is what flock attaches to.
-    with open(lock_file, "a") as f:
+    f = open(lock_file, "a")
+    try:
         fcntl.flock(f, fcntl.LOCK_EX)  # blocks until acquired
+        _local.held[portfolio_id] = [1, f]
         try:
             yield
         finally:
+            del _local.held[portfolio_id]
             fcntl.flock(f, fcntl.LOCK_UN)
+    finally:
+        f.close()

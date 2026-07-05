@@ -23,31 +23,44 @@ def main(portfolio_id: str = None):
     mode_indicator = get_mode_indicator()
     print(f"\n─── Updating Positions {mode_indicator} ───\n")
 
-    # Load complete state with current prices
-    print("Step 1: Loading portfolio state and fetching prices...")
-    state = load_portfolio_state(fetch_prices=True, portfolio_id=portfolio_id)
+    # Resolve the id BEFORE locking — portfolio_lock(None) is a no-op, which
+    # would silently skip the cross-process guard when run without --portfolio.
+    if portfolio_id is None:
+        from portfolio_registry import get_default_portfolio_id
+        portfolio_id = get_default_portfolio_id()
 
-    if state.price_failures:
-        for ticker in state.price_failures:
-            print(f"    [warn] Failed to fetch price for {ticker}")
+    # Hold the portfolio lock across the FULL load→save cycle. This cron runs
+    # while the API is live; an unlocked load→save here overwrote positions
+    # with a stale frame whenever a trade executed in between (2026-07-05
+    # audit C2). The lock is held during the price fetch (bounded by
+    # fetch_prices_batch's 60s timeout) — correctness over cron latency.
+    from portfolio_lock import portfolio_lock
+    with portfolio_lock(portfolio_id):
+        # Load complete state with current prices
+        print("Step 1: Loading portfolio state and fetching prices...")
+        state = load_portfolio_state(fetch_prices=True, portfolio_id=portfolio_id)
 
-    if state.num_positions == 0:
-        print("  No positions to update")
-    else:
-        total_pnl = float(state.positions["unrealized_pnl"].sum())
-        print(f"  ✅ {state.num_positions} positions updated: ${state.positions_value:,.2f} (P&L: ${total_pnl:+,.2f})")
-    print()
+        if state.price_failures:
+            for ticker in state.price_failures:
+                print(f"    [warn] Failed to fetch price for {ticker}")
 
-    # Save updated positions
-    print("Step 2: Saving positions...")
-    save_positions(state)
-    print(f"  Cash: ${state.cash:,.2f}")
-    print()
+        if state.num_positions == 0:
+            print("  No positions to update")
+        else:
+            total_pnl = float(state.positions["unrealized_pnl"].sum())
+            print(f"  ✅ {state.num_positions} positions updated: ${state.positions_value:,.2f} (P&L: ${total_pnl:+,.2f})")
+        print()
 
-    # Record daily snapshot
-    print("Step 3: Recording daily snapshot...")
-    total_equity, day_pnl = save_snapshot(state)
-    print()
+        # Save updated positions
+        print("Step 2: Saving positions...")
+        save_positions(state)
+        print(f"  Cash: ${state.cash:,.2f}")
+        print()
+
+        # Record daily snapshot
+        print("Step 3: Recording daily snapshot...")
+        total_equity, day_pnl = save_snapshot(state)
+        print()
 
     # Summary
     print("─" * 40)
