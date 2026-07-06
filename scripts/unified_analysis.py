@@ -237,6 +237,16 @@ def _run_ai_driven_analysis(
             candidates=cand_summary,
         ))
 
+    try:
+        from analysis_progress import emit_stage as _emit
+        _top = sorted(scored_candidates, key=lambda c: c.get("composite_score", 0), reverse=True)[:3]
+        _emit("scored",
+              candidates=len(scored_candidates),
+              top=[{"ticker": c.get("ticker"), "score": round(float(c.get("composite_score", 0)), 1)}
+                   for c in _top])
+    except Exception:
+        pass
+
     # ─── Gather rich context for AI prompt ─────────────────────────────────────
     prompt_extras: dict = {
         "trade_stats": None,
@@ -294,6 +304,13 @@ def _run_ai_driven_analysis(
     # Run AI allocation
     print("\n  🤖 AI-DRIVEN MODE — Claude is the portfolio manager")
     effective_layer1_sells = [] if mode == "buys_only" else layer1_sell_actions
+    try:
+        from analysis_progress import emit_stage as _emit
+        _emit("stops_checked",
+              flagged=len(effective_layer1_sells),
+              tickers=[a.ticker for a in effective_layer1_sells][:6])
+    except Exception:
+        pass
     reviewed_actions = run_ai_allocation(
         state=state,
         layer1_sells=effective_layer1_sells,
@@ -942,6 +959,15 @@ def run_unified_analysis(dry_run: bool = True, portfolio_id: str = None, mode: s
 
     # Single state load replaces 5 separate loads
     state = load_portfolio_state(fetch_prices=True, portfolio_id=portfolio_id)
+    try:
+        from analysis_progress import emit_stage as _emit
+        _emit("books_loaded",
+              positions=state.num_positions,
+              equity=round(state.total_equity, 2),
+              cash=round(state.cash, 2),
+              price_failures=len(state.price_failures or []))
+    except Exception:
+        pass
     config = state.config
     regime = state.regime
     position_multiplier = get_position_size_multiplier(regime)

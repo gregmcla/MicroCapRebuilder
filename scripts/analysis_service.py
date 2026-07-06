@@ -165,6 +165,11 @@ def analyze(
         from serialization import serialize as serializer
 
     lock = _claim_analyze_lock(portfolio_id, mode)
+    # Progress channel (Analysis Theater): activated only by the lock WINNER,
+    # so a burst never fights over the progress file. Losers/cached callers
+    # leave it untouched.
+    from analysis_progress import activate as _progress_activate, deactivate as _progress_deactivate
+    emitter, token = _progress_activate(portfolio_id, mode)
     try:
         # Cooldown cache — checked INSIDE the lock, so a burst of clicks gets
         # one fresh run and N-1 cached responses, never N Opus calls.
@@ -173,19 +178,39 @@ def analyze(
             if f.exists() and (time.time() - f.stat().st_mtime) < ANALYZE_COOLDOWN_SECONDS:
                 try:
                     with open(f) as fh:
-                        return json.load(fh)
+                        cached_result = json.load(fh)
+                    emitter.done(cached=True)
+                    return cached_result
                 except Exception:
                     pass  # unreadable cache → fall through to fresh run
 
         if refresh_watchlist:
-            _refresh_watchlist_if_stale(portfolio_id)
+            from data_freshness import watchlist_age_seconds
+            _age = watchlist_age_seconds(portfolio_id)
+            if _refresh_watchlist_if_stale(portfolio_id):
+                emitter.stage("watchlist_refreshed",
+                              previous_age_hours=None if _age is None else round(_age / 3600, 1))
+            else:
+                emitter.stage("watchlist_fresh",
+                              age_hours=None if _age is None else round(_age / 3600, 1))
 
         from unified_analysis import run_unified_analysis
         result = run_unified_analysis(dry_run=True, portfolio_id=portfolio_id, mode=mode)
         serialized = serializer(result)
         _write_slot(portfolio_id, mode, serialized)
+        _summary = serialized.get("summary") or {}
+        emitter.done(
+            ai_mode=serialized.get("ai_mode"),
+            proposed=_summary.get("total_proposed"),
+            approved=_summary.get("approved"),
+            vetoed=_summary.get("vetoed"),
+        )
         return serialized
+    except Exception as e:
+        emitter.failed(str(e))
+        raise
     finally:
+        _progress_deactivate(token)
         lock.unlink(missing_ok=True)
 
 

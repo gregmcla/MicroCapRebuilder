@@ -85,6 +85,34 @@ class MockAnthropicClient:
         self.calls: list[dict] = []
         self.messages = MagicMock()
         self.messages.create = self._create
+        # The allocator streams when .stream exists (Analysis Theater T3).
+        # Bind a real implementation — MagicMock's auto-attribute would return
+        # garbage and silently break the streaming path in every test.
+        self.messages.stream = self._stream
+
+    class _MockStream:
+        """Context manager mirroring the SDK's MessageStream surface."""
+
+        def __init__(self, response):
+            self._response = response
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def __iter__(self):
+            # Tests may attach canned stream events via response._stream_events
+            return iter(getattr(self._response, "_stream_events", None) or [])
+
+        def get_final_message(self):
+            return self._response
+
+    def _stream(self, **kwargs):
+        # Records the call + honors side_effect exactly like create()
+        response = self._create(**kwargs)
+        return self._MockStream(response)
 
     def _create(self, **kwargs):
         self.calls.append(kwargs)

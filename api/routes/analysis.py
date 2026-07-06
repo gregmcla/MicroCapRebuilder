@@ -53,6 +53,22 @@ def analyze(
         raise HTTPException(status_code=500, detail=str(e))
 
 
+@router.get("/analyze/progress")
+def analyze_progress(
+    portfolio_id: str = Depends(validate_portfolio_id),
+    mode: str = Query(default="full"),
+):
+    """Live progress of the current/last analyze run (Analysis Theater).
+
+    Poll-friendly: small JSON, atomic writes on the producer side. Returns
+    {"status": "idle"} when no run has ever been recorded.
+    """
+    mode = _validate_mode(mode)
+    from analysis_progress import read_progress
+    doc = read_progress(portfolio_id, mode)
+    return doc if doc is not None else {"status": "idle"}
+
+
 @router.post("/execute")
 def execute(
     portfolio_id: str = Depends(validate_portfolio_id),

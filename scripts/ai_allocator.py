@@ -163,7 +163,10 @@ def run_ai_allocation(
         "timeout": 180.0,
     }
     if effort in ("low", "medium", "high", "xhigh", "max"):
-        create_kwargs["thinking"] = {"type": "adaptive"}
+        # display:"summarized" — readable reasoning summaries stream to the
+        # Analysis Theater progress channel. Visibility only; thinking happens
+        # and is billed identically under every display setting.
+        create_kwargs["thinking"] = {"type": "adaptive", "display": "summarized"}
         create_kwargs["output_config"] = {"effort": effort}
         # Thinking tokens share the output budget — raise the ceiling so a hard
         # reasoning pass can't crowd out the JSON allocation, and give it time.
@@ -173,7 +176,43 @@ def run_ai_allocation(
     try:
         _call_start = _time.time()
         _call_started_at = _dt.now().isoformat()
-        response = client.messages.create(**create_kwargs)
+
+        # Progress: the PM starts reading. Real payload only.
+        try:
+            from analysis_progress import emit_stage as _emit_stage, \
+                emit_thinking as _emit_thinking, emit_output_progress as _emit_out
+            _emit_stage("pm_reading",
+                        prompt_chars=len(prompt),
+                        candidates=len(scored_candidates),
+                        model=model,
+                        effort=effort or "off")
+        except Exception:
+            def _emit_thinking(_): pass
+            def _emit_out(_): pass
+
+        # Stream when the client supports it (Analysis Theater T3): thinking
+        # summaries + output progress flow to the progress channel live, and
+        # get_final_message() returns the identical Message object the
+        # non-streaming call would — stop_reason, usage, content all intact,
+        # so every downstream check (H6 truncation, parse, validate) is
+        # unchanged. Falls back to create() for clients without .stream.
+        _stream_fn = getattr(getattr(client, "messages", None), "stream", None)
+        if callable(_stream_fn):
+            _out_chars = 0
+            with _stream_fn(**create_kwargs) as _stream:
+                for _ev in _stream:
+                    _evt = getattr(_ev, "type", "")
+                    if _evt == "content_block_delta":
+                        _delta = getattr(_ev, "delta", None)
+                        _dt_type = getattr(_delta, "type", "")
+                        if _dt_type == "thinking_delta":
+                            _emit_thinking(getattr(_delta, "thinking", "") or "")
+                        elif _dt_type == "text_delta":
+                            _out_chars += len(getattr(_delta, "text", "") or "")
+                            _emit_out(_out_chars)
+                response = _stream.get_final_message()
+        else:
+            response = client.messages.create(**create_kwargs)
         # Adaptive thinking may prepend thinking block(s) — grab the text block,
         # not content[0] (which would be a ThinkingBlock when it reasoned).
         response_text = ""
@@ -239,6 +278,17 @@ def run_ai_allocation(
                     print(f"  📓 Journal updated ({len(_journal_update.strip())} chars)")
             except Exception as _j_exc:
                 print(f"  [AI Allocator] journal write failed (non-fatal): {_j_exc}")
+
+        # Progress: decisions parsed — thesis + raw counts (pre-validation)
+        try:
+            from analysis_progress import emit_stage as _emit_stage2
+            _emit_stage2("pm_decided",
+                         raw_buys=len(allocation_data.get("allocation_plan") or []),
+                         raw_sells=len(allocation_data.get("sells") or []),
+                         thesis=str(allocation_data.get("portfolio_thesis") or "")[:400],
+                         output_tokens=getattr(getattr(response, "usage", None), "output_tokens", None))
+        except Exception:
+            pass
 
         # Available cash for buy validation = current cash + proceeds from Claude's own sells
         claude_sell_proceeds = sum(
