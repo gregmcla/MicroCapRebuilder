@@ -19,37 +19,37 @@
   "chart_days": 30,
   "scoring": {
     "default_weights": {
-      "price_momentum": 0.2777,
-      "earnings_growth": 0.1258,
-      "quality": 0.1258,
-      "volume": 0.219,
-      "volatility": 0.1258,
-      "value_timing": 0.1258
+      "price_momentum": 0.2663,
+      "earnings_growth": 0.1467,
+      "quality": 0.1467,
+      "volume": 0.1467,
+      "volatility": 0.1467,
+      "value_timing": 0.1467
     },
     "regime_weights": {
       "BULL": {
-        "price_momentum": 0.2777,
-        "earnings_growth": 0.1258,
-        "quality": 0.1258,
-        "volume": 0.219,
-        "volatility": 0.1258,
-        "value_timing": 0.1258
+        "price_momentum": 0.2768,
+        "earnings_growth": 0.154,
+        "quality": 0.154,
+        "volume": 0.1384,
+        "volatility": 0.1384,
+        "value_timing": 0.1384
       },
       "BEAR": {
-        "price_momentum": 0.2777,
-        "earnings_growth": 0.1258,
-        "quality": 0.1258,
-        "volume": 0.219,
-        "volatility": 0.1258,
-        "value_timing": 0.1258
+        "price_momentum": 0.2663,
+        "earnings_growth": 0.1467,
+        "quality": 0.1467,
+        "volume": 0.1467,
+        "volatility": 0.1467,
+        "value_timing": 0.1467
       },
       "SIDEWAYS": {
-        "price_momentum": 0.2777,
-        "earnings_growth": 0.1258,
-        "quality": 0.1258,
-        "volume": 0.219,
-        "volatility": 0.1258,
-        "value_timing": 0.1258
+        "price_momentum": 0.2663,
+        "earnings_growth": 0.1467,
+        "quality": 0.1467,
+        "volume": 0.1467,
+        "volatility": 0.1467,
+        "value_timing": 0.1467
       }
     },
     "min_score_threshold": {
@@ -314,6 +314,6 @@
   "ai_driven": true,
   "ai_model": "claude-opus-4-8",
   "ai_effort": "high",
-  "strategy_dna": "You expect to be wrong more often than right. That\u2019s fine, because you cut losers fast and let winners run far.\n\nHunt explosive price momentum and high-energy, volatile names breaking out now. You trade price action and volume, not fundamentals or \u201cquality.\u201d\n\nTake many shots at modest size. The moment a position isn\u2019t working, or the thesis stalls within a day or two, kill it. No hoping. No averaging down into losers.\n\nBut when one is working, ride it as long as the momentum keeps paying, even for weeks, and add to it as it proves itself. Your biggest positions should be built out of your winners, not your hunches.\n\nStay active in every market; there\u2019s always momentum somewhere.\n\nJudge every exit by one question:\n\n> Is this move still working right now?\n\nNever by a fixed profit target.\n\nKeep about a third of your powder dry.\n\nYour edge is not being right often. It\u2019s making your winners far bigger than your losers.",
+  "strategy_dna": "Hunt explosive price momentum and high-energy, volatile names breaking out now. You trade price action and volume, not fundamentals or \u201cquality.\u201d\n\nTake many shots at modest size. The moment a position isn\u2019t working, or the thesis stalls within a day or two, kill it. No hoping. No averaging down into losers.\n\nBut when one is working, ride it as long as the momentum keeps paying, even for weeks, and add to it as it proves itself. Your biggest positions should be built out of your winners, not your hunches.\n\nStay active in every market; there\u2019s always momentum somewhere.\n\nJudge every exit by one question:\n\n> Is this move still working right now?\n\nNever by a fixed profit target.\n\nKeep about a third of your powder dry.\n\nYour edge is not being right often. It\u2019s making your winners far bigger than your losers.",
   "enforce_max_positions": true
 }
