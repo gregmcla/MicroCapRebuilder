@@ -75,7 +75,7 @@ interface AnalysisStore {
   clear: () => void;
 }
 
-export type RightTab = "actions" | "risk" | "performance" | "report";
+export type RightTab = "actions" | "risk" | "performance" | "report" | "journal";
 
 interface UIStore {
   rightTab: RightTab;

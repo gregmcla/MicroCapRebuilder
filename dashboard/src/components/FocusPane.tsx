@@ -6,6 +6,7 @@ import ActionsTab from "./ActionsTab";
 import RiskTab from "./RiskTab";
 import PerformanceTab from "./PerformanceTab";
 import ReportTab from "./ReportTab";
+import JournalTab from "./JournalTab";
 import { Tabs, type TabItem } from "./ui";
 
 interface FocusPaneProps {
@@ -17,6 +18,7 @@ const TABS: ReadonlyArray<TabItem<RightTab>> = [
   { key: "risk", label: "Risk" },
   { key: "performance", label: "Performance" },
   { key: "report", label: "Report" },
+  { key: "journal", label: "Journal" },
 ];
 
 export default function FocusPane({ className = "" }: FocusPaneProps) {
@@ -31,6 +33,7 @@ export default function FocusPane({ className = "" }: FocusPaneProps) {
         {rightTab === "risk" && <RiskTab />}
         {rightTab === "performance" && <PerformanceTab />}
         {rightTab === "report" && <ReportTab />}
+        {rightTab === "journal" && <JournalTab />}
       </div>
     </div>
   );

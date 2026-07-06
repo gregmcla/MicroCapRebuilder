@@ -148,6 +148,12 @@ export const api = {
   forkPortfolio: (parentId: string, body: {
     new_id: string; starting_capital: number; mandate_tweak?: string; incubate?: boolean;
   }) => post<import("./types").BirthResult>(`/portfolios/${parentId}/fork`, body),
+  getJournal: (pid: string) =>
+    get<{
+      content: string | null;
+      versions: { ts: string; source: string; chars: number; content: string }[];
+      total_versions: number;
+    }>(`/portfolios/${pid}/journal`),
   lifecycle: (pid: string, action: "promote" | "pause" | "resume" | "retire") =>
     post<{ id: string; status: string; previous: string }>(`/portfolios/${pid}/lifecycle`, { action }),
   recapitalize: (pid: string, amount: number, note = "") =>

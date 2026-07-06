@@ -278,6 +278,36 @@ def suggest_config(req: SuggestConfigRequest):
         raise HTTPException(status_code=500, detail=str(e))
 
 
+@router.get("/{portfolio_id}/journal")
+def get_journal(portfolio_id: str = Depends(validate_portfolio_id)):
+    """The PM's journal: current text + full version history (read-only).
+
+    The journal is rewritten wholesale by the allocator each update, so the
+    history file is the PM's thinking evolving version by version.
+    """
+    from portfolio_journal import read_journal
+    content = read_journal(portfolio_id)
+    history = []
+    hist_path = _config_path(portfolio_id).parent / "journal_history.jsonl"
+    if hist_path.exists():
+        try:
+            with open(hist_path) as f:
+                for line in f:
+                    line = line.strip()
+                    if line:
+                        try:
+                            history.append(json.loads(line))
+                        except json.JSONDecodeError:
+                            continue
+        except OSError:
+            pass
+    return {
+        "content": content,
+        "versions": history[-50:],  # bound the payload; newest last
+        "total_versions": len(history),
+    }
+
+
 @router.get("/{portfolio_id}/config")
 def get_portfolio_config(portfolio_id: str = Depends(validate_portfolio_id)):
     """Return the raw config.json for a portfolio."""
