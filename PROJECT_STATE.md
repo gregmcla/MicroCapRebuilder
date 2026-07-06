@@ -11,6 +11,13 @@
 
 ---
 
+## Recently Completed (2026-07-05, session 5) — Journal + Analysis Theater (commits 637cb3d8, 699c341e + backend)
+
+- **Portfolio journal (P2)**: `journal.md` per portfolio — Claude reads it after the DNA in every allocator prompt and rewrites it via `journal_update` (full replacement ≤8K chars; empty/omitted = keep, NEVER erase; failure path never touches it; `journal_history.jsonl` audit). The amnesia fix. First real entries already written.
+- **Analysis Theater (T1+T2+T3)**: honest loading experience. `scripts/analysis_progress.py` — contextvar emitter, atomic per-(pid,mode) progress file, stages with real payloads (books/stops/scored/pm_reading/pm_decided), typical-duration p25-p90 from the portfolio's own traces. **Allocator now STREAMS** (`messages.stream` + `get_final_message`, create() fallback; thinking `display:"summarized"` — billing unchanged) piping live reasoning summaries + output progress to the channel. GET `/api/{pid}/analyze/progress`. Dashboard `AnalysisTheater.tsx`: 3 acts (desk feed w/ tick sounds → deliberation window w/ elapsed-vs-typical band + live thinking stream → thesis + counts), React-Compiler clean, reduced-motion respected, mounted inside ErrorBoundary. MockAnthropicClient grew a real `stream()` so the whole suite exercises the streaming path. Verified with a REAL max-b Opus run — 3,135 chars of live thinking captured ("my 19% win rate comes from chasing momentum without proper volume confirmation…" — the PM reading its own journal). Suite 465.
+
+---
+
 ## Recently Completed (2026-07-05, session 4) — P1 Complete + Stale-Price Incident (commits through 1b42f23e+)
 
 **P1 (manual-first reshape) shipped:** `scripts/analysis_service.py` is the ONE analyze/execute path (API route now a thin shim; CLI/cron/Telegram share it) — real per-(portfolio,mode) analyze lock with stale takeover (M2 TOCTOU dead: burst of 3 concurrent analyzes = exactly 1 Opus call, tested with real threads), 60s cooldown inside the lock, stale-watchlist (>2h) self-heal promoted from analyze.sh shell into the service, DATA FRESHNESS block (market status, watchlist age, warnings) stamped into every allocator prompt (`scripts/data_freshness.py`). **`./mcr` CLI**: fetch (--books-only/--scan-only/--scan) / analyze (--all/--notify/--force/--no-refresh) / approve (human gate, cherry-pick, y/N) / trade buy|sell (first-class manual trading through the full guarded money path — sizing --dollars/--shares, config-default stops, refuses blind orders) / status / verify / backup. Cron scripts shrunk to mcr one-liners (analyze.sh no longer needs the API up). serialize moved to scripts/serialization.py. 20 new tests; suite 451.
