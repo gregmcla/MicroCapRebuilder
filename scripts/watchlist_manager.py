@@ -469,7 +469,7 @@ class WatchlistManager:
         print(f"  Sector backfill: {filled}/{len(batch)} resolved")
         return filled
 
-    def update_watchlist(self, run_discovery: bool = True) -> Dict:
+    def update_watchlist(self, run_discovery: bool = True, full_universe: bool = False) -> Dict:
         """
         Full watchlist update cycle — score-first daily rebuild.
 
@@ -508,7 +508,8 @@ class WatchlistManager:
         if run_discovery:
             try:
                 from stock_discovery import discover_stocks
-                discovered_stocks = discover_stocks(portfolio_id=self.portfolio_id)
+                discovered_stocks = discover_stocks(portfolio_id=self.portfolio_id,
+                                                    full_universe=full_universe)
                 stats["discovered"] = len(discovered_stocks)
             except Exception as e:
                 # Don't swallow this silently — a throttled/crashed discovery used
@@ -691,6 +692,41 @@ class WatchlistManager:
                     self._save_watchlist(entries)
             except Exception as e:
                 print(f"[watchlist] Social enrichment failed (non-fatal): {e}")
+
+        # Scan health (verdict half): merge the rebuild outcome onto the counts
+        # the discovery pass wrote, and rule on degradation. A degraded scan
+        # forfeits the watchlist's freshness grace (data_freshness re-triggers).
+        if run_discovery and self.portfolio_id:
+            try:
+                import json as _json
+                from data_freshness import scan_health_path
+                hp = scan_health_path(self.portfolio_id)
+                health = {}
+                if hp.exists():
+                    try:
+                        health = _json.loads(hp.read_text())
+                    except Exception:
+                        health = {}
+                min_universe = int(
+                    (self.config.get("discovery", {}) or {}).get("min_healthy_universe", 150))
+                reasons = []
+                if stats.get("discovery_error"):
+                    reasons.append(f"discovery error: {str(stats['discovery_error'])[:120]}")
+                u = health.get("universe")
+                if isinstance(u, int) and u < min_universe:
+                    reasons.append(f"universe {u} < {min_universe}")
+                if int(stats.get("total_active") or 0) < 30:
+                    reasons.append(f"watchlist thin ({stats.get('total_active')})")
+                health.update({
+                    "watchlist_active": stats.get("total_active"),
+                    "degraded": bool(reasons),
+                    "reasons": reasons,
+                })
+                hp.write_text(_json.dumps(health))
+                if reasons:
+                    print(f"[watchlist] scan DEGRADED: {'; '.join(reasons)}")
+            except Exception as he:
+                print(f"[watchlist] scan health verdict failed (non-fatal): {he}")
 
         return stats
 
@@ -1028,19 +1064,21 @@ def get_watchlist_tickers(portfolio_id: str = None) -> List[str]:
     return manager.get_active_tickers()
 
 
-def update_watchlist(run_discovery: bool = True, portfolio_id: str = None) -> Dict:
+def update_watchlist(run_discovery: bool = True, portfolio_id: str = None,
+                     full_universe: bool = False) -> Dict:
     """
     Convenience function to update the watchlist.
 
     Args:
         run_discovery: Whether to run discovery scans
         portfolio_id: Portfolio ID (default: registry default)
+        full_universe: bypass the 3-day rotation (day-zero / degraded recovery)
 
     Returns:
         Update statistics
     """
     manager = WatchlistManager(portfolio_id=portfolio_id)
-    return manager.update_watchlist(run_discovery)
+    return manager.update_watchlist(run_discovery, full_universe=full_universe)
 
 
 def format_watchlist_report(manager: WatchlistManager = None) -> str:

@@ -217,15 +217,19 @@ class StockDiscovery:
         "Consumer Staples": "XLP",
     }
 
-    def __init__(self, universe: List[str] = None, portfolio_id: str = None):
+    def __init__(self, universe: List[str] = None, portfolio_id: str = None,
+                 full_universe: bool = False):
         """
         Initialize the discovery engine.
 
         Args:
             universe: Optional list of tickers to scan. If None, uses UniverseProvider.
             portfolio_id: Optional portfolio ID for portfolio-scoped config/universe.
+            full_universe: bypass the 3-day extended-tier rotation for this scan
+                (day-zero and degraded-recovery scans must see everything).
         """
         self.portfolio_id = portfolio_id
+        self.full_universe = full_universe
         self.config = load_config(portfolio_id)
         self.discovery_config = self.config.get("discovery", {})
         self._price_cache: Dict[str, pd.DataFrame] = {}
@@ -243,6 +247,15 @@ class StockDiscovery:
         try:
             from universe_provider import UniverseProvider
             provider = UniverseProvider(portfolio_id=self.portfolio_id)
+            if self.full_universe:
+                # No rotation slice: dedupe core + full extended tier.
+                core = provider.get_core_tickers()
+                core_set = set(core)
+                extended = [t for t in provider.get_extended_tickers() if t not in core_set]
+                universe = core + extended
+                print(f"Universe: {len(core)} core + {len(extended)} extended = "
+                      f"{len(universe)} tickers (FULL — rotation bypassed)")
+                return universe
             universe = provider.get_todays_scan_universe()
             stats = provider.get_stats()
             print(f"Universe: {stats['core_count']} core + {len(provider.get_todays_extended_batch())} extended = {len(universe)} tickers today")
@@ -1213,6 +1226,22 @@ class StockDiscovery:
         total_elapsed = time.time() - scan_start
         print(f"\nScore-all complete: {len(candidates)} candidates from {len(survivors)} scored "
               f"(in {total_elapsed:.1f}s)")
+        # Scan health (counts half): the scan reports what it actually saw so
+        # freshness checks can distinguish "fresh" from "fresh-looking failure".
+        if self.portfolio_id:
+            try:
+                from data_freshness import scan_health_path
+                hp = scan_health_path(self.portfolio_id)
+                hp.write_text(json.dumps({
+                    "at": datetime.now().isoformat(timespec="seconds"),
+                    "universe": len(self.scan_universe),
+                    "survivors": len(survivors),
+                    "candidates": len(candidates),
+                    "full_universe": bool(self.full_universe),
+                }))
+            except Exception as he:
+                print(f"  Scan health write failed (non-fatal): {he}")
+
         emit_stage("scan_scored", scored=len(survivors), candidates=len(candidates),
                    secs=round(total_elapsed, 1),
                    # Real per-ticker composites (rounded) so the sky can place
@@ -1435,17 +1464,18 @@ class StockDiscovery:
         return result
 
 
-def discover_stocks(portfolio_id: str = None) -> List[DiscoveredStock]:
+def discover_stocks(portfolio_id: str = None, full_universe: bool = False) -> List[DiscoveredStock]:
     """
     Convenience function to run discovery scans.
 
     Args:
         portfolio_id: Optional portfolio ID for portfolio-scoped config/universe.
+        full_universe: bypass the 3-day rotation (day-zero / degraded recovery).
 
     Returns:
         List of discovered stock candidates
     """
-    discovery = StockDiscovery(portfolio_id=portfolio_id)
+    discovery = StockDiscovery(portfolio_id=portfolio_id, full_universe=full_universe)
     return discovery.run_all_scans()
 
 

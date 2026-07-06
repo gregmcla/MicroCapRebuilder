@@ -115,7 +115,7 @@ def test_stale_watchlist_scan_appears_in_progress(
     old = _time.time() - 3 * 3600
     os.utime(sp.watchlist_path(), (old, old))
 
-    def _fake_update_watchlist(run_discovery=True, portfolio_id=None):
+    def _fake_update_watchlist(run_discovery=True, portfolio_id=None, full_universe=False):
         # Stand-in for discovery: emit one deep scan stage the way
         # stock_discovery does, then return real-shaped stats.
         emit_stage("scan_universe", tickers=812)
@@ -160,7 +160,7 @@ def test_scan_failure_is_honest_and_nonfatal(
     old = _time.time() - 3 * 3600
     os.utime(sp.watchlist_path(), (old, old))
 
-    def _boom(run_discovery=True, portfolio_id=None):
+    def _boom(run_discovery=True, portfolio_id=None, full_universe=False):
         raise RuntimeError("yahoo throttled")
 
     monkeypatch.setattr(watchlist_manager, "update_watchlist", _boom)

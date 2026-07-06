@@ -58,6 +58,8 @@ function stageLine(s: AnalyzeStage): string | null {
       return `watchlist fresh${age !== null ? ` (${age.toFixed(1)}h)` : ""}`;
     }
     case "scan_started": {
+      const reason = str(p.reason);
+      if (reason) return `${reason} — running discovery scan`;
       const age = num(p.previous_age_hours);
       return `watchlist ${age !== null ? `${age.toFixed(1)}h stale` : "missing"} — running discovery scan`;
     }

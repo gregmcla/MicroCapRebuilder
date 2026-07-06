@@ -262,6 +262,13 @@ def birth(
                                              float(config.get("max_positions", 12))))
         config["enforce_max_positions"] = True  # every new book gets the rail
         config["incubating"] = bool(incubate)
+        # New desks scan their FULL universe daily. The 3-day rotation is a
+        # fossil of the scan-timeout era (pre-2026-06-26 overhaul); it slices
+        # the universe and makes the score-store recency filter churn the
+        # watchlist by rotation slot instead of merit. Existing portfolios
+        # keep their configured behavior (opt-in at creation, per house rule).
+        config.setdefault("universe", {}).setdefault("tiers", {}).setdefault(
+            "extended", {})["scan_frequency"] = "daily"
         config["birth"] = {
             "mandate_original": interview.get("mandate_original") or mandate,
             "reasoning": _reasoning_digest(interview),
@@ -342,7 +349,9 @@ def day_zero(portfolio_id: str) -> dict:
     out = {"scan": None, "analyze": None}
     try:
         from watchlist_manager import update_watchlist
-        stats = update_watchlist(run_discovery=True, portfolio_id=portfolio_id) or {}
+        # First look is always the FULL universe — never a rotation slice.
+        stats = update_watchlist(run_discovery=True, portfolio_id=portfolio_id,
+                                 full_universe=True) or {}
         out["scan"] = {"discovered": stats.get("discovered"),
                        "active": stats.get("total_active")}
     except Exception as e:

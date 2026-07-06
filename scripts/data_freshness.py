@@ -18,6 +18,14 @@ DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 # the analyze.sh shell self-heal used — promoted from patch to principle).
 WATCHLIST_STALE_SECONDS = 2 * 3600
 
+# Content-aware staleness (2026-07-06, quiet-strength incident): a watchlist
+# written by a DEGRADED scan (starved universe, discovery errors) or with very
+# few entries must not coast on a fresh mtime. It re-triggers a scan after a
+# short damping window — long enough to avoid scan storms while a data source
+# is down, short enough to self-heal within the hour.
+WATCHLIST_THIN_ENTRIES = 30
+DEGRADED_RESCAN_SECONDS = 30 * 60
+
 _ET = ZoneInfo("America/New_York")
 
 
@@ -29,9 +37,59 @@ def watchlist_age_seconds(portfolio_id: str) -> Optional[float]:
     return max(0.0, datetime.now().timestamp() - wl.stat().st_mtime)
 
 
-def watchlist_is_stale(portfolio_id: str, threshold_s: float = WATCHLIST_STALE_SECONDS) -> bool:
+def scan_health_path(portfolio_id: str) -> Path:
+    return DATA_DIR / "portfolios" / portfolio_id / ".scan_health.json"
+
+
+def read_scan_health(portfolio_id: str) -> Optional[dict]:
+    """Last scan's self-reported health (written by the scan pipeline)."""
+    p = scan_health_path(portfolio_id)
+    if not p.exists():
+        return None
+    try:
+        import json
+        return json.loads(p.read_text())
+    except Exception:
+        return None
+
+
+def watchlist_entry_count(portfolio_id: str) -> Optional[int]:
+    wl = DATA_DIR / "portfolios" / portfolio_id / "watchlist.jsonl"
+    if not wl.exists():
+        return None
+    try:
+        with open(wl) as f:
+            return sum(1 for line in f if line.strip())
+    except Exception:
+        return None
+
+
+def watchlist_staleness_reason(
+    portfolio_id: str, threshold_s: float = WATCHLIST_STALE_SECONDS
+) -> Optional[str]:
+    """Why the watchlist needs a rescan, or None if it's genuinely healthy.
+
+    Age is necessary but not sufficient: a minutes-old watchlist written by a
+    degraded scan is NOT fresh, it's a fresh-looking failure.
+    """
     age = watchlist_age_seconds(portfolio_id)
-    return age is None or age >= threshold_s
+    if age is None:
+        return "watchlist missing"
+    if age >= threshold_s:
+        return f"watchlist {age / 3600:.1f}h old"
+    if age >= DEGRADED_RESCAN_SECONDS:
+        n = watchlist_entry_count(portfolio_id)
+        if n is not None and n < WATCHLIST_THIN_ENTRIES:
+            return f"watchlist thin ({n} entries)"
+        health = read_scan_health(portfolio_id)
+        if health and health.get("degraded"):
+            reasons = "; ".join(health.get("reasons") or []) or "unspecified"
+            return f"last scan degraded ({reasons})"
+    return None
+
+
+def watchlist_is_stale(portfolio_id: str, threshold_s: float = WATCHLIST_STALE_SECONDS) -> bool:
+    return watchlist_staleness_reason(portfolio_id, threshold_s) is not None
 
 
 def market_status(now: Optional[datetime] = None) -> str:
@@ -59,11 +117,26 @@ def build_freshness_context(portfolio_id: str) -> dict:
         "watchlist_refreshed": age_s is not None and age_s < 300,
         "warnings": [],
     }
+    ctx["watchlist_entries"] = watchlist_entry_count(portfolio_id)
     if age_s is None:
         ctx["warnings"].append("watchlist file missing — candidates may be empty")
     elif age_s >= WATCHLIST_STALE_SECONDS:
         ctx["warnings"].append(
             f"watchlist is {age_s / 3600:.1f}h old — candidate scores/prices predate this session"
+        )
+    # Honest briefing: thin or degraded candidate lists are flagged to the PM
+    # even when the file is minutes old.
+    _n = ctx["watchlist_entries"]
+    if _n is not None and _n < WATCHLIST_THIN_ENTRIES:
+        ctx["warnings"].append(
+            f"candidate list is unusually thin ({_n} entries) — treat coverage as partial"
+        )
+    _health = read_scan_health(portfolio_id)
+    if _health and _health.get("degraded"):
+        ctx["warnings"].append(
+            "last discovery scan was DEGRADED ("
+            + ("; ".join(_health.get("reasons") or []) or "unspecified")
+            + ") — the candidate list does not represent the full universe"
         )
     if status != "OPEN":
         ctx["warnings"].append(

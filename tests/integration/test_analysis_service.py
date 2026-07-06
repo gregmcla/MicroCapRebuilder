@@ -162,7 +162,8 @@ def test_stale_watchlist_triggers_refresh(
     import watchlist_manager
     monkeypatch.setattr(
         watchlist_manager, "update_watchlist",
-        lambda run_discovery=True, portfolio_id=None: refreshed.append(portfolio_id) or {},
+        lambda run_discovery=True, portfolio_id=None, full_universe=False:
+            refreshed.append(portfolio_id) or {},
     )
 
     analysis_service.analyze(sp.portfolio_id)

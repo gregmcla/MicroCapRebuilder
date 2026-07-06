@@ -114,21 +114,25 @@ def _refresh_watchlist_if_stale(portfolio_id: str) -> bool:
     old shell self-heal): analyzing on a stale watchlist beats not analyzing,
     and the freshness stamp tells Claude the age either way.
     """
-    from data_freshness import watchlist_is_stale, watchlist_age_seconds
+    from data_freshness import watchlist_staleness_reason, watchlist_age_seconds
     from analysis_progress import emit_stage
 
-    if not watchlist_is_stale(portfolio_id):
+    reason = watchlist_staleness_reason(portfolio_id)
+    if reason is None:
         return False
     age = watchlist_age_seconds(portfolio_id)
     age_hours = None if age is None else round(age / 3600, 1)
-    age_str = "missing" if age is None else f"{age / 3600:.1f}h old"
-    print(f"[analyze] watchlist {age_str} — refreshing before analyze")
+    print(f"[analyze] {reason} — refreshing before analyze")
     # Theater: announce the scan BEFORE the long work so the overlay flips to
     # the scan act immediately; discovery emits its own scan_* stages from here.
-    emit_stage("scan_started", previous_age_hours=age_hours)
+    emit_stage("scan_started", previous_age_hours=age_hours, reason=reason)
     try:
         from watchlist_manager import update_watchlist
-        stats = update_watchlist(run_discovery=True, portfolio_id=portfolio_id) or {}
+        # Thin/degraded recovery scans see the FULL universe, not a rotation
+        # slice — a starved scan must not recover into another starved scan.
+        _full = "thin" in reason or "degraded" in reason
+        stats = update_watchlist(run_discovery=True, portfolio_id=portfolio_id,
+                                 full_universe=_full) or {}
         emit_stage(
             "watchlist_refreshed",
             previous_age_hours=age_hours,
