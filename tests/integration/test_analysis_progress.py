@@ -69,6 +69,8 @@ def test_progress_file_records_real_stage_sequence(
     # be empty here) and books_loaded names the held tickers.
     assert isinstance(by_name["scored"]["cast"], list)
     assert isinstance(by_name["books_loaded"]["held"], list)
+    # Debrief contract: done carries the executable action tickets.
+    assert isinstance(by_name["done"]["actions"], list)
 
 
 def test_streaming_thinking_lands_in_progress_file(

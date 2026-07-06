@@ -248,14 +248,20 @@ export function AnalysisTheater() {
     if (el) el.scrollTop = el.scrollHeight;
   }, [doc?.thinking]);
 
-  // Resolve + auto-close after Act III (timer callback setState — allowed).
+  // Resolve after Act III. Runs that produced real decisions HOLD until the
+  // user dismisses them (the debrief is the payoff — never yank it away);
+  // cached / failed / empty runs auto-close after a beat.
   const isDone = doc?.status === "complete" || doc?.status === "failed";
+  const hasDecisions =
+    (doc?.stages ?? []).some(
+      (s) => s.name === "done" && Array.isArray(s.payload?.actions) && (s.payload.actions as unknown[]).length > 0,
+    );
   useEffect(() => {
-    if (visible && isDone && !isAnalyzing) {
+    if (visible && isDone && !isAnalyzing && !hasDecisions) {
       const id = window.setTimeout(() => setExpired(true), 8000);
       return () => window.clearTimeout(id);
     }
-  }, [visible, isDone, isAnalyzing]);
+  }, [visible, isDone, isAnalyzing, hasDecisions]);
 
   if (!visible) return null;
 
@@ -288,11 +294,33 @@ export function AnalysisTheater() {
   const scoringLive = inScan && !byName.has("scan_scored") && scoring != null;
 
   const thesis = str(decided?.payload?.thesis);
-  const buyTickers = strArr(decided?.payload?.buy_tickers);
-  const sellTickers = strArr(decided?.payload?.sell_tickers);
   const approvedN = num(doneStage?.payload?.approved);
   const proposedN = num(doneStage?.payload?.proposed);
+  const vetoedN = num(doneStage?.payload?.vetoed);
   const aiMode = str(doneStage?.payload?.ai_mode);
+
+  // Debrief tickets — the actual executable actions from the run.
+  interface DebriefAction {
+    ticker: string;
+    type: string;
+    shares: number | null;
+    price: number | null;
+    stop: number | null;
+    target: number | null;
+    reason: string;
+  }
+  const actions: DebriefAction[] = Array.isArray(doneStage?.payload?.actions)
+    ? (doneStage.payload.actions as Record<string, unknown>[]).map((a) => ({
+        ticker: str(a.ticker) ?? "?",
+        type: str(a.type) ?? "?",
+        shares: num(a.shares),
+        price: num(a.price),
+        stop: num(a.stop),
+        target: num(a.target),
+        reason: str(a.reason) ?? "",
+      }))
+    : [];
+  const debrief = isDone && !failedStage && !cached && actions.length > 0;
 
   // Instrument stack — the real funnel, row by row as facts land.
   const universeN = num(byName.get("scan_universe")?.payload?.tickers);
@@ -384,10 +412,10 @@ export function AnalysisTheater() {
         {!scoringLive && scanScoredN !== null && (
           <Instrument label="SCORED" value={scanScoredN.toLocaleString()} />
         )}
-        {(scanCandidatesN ?? watchCandidatesN) !== null && (
+        {(watchCandidatesN ?? scanCandidatesN) !== null && (
           <Instrument
             label="CANDIDATES"
-            value={(scanCandidatesN ?? watchCandidatesN ?? 0).toLocaleString()}
+            value={(watchCandidatesN ?? scanCandidatesN ?? 0).toLocaleString()}
           />
         )}
         {positionsN !== null && <Instrument label="HOLDINGS" value={positionsN.toLocaleString()} />}
@@ -400,7 +428,8 @@ export function AnalysisTheater() {
         )}
       </div>
 
-      {/* console strip — the acts */}
+      {/* console strip — the acts (steps aside once the debrief takes the stage) */}
+      {!debrief && (
       <div
         className="absolute left-1/2 bottom-6 flex flex-col"
         style={{
@@ -551,44 +580,6 @@ export function AnalysisTheater() {
                 ? "no fresh run needed — last analysis is <60s old"
                 : `${proposedN ?? 0} proposal${proposedN === 1 ? "" : "s"} · ${approvedN ?? 0} approved${aiMode === "mechanical_fallback" ? " · ⚠ AI BYPASSED (mechanical fallback)" : ""}`}
             </div>
-            {(buyTickers.length > 0 || sellTickers.length > 0) && (
-              <div className="flex flex-wrap gap-1.5 mt-2">
-                {buyTickers.map((t) => (
-                  <span
-                    key={`b-${t}`}
-                    className={reducedMotion ? undefined : "animate-[fadeUp_0.3s_ease-out_both]"}
-                    style={{
-                      ...mono,
-                      fontSize: 10.5,
-                      padding: "2px 8px",
-                      borderRadius: 3,
-                      color: "var(--color-profit)",
-                      border: "1px solid var(--color-profit)",
-                      background: "rgba(40,180,110,0.08)",
-                    }}
-                  >
-                    BUY {t}
-                  </span>
-                ))}
-                {sellTickers.map((t) => (
-                  <span
-                    key={`s-${t}`}
-                    className={reducedMotion ? undefined : "animate-[fadeUp_0.3s_ease-out_both]"}
-                    style={{
-                      ...mono,
-                      fontSize: 10.5,
-                      padding: "2px 8px",
-                      borderRadius: 3,
-                      color: "var(--color-loss)",
-                      border: "1px solid var(--color-loss)",
-                      background: "rgba(220,80,80,0.08)",
-                    }}
-                  >
-                    SELL {t}
-                  </span>
-                ))}
-              </div>
-            )}
             {thesis && (
               <div className="mt-2" style={{ fontSize: 12, lineHeight: 1.6, color: "var(--color-text-2)" }}>
                 “{thesis}”
@@ -630,6 +621,187 @@ export function AnalysisTheater() {
           </button>
         </div>
       </div>
+      )}
+
+      {/* THE DEBRIEF — the whole run, told once, held until dismissed */}
+      {debrief && (
+        <div
+          className={`absolute left-1/2 top-1/2 flex flex-col${reducedMotion ? "" : " animate-[fadeUp_0.5s_ease-out_both]"}`}
+          style={{
+            transform: "translate(-50%, -50%)",
+            width: "min(760px, calc(100vw - 32px))",
+            maxHeight: "86vh",
+            background: "rgba(13,13,18,0.92)",
+            backdropFilter: "blur(12px)",
+            border: "1px solid var(--color-border-3)",
+            borderRadius: "var(--radius)",
+            boxShadow: "0 0 120px rgba(124,92,252,0.16)",
+            overflow: "hidden",
+          }}
+        >
+          <div className="px-6 pt-5 pb-4 overflow-y-auto">
+            {/* headline */}
+            <div style={{ ...mono, fontSize: 10, letterSpacing: "0.2em", color: "var(--color-text-muted)" }}>
+              THE RUN · {activePortfolioId} · {(nowElapsedMs / 1000).toFixed(0)}s
+            </div>
+            <div
+              style={{
+                ...mono,
+                fontSize: 22,
+                fontWeight: 300,
+                letterSpacing: "0.08em",
+                color: "var(--color-profit)",
+                margin: "4px 0 14px",
+              }}
+            >
+              DECISIONS IN
+              {aiMode === "mechanical_fallback" && (
+                <span style={{ fontSize: 12, color: "var(--color-loss)", marginLeft: 12 }}>
+                  ⚠ AI BYPASSED (mechanical fallback)
+                </span>
+              )}
+            </div>
+
+            {/* the funnel — how the market narrowed to these trades */}
+            <div
+              className="flex flex-wrap items-baseline gap-x-2 gap-y-1 tabular-nums"
+              style={{ ...mono, fontSize: 12, color: "var(--color-text-2)", marginBottom: 16 }}
+            >
+              {[
+                ["universe", universeN],
+                ["survivors", survivorsN],
+                ["scored", scanScoredN],
+                ["candidates", watchCandidatesN ?? scanCandidatesN],
+                ["proposed", proposedN],
+                ["approved", approvedN],
+              ]
+                .filter(([, v]) => v !== null && v !== undefined)
+                .map(([label, v], i) => (
+                  <span key={label as string}>
+                    {i > 0 && <span style={{ color: "var(--color-text-muted)", margin: "0 6px" }}>→</span>}
+                    <span style={{ fontSize: 16, color: "var(--color-text)" }}>
+                      {(v as number).toLocaleString()}
+                    </span>
+                    <span style={{ fontSize: 9, letterSpacing: "0.12em", color: "var(--color-text-muted)", marginLeft: 4 }}>
+                      {(label as string).toUpperCase()}
+                    </span>
+                  </span>
+                ))}
+              {vetoedN !== null && vetoedN > 0 && (
+                <span style={{ fontSize: 10, color: "var(--color-loss)", marginLeft: 8 }}>
+                  ({vetoedN} vetoed)
+                </span>
+              )}
+            </div>
+
+            {/* the tickets */}
+            <div className="grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(330px, 1fr))" }}>
+              {actions.map((a, i) => {
+                const buy = a.type === "BUY";
+                const notional = a.shares !== null && a.price !== null ? a.shares * a.price : null;
+                return (
+                  <div
+                    key={`${a.type}-${a.ticker}-${i}`}
+                    className={reducedMotion ? undefined : "animate-[fadeUp_0.4s_ease-out_both]"}
+                    style={{
+                      animationDelay: reducedMotion ? undefined : `${0.15 + i * 0.12}s`,
+                      background: buy ? "rgba(40,180,110,0.06)" : "rgba(220,80,80,0.06)",
+                      border: `1px solid ${buy ? "var(--color-profit)" : "var(--color-loss)"}`,
+                      borderRadius: "var(--radius-sm)",
+                      padding: "10px 14px",
+                    }}
+                  >
+                    <div className="flex items-baseline justify-between">
+                      <span style={{ ...mono, fontSize: 15, color: buy ? "var(--color-profit)" : "var(--color-loss)" }}>
+                        {a.type} {a.ticker}
+                      </span>
+                      {notional !== null && (
+                        <span className="tabular-nums" style={{ ...mono, fontSize: 13, color: "var(--color-text)" }}>
+                          {fmt$(notional)}
+                        </span>
+                      )}
+                    </div>
+                    <div
+                      className="tabular-nums"
+                      style={{ ...mono, fontSize: 10.5, color: "var(--color-text-secondary)", marginTop: 3 }}
+                    >
+                      {a.shares !== null ? `${a.shares.toLocaleString()} sh` : ""}
+                      {a.price !== null ? ` @ $${a.price.toFixed(2)}` : ""}
+                      {a.stop !== null ? ` · stop $${a.stop.toFixed(2)}` : ""}
+                      {a.target !== null ? ` · target $${a.target.toFixed(2)}` : ""}
+                    </div>
+                    {a.reason && (
+                      <div style={{ fontSize: 11, lineHeight: 1.5, color: "var(--color-text-2)", marginTop: 5 }}>
+                        {a.reason}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* the thesis */}
+            {thesis && (
+              <div
+                style={{
+                  fontSize: 13,
+                  lineHeight: 1.7,
+                  color: "var(--color-text-2)",
+                  borderLeft: "2px solid var(--color-accent)",
+                  paddingLeft: 14,
+                  margin: "16px 0 4px",
+                }}
+              >
+                “{thesis}”
+              </div>
+            )}
+
+            {/* how the mind worked */}
+            <div style={{ ...mono, fontSize: 10, color: "var(--color-text-muted)", marginTop: 14, lineHeight: 1.8 }}>
+              {(() => {
+                const parts: string[] = [];
+                if (reading && decided) {
+                  parts.push(`deliberated ${((decided.at_ms - reading.at_ms) / 1000).toFixed(0)}s`);
+                  if (typical) parts.push(`typical ${(typical.p25 / 1000).toFixed(0)}–${(typical.p75 / 1000).toFixed(0)}s`);
+                }
+                const ot = num(decided?.payload?.output_tokens);
+                if (ot !== null) parts.push(`${ot.toLocaleString()} output tokens`);
+                const model = str(reading?.payload?.model);
+                if (model) parts.push(model.replace("claude-", ""));
+                if (churn) parts.push(`vs last run: ${churn}`);
+                return parts.join(" · ");
+              })()}
+            </div>
+          </div>
+
+          {/* the way forward */}
+          <div
+            className="flex items-center justify-end gap-3 px-6 py-3"
+            style={{ borderTop: "1px solid var(--color-border-1)" }}
+          >
+            <button
+              onClick={() => setDismissed(true)}
+              style={{ ...mono, fontSize: 10, letterSpacing: "0.1em", color: "var(--color-text-secondary)", padding: "6px 10px" }}
+            >
+              CLOSE
+            </button>
+            <button
+              onClick={() => setDismissed(true)}
+              style={{
+                ...mono,
+                fontSize: 11,
+                letterSpacing: "0.1em",
+                color: "var(--color-bg)",
+                background: "var(--color-accent)",
+                borderRadius: "var(--radius-sm)",
+                padding: "7px 16px",
+              }}
+            >
+              REVIEW &amp; EXECUTE →
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

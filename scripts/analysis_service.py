@@ -212,11 +212,31 @@ def analyze(
         serialized = serializer(result)
         _write_slot(portfolio_id, mode, serialized)
         _summary = serialized.get("summary") or {}
+        # Debrief tickets: the actual executable actions (approved + modified),
+        # straight from the serialized result — ticker, size, price, stops.
+        _actions = []
+        try:
+            for _bucket in ("approved", "modified"):
+                for _a in serialized.get(_bucket) or []:
+                    _orig = _a.get("original") or {}
+                    _actions.append({
+                        "ticker": _orig.get("ticker"),
+                        "type": _orig.get("action_type"),
+                        "shares": _a.get("modified_shares") or _orig.get("shares"),
+                        "price": _orig.get("price"),
+                        "stop": _orig.get("stop_loss"),
+                        "target": _orig.get("take_profit"),
+                        "reason": str(_orig.get("reason") or "")[:160],
+                        "bucket": _bucket,
+                    })
+        except Exception:
+            _actions = []
         emitter.done(
             ai_mode=serialized.get("ai_mode"),
             proposed=_summary.get("total_proposed"),
             approved=_summary.get("approved"),
             vetoed=_summary.get("vetoed"),
+            actions=_actions[:12],
         )
         return serialized
     except Exception as e:

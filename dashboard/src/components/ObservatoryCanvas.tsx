@@ -432,7 +432,10 @@ function draw(
     ctx.stroke();
   }
 
-  // Stars.
+  // Stars. Labels are collected and drawn AFTER the pass so higher-priority
+  // labels win and colliding ones are skipped (alphabetical adjacency means
+  // spatial adjacency here, so naive labels stack — the 2026-07-06 pile-up).
+  const labels: { x: number; y: number; text: string; color: string; priority: number }[] = [];
   const lerp = reducedMotion ? 1 : 0.07;
   for (const star of sim.stars.values()) {
     star.r += (star.targetR - star.r) * lerp;
@@ -475,15 +478,31 @@ function draw(
     }
 
     // Labels: holdings, decisions, flares, and strong candidates stay named.
-    const labeled =
-      star.decision !== null ||
-      flaring ||
-      star.held ||
-      (star.candidate && (star.score ?? 0) >= 55);
-    if (labeled && star.alpha > 0.35) {
-      ctx.fillStyle = `hsla(${hue},40%,80%,${Math.min(0.9, star.alpha)})`;
-      ctx.fillText(star.ticker, x + size + 3, y + 3);
+    const priority =
+      star.decision !== null ? 0 : flaring ? 1 : star.held ? 2 : star.candidate && (star.score ?? 0) >= 55 ? 3 : -1;
+    if (priority >= 0 && star.alpha > 0.35) {
+      labels.push({
+        x: x + size + 3,
+        y: y + 3,
+        text: star.ticker,
+        color: `hsla(${hue},40%,80%,${Math.min(0.9, star.alpha)})`,
+        priority,
+      });
     }
+  }
+
+  // Label pass: highest priority first; skip anything that would overlap an
+  // already-placed label. Width estimate: 9px mono ≈ 5.6px/char.
+  labels.sort((a, b) => a.priority - b.priority);
+  const placed: { x0: number; x1: number; y0: number; y1: number }[] = [];
+  for (const l of labels) {
+    const box = { x0: l.x - 2, x1: l.x + l.text.length * 5.6 + 2, y0: l.y - 9, y1: l.y + 3 };
+    if (placed.some((p) => box.x0 < p.x1 && box.x1 > p.x0 && box.y0 < p.y1 && box.y1 > p.y0)) {
+      continue;
+    }
+    placed.push(box);
+    ctx.fillStyle = l.color;
+    ctx.fillText(l.text, l.x, l.y);
   }
 }
 
