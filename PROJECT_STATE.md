@@ -7,7 +7,24 @@
 
 ## Current Phase
 
-**Operational — 7 active live-mode portfolios, all `ai_driven=True`: max, asymmetric-catalyst-hunters, gov-infra, unloved-microcap-cash-cows, max2, max-b, manualbuy. Cron RE-ENABLED + hardened. `scan-perf-overhaul` merged to main 2026-06-26.**
+**Operational — 6 active live-mode desks (max, asymmetric-catalyst-hunters, gov-infra, unloved-microcap-cash-cows, max2, max-b) + manualbuy (paused/out-of-rotation, still trades via Telegram approve) + quiet-strength (INCUBATING Wallflower desk, born 2026-07-06). All `ai_driven=True`. Cron hardened; 9:32 market-open book update PROPOSED (crontab line awaiting Greg — see session 6). Portfolio lifecycle system live (portfolio_factory).**
+
+---
+
+## Recently Completed (2026-07-06, session 6) — Observatory, Hiring Desk, Scan Health (commits cd432a8c…483-green)
+
+- **Analysis Theater → THE OBSERVATORY**: full-bleed polar score-space canvas — every star a real ticker (angle = alphabetical scan order, radius = real composite score), radar arm driven by the live scored-X/Y counter, sector hues, holdings orbit, ghost rings (prev run's cast carried forward by the emitter), PM-mention gold flares w/ energy beads, decision comets, score rings + rim alphabet, nebula/glow/twinkle. Scan act: stale-watchlist scans emit real stages (scan_started/universe/bars/prefiltered/live counter/scored) + THE DEBRIEF: runs with decisions HOLD until dismissed — full funnel, trade tickets w/ reasons, thesis, deliberation stats; REVIEW & EXECUTE navigates to Actions tab. Pending-slot rehydration (`GET /analyze/pending`) — proposals survive reloads. Escape always exits.
+- **Two regressions I caused, both fixed**: (1) P0's read-only /state/refresh removed the implicit daily-snapshot writer → $0 day P&L all morning; fixed with `POST /state/fetch` (UPDATE button now persists through the guarded mcr-fetch pipeline; GET pinned read-only by test). (2) Debrief footer off-screen (animation transform clobbered inline centering — never combine them).
+- **THE HIRING DESK (`scripts/portfolio_factory.py`)** replaces the 692-line wizard: Opus interview (mandate → config WITH per-param reasoning), atomic birth (failure leaves nothing), birth-certificate config (schema_version, lineage, all rails ON, always ai_driven), journal entry #1, day-zero full-universe scan + dry analyze. Fork (inherits LEARNED weights + journal wisdom, defaults incubating), incubation (execute 409-gated at analysis_service + Telegram send; excluded from aggregates until promote), promote/pause/resume/retire, recapitalize (DEPOSIT/WITHDRAW as ledger Action types; return denominator = starting + deposits; replay honors ADD/TRIM). UI: HiringDesk.tsx (HIRE + MANAGE tabs); CLI: mcr create/fork/promote/pause/resume/retire/deposit/withdraw. **Fixed the double-execute flake for real** (slot-missing + claim-present = 409, was 400 — the "flake" was a TOCTOU semantics hole).
+- **Scan health (quiet-strength incident)**: day-zero during Yahoo outage → 38-ticker universe → 13-name watchlist reading "fresh". Fix: scans write `.scan_health.json` (universe/survivors/candidates + degraded verdict); `watchlist_staleness_reason()` — thin (<30) or degraded forfeits freshness after 30min damping; day-zero + recovery scans bypass rotation (full universe); PM briefing + theater show THIN/DEGRADED honestly. **3-day rotation retired for new desks** (`scan_frequency: daily` at birth — fossil of the 720s-scan era; existing desks keep config per opt-in rule).
+- Suite 465 → **483 green** (flake gone). Journals now git-versioned.
+
+**Open/flagged:**
+- **manualbuy registry `active` flipped true→false today WITHOUT a status field** — not the lifecycle system (it writes `status`), author unknown (possibly Greg via an old surface). Current state matches long-standing out-of-rotation intent; committed as truth, but worth confirming who/what flipped it.
+- 9:32 AM cron line for update.sh not yet installed (permission-gated): `32 9 * * 1-5 /Users/gregmclaughlin/MicroCapRebuilder/cron/update.sh`
+- MAX all-time P&L drift $16.8K (replay skips sells against untracked shares; 272 sells vs 255 buys) — traceable on request. ROIC metric definition still misleading (lifetime P&L ÷ current position value) — fix offered, not requested.
+- Existing 6 desks still on rotating_3day (flip to daily = one config key each, awaiting Greg).
+- Journal has no dashboard tab yet (read via file / CLI).
 
 ---
 
