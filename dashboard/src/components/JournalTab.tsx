@@ -15,8 +15,9 @@ import { usePortfolios } from "../hooks/usePortfolios";
 
 const mono: React.CSSProperties = { fontFamily: "var(--font-mono)" };
 
-export default function JournalTab() {
-  const portfolioId = usePortfolioStore((s) => s.activePortfolioId);
+export default function JournalTab({ portfolioId: pidProp }: { portfolioId?: string } = {}) {
+  const storePortfolioId = usePortfolioStore((s) => s.activePortfolioId);
+  const portfolioId = pidProp || storePortfolioId;
   const { data: portfolios } = usePortfolios();
   const status = portfolios?.portfolios.find((p) => p.id === portfolioId)?.status;
 

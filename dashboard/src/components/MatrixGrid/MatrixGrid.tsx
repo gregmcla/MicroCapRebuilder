@@ -4,6 +4,7 @@ import { api } from "../../lib/api";
 import type { MatrixGridProps, MatrixPosition, Transaction, ScanJobStatus } from "./types";
 import { pc, pbg, MATRIX_FONT } from "./constants";
 import Sparkline from "./Sparkline";
+import JournalTab from "../JournalTab";
 import Waveform from "./Waveform";
 import Reticle from "./Reticle";
 import DetailCard from "./DetailCard";
@@ -115,7 +116,7 @@ export default function MatrixGrid({
   snapshots = [],
   startingCapital,
 }: MatrixGridProps) {
-  const [viewTab, setViewTab] = useState<"grid" | "actions" | "watchlist" | "activity" | "logs" | "history">("grid");
+  const [viewTab, setViewTab] = useState<"grid" | "actions" | "watchlist" | "activity" | "journal" | "logs" | "history">("grid");
   const analysisResult = useAnalysisStore((s) => s.result);
   const isAnalyzing = useAnalysisStore((s) => s.isAnalyzing);
   const { data: warnings } = useWarnings();
@@ -527,7 +528,7 @@ export default function MatrixGrid({
           overflowX: "auto", scrollbarWidth: "none", msOverflowStyle: "none",
         } as React.CSSProperties}>
           {(showSecondaryTabs
-            ? ["grid", "actions", "watchlist", "activity", "logs", "history"] as const
+            ? ["grid", "actions", "watchlist", "activity", "journal", "logs", "history"] as const
             : ["grid"] as const
           ).map((tab) => {
             const hasActions = (analysisResult || isAnalyzing) && tab === "actions";
@@ -536,6 +537,7 @@ export default function MatrixGrid({
               actions: isAnalyzing ? "ACTIONS ●" : analysisResult ? `ACTIONS [${new Set([...analysisResult.approved, ...analysisResult.modified].map(a => `${a.original.ticker}:${a.original.action_type}`)).size}]` : "ACTIONS",
               watchlist: `WATCHLIST [${watchlistCandidates.length}]`,
               activity: `ACTIVITY [${transactions.length}]`,
+              journal: "JOURNAL",
               logs: "LOGS",
               history: `HISTORY [${snapshots.length}]`,
             };
@@ -546,6 +548,7 @@ export default function MatrixGrid({
               actions:   "#917aff",
               watchlist: "#fbbf24",
               activity:  "#917aff",
+              journal:   "#c9b0ff",
               logs:      "#888",
               history:   "#38bdf8",
             };
@@ -554,6 +557,7 @@ export default function MatrixGrid({
               actions:   "#7c5cfc",
               watchlist: "#fbbf2466",
               activity:  "#7c5cfc",
+              journal:   "#7c5cfc",
               logs:      "#555",
               history:   "#38bdf8",
             };
@@ -822,6 +826,11 @@ export default function MatrixGrid({
               sparkline: [], sector: "", vol: null, beta: null, mktCap: "",
             });
           }} />
+        )}
+
+        {/* JOURNAL PANEL — the PM's mind, on the record */}
+        {viewTab === "journal" && (
+          <JournalTab portfolioId={portfolios[0]?.id ?? ""} />
         )}
 
         {/* LOGS PANEL */}
