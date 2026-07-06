@@ -57,8 +57,18 @@
       "universe": "allcap",
       "created": "2026-06-22T17:06:11",
       "starting_capital": 3500000.0,
-      "active": true,
+      "active": false,
       "exclude_from_aggregates": false
+    },
+    "quiet-strength": {
+      "id": "quiet-strength",
+      "name": "Quiet Strength",
+      "universe": "smallcap",
+      "created": "2026-07-06T11:32:06",
+      "starting_capital": 50000.0,
+      "active": true,
+      "exclude_from_aggregates": false,
+      "status": "incubating"
     }
   }
 }
