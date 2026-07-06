@@ -148,7 +148,10 @@ export const api = {
       `/${pid}/execute${mode !== "full" ? `?mode=${mode}` : ""}`,
       selectedTickers != null ? { selected_tickers: selectedTickers } : undefined,
     ),
-  updatePrices: (pid: string) => get<PortfolioState>(`/${pid}/state/refresh`),
+  /** Persist a books update through the guarded pipeline (positions + daily
+   *  snapshot, under the portfolio lock). The UPDATE button's real writer —
+   *  GET /state/refresh is display-only by design (2026-07-05 incident). */
+  updatePrices: (pid: string) => post<PortfolioState>(`/${pid}/state/fetch`),
   scan: (pid: string) => post<ScanJobStatus>(`/${pid}/scan`),
   scanStatus: (pid: string) => get<ScanJobStatus>(`/${pid}/scan/status`),
   getWatchlist: (pid: string) => get<WatchlistData>(`/${pid}/watchlist`),

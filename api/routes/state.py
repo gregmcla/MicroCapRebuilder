@@ -5,7 +5,7 @@ import time
 from datetime import date
 
 import pandas as pd
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from api.deps import serialize, validate_portfolio_id
 
 from portfolio_state import load_portfolio_state, invalidate_regime_cache
@@ -507,4 +507,25 @@ def get_state_refresh(portfolio_id: str = Depends(validate_portfolio_id)):
     """
     invalidate_regime_cache()
     state = load_portfolio_state(fetch_prices=True, portfolio_id=portfolio_id)
+    return _serialize_state(state)
+
+
+@router.post("/state/fetch")
+def post_state_fetch(portfolio_id: str = Depends(validate_portfolio_id)):
+    """Persist a books update through the guarded pipeline (the mcr-fetch path).
+
+    The write-capable counterpart to the read-only GET above: an explicit
+    user POST (the dashboard UPDATE button), not a display side-effect.
+    update_positions.main holds the portfolio lock across the full
+    load→save cycle, uses validated live prices, saves positions, and
+    records the daily snapshot — so day P&L is real without waiting for
+    the noon cron.
+    """
+    import update_positions
+    invalidate_regime_cache()
+    try:
+        update_positions.main(portfolio_id=portfolio_id)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"books update failed: {e}")
+    state = load_portfolio_state(fetch_prices=False, portfolio_id=portfolio_id)
     return _serialize_state(state)
