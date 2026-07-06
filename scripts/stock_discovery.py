@@ -1058,7 +1058,9 @@ class StockDiscovery:
         from analysis_progress import emit_stage, emit_counter
 
         scan_start = time.time()
-        emit_stage("scan_universe", tickers=len(self.scan_universe))
+        # symbols list feeds the Observatory sky — every dot is one of these.
+        emit_stage("scan_universe", tickers=len(self.scan_universe),
+                   symbols=list(self.scan_universe)[:3000])
 
         # Bound the disk cache: drop bars files older than the overnight TTL so the
         # per-key files don't accumulate into multi-GB write-only bloat.
@@ -1112,7 +1114,8 @@ class StockDiscovery:
             if self._passes_price_volume_filter(t, _get_cached_df(t))
         ]
         print(f"  Price/volume pre-filter: {len(self.scan_universe)} → {len(survivors)} survivors")
-        emit_stage("scan_prefiltered", universe=len(self.scan_universe), survivors=len(survivors))
+        emit_stage("scan_prefiltered", universe=len(self.scan_universe),
+                   survivors=len(survivors), survivor_symbols=list(survivors)[:3000])
 
         if not survivors:
             return []
@@ -1211,7 +1214,15 @@ class StockDiscovery:
         print(f"\nScore-all complete: {len(candidates)} candidates from {len(survivors)} scored "
               f"(in {total_elapsed:.1f}s)")
         emit_stage("scan_scored", scored=len(survivors), candidates=len(candidates),
-                   secs=round(total_elapsed, 1))
+                   secs=round(total_elapsed, 1),
+                   # Real per-ticker composites (rounded) so the sky can place
+                   # every scored star at its true radius, plus the ignited set.
+                   scores=[[r["ticker"], round(float(r["composite"]))]
+                           for r in all_scores_for_store][:3000],
+                   candidate_symbols=[{"t": c.ticker,
+                                       "s": round(float(c.discovery_score), 1),
+                                       "sec": c.sector or ""}
+                                      for c in candidates][:300])
 
         # Save ALL scores to ScoreStore (not just candidates above threshold)
         if self.portfolio_id and all_scores_for_store:

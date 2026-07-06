@@ -285,6 +285,10 @@ def run_ai_allocation(
             _emit_stage2("pm_decided",
                          raw_buys=len(allocation_data.get("allocation_plan") or []),
                          raw_sells=len(allocation_data.get("sells") or []),
+                         buy_tickers=[str(b.get("ticker") or "") for b in
+                                      (allocation_data.get("allocation_plan") or [])][:12],
+                         sell_tickers=[str(s.get("ticker") or "") for s in
+                                       (allocation_data.get("sells") or [])][:12],
                          thesis=str(allocation_data.get("portfolio_thesis") or "")[:400],
                          output_tokens=getattr(getattr(response, "usage", None), "output_tokens", None))
         except Exception:

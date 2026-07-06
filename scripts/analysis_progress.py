@@ -90,6 +90,23 @@ class ProgressEmitter:
         self.mode = mode
         self.path = progress_path(portfolio_id, mode)
         self.started = time.time()
+        # Ghost rings: carry the PREVIOUS run's candidate set forward before
+        # this run overwrites the file — real memory of who was in the sky
+        # last time, so churn (fell out / persisted) is visible, not implied.
+        previous = None
+        try:
+            old = json.loads(self.path.read_text())
+            for s in reversed(old.get("stages") or []):
+                p = s.get("payload") or {}
+                cast = p.get("cast") if s.get("name") == "scored" else None
+                if cast is not None:
+                    previous = {
+                        "started_at": old.get("started_at"),
+                        "candidates": [c.get("t") for c in cast if c.get("t")][:300],
+                    }
+                    break
+        except Exception:
+            previous = None
         self.doc = {
             "portfolio_id": portfolio_id,
             "mode": mode,
@@ -100,6 +117,7 @@ class ProgressEmitter:
             "thinking": "",
             "output_chars": 0,
             "counters": {},
+            "previous": previous,
         }
         self._flush()
 

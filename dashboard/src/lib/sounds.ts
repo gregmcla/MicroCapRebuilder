@@ -111,6 +111,21 @@ const sounds: Record<string, () => void> = {
     tone(ac, 1320, t, 0.05, 0.05, "sine");
   },
 
+  /** GEIGER — Observatory scan sweep: near-subliminal click, rate-limited by caller */
+  geiger() {
+    const ac = ctx();
+    const t = ac.currentTime;
+    tone(ac, 2600, t, 0.015, 0.02, "square");
+  },
+
+  /** FLARE — a star ignites (candidate crosses threshold / PM names a ticker) */
+  flare() {
+    const ac = ctx();
+    const t = ac.currentTime;
+    tone(ac, 1760, t, 0.09, 0.05, "sine");
+    tone(ac, 2637, t + 0.02, 0.06, 0.02, "sine");
+  },
+
   /** UPDATE — data sync: quick filtered noise rush + clean digital ping */
   update() {
     const ac = ctx();

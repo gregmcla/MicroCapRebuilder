@@ -59,6 +59,8 @@ export interface AnalyzeProgressDoc {
   output_chars?: number;
   /** Live X-of-Y progress within a long stage (e.g. scan scoring). */
   counters?: Record<string, { current: number; total: number | null }>;
+  /** The previous run's candidate cast — carried forward for ghost rings. */
+  previous?: { started_at?: string; candidates?: string[] } | null;
 }
 
 const BASE = "/api";

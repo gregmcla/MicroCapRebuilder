@@ -65,6 +65,10 @@ def test_progress_file_records_real_stage_sequence(
     assert by_name["pm_reading"]["prompt_chars"] > 1000
     assert by_name["pm_decided"]["thesis"].startswith("Cash is a position")
     assert doc["mode"] == "full"
+    # Observatory contract: the scored stage carries the full cast (list, may
+    # be empty here) and books_loaded names the held tickers.
+    assert isinstance(by_name["scored"]["cast"], list)
+    assert isinstance(by_name["books_loaded"]["held"], list)
 
 
 def test_streaming_thinking_lands_in_progress_file(
@@ -185,6 +189,30 @@ def test_counter_lands_in_progress_file(seed_portfolio):
 
     doc = read_progress(sp.portfolio_id)
     assert doc["counters"]["scoring"] == {"current": 214, "total": 812}
+
+
+def test_previous_run_candidates_carried_forward(
+    seed_portfolio, mock_anthropic, mock_yfinance, mock_public_com, mock_news_off,
+):
+    """Ghost rings: a new run's doc remembers the previous run's cast."""
+    import analysis_service
+    from analysis_progress import read_progress
+
+    mock_yfinance.prices = {}
+    mock_public_com.prices = {}
+    mock_anthropic.next_response = _alloc_response()
+    sp = _seed(seed_portfolio)
+
+    analysis_service.analyze(sp.portfolio_id)
+    first = read_progress(sp.portfolio_id)
+    assert first["previous"] is None  # nothing before the first run
+
+    mock_anthropic.next_response = _alloc_response()
+    analysis_service.analyze(sp.portfolio_id, force=True)
+    second = read_progress(sp.portfolio_id)
+    assert second["previous"] is not None
+    assert second["previous"]["started_at"] == first["started_at"]
+    assert isinstance(second["previous"]["candidates"], list)
 
 
 def test_failed_run_is_marked_failed(

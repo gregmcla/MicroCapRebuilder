@@ -1,22 +1,23 @@
 /**
  * AnalysisTheater — the honest loading experience for an analyze run.
  *
- * Design law: nothing on this screen is fiction. Every line is real pipeline
- * state polled from /analyze/progress (written by scripts/analysis_progress.py):
- * real position counts, real candidate scores, the PM's actual streamed
- * reasoning summaries, and an elapsed-vs-typical track calibrated from this
- * portfolio's own decision traces.
+ * Design law: nothing on this screen is fiction. Every pixel is real pipeline
+ * state polled from /analyze/progress (written by scripts/analysis_progress.py).
  *
- * Three acts:
- *   I   The desk boots — stage feed, each line landing with its real payload
- *   II  The deliberation — elapsed vs p25–p75 band + live thinking stream
- *   III Decisions land — thesis + counts resolve in place
+ * The Observatory (2026-07-06): a full-bleed polar score-space where every
+ * star is a named ticker (see ObservatoryCanvas for the geometry laws), with
+ * an instrument stack reading the real funnel and a console strip carrying
+ * the three acts:
+ *   I   The sieve — scan stages land; the radar arm sweeps the real counter
+ *   II  The mind — elapsed vs p25–p75 band + the PM's live thinking stream
+ *   III The tape — the PM's actual picks stamp in with the thesis
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../lib/api";
 import type { AnalyzeProgressDoc, AnalyzeStage } from "../lib/api";
 import { useAnalysisStore, usePortfolioStore } from "../lib/store";
 import { play } from "../lib/sounds";
+import { ObservatoryCanvas } from "./ObservatoryCanvas";
 
 const POLL_MS = 500;
 
@@ -40,6 +41,9 @@ function num(v: unknown): number | null {
 }
 function str(v: unknown): string | null {
   return typeof v === "string" && v ? v : null;
+}
+function strArr(v: unknown): string[] {
+  return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && !!x) : [];
 }
 function fmt$(v: number): string {
   return `$${Math.round(v).toLocaleString()}`;
@@ -121,6 +125,38 @@ function stageLine(s: AnalyzeStage): string | null {
   }
 }
 
+const mono: React.CSSProperties = { fontFamily: "var(--font-mono)" };
+
+/** One instrument row: small label, big honest numeral. */
+function Instrument({ label, value, live }: { label: string; value: string; live?: boolean }) {
+  return (
+    <div style={{ marginBottom: 14 }}>
+      <div
+        style={{
+          ...mono,
+          fontSize: 9,
+          letterSpacing: "0.18em",
+          color: "var(--color-text-muted)",
+        }}
+      >
+        {label}
+      </div>
+      <div
+        className="tabular-nums"
+        style={{
+          ...mono,
+          fontSize: 26,
+          fontWeight: 300,
+          lineHeight: 1.1,
+          color: live ? "var(--color-accent)" : "var(--color-text-2)",
+        }}
+      >
+        {value}
+      </div>
+    </div>
+  );
+}
+
 // ── the component ─────────────────────────────────────────────────────────────
 
 export function AnalysisTheater() {
@@ -139,9 +175,6 @@ export function AnalysisTheater() {
 
   // Run lifecycle via render-phase state adjustment (the React-sanctioned
   // "adjust state when props change" pattern — state only, no refs in render).
-  // A run is (portfolio:mode, phase). A new analyze on any key resets the
-  // theater for that run; when analyzing stops the run resolves and Act III
-  // holds until expiry or dismissal.
   const currentKey = `${activePortfolioId}:${activeMode}`;
   if (
     isAnalyzing &&
@@ -219,7 +252,7 @@ export function AnalysisTheater() {
   const isDone = doc?.status === "complete" || doc?.status === "failed";
   useEffect(() => {
     if (visible && isDone && !isAnalyzing) {
-      const id = window.setTimeout(() => setExpired(true), 6000);
+      const id = window.setTimeout(() => setExpired(true), 8000);
       return () => window.clearTimeout(id);
     }
   }, [visible, isDone, isAnalyzing]);
@@ -234,7 +267,6 @@ export function AnalysisTheater() {
   const failedStage = byName.get("failed");
   const cached = doneStage?.payload?.cached === true;
 
-  // Elapsed in the deliberation specifically (what the typical band measures)
   void tick; // re-render driver
   const nowElapsedMs = doc?.elapsed_ms ?? 0;
   const readAt = reading ? reading.at_ms : null;
@@ -256,97 +288,150 @@ export function AnalysisTheater() {
   const scoringLive = inScan && !byName.has("scan_scored") && scoring != null;
 
   const thesis = str(decided?.payload?.thesis);
+  const buyTickers = strArr(decided?.payload?.buy_tickers);
+  const sellTickers = strArr(decided?.payload?.sell_tickers);
   const approvedN = num(doneStage?.payload?.approved);
   const proposedN = num(doneStage?.payload?.proposed);
   const aiMode = str(doneStage?.payload?.ai_mode);
 
+  // Instrument stack — the real funnel, row by row as facts land.
+  const universeN = num(byName.get("scan_universe")?.payload?.tickers);
+  const survivorsN = num(byName.get("scan_prefiltered")?.payload?.survivors);
+  const scanScoredN = num(byName.get("scan_scored")?.payload?.scored);
+  const scanCandidatesN = num(byName.get("scan_scored")?.payload?.candidates);
+  const watchCandidatesN = num(byName.get("scored")?.payload?.candidates);
+  const positionsN = num(byName.get("books_loaded")?.payload?.positions);
+
+  // Churn vs last run — both candidate sets are real, so the diff is too.
+  const currentCast = Array.isArray(byName.get("scored")?.payload?.cast)
+    ? (byName.get("scored")!.payload.cast as { t?: string }[]).map((c) => c.t ?? "").filter(Boolean)
+    : [];
+  const prevCast = strArr(doc?.previous?.candidates);
+  let churn: string | null = null;
+  if (prevCast.length > 0 && currentCast.length > 0) {
+    const cur = new Set(currentCast);
+    const prev = new Set(prevCast);
+    const returned = currentCast.filter((t) => prev.has(t)).length;
+    const fell = prevCast.filter((t) => !cur.has(t)).length;
+    churn = `${returned} returned · ${currentCast.length - returned} new · ${fell} fell out`;
+  }
+
+  const statusLabel = isDone
+    ? failedStage
+      ? "ANALYSIS FAILED"
+      : cached
+        ? "SERVED FROM LAST RUN"
+        : "DECISIONS IN"
+    : inDeliberation
+      ? thinking
+        ? "THE PM IS DELIBERATING"
+        : "THE PM IS READING"
+      : inScan
+        ? "SCANNING THE MARKET"
+        : "THE DESK IS WORKING";
+
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center"
-      style={{ background: "rgba(10,10,11,0.9)", backdropFilter: "blur(6px)" }}
+      className="fixed inset-0 z-50"
+      style={{ background: "rgb(7,7,10)" }}
       role="status"
       aria-live="polite"
     >
+      {/* the sky */}
+      <ObservatoryCanvas doc={doc} reducedMotion={reducedMotion} />
+
+      {/* top bar — status left, book + clock right */}
+      <div className="absolute top-0 left-0 right-0 flex items-start justify-between px-6 pt-5 pointer-events-none">
+        <div className="flex items-center gap-3">
+          <span
+            className="inline-block rounded-full"
+            style={{
+              width: 8,
+              height: 8,
+              background: isDone
+                ? failedStage
+                  ? "var(--color-loss)"
+                  : "var(--color-profit)"
+                : "var(--color-accent)",
+              animation: !isDone && !reducedMotion ? "pulse-slow 1.6s infinite" : undefined,
+            }}
+          />
+          <span
+            style={{ ...mono, fontSize: 11, letterSpacing: "0.16em", color: "var(--color-text-2)" }}
+          >
+            {statusLabel}
+          </span>
+        </div>
+        <span
+          className="tabular-nums"
+          style={{ ...mono, fontSize: 11, color: "var(--color-text-muted)" }}
+        >
+          {activePortfolioId} · {(nowElapsedMs / 1000).toFixed(0)}s
+        </span>
+      </div>
+
+      {/* instrument stack — the funnel, as it actually narrows */}
+      <div className="absolute left-6 top-16 pointer-events-none" style={{ width: 150 }}>
+        {universeN !== null && <Instrument label="UNIVERSE" value={universeN.toLocaleString()} />}
+        {survivorsN !== null && <Instrument label="SURVIVORS" value={survivorsN.toLocaleString()} />}
+        {scoringLive && scoring && (
+          <Instrument
+            label="SCORING"
+            value={`${scoring.current.toLocaleString()}${scoring.total !== null ? ` / ${scoring.total.toLocaleString()}` : ""}`}
+            live
+          />
+        )}
+        {!scoringLive && scanScoredN !== null && (
+          <Instrument label="SCORED" value={scanScoredN.toLocaleString()} />
+        )}
+        {(scanCandidatesN ?? watchCandidatesN) !== null && (
+          <Instrument
+            label="CANDIDATES"
+            value={(scanCandidatesN ?? watchCandidatesN ?? 0).toLocaleString()}
+          />
+        )}
+        {positionsN !== null && <Instrument label="HOLDINGS" value={positionsN.toLocaleString()} />}
+        {churn && (
+          <div style={{ ...mono, fontSize: 9, lineHeight: 1.7, color: "var(--color-text-muted)" }}>
+            VS LAST RUN
+            <br />
+            {churn}
+          </div>
+        )}
+      </div>
+
+      {/* console strip — the acts */}
       <div
-        className="w-full flex flex-col"
+        className="absolute left-1/2 bottom-6 flex flex-col"
         style={{
-          maxWidth: 620,
-          maxHeight: "82vh",
-          background: "var(--color-bg-surface)",
+          transform: "translateX(-50%)",
+          width: "min(680px, calc(100vw - 32px))",
+          maxHeight: "52vh",
+          background: "rgba(13,13,18,0.86)",
+          backdropFilter: "blur(10px)",
           border: "1px solid var(--color-border-3)",
           borderRadius: "var(--radius)",
-          boxShadow: "0 0 80px rgba(124,92,252,0.10)",
+          boxShadow: "0 0 90px rgba(124,92,252,0.12)",
           overflow: "hidden",
         }}
       >
-        {/* header */}
-        <div
-          className="flex items-center justify-between px-5 py-3"
-          style={{ borderBottom: "1px solid var(--color-border-1)" }}
-        >
-          <div className="flex items-center gap-3">
-            <span
-              className="inline-block rounded-full"
-              style={{
-                width: 8,
-                height: 8,
-                background: isDone
-                  ? failedStage
-                    ? "var(--color-loss)"
-                    : "var(--color-profit)"
-                  : "var(--color-accent)",
-                animation: !isDone && !reducedMotion ? "pulse-slow 1.6s infinite" : undefined,
-              }}
-            />
-            <span
-              style={{
-                fontFamily: "var(--font-mono)",
-                fontSize: 11,
-                letterSpacing: "0.14em",
-                color: "var(--color-text-2)",
-              }}
-            >
-              {isDone
-                ? failedStage
-                  ? "ANALYSIS FAILED"
-                  : cached
-                    ? "SERVED FROM LAST RUN"
-                    : "DECISIONS IN"
-                : inDeliberation
-                  ? thinking
-                    ? "THE PM IS DELIBERATING"
-                    : "THE PM IS READING"
-                  : inScan
-                    ? "SCANNING THE MARKET"
-                    : "THE DESK IS WORKING"}
-            </span>
-          </div>
-          <span
-            style={{ fontFamily: "var(--font-mono)", fontSize: 11, color: "var(--color-text-muted)" }}
-            className="tabular-nums"
-          >
-            {activePortfolioId} · {(nowElapsedMs / 1000).toFixed(0)}s
-          </span>
-        </div>
-
-        {/* Act I — the desk feed */}
-        <div className="px-5 py-4" style={{ fontFamily: "var(--font-mono)", fontSize: 12 }}>
+        {/* Act I — the desk feed (latest lines) */}
+        <div className="px-5 py-3" style={{ ...mono, fontSize: 11.5 }}>
           {feedLines.length === 0 && (
             <div style={{ color: "var(--color-text-muted)" }}>▸ opening the desk…</div>
           )}
-          {feedLines.map((line, i) => (
+          {feedLines.slice(-5).map((line, i) => (
             <div
-              key={i}
+              key={`${feedLines.length}-${i}`}
               className={reducedMotion ? undefined : "animate-[fadeUp_0.35s_ease-out_both]"}
-              style={{ color: "var(--color-text-2)", padding: "2px 0" }}
+              style={{ color: "var(--color-text-2)", padding: "1.5px 0" }}
             >
               <span style={{ color: "var(--color-accent)" }}>▸ </span>
               {line}
             </div>
           ))}
-          {/* live counter during the scan's scoring stretch — overwrites in place */}
-          {scoringLive && (
-            <div className="tabular-nums" style={{ color: "var(--color-text-secondary)", padding: "2px 0" }}>
+          {scoringLive && scoring && (
+            <div className="tabular-nums" style={{ color: "var(--color-text-secondary)", padding: "1.5px 0" }}>
               <span
                 style={{
                   color: "var(--color-accent)",
@@ -364,19 +449,18 @@ export function AnalysisTheater() {
         {/* Act II — the deliberation window */}
         {inDeliberation && (
           <div
-            className="mx-5 mb-4 px-4 py-3"
+            className="mx-4 mb-3 px-4 py-3"
             style={{
-              background: "var(--color-bg-elevated)",
+              background: "rgba(20,18,30,0.9)",
               border: "1px solid var(--color-accent-border)",
               borderRadius: "var(--radius-sm)",
             }}
           >
-            {/* elapsed vs typical — real percentiles from this book's own traces */}
             {deliberationMs !== null && (
               <div className="mb-2">
                 <div
                   className="flex justify-between tabular-nums"
-                  style={{ fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--color-text-secondary)" }}
+                  style={{ ...mono, fontSize: 10, color: "var(--color-text-secondary)" }}
                 >
                   <span>{(deliberationMs / 1000).toFixed(0)}s deliberating</span>
                   {typical && (
@@ -415,16 +499,15 @@ export function AnalysisTheater() {
               </div>
             )}
 
-            {/* live thinking stream — the PM's actual reasoning summaries */}
             {thinking ? (
               <div
                 ref={thinkingRef}
                 style={{
-                  fontFamily: "var(--font-mono)",
+                  ...mono,
                   fontSize: 11,
                   lineHeight: 1.65,
                   color: "var(--color-text-secondary)",
-                  maxHeight: 150,
+                  maxHeight: 130,
                   overflowY: "auto",
                   maskImage: "linear-gradient(to bottom, transparent 0, black 14px)",
                 }}
@@ -435,16 +518,14 @@ export function AnalysisTheater() {
                 )}
               </div>
             ) : (
-              <div
-                style={{ fontFamily: "var(--font-mono)", fontSize: 11, color: "var(--color-text-muted)" }}
-              >
+              <div style={{ ...mono, fontSize: 11, color: "var(--color-text-muted)" }}>
                 reading the briefing{outputChars === 0 ? "…" : ""}
               </div>
             )}
             {outputChars > 0 && (
               <div
                 className="mt-2 tabular-nums"
-                style={{ fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--color-text-muted)" }}
+                style={{ ...mono, fontSize: 10, color: "var(--color-text-muted)" }}
               >
                 writing the plan · {outputChars.toLocaleString()} chars
               </div>
@@ -454,15 +535,60 @@ export function AnalysisTheater() {
 
         {/* Act III — decisions land */}
         {isDone && !failedStage && (
-          <div className="mx-5 mb-4 px-4 py-3" style={{ background: "var(--color-bg-elevated)", borderRadius: "var(--radius-sm)", border: "1px solid var(--color-border-1)" }}>
+          <div
+            className="mx-4 mb-3 px-4 py-3"
+            style={{
+              background: "rgba(20,18,30,0.9)",
+              borderRadius: "var(--radius-sm)",
+              border: "1px solid var(--color-border-1)",
+            }}
+          >
             <div
               className="tabular-nums"
-              style={{ fontFamily: "var(--font-mono)", fontSize: 12, color: "var(--color-profit)" }}
+              style={{ ...mono, fontSize: 12, color: "var(--color-profit)" }}
             >
               ✓ {cached
                 ? "no fresh run needed — last analysis is <60s old"
                 : `${proposedN ?? 0} proposal${proposedN === 1 ? "" : "s"} · ${approvedN ?? 0} approved${aiMode === "mechanical_fallback" ? " · ⚠ AI BYPASSED (mechanical fallback)" : ""}`}
             </div>
+            {(buyTickers.length > 0 || sellTickers.length > 0) && (
+              <div className="flex flex-wrap gap-1.5 mt-2">
+                {buyTickers.map((t) => (
+                  <span
+                    key={`b-${t}`}
+                    className={reducedMotion ? undefined : "animate-[fadeUp_0.3s_ease-out_both]"}
+                    style={{
+                      ...mono,
+                      fontSize: 10.5,
+                      padding: "2px 8px",
+                      borderRadius: 3,
+                      color: "var(--color-profit)",
+                      border: "1px solid var(--color-profit)",
+                      background: "rgba(40,180,110,0.08)",
+                    }}
+                  >
+                    BUY {t}
+                  </span>
+                ))}
+                {sellTickers.map((t) => (
+                  <span
+                    key={`s-${t}`}
+                    className={reducedMotion ? undefined : "animate-[fadeUp_0.3s_ease-out_both]"}
+                    style={{
+                      ...mono,
+                      fontSize: 10.5,
+                      padding: "2px 8px",
+                      borderRadius: 3,
+                      color: "var(--color-loss)",
+                      border: "1px solid var(--color-loss)",
+                      background: "rgba(220,80,80,0.08)",
+                    }}
+                  >
+                    SELL {t}
+                  </span>
+                ))}
+              </div>
+            )}
             {thesis && (
               <div className="mt-2" style={{ fontSize: 12, lineHeight: 1.6, color: "var(--color-text-2)" }}>
                 “{thesis}”
@@ -471,8 +597,15 @@ export function AnalysisTheater() {
           </div>
         )}
         {failedStage && (
-          <div className="mx-5 mb-4 px-4 py-3" style={{ background: "var(--color-loss-dim)", borderRadius: "var(--radius-sm)", border: "1px solid var(--color-loss)" }}>
-            <div style={{ fontFamily: "var(--font-mono)", fontSize: 12, color: "var(--color-loss)" }}>
+          <div
+            className="mx-4 mb-3 px-4 py-3"
+            style={{
+              background: "var(--color-loss-dim)",
+              borderRadius: "var(--radius-sm)",
+              border: "1px solid var(--color-loss)",
+            }}
+          >
+            <div style={{ ...mono, fontSize: 12, color: "var(--color-loss)" }}>
               ✗ {str(failedStage.payload?.error) ?? "analysis failed"}
             </div>
           </div>
@@ -480,13 +613,13 @@ export function AnalysisTheater() {
 
         {/* footer */}
         <div
-          className="flex items-center justify-end px-5 py-2.5"
+          className="flex items-center justify-end px-5 py-2"
           style={{ borderTop: "1px solid var(--color-border-1)" }}
         >
           <button
             onClick={() => setDismissed(true)}
             style={{
-              fontFamily: "var(--font-mono)",
+              ...mono,
               fontSize: 10,
               letterSpacing: "0.1em",
               color: "var(--color-text-secondary)",

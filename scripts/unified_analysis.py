@@ -240,10 +240,20 @@ def _run_ai_driven_analysis(
     try:
         from analysis_progress import emit_stage as _emit
         _top = sorted(scored_candidates, key=lambda c: c.get("composite_score", 0), reverse=True)[:3]
+        # Full cast for the Observatory sky: every candidate the PM will see,
+        # with its real composite score and sector (when known).
+        try:
+            _smap = _build_sector_map(state)
+        except Exception:
+            _smap = {}
         _emit("scored",
               candidates=len(scored_candidates),
               top=[{"ticker": c.get("ticker"), "score": round(float(c.get("composite_score", 0)), 1)}
-                   for c in _top])
+                   for c in _top],
+              cast=[{"t": c.get("ticker"),
+                     "s": round(float(c.get("composite_score", 0)), 1),
+                     "sec": _smap.get(c.get("ticker"), "")}
+                    for c in scored_candidates][:300])
     except Exception:
         pass
 
@@ -965,7 +975,9 @@ def run_unified_analysis(dry_run: bool = True, portfolio_id: str = None, mode: s
               positions=state.num_positions,
               equity=round(state.total_equity, 2),
               cash=round(state.cash, 2),
-              price_failures=len(state.price_failures or []))
+              price_failures=len(state.price_failures or []),
+              held=sorted(state.positions["ticker"].astype(str).tolist())[:60]
+              if state.num_positions else [])
     except Exception:
         pass
     config = state.config
