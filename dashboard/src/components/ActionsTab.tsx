@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useAnalysisStore, usePortfolioStore, useBriefStore, type AnalysisMode } from "../lib/store";
 import { play } from "../lib/sounds";
 import { usePortfolioState } from "../hooks/usePortfolioState";
+import { usePortfolios } from "../hooks/usePortfolios";
 import { useMarketIndices } from "../hooks/useMarketIndices";
 import { api } from "../lib/api";
 import type { ReviewedAction, WatchlistCandidate } from "../lib/types";
@@ -503,6 +504,11 @@ export default function ActionsTab() {
   const slots = useAnalysisStore((s) => s.portfolioAnalyses[portfolioId]);
   const countFor = (mode: AnalysisMode) => slots?.[mode]?.result?.approved?.length ?? 0;
   const setPortfolioAnalysis = useAnalysisStore((s) => s.setPortfolioAnalysis);
+  // Shadow mode: the execute affordance is replaced, not just error-gated —
+  // the backend refuses incubating executes anyway (409), this makes it clear.
+  const { data: portfolioList } = usePortfolios();
+  const isIncubating =
+    portfolioList?.portfolios.find((p) => p.id === portfolioId)?.status === "incubating";
 
   // Rehydrate from the server's pending slot after a page reload — the slot
   // file persists on disk, the browser's memory doesn't. Without this, a
@@ -742,7 +748,20 @@ export default function ActionsTab() {
             {allSelected ? "None" : "All"}
           </button>
         )}
-        {summary.can_execute && (
+        {summary.can_execute && isIncubating && (
+          <span
+            className="px-3 py-1 text-xs font-semibold rounded"
+            style={{
+              background: "rgba(124,92,252,0.12)",
+              color: "var(--accent)",
+              border: "1px solid var(--accent-border)",
+            }}
+            title="Shadow mode: this desk analyzes and journals, but nothing executes until you promote it (Manage Desks)."
+          >
+            INCUBATING — PROMOTE TO EXECUTE
+          </span>
+        )}
+        {summary.can_execute && !isIncubating && (
           <button
             onClick={handleExecute}
             disabled={isExecuting || (isSelectable && selectedCount === 0)}

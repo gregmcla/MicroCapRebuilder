@@ -437,6 +437,13 @@ def set_status(portfolio_id: str, status: str, journal: bool = True) -> dict:
     # Back-compat: everything that filters on the old bool keeps working.
     # active/incubating stay in the cron + analyze-all rotation.
     meta["active"] = status in ("active", "incubating")
+    # Shadow money isn't part of the fund: incubating desks are excluded
+    # from overview aggregates; promotion brings their capital into the
+    # totals. Pause/retire don't touch the flag (their books are real).
+    if status == "incubating":
+        meta["exclude_from_aggregates"] = True
+    elif previous == "incubating" and status == "active":
+        meta["exclude_from_aggregates"] = False
     registry["portfolios"][portfolio_id] = meta
     if status == "retired" and registry.get("default_portfolio") == portfolio_id:
         registry["default_portfolio"] = next(

@@ -140,12 +140,17 @@ def test_incubating_desk_cannot_execute_until_promoted(factory_pid):
     with pytest.raises(analysis_service.ExecuteConflict, match="incubating"):
         analysis_service.execute_slot(pid)
 
+    # shadow money isn't part of the fund until promotion
+    assert load_registry()["portfolios"][pid]["exclude_from_aggregates"] is True
+
     # promote lifts the gate (next failure is 'nothing to execute' semantics,
     # not the incubation refusal — the slot was already consumed-checked)
     factory.promote(pid)
     config = json.loads((DATA_PORTFOLIOS / pid / "config.json").read_text())
     assert config["incubating"] is False
-    assert load_registry()["portfolios"][pid]["status"] == "active"
+    meta = load_registry()["portfolios"][pid]
+    assert meta["status"] == "active"
+    assert meta["exclude_from_aggregates"] is False, "promoted capital must enter aggregates"
 
 
 def test_fork_inherits_learned_weights_and_journal(factory_pid):
