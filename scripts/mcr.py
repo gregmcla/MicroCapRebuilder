@@ -1,0 +1,420 @@
+#!/usr/bin/env python3
+"""
+mcr — the one command surface for MicroCapRebuilder (P1, 2026-07-05 roadmap).
+
+Manual-first: every subcommand is idempotent, freshness-aware, and safe to
+run whenever the laptop happens to be open. Cron, the dashboard, and Telegram
+call the same service functions — this CLI is just the terminal door into
+the shared path (scripts/analysis_service.py + execute_approved_actions).
+
+    mcr fetch   [--portfolio ID] [--scan]     refresh prices+snapshot; scan if stale
+    mcr analyze [--portfolio ID | --all] [--mode M] [--force] [--no-refresh] [--notify]
+    mcr approve [--portfolio ID] [--mode M] [--tickers A,B] [--yes]
+    mcr trade   buy|sell TICKER --portfolio ID (--dollars N | --shares N | --all-shares) [--yes]
+    mcr status  [--portfolio ID]
+    mcr verify  [--portfolio ID]
+    mcr backup  [--portfolio ID]
+
+Authorization model: `mcr approve` is the same human gate as tapping APPROVE
+in Telegram (explicit confirmation of AI proposals). `mcr trade` needs no
+approval step — typing the order IS the authorization. Both execute through
+the fully guarded money path (portfolio lock, live-price cross-check,
+pre-trade backup, post-write ledger verification).
+"""
+import argparse
+import json
+import sys
+from datetime import datetime
+from pathlib import Path
+
+SCRIPTS_DIR = Path(__file__).resolve().parent
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+DATA_DIR = SCRIPTS_DIR.parent / "data"
+
+
+def _active_portfolio_ids() -> list:
+    from portfolio_registry import list_portfolios
+    return [p.id for p in list_portfolios(active_only=True)]
+
+
+def _resolve_targets(args) -> list:
+    """--portfolio X, or --all, or (for read-only cmds) default to all."""
+    if getattr(args, "portfolio", None):
+        return [args.portfolio]
+    return _active_portfolio_ids()
+
+
+def _confirm(prompt: str, assume_yes: bool) -> bool:
+    if assume_yes:
+        return True
+    try:
+        return input(f"{prompt} [y/N] ").strip().lower() in ("y", "yes")
+    except (EOFError, KeyboardInterrupt):
+        print()
+        return False
+
+
+# ── fetch ─────────────────────────────────────────────────────────────────────
+
+
+def cmd_fetch(args) -> int:
+    """Refresh the books with live prices + snapshot; scan watchlist if stale."""
+    from data_freshness import watchlist_is_stale, watchlist_age_seconds
+    import update_positions
+
+    rc = 0
+    for pid in _resolve_targets(args):
+        print(f"\n━━ fetch {pid} ━━")
+        try:
+            update_positions.main(portfolio_id=pid)
+        except Exception as e:
+            print(f"  ✗ position update failed: {e}")
+            rc = 1
+
+        stale = watchlist_is_stale(pid)
+        if args.scan or stale:
+            age = watchlist_age_seconds(pid)
+            why = "--scan" if args.scan else (
+                "missing" if age is None else f"stale ({age / 3600:.1f}h)")
+            print(f"  watchlist {why} — scanning…")
+            try:
+                from watchlist_manager import update_watchlist
+                update_watchlist(run_discovery=True, portfolio_id=pid)
+                print("  ✓ watchlist refreshed")
+            except Exception as e:
+                print(f"  ✗ scan failed: {e}")
+                rc = 1
+        else:
+            age = watchlist_age_seconds(pid)
+            print(f"  watchlist fresh ({age / 3600:.1f}h old) — no scan needed")
+    return rc
+
+
+# ── analyze ───────────────────────────────────────────────────────────────────
+
+
+def cmd_analyze(args) -> int:
+    import analysis_service
+
+    targets = [args.portfolio] if args.portfolio else (
+        _active_portfolio_ids() if args.all else None)
+    if targets is None:
+        print("analyze needs --portfolio ID or --all")
+        return 2
+
+    rc = 0
+    for pid in targets:
+        print(f"\n━━ analyze {pid} ({args.mode}) ━━")
+        try:
+            result = analysis_service.analyze(
+                pid, mode=args.mode, force=args.force,
+                refresh_watchlist=not args.no_refresh,
+            )
+        except analysis_service.AnalyzeInProgress as e:
+            print(f"  ⏳ {e} — skipping")
+            continue
+        except Exception as e:
+            print(f"  ✗ analyze failed: {e}")
+            rc = 1
+            continue
+
+        buys, sells = _count_proposals(result)
+        print(f"  ✓ ai_mode={result.get('ai_mode')} — {buys} buy(s), {sells} sell(s) proposed")
+        if buys or sells:
+            print(f"    review + execute:  mcr approve --portfolio {pid}"
+                  + (f" --mode {args.mode}" if args.mode != "full" else ""))
+        if args.notify:
+            try:
+                from telegram_notifier import send_analysis_proposals
+                send_analysis_proposals(pid)
+            except Exception as e:
+                print(f"  [notify] failed (non-fatal): {e}")
+    return rc
+
+
+def _count_proposals(result: dict):
+    buys = sells = 0
+    for bucket in ("approved", "modified"):
+        for a in result.get(bucket, []) or []:
+            at = ((a.get("original") or {}).get("action_type") or "").upper()
+            if at == "BUY":
+                buys += 1
+            elif at == "SELL":
+                sells += 1
+    return buys, sells
+
+
+# ── approve ───────────────────────────────────────────────────────────────────
+
+
+def cmd_approve(args) -> int:
+    """Human gate for AI proposals — same authorization semantics as Telegram APPROVE."""
+    import analysis_service
+
+    if not args.portfolio:
+        print("approve needs --portfolio ID")
+        return 2
+    pid = args.portfolio
+
+    pending = analysis_service.pending_proposals(pid, args.mode)
+    if pending is None:
+        print(f"No pending analysis for {pid} (mode={args.mode}). Run: mcr analyze --portfolio {pid}")
+        return 1
+
+    rows = []
+    for bucket in ("approved", "modified"):
+        for a in pending.get(bucket, []) or []:
+            o = a.get("original") or {}
+            rows.append(o)
+    if not rows:
+        print("Analysis exists but proposes no actions.")
+        return 0
+
+    age_min = None
+    slot = analysis_service.slot_path(pid, args.mode)
+    if slot.exists():
+        age_min = (datetime.now().timestamp() - slot.stat().st_mtime) / 60
+
+    print(f"\nPending proposals for {pid} (mode={args.mode}"
+          + (f", analyzed {age_min:.0f}m ago" if age_min is not None else "") + "):")
+    for o in rows:
+        side = o.get("action_type")
+        extra = ""
+        if side == "BUY":
+            extra = f"  stop ${o.get('stop_loss')} / target ${o.get('take_profit')}"
+        print(f"  {side:<4} {o.get('ticker'):<6} {o.get('shares')} sh @ ${o.get('price')}{extra}")
+
+    selected = None
+    if args.tickers:
+        selected = [t.strip().upper() for t in args.tickers.split(",") if t.strip()]
+        print(f"  (cherry-pick: only {', '.join(selected)})")
+
+    if not _confirm(f"Execute {len(selected) if selected else len(rows)} action(s) on {pid}?", args.yes):
+        print("Aborted — analysis left pending.")
+        return 1
+
+    try:
+        result = analysis_service.execute_slot(pid, mode=args.mode, selected_tickers=selected)
+    except analysis_service.ExecuteConflict as e:
+        print(f"✗ {e}")
+        return 1
+    print(f"✓ executed {result.get('executed', 0)} action(s). {result.get('message', '')}")
+    return 0
+
+
+# ── trade ─────────────────────────────────────────────────────────────────────
+
+
+def cmd_trade(args) -> int:
+    """First-class manual trading through the SAME guarded path as the AI."""
+    from portfolio_state import load_portfolio_state, fetch_prices_batch
+    from unified_analysis import execute_approved_actions
+
+    pid = args.portfolio
+    if not pid:
+        print("trade needs --portfolio ID")
+        return 2
+    ticker = args.ticker.upper()
+
+    state = load_portfolio_state(fetch_prices=False, portfolio_id=pid)
+    cfg = state.config
+
+    prices, failures, _prev, _tc = fetch_prices_batch([ticker])
+    price = prices.get(ticker)
+    if not price or price <= 0:
+        print(f"✗ no live price for {ticker} ({failures}) — refusing to size a blind order")
+        return 1
+
+    if args.side == "buy":
+        if args.dollars:
+            shares = int(args.dollars / price)
+        elif args.shares:
+            shares = int(args.shares)
+        else:
+            print("buy needs --dollars N or --shares N")
+            return 2
+        if shares < 1:
+            print(f"✗ ${args.dollars} buys 0 shares at ${price:.2f}")
+            return 1
+        stop_pct = float(cfg.get("default_stop_loss_pct", 8.0)) / 100
+        target_pct = float(cfg.get("default_take_profit_pct", 20.0)) / 100
+        stop = args.stop if args.stop else round(price * (1 - stop_pct), 2)
+        target = args.target if args.target else round(price * (1 + target_pct), 2)
+        cost = shares * price
+        if cost > state.cash:
+            print(f"✗ insufficient cash: need ${cost:,.0f}, have ${state.cash:,.0f}")
+            return 1
+        print(f"\nBUY  {ticker}  {shares} sh @ ~${price:.2f}  (${cost:,.0f})")
+        print(f"     stop ${stop}  target ${target}   [{pid}: cash ${state.cash:,.0f}]")
+        action = {
+            "action_type": "BUY", "ticker": ticker, "shares": shares,
+            "price": float(price), "stop_loss": float(stop), "take_profit": float(target),
+            "quant_score": 0.0, "factor_scores": {}, "regime": "",
+            "reason": "MANUAL BUY via mcr", "proposal_id": None,
+        }
+    else:  # sell
+        held = 0
+        if not state.positions.empty and ticker in set(state.positions["ticker"]):
+            held = int(state.positions[state.positions["ticker"] == ticker]["shares"].iloc[0])
+        if held == 0:
+            print(f"✗ {ticker} not held in {pid}")
+            return 1
+        shares = held if args.all_shares else int(args.shares or 0)
+        if shares < 1:
+            print("sell needs --shares N or --all-shares")
+            return 2
+        shares = min(shares, held)
+        print(f"\nSELL {ticker}  {shares}/{held} sh @ ~${price:.2f}  (${shares * price:,.0f})  [{pid}]")
+        action = {
+            "action_type": "SELL", "ticker": ticker, "shares": shares,
+            "price": float(price), "stop_loss": 0.0, "take_profit": 0.0,
+            "quant_score": 0.0, "factor_scores": {}, "regime": "",
+            "reason": "MANUAL SELL via mcr", "proposal_id": None,
+        }
+
+    if not _confirm("Execute this order?", args.yes):
+        print("Aborted.")
+        return 1
+
+    analysis_result = {
+        "approved": [{
+            "original": action, "decision": "APPROVE", "confidence": 1.0,
+            "ai_reasoning": "Manual trade via mcr CLI (operator-authorized)",
+        }],
+        "modified": [],
+        "ai_mode": "manual",
+    }
+    result = execute_approved_actions(analysis_result, portfolio_id=pid)
+    executed = result.get("executed", 0)
+    if executed:
+        print(f"✓ filled — {result.get('message', 'done')}")
+        return 0
+    print(f"✗ not filled: {result.get('message', 'dropped by validation — see output above')}")
+    return 1
+
+
+# ── status ────────────────────────────────────────────────────────────────────
+
+
+def cmd_status(args) -> int:
+    from portfolio_state import load_portfolio_state
+    from data_freshness import watchlist_age_seconds, market_status
+    import analysis_service
+
+    print(f"\nMCR status — market {market_status()} — {datetime.now():%Y-%m-%d %H:%M}")
+
+    # Backup age
+    bdir = DATA_DIR / "backups"
+    if bdir.is_dir():
+        newest = max((d.stat().st_mtime for d in bdir.iterdir() if d.is_dir()), default=None)
+        if newest:
+            print(f"Last book backup: {(datetime.now().timestamp() - newest) / 3600:.1f}h ago")
+    else:
+        print("Last book backup: NEVER")
+
+    print(f"\n{'portfolio':<30} {'equity':>12} {'cash':>12} {'pos':>4} {'watchlist':>10} {'pending'}")
+    for pid in _resolve_targets(args):
+        try:
+            st = load_portfolio_state(fetch_prices=False, portfolio_id=pid)
+            age = watchlist_age_seconds(pid)
+            age_s = "missing" if age is None else f"{age / 3600:.1f}h"
+            pend = []
+            for mode in analysis_service.VALID_MODES:
+                p = analysis_service.pending_proposals(pid, mode)
+                if p:
+                    b, s = _count_proposals(p)
+                    if b or s:
+                        pend.append(f"{mode}:{b}B/{s}S")
+            print(f"{pid:<30} {st.total_equity:>12,.0f} {st.cash:>12,.0f} "
+                  f"{st.num_positions:>4} {age_s:>10} {' '.join(pend) or '—'}")
+        except Exception as e:
+            print(f"{pid:<30} ERROR: {e}")
+    return 0
+
+
+# ── verify / backup ───────────────────────────────────────────────────────────
+
+
+def cmd_verify(args) -> int:
+    from verify_ledger import verify_portfolio
+    problems_total = []
+    for pid in _resolve_targets(args):
+        problems = verify_portfolio(pid)
+        print(f"{pid:<30} {'✅ reconciles' if not problems else '❌ ' + str(len(problems)) + ' divergence(s)'}")
+        for p in problems:
+            print(f"    {p}")
+        problems_total.extend(problems)
+    return 1 if problems_total else 0
+
+
+def cmd_backup(args) -> int:
+    from backup_books import backup_books
+    dest = backup_books(portfolio_id=args.portfolio)
+    print(f"✓ backed up to {dest}" if dest else "✗ nothing backed up")
+    return 0 if dest else 1
+
+
+# ── parser ────────────────────────────────────────────────────────────────────
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="mcr", description="MicroCapRebuilder command surface")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    f = sub.add_parser("fetch", help="refresh prices + snapshot; scan watchlist if stale")
+    f.add_argument("--portfolio")
+    f.add_argument("--scan", action="store_true", help="force a watchlist scan")
+    f.set_defaults(fn=cmd_fetch)
+
+    a = sub.add_parser("analyze", help="run AI analysis through the shared guarded path")
+    a.add_argument("--portfolio")
+    a.add_argument("--all", action="store_true")
+    a.add_argument("--mode", default="full", choices=["full", "buys_only", "sells_only"])
+    a.add_argument("--force", action="store_true", help="bypass the 60s result cache")
+    a.add_argument("--no-refresh", action="store_true", help="skip stale-watchlist refresh")
+    a.add_argument("--notify", action="store_true", help="send Telegram proposals after")
+    a.set_defaults(fn=cmd_analyze)
+
+    ap = sub.add_parser("approve", help="review + execute pending AI proposals (human gate)")
+    ap.add_argument("--portfolio")
+    ap.add_argument("--mode", default="full", choices=["full", "buys_only", "sells_only"])
+    ap.add_argument("--tickers", help="cherry-pick: comma-separated tickers to execute")
+    ap.add_argument("--yes", action="store_true", help="skip confirmation prompt")
+    ap.set_defaults(fn=cmd_approve)
+
+    t = sub.add_parser("trade", help="manual buy/sell through the guarded money path")
+    t.add_argument("side", choices=["buy", "sell"])
+    t.add_argument("ticker")
+    t.add_argument("--portfolio", required=True)
+    t.add_argument("--dollars", type=float)
+    t.add_argument("--shares", type=int)
+    t.add_argument("--all-shares", action="store_true")
+    t.add_argument("--stop", type=float, help="override default stop price")
+    t.add_argument("--target", type=float, help="override default target price")
+    t.add_argument("--yes", action="store_true", help="skip confirmation prompt")
+    t.set_defaults(fn=cmd_trade)
+
+    s = sub.add_parser("status", help="books, freshness, pending proposals, backup age")
+    s.add_argument("--portfolio")
+    s.set_defaults(fn=cmd_status)
+
+    v = sub.add_parser("verify", help="ledger↔positions reconciliation")
+    v.add_argument("--portfolio")
+    v.set_defaults(fn=cmd_verify)
+
+    b = sub.add_parser("backup", help="snapshot the book files now")
+    b.add_argument("--portfolio")
+    b.set_defaults(fn=cmd_backup)
+
+    return p
+
+
+def main(argv=None) -> int:
+    args = build_parser().parse_args(argv)
+    return args.fn(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
