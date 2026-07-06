@@ -11,7 +11,7 @@ export function useKeyboardShortcuts() {
   const isAnalyzing = useAnalysisStore((s) => s.isAnalyzing);
   const isExecuting = useAnalysisStore((s) => s.isExecuting);
   const result = useAnalysisStore((s) => s.result);
-  const setRightTab = useUIStore((s) => s.setRightTab);
+  const requestActionsTab = useUIStore((s) => s.requestActionsTab);
   const toggleActivity = useUIStore((s) => s.toggleActivity);
   const portfolioId = usePortfolioStore((s) => s.activePortfolioId);
 
@@ -35,13 +35,7 @@ export function useKeyboardShortcuts() {
           queryClient.invalidateQueries({ queryKey: ["portfolioState", portfolioId] });
           break;
         case "1":
-          setRightTab("actions");
-          break;
-        case "2":
-          setRightTab("risk");
-          break;
-        case "3":
-          setRightTab("performance");
+          requestActionsTab();
           break;
         case "f":
           toggleActivity();
@@ -54,5 +48,5 @@ export function useKeyboardShortcuts() {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isAnalyzing, isExecuting, result, runAnalysis, runExecute, queryClient, setRightTab, toggleActivity, portfolioId]);
+  }, [isAnalyzing, isExecuting, result, runAnalysis, runExecute, queryClient, requestActionsTab, toggleActivity, portfolioId]);
 }

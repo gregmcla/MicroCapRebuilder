@@ -14,7 +14,7 @@ import BackgroundCanvas from "./BackgroundCanvas";
 import PositionPulse from "./PositionPulse";
 import ActionsTab from "../ActionsTab";
 import { FlashValue } from "../ui";
-import { useAnalysisStore, useBriefStore } from "../../lib/store";
+import { useAnalysisStore, useBriefStore, useUIStore } from "../../lib/store";
 import { parseTradeRationale, tradeExplanation } from "../../lib/tradeUtils";
 import type { Snapshot } from "../../lib/types";
 import { useWarnings } from "../../hooks/useRisk";
@@ -117,6 +117,18 @@ export default function MatrixGrid({
   startingCapital,
 }: MatrixGridProps) {
   const [viewTab, setViewTab] = useState<"grid" | "actions" | "watchlist" | "activity" | "journal" | "logs" | "history">("grid");
+
+  // External "open the ACTIONS tab" requests (theater's REVIEW & EXECUTE,
+  // keyboard '1') arrive as a store nonce — local tab state can't be reached
+  // from outside, and the old rightTab plumbing only the dead layout heard.
+  const actionsNav = useUIStore((s) => s.actionsNav);
+  const prevActionsNav = useRef(actionsNav);
+  useEffect(() => {
+    if (actionsNav !== prevActionsNav.current) {
+      prevActionsNav.current = actionsNav;
+      setViewTab("actions");
+    }
+  }, [actionsNav]);
   const analysisResult = useAnalysisStore((s) => s.result);
   const isAnalyzing = useAnalysisStore((s) => s.isAnalyzing);
   const { data: warnings } = useWarnings();

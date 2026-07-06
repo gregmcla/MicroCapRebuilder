@@ -75,11 +75,12 @@ interface AnalysisStore {
   clear: () => void;
 }
 
-export type RightTab = "actions" | "risk" | "performance" | "report" | "journal";
-
 interface UIStore {
-  rightTab: RightTab;
-  setRightTab: (tab: RightTab) => void;
+  /** Nonce: bump to ask the active layout (MatrixGrid) to open its ACTIONS
+   *  tab. Replaces the old rightTab plumbing, which only the pre-terminal
+   *  layout rendered — theater navigation was silently a no-op (2026-07-06). */
+  actionsNav: number;
+  requestActionsTab: () => void;
   selectedPosition: Position | null;
   selectPosition: (pos: Position | null) => void;
   activityOpen: boolean;
@@ -91,8 +92,8 @@ interface UIStore {
 }
 
 export const useUIStore = create<UIStore>((set) => ({
-  rightTab: "actions",
-  setRightTab: (tab) => set({ rightTab: tab, selectedPosition: null }),
+  actionsNav: 0,
+  requestActionsTab: () => set((s) => ({ actionsNav: s.actionsNav + 1, selectedPosition: null })),
   selectedPosition: null,
   selectPosition: (pos) => set({ selectedPosition: pos }),
   activityOpen: false,

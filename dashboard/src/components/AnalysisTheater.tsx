@@ -165,7 +165,7 @@ export function AnalysisTheater() {
   const activePortfolioId = usePortfolioStore((s) => s.activePortfolioId);
   const isAnalyzing = useAnalysisStore((s) => s.isAnalyzing);
   const activeMode = useAnalysisStore((s) => s.activeMode);
-  const setRightTab = useUIStore((s) => s.setRightTab);
+  const requestActionsTab = useUIStore((s) => s.requestActionsTab);
   const reducedMotion = useReducedMotion();
 
   const [doc, setDoc] = useState<AnalyzeProgressDoc | null>(null);
@@ -804,7 +804,7 @@ export function AnalysisTheater() {
             </button>
             <button
               onClick={() => {
-                setRightTab("actions");
+                requestActionsTab();
                 setDismissed(true);
               }}
               style={{
