@@ -502,6 +502,36 @@ export default function ActionsTab() {
   const portfolioId = usePortfolioStore((s) => s.activePortfolioId);
   const slots = useAnalysisStore((s) => s.portfolioAnalyses[portfolioId]);
   const countFor = (mode: AnalysisMode) => slots?.[mode]?.result?.approved?.length ?? 0;
+  const setPortfolioAnalysis = useAnalysisStore((s) => s.setPortfolioAnalysis);
+
+  // Rehydrate from the server's pending slot after a page reload — the slot
+  // file persists on disk, the browser's memory doesn't. Without this, a
+  // refresh silently orphans un-executed proposals (2026-07-06).
+  useEffect(() => {
+    if (!portfolioId || portfolioId === "overview") return;
+    if (slots?.[activeMode]?.result || slots?.[activeMode]?.status === "running") return;
+    let cancelled = false;
+    api
+      .analyzePending(portfolioId, activeMode)
+      .then((pending) => {
+        if (cancelled || !pending || !("summary" in pending)) return;
+        setPortfolioAnalysis(portfolioId, activeMode, {
+          status: "complete",
+          result: pending,
+          error: null,
+          analyzedAt: pending.timestamp
+            ? new Date(pending.timestamp).toLocaleTimeString()
+            : null,
+        });
+      })
+      .catch(() => {
+        /* no pending slot / transient — nothing to restore */
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [portfolioId, activeMode]);
 
   // Detect analyze complete → play sound
   const wasAnalyzing = useRef(false);

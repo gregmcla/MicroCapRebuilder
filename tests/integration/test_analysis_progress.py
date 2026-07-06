@@ -280,6 +280,42 @@ def test_progress_endpoint_serves_doc_and_idle(seed_portfolio):
         app.dependency_overrides.pop(api_deps.validate_portfolio_id, None)
 
 
+def test_pending_endpoint_serves_slot_and_empty(
+    seed_portfolio, mock_anthropic, mock_yfinance, mock_public_com, mock_news_off,
+):
+    """GET /analyze/pending rehydrates the dashboard after a reload: the
+    un-executed slot comes back verbatim; no slot → {'pending': False}."""
+    from fastapi.testclient import TestClient
+    from api.main import app
+    from api import deps as api_deps
+
+    import analysis_service
+
+    def _bypass(portfolio_id: str = "") -> str:
+        if portfolio_id.startswith("_test_pipeline_"):
+            return portfolio_id
+        return api_deps.validate_portfolio_id(portfolio_id)
+
+    app.dependency_overrides[api_deps.validate_portfolio_id] = _bypass
+    try:
+        mock_yfinance.prices = {}
+        mock_public_com.prices = {}
+        mock_anthropic.next_response = _alloc_response()
+        sp = _seed(seed_portfolio)
+        client = TestClient(app)
+
+        r = client.get(f"/api/{sp.portfolio_id}/analyze/pending")
+        assert r.status_code == 200 and r.json() == {"pending": False}
+
+        analysis_service.analyze(sp.portfolio_id)
+        r = client.get(f"/api/{sp.portfolio_id}/analyze/pending")
+        assert r.status_code == 200
+        body = r.json()
+        assert "summary" in body and "timestamp" in body
+    finally:
+        app.dependency_overrides.pop(api_deps.validate_portfolio_id, None)
+
+
 def test_typical_call_ms_from_traces(seed_portfolio):
     """Percentiles come from the portfolio's own decision traces."""
     import json as _json

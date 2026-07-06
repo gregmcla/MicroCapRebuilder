@@ -69,6 +69,21 @@ def analyze_progress(
     return doc if doc is not None else {"status": "idle"}
 
 
+@router.get("/analyze/pending")
+def analyze_pending(
+    portfolio_id: str = Depends(validate_portfolio_id),
+    mode: str = Query(default="full"),
+):
+    """The pending (un-executed) analysis slot, if any.
+
+    Lets the dashboard rehydrate its proposals view after a page reload —
+    the slot file persists on disk; the browser's memory does not.
+    """
+    mode = _validate_mode(mode)
+    doc = analysis_service.pending_proposals(portfolio_id, mode)
+    return doc if doc is not None else {"pending": False}
+
+
 @router.post("/execute")
 def execute(
     portfolio_id: str = Depends(validate_portfolio_id),

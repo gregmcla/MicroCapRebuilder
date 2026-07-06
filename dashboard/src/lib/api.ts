@@ -137,6 +137,10 @@ export const api = {
   getLearning: (pid: string) => get<LearningData>(`/${pid}/learning`),
   analyzeProgress: (pid: string, mode: "full" | "buys_only" | "sells_only" = "full") =>
     get<AnalyzeProgressDoc>(`/${pid}/analyze/progress${mode !== "full" ? `?mode=${mode}` : ""}`),
+  analyzePending: (pid: string, mode: "full" | "buys_only" | "sells_only" = "full") =>
+    get<AnalysisResult | { pending: false }>(
+      `/${pid}/analyze/pending${mode !== "full" ? `?mode=${mode}` : ""}`,
+    ),
   analyze: (pid: string, mode: "full" | "buys_only" | "sells_only" = "full") =>
     post<AnalysisResult>(`/${pid}/analyze${mode !== "full" ? `?mode=${mode}` : ""}`),
   execute: (pid: string, mode: "full" | "buys_only" | "sells_only" = "full", selectedTickers?: string[]) =>

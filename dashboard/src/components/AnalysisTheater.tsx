@@ -15,7 +15,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../lib/api";
 import type { AnalyzeProgressDoc, AnalyzeStage } from "../lib/api";
-import { useAnalysisStore, usePortfolioStore } from "../lib/store";
+import { useAnalysisStore, usePortfolioStore, useUIStore } from "../lib/store";
 import { play } from "../lib/sounds";
 import { ObservatoryCanvas } from "./ObservatoryCanvas";
 
@@ -163,6 +163,7 @@ export function AnalysisTheater() {
   const activePortfolioId = usePortfolioStore((s) => s.activePortfolioId);
   const isAnalyzing = useAnalysisStore((s) => s.isAnalyzing);
   const activeMode = useAnalysisStore((s) => s.activeMode);
+  const setRightTab = useUIStore((s) => s.setRightTab);
   const reducedMotion = useReducedMotion();
 
   const [doc, setDoc] = useState<AnalyzeProgressDoc | null>(null);
@@ -800,7 +801,10 @@ export function AnalysisTheater() {
               CLOSE
             </button>
             <button
-              onClick={() => setDismissed(true)}
+              onClick={() => {
+                setRightTab("actions");
+                setDismissed(true);
+              }}
               style={{
                 ...mono,
                 fontSize: 11,
