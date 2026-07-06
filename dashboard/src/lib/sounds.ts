@@ -104,6 +104,13 @@ function noiseBurst(
 
 const sounds: Record<string, () => void> = {
 
+  /** TICK — Analysis Theater stage landing: single soft blip, barely there */
+  tick() {
+    const ac = ctx();
+    const t = ac.currentTime;
+    tone(ac, 1320, t, 0.05, 0.05, "sine");
+  },
+
   /** UPDATE — data sync: quick filtered noise rush + clean digital ping */
   update() {
     const ac = ctx();

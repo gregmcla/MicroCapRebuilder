@@ -16,6 +16,7 @@ import { Toaster } from "./components/ui";
 import { buildPortfolioMap, positionToMatrix } from "./components/MatrixGrid/constants";
 import type { MatrixPortfolio } from "./components/MatrixGrid/types";
 import { useOverview } from "./hooks/usePortfolios";
+import { AnalysisTheater } from "./components/AnalysisTheater";
 
 // ---------------------------------------------------------------------------
 // Error boundary — catches render crashes and shows a recovery UI instead of
@@ -115,6 +116,7 @@ export default function App() {
       {/* Body row */}
       <div className="flex-1 flex overflow-hidden">
         <ErrorBoundary>
+          <AnalysisTheater />
         {isLogs ? (
           <main className="flex-1 flex flex-col overflow-hidden min-w-0">
             <LogsPage />

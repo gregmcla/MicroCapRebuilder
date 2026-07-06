@@ -39,6 +39,26 @@ import type {
   DnaCluster,
 } from "./types";
 
+/** Analysis Theater progress document — mirrors scripts/analysis_progress.py.
+ *  Everything in here is real pipeline state; the payloads carry the actual
+ *  numbers each stage produced. */
+export interface AnalyzeStage {
+  name: string;
+  at_ms: number;
+  payload: Record<string, unknown>;
+}
+export interface AnalyzeProgressDoc {
+  status: "idle" | "running" | "complete" | "failed";
+  portfolio_id?: string;
+  mode?: string;
+  started_at?: string;
+  elapsed_ms?: number;
+  typical_call_ms?: { p25: number; p50: number; p75: number; p90: number; n: number } | null;
+  stages?: AnalyzeStage[];
+  thinking?: string;
+  output_chars?: number;
+}
+
 const BASE = "/api";
 
 /** Resolve a response, extracting FastAPI's `{detail: ...}` on error so the
@@ -111,6 +131,8 @@ export const api = {
   getWarnings: (pid: string) => get<Warning[]>(`/${pid}/warnings`),
   getPerformance: (pid: string) => get<PerformanceData>(`/${pid}/performance`),
   getLearning: (pid: string) => get<LearningData>(`/${pid}/learning`),
+  analyzeProgress: (pid: string, mode: "full" | "buys_only" | "sells_only" = "full") =>
+    get<AnalyzeProgressDoc>(`/${pid}/analyze/progress${mode !== "full" ? `?mode=${mode}` : ""}`),
   analyze: (pid: string, mode: "full" | "buys_only" | "sells_only" = "full") =>
     post<AnalysisResult>(`/${pid}/analyze${mode !== "full" ? `?mode=${mode}` : ""}`),
   execute: (pid: string, mode: "full" | "buys_only" | "sells_only" = "full", selectedTickers?: string[]) =>
