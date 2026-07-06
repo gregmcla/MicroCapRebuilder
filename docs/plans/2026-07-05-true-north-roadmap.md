@@ -50,19 +50,19 @@ is the costume.**
       prices when live fetch fails; 30% sanity band is BUY-only. Extend both to
       sells; no live price → block + alert (never fill on stale data).
 
-## P1 — Manual-first command surface (1–2 weeks)
+## P1 — Manual-first command surface — ✅ DONE 2026-07-05
 
-- [ ] **`mcr` CLI — one entrypoint for everything.**
+- [x] **`mcr` CLI — one entrypoint for everything.**
       `mcr fetch` (ingest/refresh data, stamp age) · `mcr analyze [pid|--all]` ·
       `mcr trade buy/sell TICKER --dollars/--shares [pid]` (first-class manual
       trading through the SAME validation + lock + ledger path as the AI — no more
       manualbuy workarounds) · `mcr status` · `mcr verify` · `mcr backup`.
       All idempotent, all lock-holding, all freshness-aware. Cron scripts shrink to
       one-line `mcr …` calls. Telegram/dashboard call the same functions.
-- [ ] **Explicit data age.** Every analyze stamps bar/quote freshness into the
+- [x] **Explicit data age.** Every analyze stamps bar/quote freshness into the
       prompt and the trace; warn or refuse when stale beyond threshold. Makes
       "run whenever the lid opens" safe by construction.
-- [ ] **Cooldown → real lock** on /analyze (M2: current mtime check is TOCTOU;
+- [x] **Cooldown → real lock** on /analyze (M2: current mtime check is TOCTOU;
       burst clicks still double-bill Opus).
 
 ## P2 — Structural payoff (weeks, opportunistic)

@@ -49,43 +49,18 @@ if [ -f .env ]; then
     set -a; source .env; set +a
 fi
 
-PORTFOLIOS=$(python3 scripts/list_portfolios.py 2>>"$LOG")
-if [ -z "$PORTFOLIOS" ]; then
-    log "ERROR: list_portfolios.py returned no portfolios -- aborting"
-    exit 1
+log "=== PRE-MARKET SCAN START ==="
+# P1 (2026-07-05): one mcr call — serial per-portfolio scans inside,
+# watchlist freshness stamped for the 9:35 analyze.
+"$DIR/mcr" fetch --scan --scan-only >> "$LOG" 2>&1
+RC=$?
+log "=== SCAN COMPLETE (rc=$RC) ==="
+
+# Telegram scan summary (non-fatal)
+PORTFOLIOS=$(python3 scripts/list_portfolios.py 2>>"$LOG" || true)
+if [ "$RC" -eq 0 ]; then
+    python3 scripts/telegram_notifier.py scan-summary --ok "$(echo $PORTFOLIOS | tr '\n' ' ')" --failed "" >> "$LOG" 2>&1 || true
+else
+    python3 scripts/telegram_notifier.py scan-summary --ok "" --failed "$(echo $PORTFOLIOS | tr '\n' ' ')" >> "$LOG" 2>&1 || true
 fi
-COUNT=0
-FAILED=0
-PORTFOLIOS_OK=""
-PORTFOLIOS_FAILED=""
-
-for PORTFOLIO in $PORTFOLIOS; do
-    log "Scanning: $PORTFOLIO"
-    # 180s per portfolio: warm scans are ~12s, cold (first run) up to ~80s.
-    # This prevents a single hung portfolio from wedging the whole job.
-    if timeout 180 python3 scripts/watchlist_manager.py --update --portfolio "$PORTFOLIO" >> "$LOG" 2>&1; then
-        log "  ok: $PORTFOLIO"
-        COUNT=$((COUNT + 1))
-        PORTFOLIOS_OK="$PORTFOLIOS_OK $PORTFOLIO"
-    else
-        EXIT_CODE=$?
-        if [ $EXIT_CODE -eq 124 ]; then
-            log "  TIMEOUT: $PORTFOLIO (>180s) -- continuing"
-        else
-            log "  FAILED: $PORTFOLIO (exit $EXIT_CODE) -- continuing"
-        fi
-        FAILED=$((FAILED + 1))
-        PORTFOLIOS_FAILED="$PORTFOLIOS_FAILED $PORTFOLIO"
-    fi
-done
-
-log "=========================================="
-log "SCAN COMPLETE -- $COUNT ok, $FAILED failed"
-log "=========================================="
-
-# Send Telegram scan summary (non-fatal)
-PORTFOLIOS_OK="${PORTFOLIOS_OK# }"
-PORTFOLIOS_FAILED="${PORTFOLIOS_FAILED# }"
-python3 scripts/telegram_notifier.py scan-summary \
-    --ok "$PORTFOLIOS_OK" \
-    --failed "$PORTFOLIOS_FAILED" >> "$LOG" 2>&1 || true
+exit $RC

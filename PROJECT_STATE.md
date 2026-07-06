@@ -11,6 +11,16 @@
 
 ---
 
+## Recently Completed (2026-07-05, session 4) — P1 Complete + Stale-Price Incident (commits through 1b42f23e+)
+
+**P1 (manual-first reshape) shipped:** `scripts/analysis_service.py` is the ONE analyze/execute path (API route now a thin shim; CLI/cron/Telegram share it) — real per-(portfolio,mode) analyze lock with stale takeover (M2 TOCTOU dead: burst of 3 concurrent analyzes = exactly 1 Opus call, tested with real threads), 60s cooldown inside the lock, stale-watchlist (>2h) self-heal promoted from analyze.sh shell into the service, DATA FRESHNESS block (market status, watchlist age, warnings) stamped into every allocator prompt (`scripts/data_freshness.py`). **`./mcr` CLI**: fetch (--books-only/--scan-only/--scan) / analyze (--all/--notify/--force/--no-refresh) / approve (human gate, cherry-pick, y/N) / trade buy|sell (first-class manual trading through the full guarded money path — sizing --dollars/--shares, config-default stops, refuses blind orders) / status / verify / backup. Cron scripts shrunk to mcr one-liners (analyze.sh no longer needs the API up). serialize moved to scripts/serialization.py. 20 new tests; suite 451.
+
+**Second live incident, caught and fixed same evening:** ~20:05 a dashboard /state/refresh sweep wrote stale Public.com quotes into 27 positions across 6 books (ATLC -42%, GNRC at May prices; fake -$124.8K day on ACH). Greg spotted it in the UI. Root cause: Public.com serves weeks-old quotes on closed markets + `_fetch_current_prices` blind-accepted uncrossed pub quotes + GET /state/refresh persisted unvalidated prices. Fixes: Public.com skipped whenever market_status() != OPEN; uncrossed pub quotes dropped as failures; **/state/refresh is now read-only** (books written only by update pipeline under the lock). Recovery: corrupt state archived (backups/2026-07-05_201009), books refetched clean, all 27 positions externally verified vs real closes. The 17:47 P0 backup was the diagnostic baseline — backups paid for themselves in 3 hours. 3 regression tests.
+
+**Known flake:** test_execute_double_call_race fails ~1/15 suite runs (passes isolated 5/5) — pre-existing, tracked, benign semantics (assert [200,409]).
+
+---
+
 ## Recently Completed (2026-07-05, session 3) — P0 Roadmap Complete (commit d3a31d92)
 
 All six P0 safety items from the true-north roadmap, plus H3 pulled forward:
