@@ -263,8 +263,26 @@ def execute_slot(
     if serializer is None:
         from serialization import serialize as serializer
 
+    # Incubation gate: an incubating desk analyzes and journals daily, but its
+    # proposals never execute — through ANY surface — until promoted.
+    try:
+        cfg_file = PORTFOLIOS_DIR / portfolio_id / "config.json"
+        if cfg_file.exists() and json.loads(cfg_file.read_text()).get("incubating"):
+            raise ExecuteConflict(
+                f"'{portfolio_id}' is incubating (analyze-only). Promote it to live first."
+            )
+    except ExecuteConflict:
+        raise
+    except Exception:
+        pass  # unreadable config → don't block on the gate itself
+
     analysis_file = slot_path(portfolio_id, mode)
     if not analysis_file.exists():
+        # Distinguish "someone else is executing right now" (409) from
+        # "there's genuinely nothing to execute" (400) — a double-click's
+        # loser must see a conflict, not a missing analysis.
+        if executing_path(portfolio_id, mode).exists():
+            raise ExecuteConflict("Execute already in progress for this analysis.")
         raise NoAnalysisToExecute(f"No analysis to execute for mode={mode}. Run analyze first.")
 
     executing_file = executing_path(portfolio_id, mode)

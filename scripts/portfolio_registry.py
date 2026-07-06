@@ -303,6 +303,10 @@ class PortfolioMeta:
     starting_capital: float
     active: bool = True
     exclude_from_aggregates: bool = False
+    # Lifecycle (portfolio_factory): active | incubating | paused | retired.
+    # `active` bool stays authoritative for old filters; factory keeps them
+    # in sync (active/incubating → True, paused/retired → False).
+    status: str = "active"
 
 
 # ─── Registry I/O ─────────────────────────────────────────────────────────────
@@ -337,6 +341,10 @@ def list_portfolios(active_only: bool = True) -> list[PortfolioMeta]:
             starting_capital=meta.get("starting_capital", 50000.0),
             active=meta.get("active", True),
             exclude_from_aggregates=meta.get("exclude_from_aggregates", False),
+            # Legacy entries with active:false but no status (e.g. manualbuy,
+            # deliberately out of the cron rotation) read as PAUSED — books
+            # live, desk out of rotation. "retired" is only ever explicit.
+            status=meta.get("status", "active" if meta.get("active", True) else "paused"),
         )
         if active_only and not pm.active:
             continue

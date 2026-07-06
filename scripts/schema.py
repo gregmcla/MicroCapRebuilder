@@ -68,6 +68,8 @@ class Action:
     SELL = "SELL"
     TRIM = "TRIM"           # Partial sell (intelligence-driven)
     ADD = "ADD"             # Add to existing position
+    DEPOSIT = "DEPOSIT"     # Capital added (ledger event — ticker=CASH, shares=0)
+    WITHDRAW = "WITHDRAW"   # Capital removed (ledger event — ticker=CASH, shares=0)
 
 
 # ─── Trade Reasons ────────────────────────────────────────────────────────────

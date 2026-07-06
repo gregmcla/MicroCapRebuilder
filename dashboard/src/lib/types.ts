@@ -30,6 +30,33 @@ export interface PortfolioMeta {
   starting_capital: number;
   active: boolean;
   exclude_from_aggregates?: boolean;
+  /** Lifecycle: active | incubating | paused | retired (portfolio_factory). */
+  status?: string;
+}
+
+/** The desk's reading of a mandate — every param with its reasoning. */
+export interface MandateInterview {
+  refined_dna: string;
+  name: string;
+  id_suggestion?: string;
+  universe: string;
+  universe_why?: string;
+  params: Record<string, { value: number; why?: string }>;
+  screener?: { sectors?: string[]; industries?: string[]; market_cap_min?: number; market_cap_max?: number; why?: string };
+  curated_tickers?: { ticker: string; sector?: string; rationale?: string }[];
+  watchlist_note?: string;
+  mandate_original?: string;
+}
+
+export interface BirthResult {
+  id: string;
+  name: string;
+  universe: string;
+  status: string;
+  lineage?: string | null;
+  refined_dna: string;
+  reasoning: Record<string, string>;
+  day_zero?: unknown;
 }
 
 export interface PortfolioList {

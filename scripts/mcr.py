@@ -357,6 +357,70 @@ def cmd_verify(args) -> int:
     return 1 if problems_total else 0
 
 
+def cmd_create(args) -> int:
+    """Hire a PM: interview the mandate, show reasoning, birth on confirm."""
+    import portfolio_factory as factory
+    mandate = args.mandate
+    if not mandate and args.mandate_file:
+        mandate = open(args.mandate_file).read()
+    if not mandate:
+        print("✗ provide --mandate or --mandate-file — the mandate is the product")
+        return 1
+    print("── interviewing the mandate (one Opus call)…")
+    interview = factory.interview_mandate(mandate, args.capital)
+    print(f"\nRefined DNA:\n  {interview.get('refined_dna')}\n")
+    print(f"Universe: {interview.get('universe')} — {interview.get('universe_why', '')}")
+    for k, v in (interview.get("params") or {}).items():
+        if isinstance(v, dict):
+            print(f"  {k}: {v.get('value')} — {v.get('why', '')}")
+    curated = interview.get("curated_tickers") or []
+    if curated:
+        print(f"  seed tickers: {', '.join(c.get('ticker', '?') for c in curated[:15])}")
+    if not args.yes:
+        answer = input(f"\nBirth '{args.id}' with ${args.capital:,.0f}"
+                       f"{' (incubating)' if args.incubate else ''}? [y/N] ")
+        if answer.strip().lower() != "y":
+            print("aborted — nothing created")
+            return 1
+    result = factory.birth(
+        portfolio_id=args.id, starting_capital=args.capital,
+        mandate=mandate, interview=interview, name=args.name,
+        incubate=args.incubate, run_day_zero=not args.no_day_zero,
+    )
+    print(f"\n✓ desk '{result['id']}' opened ({result['status']})")
+    if result.get("day_zero"):
+        print(f"  day zero: {result['day_zero']}")
+    return 0
+
+
+def cmd_fork(args) -> int:
+    import portfolio_factory as factory
+    result = factory.fork(
+        parent_id=args.parent, portfolio_id=args.id,
+        starting_capital=args.capital, mandate_tweak=args.tweak or "",
+        incubate=not args.live, run_day_zero=not args.no_day_zero,
+    )
+    print(f"✓ forked '{args.parent}' → '{result['id']}' ({result['status']})")
+    return 0
+
+
+def cmd_lifecycle(args) -> int:
+    import portfolio_factory as factory
+    fn = {"promote": factory.promote, "pause": factory.pause,
+          "resume": factory.resume, "retire": factory.retire}[args.cmd]
+    result = fn(args.portfolio)
+    print(f"✓ {args.portfolio}: {result['previous']} → {result['status']}")
+    return 0
+
+
+def cmd_recapitalize(args) -> int:
+    import portfolio_factory as factory
+    amount = args.amount if args.cmd == "deposit" else -args.amount
+    result = factory.recapitalize(args.portfolio, amount, args.note or "")
+    print(f"✓ {result['action']} ${result['amount']:,.2f} — cash now ${result['cash']:,.2f}")
+    return 0
+
+
 def cmd_backup(args) -> int:
     from backup_books import backup_books
     dest = backup_books(portfolio_id=args.portfolio)
@@ -417,6 +481,39 @@ def build_parser() -> argparse.ArgumentParser:
     b = sub.add_parser("backup", help="snapshot the book files now")
     b.add_argument("--portfolio")
     b.set_defaults(fn=cmd_backup)
+
+    c = sub.add_parser("create", help="hire a PM: mandate → interview → atomic birth")
+    c.add_argument("id", help="portfolio id (kebab-case)")
+    c.add_argument("--capital", type=float, required=True)
+    c.add_argument("--mandate", help="the DNA, inline")
+    c.add_argument("--mandate-file", help="read the DNA from a file")
+    c.add_argument("--name", help="display name (default: interview suggests one)")
+    c.add_argument("--incubate", action="store_true", help="analyze-only until promoted")
+    c.add_argument("--no-day-zero", action="store_true", help="skip first scan+analyze")
+    c.add_argument("--yes", action="store_true", help="skip confirmation prompt")
+    c.set_defaults(fn=cmd_create)
+
+    fk = sub.add_parser("fork", help="new desk from a parent (inherits learned weights)")
+    fk.add_argument("parent", help="parent portfolio id")
+    fk.add_argument("id", help="new portfolio id")
+    fk.add_argument("--capital", type=float, required=True)
+    fk.add_argument("--tweak", help="mandate amendment for the fork")
+    fk.add_argument("--live", action="store_true", help="born live (default: incubating)")
+    fk.add_argument("--no-day-zero", action="store_true")
+    fk.set_defaults(fn=cmd_fork)
+
+    for verb, hlp in (("promote", "incubating → live"), ("pause", "stop the desk"),
+                      ("resume", "paused → live"), ("retire", "freeze the books")):
+        lv = sub.add_parser(verb, help=hlp)
+        lv.add_argument("--portfolio", required=True)
+        lv.set_defaults(fn=cmd_lifecycle)
+
+    for verb in ("deposit", "withdraw"):
+        rc = sub.add_parser(verb, help=f"{verb} capital as a ledger event")
+        rc.add_argument("--portfolio", required=True)
+        rc.add_argument("--amount", type=float, required=True)
+        rc.add_argument("--note")
+        rc.set_defaults(fn=cmd_recapitalize)
 
     return p
 

@@ -1,0 +1,225 @@
+"""
+Portfolio factory — hiring, lifecycle, and capital events.
+
+Laws under test:
+- birth is atomic (no half-born portfolios, registry stays clean on failure)
+- every new book gets the current safety rails (ai_driven, enforce_max_positions)
+- incubating desks can NEVER execute, through any surface, until promoted
+- fork inherits the parent's LEARNED weights and journal wisdom
+- deposits/withdrawals are ledger events and flow into cash correctly
+"""
+import json
+import shutil
+import uuid
+from pathlib import Path
+
+import pytest
+
+from fixtures.seed_portfolio import PIPELINE_STATUS_DIR  # noqa: F401 (path setup)
+
+import portfolio_factory as factory
+from portfolio_registry import load_registry, save_registry
+
+DATA_PORTFOLIOS = Path(factory.PORTFOLIOS_DIR)
+
+
+def _interview(**over):
+    base = {
+        "refined_dna": "Hunt catalysts in unloved microcaps; cut losers fast.",
+        "name": "Test Catalyst Desk",
+        "universe": "microcap",
+        "universe_why": "catalyst hunting lives in microcaps",
+        "params": {
+            "stop_loss_pct": {"value": 8.0, "why": "cut losers fast"},
+            "risk_per_trade_pct": {"value": 1.5, "why": "small book, tight risk"},
+            "max_position_pct": {"value": 15.0, "why": "avoid single-name blowups"},
+            "max_positions": {"value": 10, "why": "two-week horizons need focus"},
+        },
+        "screener": {"sectors": ["Healthcare"], "industries": [],
+                     "market_cap_min": 50_000_000, "market_cap_max": 2_000_000_000,
+                     "why": "unloved microcap hunting ground"},
+        "curated_tickers": [{"ticker": "ABCD", "sector": "Healthcare", "rationale": "seed"}],
+        "mandate_original": "hunt catalysts in unloved microcaps",
+    }
+    base.update(over)
+    return base
+
+
+@pytest.fixture
+def factory_pid():
+    """Unique test id + guaranteed dir/registry cleanup."""
+    created: list[str] = []
+
+    def make() -> str:
+        pid = f"_test_pipeline_fact_{uuid.uuid4().hex[:6]}"
+        created.append(pid)
+        return pid
+
+    yield make
+    registry = load_registry()
+    changed = False
+    for pid in created:
+        shutil.rmtree(DATA_PORTFOLIOS / pid, ignore_errors=True)
+        if pid in registry.get("portfolios", {}):
+            registry["portfolios"].pop(pid, None)
+            changed = True
+        if registry.get("default_portfolio") == pid:
+            registry["default_portfolio"] = next(iter(registry.get("portfolios", {})), None)
+            changed = True
+    if changed:
+        save_registry(registry)
+
+
+def test_birth_writes_certificate_and_guards(factory_pid):
+    pid = factory_pid()
+    result = factory.birth(pid, 50_000.0, interview=_interview(), run_day_zero=False)
+    assert result["status"] == "active"
+
+    config = json.loads((DATA_PORTFOLIOS / pid / "config.json").read_text())
+    # birth certificate
+    assert config["schema_version"] == factory.SCHEMA_VERSION
+    assert config["created_at"]
+    assert config["birth"]["mandate_original"].startswith("hunt catalysts")
+    assert "stop_loss_pct" in config["birth"]["reasoning"]
+    # every current rail ON — no mechanical corpses
+    assert config["ai_driven"] is True
+    assert config["enforce_max_positions"] is True
+    assert config["incubating"] is False
+    # interview-derived rails applied
+    assert config["default_stop_loss_pct"] == 8.0
+    assert config["max_positions"] == 10
+    assert config["strategy_dna"].startswith("Hunt catalysts")
+
+    # registry entry with status
+    meta = load_registry()["portfolios"][pid]
+    assert meta["status"] == "active" and meta["active"] is True
+
+    # journal entry #1: mandate received
+    from portfolio_journal import read_journal
+    journal = read_journal(pid) or ""
+    assert "MANDATE RECEIVED" in journal and "Hunt catalysts" in journal
+
+
+def test_birth_is_atomic_on_failure(factory_pid, monkeypatch):
+    pid = factory_pid()
+
+    def _boom(*a, **k):
+        raise RuntimeError("disk full")
+
+    monkeypatch.setattr(factory, "_save_config", _boom)
+    with pytest.raises(RuntimeError):
+        factory.birth(pid, 50_000.0, interview=_interview(), run_day_zero=False)
+    assert not (DATA_PORTFOLIOS / pid).exists(), "half-born directory left behind"
+    assert pid not in load_registry().get("portfolios", {}), "registry not cleaned"
+
+
+def test_birth_refuses_collision_and_bad_input(factory_pid):
+    pid = factory_pid()
+    factory.birth(pid, 50_000.0, interview=_interview(), run_day_zero=False)
+    with pytest.raises(factory.FactoryError, match="already exists"):
+        factory.birth(pid, 50_000.0, interview=_interview(), run_day_zero=False)
+    with pytest.raises(factory.FactoryError):
+        factory.birth("../evil", 50_000.0, interview=_interview(), run_day_zero=False)
+    with pytest.raises(factory.FactoryError):
+        factory.birth(factory_pid(), -5.0, interview=_interview(), run_day_zero=False)
+
+
+def test_incubating_desk_cannot_execute_until_promoted(factory_pid):
+    import analysis_service
+
+    pid = factory_pid()
+    factory.birth(pid, 50_000.0, interview=_interview(), incubate=True, run_day_zero=False)
+    config = json.loads((DATA_PORTFOLIOS / pid / "config.json").read_text())
+    assert config["incubating"] is True
+    assert load_registry()["portfolios"][pid]["status"] == "incubating"
+    # incubating desks STAY in the analyze rotation (active bool True)
+    assert load_registry()["portfolios"][pid]["active"] is True
+
+    # a pending slot exists, but execute is refused through the shared path
+    analysis_service.slot_path(pid).write_text(json.dumps({"approved": [], "modified": []}))
+    with pytest.raises(analysis_service.ExecuteConflict, match="incubating"):
+        analysis_service.execute_slot(pid)
+
+    # promote lifts the gate (next failure is 'nothing to execute' semantics,
+    # not the incubation refusal — the slot was already consumed-checked)
+    factory.promote(pid)
+    config = json.loads((DATA_PORTFOLIOS / pid / "config.json").read_text())
+    assert config["incubating"] is False
+    assert load_registry()["portfolios"][pid]["status"] == "active"
+
+
+def test_fork_inherits_learned_weights_and_journal(factory_pid):
+    parent = factory_pid()
+    factory.birth(parent, 50_000.0, interview=_interview(), run_day_zero=False)
+
+    # simulate a parent that LEARNED: weights drifted from defaults + wisdom
+    cfg_path = DATA_PORTFOLIOS / parent / "config.json"
+    config = json.loads(cfg_path.read_text())
+    learned = {"price_momentum": 0.31, "earnings_growth": 0.09, "quality": 0.18,
+               "volume": 0.12, "volatility": 0.10, "value_timing": 0.20}
+    config.setdefault("scoring", {})["default_weights"] = learned
+    cfg_path.write_text(json.dumps(config))
+    from portfolio_journal import write_journal, read_journal
+    write_journal(parent, "My 19% win rate came from chasing momentum without "
+                          "volume confirmation. Never again.", source="test")
+
+    child = factory_pid()
+    result = factory.fork(parent, child, 25_000.0, mandate_tweak="midcaps instead",
+                          run_day_zero=False)
+    assert result["lineage"] == parent
+    child_cfg = json.loads((DATA_PORTFOLIOS / child / "config.json").read_text())
+    assert child_cfg["scoring"]["default_weights"] == learned, "learned weights not inherited"
+    assert child_cfg["birth"]["lineage"] == parent
+    assert child_cfg["incubating"] is True, "forks default to incubation"
+    child_journal = read_journal(child) or ""
+    assert "Wisdom inherited" in child_journal and "19% win rate" in child_journal
+    # fork carries the amendment into the mandate
+    assert "midcaps instead" in child_cfg["birth"]["mandate_original"]
+
+
+def test_lifecycle_pause_excludes_from_rotation(factory_pid):
+    from portfolio_registry import list_portfolios
+
+    pid = factory_pid()
+    factory.birth(pid, 50_000.0, interview=_interview(), run_day_zero=False)
+    assert pid in [p.id for p in list_portfolios(active_only=True)]
+
+    factory.pause(pid)
+    assert pid not in [p.id for p in list_portfolios(active_only=True)]
+    assert load_registry()["portfolios"][pid]["status"] == "paused"
+
+    factory.resume(pid)
+    assert pid in [p.id for p in list_portfolios(active_only=True)]
+
+    factory.retire(pid)
+    active = [p.id for p in list_portfolios(active_only=True)]
+    assert pid not in active
+    all_ids = [p.id for p in list_portfolios(active_only=False)]
+    assert pid in all_ids, "retired books must remain on the record"
+
+
+def test_recapitalize_is_a_ledger_event(factory_pid, seed_portfolio):
+    """Deposits/withdrawals append DEPOSIT/WITHDRAW rows and flow into cash."""
+    sp = seed_portfolio(starting_capital=50_000.0)
+
+    result = factory.recapitalize(sp.portfolio_id, 25_000.0, note="topping up the winner")
+    assert result["action"] == "DEPOSIT"
+    assert result["cash"] == pytest.approx(75_000.0)
+
+    result = factory.recapitalize(sp.portfolio_id, -10_000.0)
+    assert result["action"] == "WITHDRAW"
+    assert result["cash"] == pytest.approx(65_000.0)
+
+    import pandas as pd
+    txns = pd.read_csv(sp.portfolio_dir / "transactions.csv")
+    actions = txns["action"].tolist()
+    assert "DEPOSIT" in actions and "WITHDRAW" in actions
+    dep = txns[txns["action"] == "DEPOSIT"].iloc[-1]
+    assert dep["ticker"] == "CASH" and float(dep["total_value"]) == 25_000.0
+
+    with pytest.raises(factory.FactoryError, match="cannot withdraw"):
+        factory.recapitalize(sp.portfolio_id, -1_000_000.0)
+
+    from portfolio_journal import read_journal
+    journal = read_journal(sp.portfolio_id) or ""
+    assert "DEPOSIT $25,000.00" in journal and "topping up the winner" in journal

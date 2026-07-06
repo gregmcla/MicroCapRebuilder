@@ -64,9 +64,11 @@ class CreatePortfolioRequest(BaseModel):
 
 
 @router.get("")
-def get_portfolios():
-    """List all active portfolios."""
-    portfolios = list_portfolios(active_only=True)
+def get_portfolios(all: bool = False):
+    """List portfolios. Default: rotation members only (active + incubating).
+    all=true includes paused/retired — the Manage view needs them or a paused
+    desk becomes unresumable."""
+    portfolios = list_portfolios(active_only=not all)
     return {
         "portfolios": [asdict(p) for p in portfolios],
         "default_portfolio": get_default_portfolio_id(),
@@ -88,6 +90,137 @@ def create_new_portfolio(req: CreatePortfolioRequest, background_tasks: Backgrou
         background_tasks.add_task(_trigger_scan, req.id)
         return {"portfolio": asdict(meta), "message": f"Created portfolio '{req.name}'"}
     except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+# ── The Hiring Desk (portfolio_factory) — thin shims only ─────────────────────
+
+
+class InterviewRequest(BaseModel):
+    mandate: str
+    starting_capital: float
+
+
+@router.post("/interview")
+def interview(req: InterviewRequest):
+    """The desk reads a mandate and derives config params WITH reasoning."""
+    import portfolio_factory as factory
+    try:
+        return factory.interview_mandate(req.mandate, req.starting_capital)
+    except factory.FactoryError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+class BirthRequest(BaseModel):
+    id: str
+    starting_capital: float
+    mandate: str = ""
+    interview: dict | None = None
+    name: str | None = None
+    incubate: bool = False
+
+    @field_validator("id")
+    @classmethod
+    def safe_id(cls, v: str) -> str:
+        if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}", v):
+            raise ValueError("id must be alphanumeric/dash/underscore, 1-64 chars")
+        return v
+
+
+@router.post("/birth")
+def birth(req: BirthRequest, background_tasks: BackgroundTasks):
+    """Atomic creation via the factory; day-zero (scan + dry analyze) runs in
+    the background so the response is immediate."""
+    import portfolio_factory as factory
+    try:
+        result = factory.birth(
+            portfolio_id=req.id,
+            starting_capital=req.starting_capital,
+            mandate=req.mandate,
+            interview=req.interview,
+            name=req.name,
+            incubate=req.incubate,
+            run_day_zero=False,
+        )
+    except factory.FactoryError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+    background_tasks.add_task(factory.day_zero, req.id)
+    result["day_zero"] = "started"
+    return result
+
+
+class ForkRequest(BaseModel):
+    new_id: str
+    starting_capital: float
+    mandate_tweak: str = ""
+    incubate: bool = True
+
+    @field_validator("new_id")
+    @classmethod
+    def safe_id(cls, v: str) -> str:
+        if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}", v):
+            raise ValueError("new_id must be alphanumeric/dash/underscore, 1-64 chars")
+        return v
+
+
+@router.post("/{portfolio_id}/fork")
+def fork_portfolio(req: ForkRequest, background_tasks: BackgroundTasks,
+                   portfolio_id: str = Depends(validate_portfolio_id)):
+    """New desk from a parent — inherits learned weights + journal wisdom."""
+    import portfolio_factory as factory
+    try:
+        result = factory.fork(
+            parent_id=portfolio_id,
+            portfolio_id=req.new_id,
+            starting_capital=req.starting_capital,
+            mandate_tweak=req.mandate_tweak,
+            incubate=req.incubate,
+            run_day_zero=False,
+        )
+    except factory.FactoryError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+    background_tasks.add_task(factory.day_zero, req.new_id)
+    result["day_zero"] = "started"
+    return result
+
+
+class LifecycleRequest(BaseModel):
+    action: str  # promote | pause | resume | retire
+
+
+@router.post("/{portfolio_id}/lifecycle")
+def lifecycle(req: LifecycleRequest, portfolio_id: str = Depends(validate_portfolio_id)):
+    import portfolio_factory as factory
+    verbs = {"promote": factory.promote, "pause": factory.pause,
+             "resume": factory.resume, "retire": factory.retire}
+    fn = verbs.get(req.action)
+    if fn is None:
+        raise HTTPException(status_code=400,
+                            detail=f"unknown action '{req.action}' (allowed: {sorted(verbs)})")
+    try:
+        return fn(portfolio_id)
+    except factory.FactoryError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+class RecapitalizeRequest(BaseModel):
+    amount: float  # positive = deposit, negative = withdraw
+    note: str = ""
+
+
+@router.post("/{portfolio_id}/recapitalize")
+def recapitalize(req: RecapitalizeRequest, portfolio_id: str = Depends(validate_portfolio_id)):
+    """Deposit/withdraw as a ledger event — return math stays true."""
+    import portfolio_factory as factory
+    try:
+        return factory.recapitalize(portfolio_id, req.amount, req.note)
+    except factory.FactoryError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
 
@@ -285,6 +418,8 @@ def get_overview():
                 unrealized_pnl = float(positions["unrealized_pnl"].sum())
 
             realized_pnl = 0.0
+            total_deposits = 0.0
+            total_withdrawals = 0.0
             txns = state.transactions
             if not txns.empty and "action" in txns.columns:
                 _holdings: dict = {}
@@ -293,10 +428,14 @@ def get_overview():
                     _action = str(tx.get("action", ""))
                     _shares = float(tx.get("shares", 0) or 0)
                     _total = float(tx.get("total_value", 0) or 0)
-                    if _action == "BUY" and _shares > 0:
+                    if _action == "DEPOSIT":
+                        total_deposits += _total  # capital move, not P&L
+                    elif _action == "WITHDRAW":
+                        total_withdrawals += _total
+                    elif _action in ("BUY", "ADD") and _shares > 0:
                         _ps, _pc = _holdings.get(_ticker, (0.0, 0.0))
                         _holdings[_ticker] = (_ps + _shares, _pc + _total)
-                    elif _action == "SELL" and _shares > 0:
+                    elif _action in ("SELL", "TRIM") and _shares > 0:
                         if _ticker in _holdings and _holdings[_ticker][0] > 0:
                             _hs, _hc = _holdings[_ticker]
                             _avg = _hc / _hs
@@ -305,7 +444,10 @@ def get_overview():
                             _holdings[_ticker] = (max(0.0, _hs - _shares), max(0.0, _hc - _cost))
 
             all_time_pnl = round(realized_pnl + unrealized_pnl, 2)
-            total_return_pct = round((all_time_pnl / starting_capital) * 100, 2) if starting_capital > 0 else 0.0
+            # Return denominator = capital actually put in: starting + deposits.
+            # Withdrawals don't shrink it — the desk still earned on that money.
+            capital_base = starting_capital + total_deposits
+            total_return_pct = round((all_time_pnl / capital_base) * 100, 2) if capital_base > 0 else 0.0
 
             deployed_pct = 0.0
             if state.total_equity > 0:
@@ -348,13 +490,17 @@ def get_overview():
                 "extended_hours_pnl": round(extended_hours_pnl, 2),
                 "all_time_pnl": round(all_time_pnl, 2),
                 "total_return_pct": round(total_return_pct, 2),
+                "net_deposits": round(total_deposits - total_withdrawals, 2),
+                "status": getattr(p, "status", "active"),
                 "deployed_pct": deployed_pct,
                 "sparkline": sparkline,
                 "equity_curve": equity_curve,
                 "exclude_from_aggregates": p.exclude_from_aggregates,
             }
             contributes = not p.exclude_from_aggregates and not state.paper_mode
-            return summary, pos_rows, state, starting_capital, unrealized_pnl, all_time_pnl, day_pnl, regular_session_pnl, extended_hours_pnl, contributes
+            # capital_base (starting + deposits) is what aggregates into the
+            # return denominator — deposits are capital-in, not P&L.
+            return summary, pos_rows, state, capital_base, unrealized_pnl, all_time_pnl, day_pnl, regular_session_pnl, extended_hours_pnl, contributes
         except Exception as e:
             return {"id": p.id, "name": p.name, "universe": p.universe, "error": str(e)}, [], None, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, False
 

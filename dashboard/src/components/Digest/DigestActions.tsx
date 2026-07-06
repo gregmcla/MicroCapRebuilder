@@ -1,7 +1,7 @@
 /** DigestActions — sticky action bar for the Daily Digest home (Update All / Scan All / Analyze All / + New). */
 
 import { usePortfolioActions } from "../../hooks/usePortfolioActions";
-import CreatePortfolioModal from "../CreatePortfolioModal";
+import HiringDesk from "../HiringDesk";
 
 const VERB: Record<string, string> = { update: "Updating", scan: "Scanning", analyze: "Analyzing" };
 
@@ -31,7 +31,7 @@ export default function DigestActions() {
         <button className="dbtn" onClick={a.analyzeAll} disabled={busy}>Analyze All</button>
         <button className="dbtn primary" onClick={() => a.setShowCreate(true)}>+ New</button>
       </div>
-      {a.showCreate && <CreatePortfolioModal onClose={() => a.setShowCreate(false)} />}
+      {a.showCreate && <HiringDesk onClose={() => a.setShowCreate(false)} />}
     </div>
   );
 }

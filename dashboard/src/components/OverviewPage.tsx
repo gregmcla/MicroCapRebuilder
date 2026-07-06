@@ -10,7 +10,7 @@ import { useCountUp } from "../hooks/useCountUp";
 import type { PortfolioSummary, CrossPortfolioMover, ReviewedAction } from "../lib/types";
 import type { ScanJobStatus } from "../lib/types";
 import type { AnalysisSlots } from "../lib/store";
-import CreatePortfolioModal from "./CreatePortfolioModal";
+import HiringDesk from "./HiringDesk";
 import { FlashValue, MilestoneBadge } from "./ui";
 import {
   EquitySparkline,
@@ -1550,7 +1550,7 @@ export default function OverviewPage() {
         </div>
       )}
 
-      {showCreate && <CreatePortfolioModal onClose={() => setShowCreate(false)} />}
+      {showCreate && <HiringDesk onClose={() => setShowCreate(false)} />}
     </div>
   );
 }

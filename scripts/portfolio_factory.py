@@ -1,0 +1,554 @@
+#!/usr/bin/env python3
+"""
+Portfolio factory — hiring a PM, not filling out a config form.
+
+The one guarded path for the full portfolio lifecycle (2026-07-06 redesign):
+
+    interview_mandate()  the desk reads your mandate (the DNA — the single
+                         most load-bearing input) and derives every config
+                         parameter WITH its reasoning, plus a crisper
+                         restatement of the mandate itself
+    birth()              atomic creation: birth-certificate config (every
+                         current safety rail ON, schema_version, lineage),
+                         journal entry #1, registry entry, optional day-zero
+                         (first scan + first dry analyze) — a failed birth
+                         never leaves a half-born portfolio
+    fork()               new desk from a parent: inherits the parent's
+                         LEARNED factor weights (warm-starts the 10-trade
+                         cold start) and a digest of its journal wisdom
+    promote/pause/resume/retire()
+                         lifecycle verbs, each journaled
+    recapitalize()       deposits/withdrawals as LEDGER EVENTS, so return
+                         math stays true when capital moves
+
+API routes and the mcr CLI are thin shims over this module — same rule as
+analysis_service: one path, every surface.
+"""
+import json
+import re
+import shutil
+import uuid
+from datetime import datetime
+from pathlib import Path
+from typing import Optional
+
+DATA_DIR = Path(__file__).resolve().parent.parent / "data"
+PORTFOLIOS_DIR = DATA_DIR / "portfolios"
+
+# Creation defines the strategy — use the trade-decision tier (project rule:
+# Opus for decisions that shape real money; local constant, not CLAUDE_MODEL).
+_INTERVIEW_MODEL = "claude-opus-4-8"
+
+SCHEMA_VERSION = 2
+
+VALID_STATUSES = ("active", "incubating", "paused", "retired")
+
+# Leading underscore allowed (the integration suite's _test_pipeline_ ids);
+# still no dots/slashes — ids build filesystem paths.
+_ID_RE = re.compile(r"[a-zA-Z0-9_][a-zA-Z0-9_-]{0,63}")
+
+
+class FactoryError(ValueError):
+    """User-facing factory failure (maps to HTTP 400)."""
+
+
+def _validate_id(portfolio_id: str) -> str:
+    if not _ID_RE.fullmatch(portfolio_id or ""):
+        raise FactoryError(
+            "id must be alphanumeric/dash/underscore, 1-64 chars"
+        )
+    return portfolio_id
+
+
+def _config_path(portfolio_id: str) -> Path:
+    return PORTFOLIOS_DIR / portfolio_id / "config.json"
+
+
+def _load_config(portfolio_id: str) -> dict:
+    with open(_config_path(portfolio_id)) as f:
+        return json.load(f)
+
+
+def _save_config(portfolio_id: str, config: dict) -> None:
+    p = _config_path(portfolio_id)
+    tmp = p.with_name(p.name + ".tmp")
+    tmp.write_text(json.dumps(config, indent=2))
+    tmp.replace(p)
+
+
+# ── the interview ─────────────────────────────────────────────────────────────
+
+_INTERVIEW_PROMPT = """You are the chief operating officer of an AI-run trading desk, \
+onboarding a new portfolio manager. The human wrote a MANDATE (freeform — respect its \
+spirit; vague mandates are allowed and often outperform over-specified ones). Your job:
+
+1. Restate the mandate crisply as refined_dna (keep the author's voice and intent; \
+tighten, don't sanitize — this text is handed verbatim to the PM before every trading \
+decision).
+2. Derive the operating parameters a real desk would set for this mandate, each WITH a \
+one-sentence reason grounded in the mandate's own words.
+
+Starting capital: ${starting_capital:,.0f}
+
+Return ONLY strict JSON (no markdown fences):
+{{
+  "refined_dna": "...",
+  "name": "short display name (2-4 words)",
+  "id_suggestion": "kebab-case-id",
+  "universe": "microcap|smallcap|midcap|largecap|allcap",
+  "universe_why": "...",
+  "params": {{
+    "stop_loss_pct": {{"value": 15.0, "why": "..."}},
+    "risk_per_trade_pct": {{"value": 2.0, "why": "..."}},
+    "max_position_pct": {{"value": 20.0, "why": "..."}},
+    "max_positions": {{"value": 12, "why": "..."}}
+  }},
+  "screener": {{"sectors": [], "industries": [], "market_cap_min": 50000000,
+               "market_cap_max": 2000000000, "why": "..."}},
+  "curated_tickers": [{{"ticker": "XYZ", "sector": "...", "rationale": "..."}}],
+  "watchlist_note": "one sentence on what the discovery scan should favor"
+}}
+
+curated_tickers: 5-15 real, liquid, currently-listed names that fit the mandate — they
+seed the day-zero watchlist so the PM's first read isn't an empty sky. Only include
+names you are confident exist."""
+
+
+def interview_mandate(mandate: str, starting_capital: float) -> dict:
+    """One Opus call: mandate → derived config with per-parameter reasoning."""
+    if not (mandate or "").strip():
+        raise FactoryError("mandate is empty — the mandate is the product; write one")
+    import os
+    import anthropic
+    api_key = os.environ.get("ANTHROPIC_API_KEY")
+    if not api_key:
+        from strategy_generator import get_api_key
+        api_key = get_api_key()
+    if not api_key:
+        raise FactoryError("Anthropic API key not configured")
+
+    client = anthropic.Anthropic(api_key=api_key, timeout=120.0)
+    response = client.messages.create(
+        model=_INTERVIEW_MODEL,
+        max_tokens=4096,
+        system=_INTERVIEW_PROMPT.format(starting_capital=starting_capital),
+        messages=[{"role": "user", "content": f"MANDATE:\n{mandate}"}],
+    )
+    if getattr(response, "stop_reason", "") == "max_tokens":
+        raise FactoryError("interview truncated — retry")
+
+    from strategy_generator import _clean_json_response
+    try:
+        data = json.loads(_clean_json_response(response.content[0].text))
+    except (json.JSONDecodeError, IndexError) as e:
+        raise FactoryError(f"interview returned unparseable JSON: {e}")
+
+    from portfolio_registry import UNIVERSE_PRESETS
+    if data.get("universe") not in UNIVERSE_PRESETS:
+        data["universe"] = "allcap"
+    data.setdefault("params", {})
+    data.setdefault("curated_tickers", [])
+    data["mandate_original"] = mandate
+    return data
+
+
+# ── birth ─────────────────────────────────────────────────────────────────────
+
+def _param(interview: dict, key: str, default: float) -> float:
+    try:
+        return float(interview["params"][key]["value"])
+    except Exception:
+        return default
+
+
+def _reasoning_digest(interview: dict) -> dict:
+    """Flatten {param: why} for the birth certificate."""
+    out = {}
+    for k, v in (interview.get("params") or {}).items():
+        if isinstance(v, dict) and v.get("why"):
+            out[k] = str(v["why"])
+    if interview.get("universe_why"):
+        out["universe"] = str(interview["universe_why"])
+    scr = interview.get("screener") or {}
+    if isinstance(scr, dict) and scr.get("why"):
+        out["screener"] = str(scr["why"])
+    return out
+
+
+def birth(
+    portfolio_id: str,
+    starting_capital: float,
+    mandate: str = "",
+    interview: Optional[dict] = None,
+    name: Optional[str] = None,
+    incubate: bool = False,
+    fork_from: Optional[str] = None,
+    run_day_zero: bool = True,
+) -> dict:
+    """Create a portfolio atomically. Returns {meta, day_zero} summary.
+
+    Either pass a completed `interview` (possibly user-edited) or a raw
+    `mandate` (we run the interview here). On ANY failure the directory and
+    registry entry are removed — no half-born portfolios.
+    """
+    _validate_id(portfolio_id)
+    if starting_capital <= 0:
+        raise FactoryError("starting_capital must be positive")
+    pdir = PORTFOLIOS_DIR / portfolio_id
+    if pdir.exists():
+        raise FactoryError(f"portfolio '{portfolio_id}' already exists")
+
+    from portfolio_registry import (
+        create_portfolio, load_registry, save_registry,
+    )
+
+    parent_config = None
+    if fork_from:
+        if not _config_path(fork_from).exists():
+            raise FactoryError(f"fork parent '{fork_from}' not found")
+        parent_config = _load_config(fork_from)
+        if not mandate and not interview:
+            mandate = parent_config.get("strategy_dna") or ""
+
+    if interview is None:
+        interview = interview_mandate(mandate, starting_capital)
+    refined_dna = str(interview.get("refined_dna") or mandate or "").strip()
+    if not refined_dna:
+        raise FactoryError("no DNA — provide a mandate or an interview with refined_dna")
+    display_name = name or str(interview.get("name") or portfolio_id)
+    universe = str(interview.get("universe") or "allcap")
+
+    created_registry_entry = False
+    try:
+        # 1) Base creation through the existing preset plumbing — always
+        # ai_driven (the mechanical path is dead code; no new corpses).
+        ai_config = {
+            "strategy_name": display_name,
+            "curated_tickers": interview.get("curated_tickers") or [],
+        }
+        scr = interview.get("screener") or {}
+        if isinstance(scr, dict) and (scr.get("sectors") or scr.get("industries")):
+            ai_config["screener"] = {
+                "enabled": True,
+                "sectors": [str(s) for s in scr.get("sectors") or []],
+                "industries": [str(i) for i in scr.get("industries") or []],
+                "market_cap_min": int(scr.get("market_cap_min") or 50_000_000),
+                "market_cap_max": int(scr.get("market_cap_max") or 20_000_000_000),
+                "region": "us",
+            }
+        create_portfolio(
+            portfolio_id=portfolio_id,
+            name=display_name,
+            universe=universe,
+            starting_capital=starting_capital,
+            ai_config=ai_config,
+            ai_driven=True,
+            strategy_dna=refined_dna,
+        )
+        created_registry_entry = True
+
+        # 2) Birth certificate + interview-derived rails on top.
+        config = _load_config(portfolio_id)
+        config["schema_version"] = SCHEMA_VERSION
+        config["created_at"] = datetime.now().isoformat(timespec="seconds")
+        config["mode"] = "live"
+        config["default_stop_loss_pct"] = _param(
+            interview, "stop_loss_pct", float(config.get("default_stop_loss_pct", 15.0)))
+        config["risk_per_trade_pct"] = _param(
+            interview, "risk_per_trade_pct", float(config.get("risk_per_trade_pct", 2.0)))
+        config["max_position_pct"] = _param(
+            interview, "max_position_pct", float(config.get("max_position_pct", 20.0)))
+        config["max_positions"] = int(_param(interview, "max_positions",
+                                             float(config.get("max_positions", 12))))
+        config["enforce_max_positions"] = True  # every new book gets the rail
+        config["incubating"] = bool(incubate)
+        config["birth"] = {
+            "mandate_original": interview.get("mandate_original") or mandate,
+            "reasoning": _reasoning_digest(interview),
+            "lineage": fork_from,
+            "interview_model": _INTERVIEW_MODEL,
+        }
+
+        # 3) Fork inheritance: the parent's LEARNED weights, not the defaults.
+        inherited_note = ""
+        if parent_config is not None:
+            parent_weights = ((parent_config.get("scoring") or {}).get("default_weights"))
+            if isinstance(parent_weights, dict) and parent_weights:
+                config.setdefault("scoring", {})["default_weights"] = dict(parent_weights)
+                inherited_note = (
+                    f"\n\nInherited from {fork_from}: learned factor weights "
+                    f"{json.dumps(parent_weights)}"
+                )
+        _save_config(portfolio_id, config)
+
+        # 4) Journal entry #1 — mandate received.
+        try:
+            from portfolio_journal import write_journal, read_journal
+            entry = (
+                f"[{datetime.now().date().isoformat()}] MANDATE RECEIVED — desk opened"
+                f"{' (incubating: analyze-only until promoted)' if incubate else ''}.\n"
+                f"My mandate: {refined_dna}"
+            )
+            if fork_from:
+                parent_journal = read_journal(fork_from) or ""
+                if parent_journal.strip():
+                    entry += (
+                        f"\n\nWisdom inherited from {fork_from} (parent journal tail):\n"
+                        + parent_journal.strip()[-1500:]
+                    )
+            entry += inherited_note
+            write_journal(portfolio_id, entry, source="factory")
+        except Exception as je:
+            print(f"[factory] journal seed failed (non-fatal): {je}")
+
+        # 5) Registry status.
+        set_status(portfolio_id, "incubating" if incubate else "active",
+                   journal=False)
+    except Exception:
+        # No half-born portfolios: remove everything this birth created.
+        shutil.rmtree(pdir, ignore_errors=True)
+        if created_registry_entry:
+            try:
+                registry = load_registry()
+                registry.get("portfolios", {}).pop(portfolio_id, None)
+                if registry.get("default_portfolio") == portfolio_id:
+                    registry["default_portfolio"] = next(
+                        iter(registry.get("portfolios", {})), None)
+                save_registry(registry)
+            except Exception as cleanup_exc:
+                print(f"[factory] registry cleanup failed: {cleanup_exc}")
+        raise
+
+    day_zero_result = None
+    if run_day_zero:
+        day_zero_result = day_zero(portfolio_id)
+
+    return {
+        "id": portfolio_id,
+        "name": display_name,
+        "universe": universe,
+        "status": "incubating" if incubate else "active",
+        "lineage": fork_from,
+        "refined_dna": refined_dna,
+        "reasoning": _reasoning_digest(interview),
+        "day_zero": day_zero_result,
+    }
+
+
+def day_zero(portfolio_id: str) -> dict:
+    """First scan + first dry analyze: the PM reads its empty book, decision
+    trace #1 and a live watchlist exist before dollar #1 moves. Failures are
+    reported, never fatal — the portfolio is already validly born."""
+    out = {"scan": None, "analyze": None}
+    try:
+        from watchlist_manager import update_watchlist
+        stats = update_watchlist(run_discovery=True, portfolio_id=portfolio_id) or {}
+        out["scan"] = {"discovered": stats.get("discovered"),
+                       "active": stats.get("total_active")}
+    except Exception as e:
+        out["scan"] = {"error": str(e)[:200]}
+    try:
+        import analysis_service
+        result = analysis_service.analyze(portfolio_id, refresh_watchlist=False)
+        out["analyze"] = {
+            "ai_mode": result.get("ai_mode"),
+            "proposed": (result.get("summary") or {}).get("total_proposed"),
+        }
+    except Exception as e:
+        out["analyze"] = {"error": str(e)[:200]}
+    return out
+
+
+def fork(
+    parent_id: str,
+    portfolio_id: str,
+    starting_capital: float,
+    mandate_tweak: str = "",
+    incubate: bool = True,
+    run_day_zero: bool = True,
+) -> dict:
+    """New desk from a parent. Forks default to incubation — audition first."""
+    if not _config_path(parent_id).exists():
+        raise FactoryError(f"fork parent '{parent_id}' not found")
+    parent_config = _load_config(parent_id)
+    parent_dna = parent_config.get("strategy_dna") or ""
+    mandate = parent_dna
+    if mandate_tweak.strip():
+        mandate = f"{parent_dna}\n\nAMENDMENT for this fork: {mandate_tweak.strip()}"
+
+    # A fork inherits the parent's rails VERBATIM — no re-interview. The
+    # parent's config is the interview, already battle-tested; only the
+    # mandate amendment changes what the child PM reads.
+    from portfolio_registry import load_registry
+    parent_meta = load_registry().get("portfolios", {}).get(parent_id, {})
+    interview = {
+        "refined_dna": mandate,
+        "name": f"{parent_meta.get('name', parent_id)} Fork",
+        "universe": parent_meta.get("universe", "allcap"),
+        "universe_why": f"inherited from {parent_id}",
+        "params": {
+            "stop_loss_pct": {"value": float(parent_config.get("default_stop_loss_pct", 15.0)),
+                              "why": f"inherited from {parent_id}"},
+            "risk_per_trade_pct": {"value": float(parent_config.get("risk_per_trade_pct", 2.0)),
+                                   "why": f"inherited from {parent_id}"},
+            "max_position_pct": {"value": float(parent_config.get("max_position_pct", 20.0)),
+                                 "why": f"inherited from {parent_id}"},
+            "max_positions": {"value": int(parent_config.get("max_positions", 12)),
+                              "why": f"inherited from {parent_id}"},
+        },
+        "curated_tickers": [],
+        "mandate_original": mandate,
+    }
+    return birth(
+        portfolio_id=portfolio_id,
+        starting_capital=starting_capital,
+        mandate=mandate,
+        interview=interview,
+        incubate=incubate,
+        fork_from=parent_id,
+        run_day_zero=run_day_zero,
+    )
+
+
+# ── lifecycle verbs ───────────────────────────────────────────────────────────
+
+def get_status(portfolio_id: str) -> str:
+    from portfolio_registry import load_registry
+    meta = load_registry().get("portfolios", {}).get(portfolio_id)
+    if meta is None:
+        raise FactoryError(f"portfolio '{portfolio_id}' not found")
+    if "status" in meta:
+        return meta["status"]
+    # Legacy: active:false without a status = out of rotation, not frozen.
+    return "active" if meta.get("active", True) else "paused"
+
+
+def set_status(portfolio_id: str, status: str, journal: bool = True) -> dict:
+    """Registry + config status, kept in sync; journaled by default."""
+    if status not in VALID_STATUSES:
+        raise FactoryError(f"invalid status '{status}' (allowed: {VALID_STATUSES})")
+    from portfolio_registry import load_registry, save_registry
+    registry = load_registry()
+    meta = registry.get("portfolios", {}).get(portfolio_id)
+    if meta is None:
+        raise FactoryError(f"portfolio '{portfolio_id}' not found")
+    previous = meta.get("status", "active" if meta.get("active", True) else "retired")
+    meta["status"] = status
+    # Back-compat: everything that filters on the old bool keeps working.
+    # active/incubating stay in the cron + analyze-all rotation.
+    meta["active"] = status in ("active", "incubating")
+    registry["portfolios"][portfolio_id] = meta
+    if status == "retired" and registry.get("default_portfolio") == portfolio_id:
+        registry["default_portfolio"] = next(
+            (pid for pid, m in registry["portfolios"].items()
+             if m.get("active", True) and pid != portfolio_id), None)
+    save_registry(registry)
+
+    try:
+        config = _load_config(portfolio_id)
+        config["incubating"] = status == "incubating"
+        config["status"] = status
+        _save_config(portfolio_id, config)
+    except Exception as ce:
+        print(f"[factory] config status sync failed (non-fatal): {ce}")
+
+    if journal and previous != status:
+        try:
+            from portfolio_journal import write_journal, read_journal
+            existing = read_journal(portfolio_id) or ""
+            line = {
+                "active": "PROMOTED TO LIVE — proposals now reach execution.",
+                "incubating": "MOVED TO INCUBATION — analyze-only until promoted.",
+                "paused": "DESK PAUSED — no scans, analyses, or trades.",
+                "retired": "DESK RETIRED — books frozen for the record.",
+            }[status]
+            write_journal(
+                portfolio_id,
+                (existing.rstrip() + "\n\n" if existing.strip() else "")
+                + f"[{datetime.now().date().isoformat()}] {line}",
+                source="factory",
+            )
+        except Exception as je:
+            print(f"[factory] lifecycle journal failed (non-fatal): {je}")
+    return {"id": portfolio_id, "status": status, "previous": previous}
+
+
+def promote(portfolio_id: str) -> dict:
+    return set_status(portfolio_id, "active")
+
+
+def pause(portfolio_id: str) -> dict:
+    return set_status(portfolio_id, "paused")
+
+
+def resume(portfolio_id: str) -> dict:
+    return set_status(portfolio_id, "active")
+
+
+def retire(portfolio_id: str) -> dict:
+    return set_status(portfolio_id, "retired")
+
+
+# ── recapitalize: deposits/withdrawals as ledger events ───────────────────────
+
+def recapitalize(portfolio_id: str, amount: float, note: str = "") -> dict:
+    """Record a DEPOSIT (amount > 0) or WITHDRAW (amount < 0) in the ledger.
+
+    Capital moves are transactions, not config edits — cash, equity, and the
+    return denominators all derive from the ledger, so the books stay true.
+    """
+    if not amount or amount == 0:
+        raise FactoryError("amount must be nonzero (positive=deposit, negative=withdraw)")
+    if not _config_path(portfolio_id).exists():
+        raise FactoryError(f"portfolio '{portfolio_id}' not found")
+
+    import pandas as pd
+    from schema import TRANSACTION_COLUMNS, Action
+    from portfolio_lock import portfolio_lock
+    from portfolio_state import load_portfolio_state
+
+    action = Action.DEPOSIT if amount > 0 else Action.WITHDRAW
+    with portfolio_lock(portfolio_id):
+        state = load_portfolio_state(fetch_prices=False, portfolio_id=portfolio_id)
+        if amount < 0 and abs(amount) > state.cash + 1e-6:
+            raise FactoryError(
+                f"cannot withdraw ${abs(amount):,.2f} — only ${state.cash:,.2f} cash available"
+            )
+        tx_file = PORTFOLIOS_DIR / portfolio_id / "transactions.csv"
+        row = {c: "" for c in TRANSACTION_COLUMNS}
+        row.update({
+            "transaction_id": uuid.uuid4().hex[:8],
+            "date": datetime.now().isoformat(timespec="seconds"),
+            "ticker": "CASH",
+            "action": action,
+            "shares": 0,
+            "price": 0,
+            "total_value": abs(float(amount)),
+            "reason": note or "RECAPITALIZE",
+        })
+        if tx_file.exists():
+            df = pd.read_csv(tx_file)
+            df = pd.concat([df, pd.DataFrame([row])], ignore_index=True)
+        else:
+            df = pd.DataFrame([row], columns=TRANSACTION_COLUMNS)
+        tmp = tx_file.with_name(tx_file.name + ".tmp")
+        df.to_csv(tmp, index=False)
+        tmp.replace(tx_file)
+
+    try:
+        from portfolio_journal import write_journal, read_journal
+        existing = read_journal(portfolio_id) or ""
+        verb = "DEPOSIT" if amount > 0 else "WITHDRAWAL"
+        write_journal(
+            portfolio_id,
+            (existing.rstrip() + "\n\n" if existing.strip() else "")
+            + f"[{datetime.now().date().isoformat()}] {verb} ${abs(amount):,.2f}"
+            + (f" — {note}" if note else ""),
+            source="factory",
+        )
+    except Exception as je:
+        print(f"[factory] recapitalize journal failed (non-fatal): {je}")
+
+    state = load_portfolio_state(fetch_prices=False, portfolio_id=portfolio_id)
+    return {"id": portfolio_id, "action": action, "amount": abs(float(amount)),
+            "cash": round(state.cash, 2)}

@@ -115,6 +115,7 @@ async function del<T>(path: string): Promise<T> {
 export const api = {
   // --- Portfolio management (no portfolio_id prefix) ---
   getPortfolios: () => get<PortfolioList>("/portfolios"),
+  getAllPortfolios: () => get<PortfolioList>("/portfolios?all=true"),
   getOverview: () => get<OverviewData>("/portfolios/overview"),
   getUniverses: () => get<Record<string, { label: string }>>("/portfolios/universes"),
   createPortfolio: (req: CreatePortfolioRequest) =>
@@ -137,6 +138,22 @@ export const api = {
   getLearning: (pid: string) => get<LearningData>(`/${pid}/learning`),
   analyzeProgress: (pid: string, mode: "full" | "buys_only" | "sells_only" = "full") =>
     get<AnalyzeProgressDoc>(`/${pid}/analyze/progress${mode !== "full" ? `?mode=${mode}` : ""}`),
+  // ── The Hiring Desk (portfolio_factory shims) ─────────────────────────────
+  interviewMandate: (mandate: string, starting_capital: number) =>
+    post<import("./types").MandateInterview>("/portfolios/interview", { mandate, starting_capital }),
+  birthPortfolio: (body: {
+    id: string; starting_capital: number; mandate?: string;
+    interview?: import("./types").MandateInterview; name?: string; incubate?: boolean;
+  }) => post<import("./types").BirthResult>("/portfolios/birth", body),
+  forkPortfolio: (parentId: string, body: {
+    new_id: string; starting_capital: number; mandate_tweak?: string; incubate?: boolean;
+  }) => post<import("./types").BirthResult>(`/portfolios/${parentId}/fork`, body),
+  lifecycle: (pid: string, action: "promote" | "pause" | "resume" | "retire") =>
+    post<{ id: string; status: string; previous: string }>(`/portfolios/${pid}/lifecycle`, { action }),
+  recapitalize: (pid: string, amount: number, note = "") =>
+    post<{ id: string; action: string; amount: number; cash: number }>(
+      `/portfolios/${pid}/recapitalize`, { amount, note }),
+
   analyzePending: (pid: string, mode: "full" | "buys_only" | "sells_only" = "full") =>
     get<AnalysisResult | { pending: false }>(
       `/${pid}/analyze/pending${mode !== "full" ? `?mode=${mode}` : ""}`,

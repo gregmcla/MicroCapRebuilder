@@ -6,7 +6,7 @@ import { usePortfolioStore } from "../lib/store";
 import { usePortfolios } from "../hooks/usePortfolios";
 import { api } from "../lib/api";
 import { toast } from "../lib/toast";
-import CreatePortfolioModal from "./CreatePortfolioModal";
+import HiringDesk from "./HiringDesk";
 
 
 export default function PortfolioSwitcher() {
@@ -136,6 +136,11 @@ export default function PortfolioSwitcher() {
                   onClick={() => { setPortfolio(p.id); setOpen(false); setRenamingId(null); }}
                 >
                   {p.name}
+                  {p.status === "incubating" && (
+                    <span style={{ fontSize: "8px", letterSpacing: "0.08em", color: "var(--accent)", marginLeft: 6 }}>
+                      INCUBATING
+                    </span>
+                  )}
                 </button>
               )}
               <span style={{ fontSize: "10px", color: "var(--text-1)", marginLeft: "8px", flexShrink: 0 }}>
@@ -167,7 +172,7 @@ export default function PortfolioSwitcher() {
         </div>
       )}
 
-      {showCreate && <CreatePortfolioModal onClose={() => setShowCreate(false)} />}
+      {showCreate && <HiringDesk onClose={() => setShowCreate(false)} />}
     </div>
   );
 }

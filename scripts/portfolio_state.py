@@ -453,7 +453,16 @@ def calculate_cash(transactions: pd.DataFrame, starting_capital: float) -> float
     total_spent = transactions.loc[buy_mask, "total_value"].astype(float).sum()
     total_received = transactions.loc[sell_mask, "total_value"].astype(float).sum()
 
-    return starting_capital - total_spent + total_received
+    # Capital moves are ledger events (portfolio_factory.recapitalize):
+    # deposits add cash, withdrawals remove it. total_value is stored abs.
+    deposit_mask = transactions["action"].isin([Action.DEPOSIT, "DEPOSIT"])
+    withdraw_mask = transactions["action"].isin([Action.WITHDRAW, "WITHDRAW"])
+    net_deposits = (
+        transactions.loc[deposit_mask, "total_value"].astype(float).sum()
+        - transactions.loc[withdraw_mask, "total_value"].astype(float).sum()
+    )
+
+    return starting_capital - total_spent + total_received + net_deposits
 
 
 # ─── yfinance Helpers ───────────────────────────────────────────────────────
