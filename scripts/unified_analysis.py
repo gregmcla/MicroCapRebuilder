@@ -280,6 +280,14 @@ def _run_ai_driven_analysis(
     except Exception as e:
         print(f"  [AI-Driven] FactorLearner failed (non-fatal): {e}")
 
+    # DATA FRESHNESS (P1 manual-first): analyze can run at any hour on
+    # any-age data — tell Claude exactly how old its inputs are.
+    try:
+        from data_freshness import build_freshness_context
+        prompt_extras["data_freshness"] = build_freshness_context(_portfolio_id)
+    except Exception as e:
+        print(f"  [AI-Driven] Freshness context failed (non-fatal): {e}")
+
     # Build sector map from positions + watchlist
     sector_map = _build_sector_map(state)
 

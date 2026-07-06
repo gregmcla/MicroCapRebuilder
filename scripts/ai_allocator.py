@@ -632,6 +632,24 @@ def _build_allocation_prompt(
     _perf_block = ""
     _alerts_block = ""
     _factor_block = ""
+    _freshness_block = ""
+
+    # DATA FRESHNESS (P1 manual-first, 2026-07-05): analyze can run at any hour
+    # on any-age data — Claude must know exactly how stale its inputs are
+    # instead of implicitly assuming market-open freshness.
+    if prompt_extras and prompt_extras.get("data_freshness"):
+        _fr = prompt_extras["data_freshness"]
+        _wl_age_h = _fr.get("watchlist_age_hours")
+        _wl_str = ("missing" if _wl_age_h is None
+                   else f"{_wl_age_h:.1f}h old" + (" (refreshed just now)" if _fr.get("watchlist_refreshed") else ""))
+        _freshness_block = (
+            "DATA FRESHNESS:\n"
+            f"  Market: {_fr.get('market_status', 'UNKNOWN')} (as of {_fr.get('as_of', '?')})\n"
+            f"  Watchlist: {_wl_str}\n"
+            f"  Position quotes: fetched live at analyze time\n"
+        )
+        if _fr.get("warnings"):
+            _freshness_block += "  ⚠ " + "; ".join(_fr["warnings"]) + "\n"
 
     if prompt_extras:
         _stats = prompt_extras.get("trade_stats")
@@ -746,7 +764,7 @@ PORTFOLIO STATE:
 {positions_block}
 
 {sector_block}
-{_perf_block}{_alerts_block}{_factor_block}{_trade_history_block}{_clustered_history_block}{_observations_block}{regime_block}
+{_freshness_block}{_perf_block}{_alerts_block}{_factor_block}{_trade_history_block}{_clustered_history_block}{_observations_block}{regime_block}
 {macro_block}
 {l1_block}
 {recently_sold_block}

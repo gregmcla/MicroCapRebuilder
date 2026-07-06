@@ -1,0 +1,272 @@
+#!/usr/bin/env python3
+"""
+Shared analyze/execute service — the ONE path all surfaces call.
+
+P1 of the 2026-07-05 true-north roadmap. Before this module, the dashboard
+(API route), Telegram, cron, and the CLI each took slightly different paths
+through analyze/execute — different locking, different validation; the
+2026-06-29 ledger corruption lived in exactly one of those gaps. Now:
+
+    api/routes/analysis.py  ─┐
+    scripts/mcr.py (CLI)    ─┼─►  analysis_service.analyze() / execute_slot()
+    cron (via mcr)          ─┘
+
+Guarantees provided here (not in the callers):
+- Real per-(portfolio, mode) analyze lock — atomic O_CREAT|O_EXCL claim file
+  with stale takeover. Replaces the mtime-cooldown TOCTOU (audit M2): burst
+  clicks now get exactly one Opus call; concurrent callers get
+  AnalyzeInProgress instead of a duplicate run.
+- 60s result cache (cooldown) checked INSIDE the lock.
+- Manual-first freshness: a stale (>2h) or missing watchlist is refreshed
+  before analyzing — the analyze.sh shell self-heal, promoted to the shared
+  path so every surface gets it.
+- Atomic slot-file writes; rename-claim execute with restore-on-failure.
+"""
+import json
+import os
+import time
+from pathlib import Path
+from typing import Optional
+
+DATA_DIR = Path(__file__).resolve().parent.parent / "data"
+PORTFOLIOS_DIR = DATA_DIR / "portfolios"
+
+VALID_MODES = ("full", "buys_only", "sells_only")
+
+ANALYZE_COOLDOWN_SECONDS = 60
+# A crashed analyze must not brick the button: locks older than this are
+# stolen. Generous vs the observed worst case (cold scan + Opus ≈ 5-6 min).
+ANALYZE_LOCK_STALE_SECONDS = 15 * 60
+
+
+class AnalyzeInProgress(Exception):
+    """Another analyze for this (portfolio, mode) is currently running."""
+
+
+class NoAnalysisToExecute(Exception):
+    """No slot file exists for this (portfolio, mode)."""
+
+
+class ExecuteConflict(Exception):
+    """Another execute already claimed this (portfolio, mode) slot."""
+
+
+def _validate_mode(mode: str) -> str:
+    if mode not in VALID_MODES:
+        raise ValueError(f"invalid mode '{mode}' (allowed: {sorted(VALID_MODES)})")
+    return mode
+
+
+def slot_path(portfolio_id: str, mode: str = "full") -> Path:
+    """The .last_analysis slot file for a mode."""
+    _validate_mode(mode)
+    base = PORTFOLIOS_DIR / portfolio_id
+    suffix = {"full": "", "buys_only": ".buys", "sells_only": ".sells"}[mode]
+    return base / f".last_analysis{suffix}.json"
+
+
+def executing_path(portfolio_id: str, mode: str = "full") -> Path:
+    """The per-mode execute claim file."""
+    _validate_mode(mode)
+    base = PORTFOLIOS_DIR / portfolio_id
+    suffix = {"full": "", "buys_only": ".buys", "sells_only": ".sells"}[mode]
+    return base / f".executing{suffix}.json"
+
+
+def _analyze_lock_path(portfolio_id: str, mode: str) -> Path:
+    suffix = {"full": "", "buys_only": ".buys", "sells_only": ".sells"}[mode]
+    return PORTFOLIOS_DIR / portfolio_id / f".analyzing{suffix}.lock"
+
+
+def _claim_analyze_lock(portfolio_id: str, mode: str) -> Path:
+    """Atomically claim the analyze lock or raise AnalyzeInProgress.
+
+    O_CREAT|O_EXCL is atomic on every local filesystem; a stale lock (crashed
+    run) older than ANALYZE_LOCK_STALE_SECONDS is removed and re-claimed once.
+    """
+    lock = _analyze_lock_path(portfolio_id, mode)
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    for attempt in (1, 2):
+        try:
+            fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            os.write(fd, f"{os.getpid()} {time.time()}".encode())
+            os.close(fd)
+            return lock
+        except FileExistsError:
+            try:
+                age = time.time() - lock.stat().st_mtime
+            except FileNotFoundError:
+                continue  # holder just released — retry the claim
+            if age > ANALYZE_LOCK_STALE_SECONDS and attempt == 1:
+                print(f"[analyze] stealing stale analyze lock ({age:.0f}s old): {lock}")
+                lock.unlink(missing_ok=True)
+                continue
+            raise AnalyzeInProgress(
+                f"analyze already running for {portfolio_id}/{mode} ({age:.0f}s)"
+            )
+    raise AnalyzeInProgress(f"analyze already running for {portfolio_id}/{mode}")
+
+
+def _refresh_watchlist_if_stale(portfolio_id: str) -> bool:
+    """Manual-first self-heal: refresh a stale/missing watchlist pre-analyze.
+
+    Returns True if a refresh ran. Failure is non-fatal (same policy as the
+    old shell self-heal): analyzing on a stale watchlist beats not analyzing,
+    and the freshness stamp tells Claude the age either way.
+    """
+    from data_freshness import watchlist_is_stale, watchlist_age_seconds
+
+    if not watchlist_is_stale(portfolio_id):
+        return False
+    age = watchlist_age_seconds(portfolio_id)
+    age_str = "missing" if age is None else f"{age / 3600:.1f}h old"
+    print(f"[analyze] watchlist {age_str} — refreshing before analyze")
+    try:
+        from watchlist_manager import update_watchlist
+        update_watchlist(run_discovery=True, portfolio_id=portfolio_id)
+        return True
+    except Exception as e:
+        print(f"[analyze] watchlist refresh failed (continuing on existing): {e}")
+        return False
+
+
+def _write_slot(portfolio_id: str, mode: str, serialized: dict) -> None:
+    """Atomic tmp+replace slot write (partial JSON would 500 a later execute)."""
+    f = slot_path(portfolio_id, mode)
+    tmp = f.with_name(f.name + ".tmp")
+    try:
+        with open(tmp, "w") as fh:
+            json.dump(serialized, fh)
+        tmp.replace(f)
+    except Exception:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
+def analyze(
+    portfolio_id: str,
+    mode: str = "full",
+    force: bool = False,
+    refresh_watchlist: bool = True,
+    serializer=None,
+) -> dict:
+    """Run analysis for one portfolio+mode through the shared guarded path.
+
+    Args:
+        force: bypass the 60s result cache (never bypasses the lock).
+        refresh_watchlist: pre-refresh a stale watchlist (--no-refresh in CLI).
+        serializer: converts the result dict to JSON-safe form; defaults to
+            api.deps.serialize so CLI and API produce identical slot files.
+
+    Raises AnalyzeInProgress when another analyze holds the lock.
+    """
+    _validate_mode(mode)
+    if serializer is None:
+        from serialization import serialize as serializer
+
+    lock = _claim_analyze_lock(portfolio_id, mode)
+    try:
+        # Cooldown cache — checked INSIDE the lock, so a burst of clicks gets
+        # one fresh run and N-1 cached responses, never N Opus calls.
+        if not force:
+            f = slot_path(portfolio_id, mode)
+            if f.exists() and (time.time() - f.stat().st_mtime) < ANALYZE_COOLDOWN_SECONDS:
+                try:
+                    with open(f) as fh:
+                        return json.load(fh)
+                except Exception:
+                    pass  # unreadable cache → fall through to fresh run
+
+        if refresh_watchlist:
+            _refresh_watchlist_if_stale(portfolio_id)
+
+        from unified_analysis import run_unified_analysis
+        result = run_unified_analysis(dry_run=True, portfolio_id=portfolio_id, mode=mode)
+        serialized = serializer(result)
+        _write_slot(portfolio_id, mode, serialized)
+        return serialized
+    finally:
+        lock.unlink(missing_ok=True)
+
+
+def execute_slot(
+    portfolio_id: str,
+    mode: str = "full",
+    selected_tickers: Optional[list] = None,
+    serializer=None,
+) -> dict:
+    """Execute the pending analysis slot through the shared guarded path.
+
+    Claims the slot by atomic rename (only one caller wins; losers get
+    ExecuteConflict), applies the user's cherry-pick, executes, restores the
+    slot on failure so a retry is possible.
+    """
+    _validate_mode(mode)
+    if serializer is None:
+        from serialization import serialize as serializer
+
+    analysis_file = slot_path(portfolio_id, mode)
+    if not analysis_file.exists():
+        raise NoAnalysisToExecute(f"No analysis to execute for mode={mode}. Run analyze first.")
+
+    executing_file = executing_path(portfolio_id, mode)
+    try:
+        analysis_file.rename(executing_file)
+    except FileNotFoundError:
+        raise ExecuteConflict("Already executing or no analysis available.")
+
+    try:
+        with open(executing_file) as f:
+            last_analysis = json.load(f)
+
+        # Cherry-pick filter: only execute the tickers the user selected.
+        # Rejected ones are recorded as audit drops (human override must stay
+        # visible in lineage/trace — Greg, 2026-06-23).
+        user_rejected_proposals: list = []
+        if selected_tickers is not None:
+            selected = set(selected_tickers)
+            for bucket in ("approved", "modified"):
+                kept = []
+                for a in last_analysis.get(bucket, []):
+                    original = a.get("original", {}) or {}
+                    ticker = original.get("ticker")
+                    if ticker in selected:
+                        kept.append(a)
+                    else:
+                        user_rejected_proposals.append({
+                            "ticker": ticker,
+                            "action_type": original.get("action_type"),
+                            "shares": original.get("shares"),
+                            "price": original.get("price"),
+                            "proposal_id": original.get("proposal_id"),
+                            "decision_bucket": bucket,
+                        })
+                last_analysis[bucket] = kept
+
+        from unified_analysis import execute_approved_actions
+        result = execute_approved_actions(
+            last_analysis,
+            portfolio_id=portfolio_id,
+            user_rejected_proposals=user_rejected_proposals,
+        )
+        executing_file.unlink(missing_ok=True)
+        return serializer(result)
+    except Exception:
+        # Restore the slot so the user can retry after fixing the issue
+        try:
+            executing_file.rename(analysis_file)
+        except Exception as restore_exc:
+            print(f"[execute] Could not restore analysis file after failure: {restore_exc}")
+        raise
+
+
+def pending_proposals(portfolio_id: str, mode: str = "full") -> Optional[dict]:
+    """Read the pending slot (None if absent/unreadable). Used by status/approve."""
+    f = slot_path(portfolio_id, mode)
+    if not f.exists():
+        return None
+    try:
+        with open(f) as fh:
+            return json.load(fh)
+    except Exception:
+        return None
