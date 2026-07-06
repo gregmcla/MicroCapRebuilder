@@ -8,7 +8,7 @@ import pandas as pd
 from fastapi import APIRouter, Depends
 from api.deps import serialize, validate_portfolio_id
 
-from portfolio_state import load_portfolio_state, save_positions, save_snapshot, invalidate_regime_cache
+from portfolio_state import load_portfolio_state, invalidate_regime_cache
 
 # In-memory cache for ticker company info (name + description) — 24hr TTL
 from cache_layer import get_logger as _cl_get_logger
@@ -497,11 +497,14 @@ def get_state(portfolio_id: str = Depends(validate_portfolio_id)):
 
 @router.get("/state/refresh")
 def get_state_refresh(portfolio_id: str = Depends(validate_portfolio_id)):
-    """Portfolio state with fresh prices (slower)."""
+    """Portfolio state with fresh prices (slower). READ-ONLY.
+
+    2026-07-05 incident: this GET used to save_positions + save_snapshot with
+    whatever prices came back — a dashboard refresh sweep wrote stale weekend
+    Public.com quotes into 27 positions across 6 books. Display refresh must
+    never persist; the books are written only by the update pipeline
+    (update_positions / mcr fetch), which runs under the portfolio lock.
+    """
     invalidate_regime_cache()
     state = load_portfolio_state(fetch_prices=True, portfolio_id=portfolio_id)
-    save_positions(state)
-    save_snapshot(state)
-    # Reload so _serialize_state reads the updated snapshot for day_pnl
-    state = load_portfolio_state(fetch_prices=False, portfolio_id=portfolio_id)
     return _serialize_state(state)

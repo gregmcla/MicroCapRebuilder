@@ -107,6 +107,19 @@ def _fetch_current_prices(
     except ImportError:
         use_public = False
 
+    # 2026-07-05 stale-quote incident: on a closed market, Public.com served
+    # weeks-old quotes (GNRC @ May prices, ATLC -42%) that corrupted 27
+    # positions across 6 books via the dashboard's /state/refresh sweep.
+    # A "real-time" source has no edge over yfinance's last close when the
+    # market is closed — skip it entirely outside regular session.
+    if use_public:
+        try:
+            from data_freshness import market_status
+            if market_status() != "OPEN":
+                use_public = False
+        except Exception:
+            pass  # freshness helper unavailable → keep prior behavior
+
     if use_public:
         pub_prices, pub_failures = fetch_live_quotes(tickers)
         # Always fetch yfinance for prev_closes (needed for day_change) and
@@ -114,6 +127,7 @@ def _fetch_current_prices(
         yf_tickers = list(set(tickers) | set(pub_failures))
         yf_prices, yf_failures, prev_closes, today_closes = fetch_prices_batch(yf_tickers)
         validated: dict = {}
+        uncrossed: list = []
         for ticker in tickers:
             pub = pub_prices.get(ticker)
             yf = yf_prices.get(ticker)
@@ -125,11 +139,16 @@ def _fetch_current_prices(
                     print(f"  [price] {ticker}: public.com ${pub:.2f} vs yfinance ${yf:.2f} ({ratio:.2f}x) — using yfinance")
                     validated[ticker] = yf
             elif pub is not None:
-                validated[ticker] = pub
+                # No yfinance cross-check available. A lone Public.com quote is
+                # exactly what poisoned the books on 2026-07-05 (stale ATLC $56
+                # accepted unchecked) — treat as a failure, keep the old price.
+                # Stale-by-a-day beats wrong-by-a-month; stale_alerts tracks it.
+                print(f"  [price] {ticker}: public.com ${pub:.2f} has no yfinance cross-check — dropped")
+                uncrossed.append(ticker)
             elif yf is not None:
                 validated[ticker] = yf
         prices = validated
-        failures = yf_failures
+        failures = list(set(uncrossed) | set(yf_failures))
     else:
         prices, failures, prev_closes, today_closes = fetch_prices_batch(tickers)
 

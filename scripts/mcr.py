@@ -60,19 +60,27 @@ def _confirm(prompt: str, assume_yes: bool) -> bool:
 
 
 def cmd_fetch(args) -> int:
-    """Refresh the books with live prices + snapshot; scan watchlist if stale."""
+    """Refresh the books with live prices + snapshot; scan watchlist if stale.
+
+    --books-only / --scan-only narrow the scope (cron uses them so the noon
+    books-update slot doesn't trigger surprise midday scans, and the 6:30
+    scan slot doesn't write a pre-open snapshot).
+    """
     from data_freshness import watchlist_is_stale, watchlist_age_seconds
     import update_positions
 
     rc = 0
     for pid in _resolve_targets(args):
         print(f"\n━━ fetch {pid} ━━")
-        try:
-            update_positions.main(portfolio_id=pid)
-        except Exception as e:
-            print(f"  ✗ position update failed: {e}")
-            rc = 1
+        if not args.scan_only:
+            try:
+                update_positions.main(portfolio_id=pid)
+            except Exception as e:
+                print(f"  ✗ position update failed: {e}")
+                rc = 1
 
+        if args.books_only:
+            continue
         stale = watchlist_is_stale(pid)
         if args.scan or stale:
             age = watchlist_age_seconds(pid)
@@ -366,6 +374,8 @@ def build_parser() -> argparse.ArgumentParser:
     f = sub.add_parser("fetch", help="refresh prices + snapshot; scan watchlist if stale")
     f.add_argument("--portfolio")
     f.add_argument("--scan", action="store_true", help="force a watchlist scan")
+    f.add_argument("--books-only", action="store_true", help="prices+snapshot only, never scan")
+    f.add_argument("--scan-only", action="store_true", help="watchlist scan only, don't touch books")
     f.set_defaults(fn=cmd_fetch)
 
     a = sub.add_parser("analyze", help="run AI analysis through the shared guarded path")
