@@ -99,6 +99,7 @@ class ProgressEmitter:
             "stages": [],
             "thinking": "",
             "output_chars": 0,
+            "counters": {},
         }
         self._flush()
 
@@ -143,6 +144,23 @@ class ProgressEmitter:
             if len(combined) > MAX_THINKING_CHARS:
                 combined = combined[-MAX_THINKING_CHARS:]
             self.doc["thinking"] = combined
+            self._flush(force=False)
+        except Exception:
+            pass
+
+    def counter(self, name: str, current: int, total: Optional[int] = None) -> None:
+        """Live X-of-Y progress within a long stage (e.g. scan scoring).
+
+        Unlike stage(), repeated updates overwrite in place — the doc carries
+        only the latest value, and flushes ride the same throttle as the
+        thinking stream so a hot loop stays cheap.
+        """
+        try:
+            counters = self.doc.setdefault("counters", {})
+            counters[name] = {
+                "current": int(current),
+                "total": None if total is None else int(total),
+            }
             self._flush(force=False)
         except Exception:
             pass
@@ -198,6 +216,12 @@ def emit_thinking(text: str) -> None:
     em = _current.get()
     if em is not None:
         em.thinking_chunk(text)
+
+
+def emit_counter(name: str, current: int, total: Optional[int] = None) -> None:
+    em = _current.get()
+    if em is not None:
+        em.counter(name, current, total)
 
 
 def emit_output_progress(chars: int) -> None:

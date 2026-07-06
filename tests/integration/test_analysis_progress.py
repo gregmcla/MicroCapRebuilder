@@ -85,6 +85,108 @@ def test_streaming_thinking_lands_in_progress_file(
     assert "91-97 band" in doc["thinking"]
 
 
+def test_stale_watchlist_scan_appears_in_progress(
+    seed_portfolio, mock_anthropic, mock_yfinance, mock_public_com, mock_news_off,
+    monkeypatch,
+):
+    """A stale watchlist triggers the pre-analyze discovery scan, and the scan
+    is real pipeline work — so it must land in the theater's stage feed:
+    scan_started (with the true age) before the refresh, watchlist_refreshed
+    (with real stats) after, and both before the books ever load."""
+    import os
+    import time as _time
+
+    import analysis_service
+    import watchlist_manager
+    from analysis_progress import read_progress, emit_stage
+
+    mock_yfinance.prices = {}
+    mock_public_com.prices = {}
+    mock_anthropic.next_response = _alloc_response()
+    sp = _seed(seed_portfolio)
+
+    # Age the watchlist past the 2h staleness threshold.
+    old = _time.time() - 3 * 3600
+    os.utime(sp.watchlist_path(), (old, old))
+
+    def _fake_update_watchlist(run_discovery=True, portfolio_id=None):
+        # Stand-in for discovery: emit one deep scan stage the way
+        # stock_discovery does, then return real-shaped stats.
+        emit_stage("scan_universe", tickers=812)
+        sp.watchlist_path().touch()  # a real refresh renews the mtime
+        return {"discovered": 42, "total_active": 30}
+
+    monkeypatch.setattr(watchlist_manager, "update_watchlist", _fake_update_watchlist)
+
+    analysis_service.analyze(sp.portfolio_id)
+
+    doc = read_progress(sp.portfolio_id)
+    assert doc["status"] == "complete"
+    names = [s["name"] for s in doc["stages"]]
+    assert names.index("scan_started") < names.index("scan_universe") \
+        < names.index("watchlist_refreshed") < names.index("books_loaded")
+    assert "watchlist_fresh" not in names, "stale run must not claim freshness"
+
+    by_name = {s["name"]: s["payload"] for s in doc["stages"]}
+    assert by_name["scan_started"]["previous_age_hours"] >= 2.9
+    assert by_name["watchlist_refreshed"]["discovered"] == 42
+    assert by_name["watchlist_refreshed"]["active"] == 30
+
+
+def test_scan_failure_is_honest_and_nonfatal(
+    seed_portfolio, mock_anthropic, mock_yfinance, mock_public_com, mock_news_off,
+    monkeypatch,
+):
+    """Discovery dying mid-scan must surface as scan_failed in the feed while
+    the analyze itself continues on the existing watchlist (existing policy)."""
+    import os
+    import time as _time
+
+    import analysis_service
+    import watchlist_manager
+    from analysis_progress import read_progress
+
+    mock_yfinance.prices = {}
+    mock_public_com.prices = {}
+    mock_anthropic.next_response = _alloc_response()
+    sp = _seed(seed_portfolio)
+
+    old = _time.time() - 3 * 3600
+    os.utime(sp.watchlist_path(), (old, old))
+
+    def _boom(run_discovery=True, portfolio_id=None):
+        raise RuntimeError("yahoo throttled")
+
+    monkeypatch.setattr(watchlist_manager, "update_watchlist", _boom)
+
+    analysis_service.analyze(sp.portfolio_id)
+
+    doc = read_progress(sp.portfolio_id)
+    assert doc["status"] == "complete"  # analyze survived the scan failure
+    names = [s["name"] for s in doc["stages"]]
+    assert "scan_started" in names
+    assert "scan_failed" in names
+    assert "watchlist_refreshed" not in names, "failed scan must not claim a rebuild"
+
+
+def test_counter_lands_in_progress_file(seed_portfolio):
+    """emit_counter overwrites in place and survives the flush throttle
+    (the next stage() force-flushes whatever the counter left in memory)."""
+    from analysis_progress import activate, deactivate, emit_counter, read_progress
+
+    sp = _seed(seed_portfolio)
+    emitter, token = activate(sp.portfolio_id, "full")
+    try:
+        emit_counter("scoring", 5, 812)
+        emit_counter("scoring", 214, 812)  # overwrites, throttled flush is fine
+        emitter.stage("scan_scored", scored=812, candidates=57)
+    finally:
+        deactivate(token)
+
+    doc = read_progress(sp.portfolio_id)
+    assert doc["counters"]["scoring"] == {"current": 214, "total": 812}
+
+
 def test_failed_run_is_marked_failed(
     seed_portfolio, mock_anthropic, mock_yfinance, mock_public_com, mock_news_off,
 ):

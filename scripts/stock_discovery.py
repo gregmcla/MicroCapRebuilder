@@ -1054,8 +1054,11 @@ class StockDiscovery:
         ticker and returns those above min_discovery_score as candidates.
         """
         from stock_scorer import StockScorer
+        # No-ops unless an analyze run activated the theater's progress channel.
+        from analysis_progress import emit_stage, emit_counter
 
         scan_start = time.time()
+        emit_stage("scan_universe", tickers=len(self.scan_universe))
 
         # Bound the disk cache: drop bars files older than the overnight TTL so the
         # per-key files don't accumulate into multi-GB write-only bloat.
@@ -1079,6 +1082,12 @@ class StockDiscovery:
             print(f"  3mo prewarm covered only {cov}/{len(self.scan_universe)} — adding 1y fallback")
             self._prewarm_cache(self.scan_universe, periods=("1y",))
         print(f"  Price pre-warm done in {time.time() - t0:.1f}s")
+        covered = sum(
+            1 for t in self.scan_universe
+            if f"{t}_3mo" in self._price_cache or f"{t}_1y" in self._price_cache
+        )
+        emit_stage("scan_bars_ready", covered=covered,
+                   universe=len(self.scan_universe), secs=round(time.time() - t0, 1))
 
         # Phase 1b: Public.com live prices
         try:
@@ -1103,6 +1112,7 @@ class StockDiscovery:
             if self._passes_price_volume_filter(t, _get_cached_df(t))
         ]
         print(f"  Price/volume pre-filter: {len(self.scan_universe)} → {len(survivors)} survivors")
+        emit_stage("scan_prefiltered", universe=len(self.scan_universe), survivors=len(survivors))
 
         if not survivors:
             return []
@@ -1182,8 +1192,13 @@ class StockDiscovery:
                 print(f"  Score-all: skip {ticker} ({e})")
                 return None
 
+        _scored_n = 0
         with ThreadPoolExecutor(max_workers=8) as _score_pool:
             for res in _score_pool.map(_score_one, survivors):
+                # Counter emits from THIS (consuming) thread — the progress
+                # contextvar isn't visible inside the pool workers.
+                _scored_n += 1
+                emit_counter("scoring", _scored_n, len(survivors))
                 if res is None:
                     continue
                 store_row, candidate = res
@@ -1195,6 +1210,8 @@ class StockDiscovery:
         total_elapsed = time.time() - scan_start
         print(f"\nScore-all complete: {len(candidates)} candidates from {len(survivors)} scored "
               f"(in {total_elapsed:.1f}s)")
+        emit_stage("scan_scored", scored=len(survivors), candidates=len(candidates),
+                   secs=round(total_elapsed, 1))
 
         # Save ALL scores to ScoreStore (not just candidates above threshold)
         if self.portfolio_id and all_scores_for_store:

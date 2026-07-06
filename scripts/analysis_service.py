@@ -115,18 +115,30 @@ def _refresh_watchlist_if_stale(portfolio_id: str) -> bool:
     and the freshness stamp tells Claude the age either way.
     """
     from data_freshness import watchlist_is_stale, watchlist_age_seconds
+    from analysis_progress import emit_stage
 
     if not watchlist_is_stale(portfolio_id):
         return False
     age = watchlist_age_seconds(portfolio_id)
+    age_hours = None if age is None else round(age / 3600, 1)
     age_str = "missing" if age is None else f"{age / 3600:.1f}h old"
     print(f"[analyze] watchlist {age_str} — refreshing before analyze")
+    # Theater: announce the scan BEFORE the long work so the overlay flips to
+    # the scan act immediately; discovery emits its own scan_* stages from here.
+    emit_stage("scan_started", previous_age_hours=age_hours)
     try:
         from watchlist_manager import update_watchlist
-        update_watchlist(run_discovery=True, portfolio_id=portfolio_id)
+        stats = update_watchlist(run_discovery=True, portfolio_id=portfolio_id) or {}
+        emit_stage(
+            "watchlist_refreshed",
+            previous_age_hours=age_hours,
+            discovered=stats.get("discovered"),
+            active=stats.get("total_active"),
+        )
         return True
     except Exception as e:
         print(f"[analyze] watchlist refresh failed (continuing on existing): {e}")
+        emit_stage("scan_failed", error=str(e)[:200])
         return False
 
 
@@ -185,12 +197,13 @@ def analyze(
                     pass  # unreadable cache → fall through to fresh run
 
         if refresh_watchlist:
-            from data_freshness import watchlist_age_seconds
-            _age = watchlist_age_seconds(portfolio_id)
-            if _refresh_watchlist_if_stale(portfolio_id):
-                emitter.stage("watchlist_refreshed",
-                              previous_age_hours=None if _age is None else round(_age / 3600, 1))
+            from data_freshness import watchlist_is_stale, watchlist_age_seconds
+            if watchlist_is_stale(portfolio_id):
+                # Emits scan_started → scan_* → watchlist_refreshed (or
+                # scan_failed; failure is non-fatal by existing policy).
+                _refresh_watchlist_if_stale(portfolio_id)
             else:
+                _age = watchlist_age_seconds(portfolio_id)
                 emitter.stage("watchlist_fresh",
                               age_hours=None if _age is None else round(_age / 3600, 1))
 

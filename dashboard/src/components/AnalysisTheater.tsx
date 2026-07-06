@@ -53,7 +53,40 @@ function stageLine(s: AnalyzeStage): string | null {
       const age = num(p.age_hours);
       return `watchlist fresh${age !== null ? ` (${age.toFixed(1)}h)` : ""}`;
     }
+    case "scan_started": {
+      const age = num(p.previous_age_hours);
+      return `watchlist ${age !== null ? `${age.toFixed(1)}h stale` : "missing"} — running discovery scan`;
+    }
+    case "scan_universe": {
+      const n = num(p.tickers);
+      return `scan universe assembled — ${n ?? "?"} tickers`;
+    }
+    case "scan_bars_ready": {
+      const covered = num(p.covered);
+      const universe = num(p.universe);
+      const secs = num(p.secs);
+      return `price history loaded — ${covered ?? "?"}/${universe ?? "?"} tickers${secs !== null ? ` (${secs.toFixed(0)}s)` : ""}`;
+    }
+    case "scan_prefiltered": {
+      const universe = num(p.universe);
+      const survivors = num(p.survivors);
+      return `price/volume pre-filter — ${universe ?? "?"} → ${survivors ?? "?"} worth scoring`;
+    }
+    case "scan_scored": {
+      const scored = num(p.scored);
+      const candidates = num(p.candidates);
+      const secs = num(p.secs);
+      return `scored ${scored ?? "?"} tickers — ${candidates ?? "?"} candidates above threshold${secs !== null ? ` (${secs.toFixed(0)}s)` : ""}`;
+    }
+    case "scan_failed": {
+      return `⚠ scan failed — analyzing on the existing watchlist`;
+    }
     case "watchlist_refreshed": {
+      const discovered = num(p.discovered);
+      const active = num(p.active);
+      if (discovered !== null || active !== null) {
+        return `watchlist rebuilt — ${discovered ?? "?"} discovered · ${active ?? "?"} active`;
+      }
       const age = num(p.previous_age_hours);
       return `watchlist was ${age !== null ? `${age.toFixed(1)}h stale` : "stale"} — rescanned`;
     }
@@ -213,6 +246,15 @@ export function AnalysisTheater() {
   const thinking = doc?.thinking ?? "";
   const outputChars = doc?.output_chars ?? 0;
 
+  // Scan act: discovery announced but not yet resolved (rebuilt or failed).
+  const inScan =
+    byName.has("scan_started") &&
+    !byName.has("watchlist_refreshed") &&
+    !byName.has("scan_failed") &&
+    !isDone;
+  const scoring = doc?.counters?.scoring;
+  const scoringLive = inScan && !byName.has("scan_scored") && scoring != null;
+
   const thesis = str(decided?.payload?.thesis);
   const approvedN = num(doneStage?.payload?.approved);
   const proposedN = num(doneStage?.payload?.proposed);
@@ -274,7 +316,9 @@ export function AnalysisTheater() {
                   ? thinking
                     ? "THE PM IS DELIBERATING"
                     : "THE PM IS READING"
-                  : "THE DESK IS WORKING"}
+                  : inScan
+                    ? "SCANNING THE MARKET"
+                    : "THE DESK IS WORKING"}
             </span>
           </div>
           <span
@@ -300,6 +344,21 @@ export function AnalysisTheater() {
               {line}
             </div>
           ))}
+          {/* live counter during the scan's scoring stretch — overwrites in place */}
+          {scoringLive && (
+            <div className="tabular-nums" style={{ color: "var(--color-text-secondary)", padding: "2px 0" }}>
+              <span
+                style={{
+                  color: "var(--color-accent)",
+                  animation: reducedMotion ? undefined : "pulse-fast 0.9s infinite",
+                }}
+              >
+                ▸{" "}
+              </span>
+              scoring {scoring.current.toLocaleString()}
+              {scoring.total !== null ? `/${scoring.total.toLocaleString()}` : ""}…
+            </div>
+          )}
         </div>
 
         {/* Act II — the deliberation window */}

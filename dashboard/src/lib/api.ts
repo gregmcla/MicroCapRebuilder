@@ -57,6 +57,8 @@ export interface AnalyzeProgressDoc {
   stages?: AnalyzeStage[];
   thinking?: string;
   output_chars?: number;
+  /** Live X-of-Y progress within a long stage (e.g. scan scoring). */
+  counters?: Record<string, { current: number; total: number | null }>;
 }
 
 const BASE = "/api";
