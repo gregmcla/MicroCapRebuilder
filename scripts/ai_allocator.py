@@ -125,6 +125,7 @@ def run_ai_allocation(
         # Detect which optional blocks were included via simple substring marker
         # checks against the assembled prompt. Cheap and resilient to prompt edits.
         _block_markers = [
+            ("journal", "PORTFOLIO JOURNAL"),
             ("macro", "MACRO CONTEXT"),
             ("observations", "PORTFOLIO OBSERVATIONS"),
             ("factor_scores", "FACTOR SCORES BY POSITION"),
@@ -226,6 +227,18 @@ def run_ai_allocation(
                 parsed_sells=list(allocation_data.get("sells") or []),
                 parsed_trims=list(allocation_data.get("trims") or []),
             ))
+
+        # Journal write-back (P2: persistent PM memory). Success path only —
+        # a failed/truncated session must never overwrite accumulated memory
+        # (write_journal also treats empty content as no-op, not erase).
+        _journal_update = allocation_data.get("journal_update")
+        if _journal_update and isinstance(_journal_update, str):
+            try:
+                from portfolio_journal import write_journal
+                if write_journal(state.portfolio_id, _journal_update):
+                    print(f"  📓 Journal updated ({len(_journal_update.strip())} chars)")
+            except Exception as _j_exc:
+                print(f"  [AI Allocator] journal write failed (non-fatal): {_j_exc}")
 
         # Available cash for buy validation = current cash + proceeds from Claude's own sells
         claude_sell_proceeds = sum(
@@ -751,10 +764,32 @@ def _build_allocation_prompt(
         print(f"  [AI Allocator] macro_context failed (non-fatal): {e}")
         macro_block = ""
 
+    # ─── Journal block (P2: persistent PM memory) ────────────────────────────────
+    # The DNA is your mandate; the journal is YOUR working memory across
+    # sessions. Read it here, rewrite it via journal_update in the response.
+    _journal_block = ""
+    try:
+        from portfolio_journal import read_journal
+        _journal_text = read_journal(portfolio_id) if portfolio_id else None
+        if _journal_text:
+            _journal_block = (
+                "\nPORTFOLIO JOURNAL (your own notes from previous sessions — "
+                "written by you, for you):\n"
+                f"{_journal_text}\n"
+            )
+        else:
+            _journal_block = (
+                "\nPORTFOLIO JOURNAL: (empty — this is your first journaled "
+                "session; start one in journal_update)\n"
+            )
+    except Exception as e:
+        print(f"  [AI Allocator] journal read failed (non-fatal): {e}")
+
     prompt = f"""You are the portfolio manager for this trading portfolio. You have FULL AUTHORITY over stock selection and position sizing.
 
 YOUR MANDATE — STRATEGY DNA:
 {strategy_dna or "Generate alpha through disciplined stock selection. Buy high-quality companies with strong momentum. Preserve capital. Manage risk tightly."}
+{_journal_block}
 
 PORTFOLIO STATE:
 - Total Equity: ${state.total_equity:,.0f}
@@ -818,11 +853,15 @@ Respond ONLY with valid JSON in this exact format (no markdown, no extra text):
     }}
   ],
   "portfolio_thesis": "Your overall allocation rationale and market view",
-  "cash_after_plan": 5000.00
+  "cash_after_plan": 5000.00,
+  "journal_update": "FULL replacement text for your portfolio journal (markdown)"
 }}
 
 "allocation_plan" = new buys. "sells" = all sells you want to execute — flagged positions you agree should be sold plus any others. You have full authority. If no buys or sells, return empty arrays.
-Note: buy validation uses current cash + proceeds from your sells[], so you can plan sells and buys together."""
+Note: buy validation uses current cash + proceeds from your sells[], so you can plan sells and buys together.
+
+JOURNAL (journal_update):
+This is your persistent working memory — the only context that survives between sessions besides the books. Rewrite it each session (full replacement, <=600 words, markdown). Carry forward what still matters, drop what's resolved. Useful structure: Thesis (current read on the tape and this book), Watching (names + the specific trigger you're waiting for), Lessons (self-observations about YOUR decision patterns — e.g. "I exited winners too early in the last three BULL runs"), Open questions. Do NOT recap trades (the ledger holds those) or restate the DNA. Write it for your future self — specific beats general. Omitting journal_update or sending "" keeps the previous journal unchanged."""
 
     return prompt
 

@@ -71,10 +71,11 @@ is the costume.**
       rebuilds holdings by replay (verify_ledger logic), file kept as a read cache
       for dashboard. Then `_atomic_state_writes` and the sync-bug class get deleted,
       not maintained.
-- [ ] **Journal per portfolio.** `journal.md` Claude reads + rewrites every analyze
-      (running thesis, watch-fors, self-observations). One prompt block + one
-      write-back. The highest-leverage capability change in the whole plan: the PM
-      stops being amnesiac. DNA stays static; journal is the living layer.
+- [x] **Journal per portfolio.** ✅ DONE 2026-07-05 — `portfolio_journal.py`;
+      PORTFOLIO JOURNAL block after DNA in every allocator prompt; Claude
+      rewrites via `journal_update` (full replacement, ≤8K chars, empty=no-op
+      never erase, failure path never touches it); `journal_history.jsonl`
+      audit trail. Round-trip pinned end-to-end in tests.
 - [ ] **Market-data store.** One `mcr fetch` ingest → SQLite/parquet snapshot,
       validated once (splits/staleness/sanity at the single choke point). Downstream
       reads the store, never the network. Then delete the cache empire piecewise
