@@ -248,6 +248,16 @@ export function AnalysisTheater() {
     if (el) el.scrollTop = el.scrollHeight;
   }, [doc?.thinking]);
 
+  // Escape always exits the theater — there must never be a trapped state.
+  useEffect(() => {
+    if (!visible) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setDismissed(true);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [visible]);
+
   // Resolve after Act III. Runs that produced real decisions HOLD until the
   // user dismisses them (the debrief is the payoff — never yank it away);
   // cached / failed / empty runs auto-close after a beat.
@@ -623,12 +633,16 @@ export function AnalysisTheater() {
       </div>
       )}
 
-      {/* THE DEBRIEF — the whole run, told once, held until dismissed */}
+      {/* THE DEBRIEF — the whole run, told once, held until dismissed.
+          Centering lives on the wrapper; the fadeUp animation lives on the
+          panel — an animation's transform keyframes override an inline
+          translate(-50%,-50%), which shoved the panel (and its footer
+          buttons) off-screen on 2026-07-06. Never combine them. */}
       {debrief && (
+        <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
         <div
-          className={`absolute left-1/2 top-1/2 flex flex-col${reducedMotion ? "" : " animate-[fadeUp_0.5s_ease-out_both]"}`}
+          className={`flex flex-col pointer-events-auto${reducedMotion ? "" : " animate-[fadeUp_0.5s_ease-out_both]"}`}
           style={{
-            transform: "translate(-50%, -50%)",
             width: "min(760px, calc(100vw - 32px))",
             maxHeight: "86vh",
             background: "rgba(13,13,18,0.92)",
@@ -639,7 +653,7 @@ export function AnalysisTheater() {
             overflow: "hidden",
           }}
         >
-          <div className="px-6 pt-5 pb-4 overflow-y-auto">
+          <div className="px-6 pt-5 pb-4 overflow-y-auto" style={{ minHeight: 0 }}>
             {/* headline */}
             <div style={{ ...mono, fontSize: 10, letterSpacing: "0.2em", color: "var(--color-text-muted)" }}>
               THE RUN · {activePortfolioId} · {(nowElapsedMs / 1000).toFixed(0)}s
@@ -800,6 +814,7 @@ export function AnalysisTheater() {
               REVIEW &amp; EXECUTE →
             </button>
           </div>
+        </div>
         </div>
       )}
     </div>
