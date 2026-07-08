@@ -114,6 +114,9 @@ interface Sim {
   lastFlareSound: number;
   outputCharsPrev: number;
   outputPulse: number; // decays; drives core flicker while the PM writes
+  scoreLo: number | null; // observed score domain — radius stretches across it
+  scoreHi: number | null;
+  cxCur: number | null; // smoothed field center (recenters when the rail hides)
 }
 
 function freshSim(): Sim {
@@ -136,6 +139,9 @@ function freshSim(): Sim {
     lastFlareSound: 0,
     outputCharsPrev: 0,
     outputPulse: 0,
+    scoreLo: null,
+    scoreHi: null,
+    cxCur: null,
   };
 }
 
@@ -143,12 +149,43 @@ function strArr(v: unknown): string[] {
   return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && !!x) : [];
 }
 
-// score → normalized radius. Conviction falls toward the core: 95 ≈ 0.42,
-// 0 ≈ 0.92. Holdings orbit sits at 0.30, inside the whole field.
+// score → normalized radius, stretched across the OBSERVED score domain of
+// this run (raw scores cluster in a ~20-pt band, which read as a thick donut
+// when mapped over a fixed 0–95 scale). The domain expands as scores land;
+// the graduated rings are drawn through the same mapping so they remain
+// literal score lines. Holdings orbit sits at 0.30, inside the whole field.
 const HOLDINGS_R = 0.3;
-function scoreRadius(s: number): number {
-  const clamped = Math.max(0, Math.min(95, s));
-  return 0.92 - (clamped / 95) * 0.5;
+const R_OUT = 0.92; // lowest score in domain
+const R_IN = 0.42; // highest score in domain
+const MIN_SPAN = 14; // never stretch a spread tighter than this (pts)
+function observeScore(sim: Sim, s: number): boolean {
+  let changed = false;
+  if (sim.scoreLo === null || s < sim.scoreLo) {
+    sim.scoreLo = s;
+    changed = true;
+  }
+  if (sim.scoreHi === null || s > sim.scoreHi) {
+    sim.scoreHi = s;
+    changed = true;
+  }
+  return changed;
+}
+function scoreRadius(sim: Sim, s: number): number {
+  const loRaw = sim.scoreLo ?? 0;
+  const hiRaw = sim.scoreHi ?? 95;
+  const mid = (loRaw + hiRaw) / 2;
+  const span = Math.max(hiRaw - loRaw, MIN_SPAN) + 4; // +4: breathing room at both edges
+  const lo = mid - span / 2;
+  const n = Math.max(0, Math.min(1, (s - lo) / span));
+  return R_OUT - n * (R_OUT - R_IN);
+}
+/** Re-aim every scored star after the domain stretches. */
+function retargetScored(sim: Sim): void {
+  for (const star of sim.stars.values()) {
+    if (star.score !== null && !star.decision && !star.held && !star.culled) {
+      star.targetR = scoreRadius(sim, star.score);
+    }
+  }
 }
 
 function ensureStar(sim: Sim, ticker: string): Star {
@@ -244,6 +281,7 @@ function applyDoc(sim: Sim, doc: AnalyzeProgressDoc, now: number): void {
   // 4) Real radii + ignitions once scores exist (scan path, then refined by
   // the watchlist cast on both paths).
   const scores = scanScored?.payload?.scores as [string, number][] | undefined;
+  let domainChanged = false;
   if (Array.isArray(scores)) {
     for (const row of scores) {
       if (!Array.isArray(row)) continue;
@@ -251,7 +289,8 @@ function applyDoc(sim: Sim, doc: AnalyzeProgressDoc, now: number): void {
       const star = sim.stars.get(t as string);
       if (star && typeof s === "number" && star.score === null) {
         star.score = s;
-        star.targetR = scoreRadius(s);
+        domainChanged = observeScore(sim, s) || domainChanged;
+        star.targetR = scoreRadius(sim, s);
         star.targetAlpha = 0.5;
       }
     }
@@ -277,7 +316,8 @@ function applyDoc(sim: Sim, doc: AnalyzeProgressDoc, now: number): void {
       }
       if (typeof c.s === "number") {
         star.score = c.s;
-        star.targetR = scoreRadius(c.s);
+        domainChanged = observeScore(sim, c.s) || domainChanged;
+        star.targetR = scoreRadius(sim, c.s);
       }
       if (c.sec) {
         const { h, known } = sectorHue(c.sec);
@@ -299,6 +339,7 @@ function applyDoc(sim: Sim, doc: AnalyzeProgressDoc, now: number): void {
     sim.lastFlareSound = now;
     play("flare");
   }
+  if (domainChanged) retargetScored(sim);
 
   // 5) Holdings orbit — the tickers you actually own.
   const held = strArr(byName.get("books_loaded")?.payload?.held);
@@ -450,10 +491,19 @@ function draw(
   h: number,
   now: number,
   reducedMotion: boolean,
+  insetLeft: number,
+  insetRight: number,
 ): void {
-  const cx = w / 2;
+  // The field centers itself in the space the UI rails leave free, and eases
+  // there when the rails appear/disappear (a hard recenter snaps every star).
+  const il = Math.min(insetLeft, w * 0.2);
+  const ir = Math.min(insetRight, w * 0.45);
+  const cxTarget = il + (w - il - ir) / 2;
+  sim.cxCur =
+    sim.cxCur === null ? cxTarget : sim.cxCur + (cxTarget - sim.cxCur) * (reducedMotion ? 1 : 0.08);
+  const cx = sim.cxCur;
   const cy = h / 2;
-  const R = Math.min(w, h) * 0.46;
+  const R = Math.min(w - il - ir, h) * 0.46;
   const t = now / 1000;
 
   // Trails: repaint the pre-composed background at partial alpha so motion
@@ -468,16 +518,24 @@ function draw(
   }
 
   // ── the instrument: graduated score rings + rim alphabet ──────────────────
+  // Rings pass through the same dynamic score→radius mapping as the stars, so
+  // they stay literal score lines even as the field stretches. Only rings that
+  // land inside the visible band are drawn (usually 3–5, every 5 pts).
   ctx.font = "9px ui-monospace, monospace";
-  for (const s of [90, 70, 50]) {
-    const rr = scoreRadius(s) * R;
+  for (let s = 20; s <= 95; s += 5) {
+    const rn = scoreRadius(sim, s);
+    if (rn < HOLDINGS_R + 0.09 || rn > R_OUT - 0.015) continue;
+    const rr = rn * R;
+    const major = s % 10 === 0;
     ctx.beginPath();
     ctx.arc(cx, cy, rr, 0, 2 * Math.PI);
-    ctx.strokeStyle = "rgba(150,140,220,0.07)";
+    ctx.strokeStyle = major ? "rgba(150,140,220,0.08)" : "rgba(150,140,220,0.04)";
     ctx.lineWidth = 1;
     ctx.stroke();
-    ctx.fillStyle = "rgba(150,140,220,0.22)";
-    ctx.fillText(String(s), cx + rr * 0.7071 + 4, cy - rr * 0.7071 - 4);
+    if (major) {
+      ctx.fillStyle = "rgba(150,140,220,0.24)";
+      ctx.fillText(String(s), cx + rr * 0.7071 + 4, cy - rr * 0.7071 - 4);
+    }
   }
   if (sim.held.length > 0) {
     ctx.beginPath();
@@ -721,9 +779,14 @@ function draw(
 export function ObservatoryCanvas({
   doc,
   reducedMotion,
+  insetLeft = 0,
+  insetRight = 0,
 }: {
   doc: AnalyzeProgressDoc | null;
   reducedMotion: boolean;
+  /** px reserved by UI rails — the field centers itself in what's left */
+  insetLeft?: number;
+  insetRight?: number;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const simRef = useRef<Sim>(freshSim());
@@ -772,6 +835,8 @@ export function ObservatoryCanvas({
           canvas.clientHeight,
           performance.now(),
           reducedMotion,
+          insetLeft,
+          insetRight,
         );
       } catch {
         /* never crash the overlay for a draw bug */
@@ -784,7 +849,7 @@ export function ObservatoryCanvas({
       window.removeEventListener("resize", resize);
       if (raf) cancelAnimationFrame(raf);
     };
-  }, [reducedMotion, doc]);
+  }, [reducedMotion, doc, insetLeft, insetRight]);
 
   return <canvas ref={canvasRef} className="absolute inset-0 w-full h-full" aria-hidden="true" />;
 }

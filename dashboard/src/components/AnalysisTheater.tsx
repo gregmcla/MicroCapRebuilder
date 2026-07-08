@@ -20,6 +20,7 @@ import { play } from "../lib/sounds";
 import { ObservatoryCanvas } from "./ObservatoryCanvas";
 
 const POLL_MS = 500;
+const RAIL_W = 430; // console rail width — the canvas insets by this so the full circle stays visible
 
 // ── tiny helpers ──────────────────────────────────────────────────────────────
 
@@ -378,11 +379,16 @@ export function AnalysisTheater() {
       role="status"
       aria-live="polite"
     >
-      {/* the sky */}
-      <ObservatoryCanvas doc={doc} reducedMotion={reducedMotion} />
+      {/* the sky — centers itself in the space the console rail leaves free */}
+      <ObservatoryCanvas
+        doc={doc}
+        reducedMotion={reducedMotion}
+        insetLeft={166}
+        insetRight={debrief ? 0 : RAIL_W}
+      />
 
       {/* top bar — status left, book + clock right */}
-      <div className="absolute top-0 left-0 right-0 flex items-start justify-between px-6 pt-5 pointer-events-none">
+      <div className="absolute top-0 left-0 right-0 z-10 flex items-start justify-between px-6 pt-5 pointer-events-none">
         <div className="flex items-center gap-3">
           <span
             className="inline-block rounded-full"
@@ -441,28 +447,27 @@ export function AnalysisTheater() {
         )}
       </div>
 
-      {/* console strip — the acts (steps aside once the debrief takes the stage) */}
+      {/* console rail — the acts live in a full-height column on the right so
+          the sky is never occluded (the canvas insets itself to match).
+          Steps aside once the debrief takes the stage. */}
       {!debrief && (
       <div
-        className="absolute left-1/2 bottom-6 flex flex-col"
+        className="absolute top-0 right-0 bottom-0 flex flex-col"
         style={{
-          transform: "translateX(-50%)",
-          width: "min(680px, calc(100vw - 32px))",
-          maxHeight: "52vh",
-          background: "rgba(13,13,18,0.86)",
-          backdropFilter: "blur(10px)",
-          border: "1px solid var(--color-border-3)",
-          borderRadius: "var(--radius)",
-          boxShadow: "0 0 90px rgba(124,92,252,0.12)",
+          width: `min(${RAIL_W}px, 44vw)`,
+          background: "rgba(11,11,17,0.84)",
+          backdropFilter: "blur(12px)",
+          borderLeft: "1px solid var(--color-border-3)",
+          boxShadow: "-24px 0 90px rgba(124,92,252,0.10)",
           overflow: "hidden",
         }}
       >
-        {/* Act I — the desk feed (latest lines) */}
-        <div className="px-5 py-3" style={{ ...mono, fontSize: 11.5 }}>
+        {/* Act I — the desk feed (latest lines; top-bar clock sits above) */}
+        <div className="px-5 pb-3" style={{ ...mono, fontSize: 11.5, paddingTop: 52 }}>
           {feedLines.length === 0 && (
             <div style={{ color: "var(--color-text-muted)" }}>▸ opening the desk…</div>
           )}
-          {feedLines.slice(-5).map((line, i) => (
+          {feedLines.slice(-8).map((line, i) => (
             <div
               key={`${feedLines.length}-${i}`}
               className={reducedMotion ? undefined : "animate-[fadeUp_0.35s_ease-out_both]"}
@@ -488,11 +493,14 @@ export function AnalysisTheater() {
           )}
         </div>
 
-        {/* Act II — the deliberation window */}
+        {/* Act II — the deliberation window (fills the rail; the PM's stream
+            gets the room it deserves instead of a 130px slit) */}
         {inDeliberation && (
           <div
-            className="mx-4 mb-3 px-4 py-3"
+            className="mx-4 mb-3 px-4 py-3 flex flex-col"
             style={{
+              flex: 1,
+              minHeight: 0,
               background: "rgba(20,18,30,0.9)",
               border: "1px solid var(--color-accent-border)",
               borderRadius: "var(--radius-sm)",
@@ -549,7 +557,8 @@ export function AnalysisTheater() {
                   fontSize: 11,
                   lineHeight: 1.65,
                   color: "var(--color-text-secondary)",
-                  maxHeight: 130,
+                  flex: 1,
+                  minHeight: 0,
                   overflowY: "auto",
                   maskImage: "linear-gradient(to bottom, transparent 0, black 14px)",
                 }}
@@ -615,10 +624,10 @@ export function AnalysisTheater() {
           </div>
         )}
 
-        {/* footer */}
+        {/* footer — pinned to the rail's bottom edge */}
         <div
           className="flex items-center justify-end px-5 py-2"
-          style={{ borderTop: "1px solid var(--color-border-1)" }}
+          style={{ borderTop: "1px solid var(--color-border-1)", marginTop: "auto" }}
         >
           <button
             onClick={() => setDismissed(true)}
