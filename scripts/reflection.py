@@ -100,11 +100,17 @@ def format_observations_block(observations: List[Dict[str, Any]], regime: str,
     if not take and not shared:
         return ""
     lines = []
+    # Honesty tag: stats recomputed from the ledger are silent; anything else
+    # (pre-grounding legacy observations) is flagged so the PM never mistakes
+    # a model-asserted number for an audited one.
+    def _verified(o: Dict[str, Any]) -> str:
+        return "" if o.get("stats_source") == "ledger" else ", UNVERIFIED"
+
     if take:
         lines.append(f"\nOBSERVATIONS FROM YOUR OWN HISTORY ({regime}-regime + ALL, ranked by sample size):")
         for o in take:
             lines.append(
-                f"  [{o['id']}] (n={o.get('sample_size',0)}, win={o.get('win_rate',0):.0%}) "
+                f"  [{o['id']}] (n={o.get('sample_size',0)}, win={o.get('win_rate',0):.0%}{_verified(o)}) "
                 f"{o.get('claim','')}"
             )
     if shared:
@@ -116,7 +122,7 @@ def format_observations_block(observations: List[Dict[str, Any]], regime: str,
             for o in s_take:
                 src = ", ".join(o.get("portfolios", [])) or "?"
                 lines.append(
-                    f"  [{o['id']}] (n={o.get('sample_size',0)}, win={o.get('win_rate',0):.0%}, from: {src}) "
+                    f"  [{o['id']}] (n={o.get('sample_size',0)}, win={o.get('win_rate',0):.0%}{_verified(o)}, from: {src}) "
                     f"{o.get('claim','')}"
                 )
     if not lines:
@@ -132,7 +138,7 @@ def build_reflection_prompt(portfolio_id: str, regime: str,
                             per_trade_history: str) -> str:
     obs_lines = "\n".join(
         f"  [{o['id']}] regime={o.get('regime','?')} n={o.get('sample_size',0)} "
-        f"win={o.get('win_rate',0):.0%} :: {o.get('claim','')}"
+        f"win={o.get('win_rate',0):.0%} stats={o.get('stats_source','model')} :: {o.get('claim','')}"
         for o in portfolio_observations
     ) or "  (none yet — first cycle)"
     shared_lines = "\n".join(
@@ -172,6 +178,11 @@ EMIT CURATION OPERATIONS. Output ONLY valid JSON matching this schema:
 }}
 
 RULES FOR OBSERVATIONS:
+- evidence_tickers is MANDATORY for every add / add_shared / update. sample_size and
+  win_rate are NOT taken from you — they are recomputed mechanically from the closed-trade
+  ledger over the evidence_tickers you cite. An add whose cited evidence has fewer than
+  {MIN_SAMPLE_FOR_NEW} closed trades in the ledger is rejected. Cite the tickers that
+  actually back the claim; your asserted numbers are advisory only.
 - A good observation cites BOTH conditions AND a measurable outcome. Example:
   GOOD: "BULL momentum entries with price_momentum≥80 AND volume≥75 won 71% (10/14, +6.2% avg); without volume confirmation (vol<60), 27% (3/11, -2.1% avg)."
   BAD:  "Momentum trades work in BULL."  (no sample, no criterion, no falsifiable claim)
@@ -216,6 +227,47 @@ def parse_reflection_response(text: str) -> Dict[str, list]:
     return empty
 
 
+def ledger_stats(portfolio_id: str, evidence_tickers: List[str]) -> Optional[tuple]:
+    """(n, win_rate) computed from post_mortems.csv over the cited evidence tickers.
+
+    The grounding layer (2026-07-09 integrity audit): observation sample_size /
+    win_rate used to be stored exactly as the model asserted them — Claude
+    quoting Claude, with confidence intervals it made up. Now every stat is
+    recomputed from the ledger over the evidence the model cites. Each closed
+    trade counts once (a ticker traded 3 times = 3 samples). Returns None when
+    there is no ledger, no evidence, or no matching closed trades.
+    """
+    if not portfolio_id or not evidence_tickers:
+        return None
+    pm_file = _data_dir() / "portfolios" / portfolio_id / "post_mortems.csv"
+    if not pm_file.exists():
+        return None
+    wanted = {str(t).strip().upper() for t in evidence_tickers if t}
+    if not wanted:
+        return None
+    import csv
+    n = 0
+    wins = 0
+    try:
+        with pm_file.open(newline="") as f:
+            for row in csv.DictReader(f):
+                if str(row.get("ticker") or "").strip().upper() not in wanted:
+                    continue
+                try:
+                    pnl_pct = float(row.get("pnl_pct") or "")
+                except (TypeError, ValueError):
+                    continue
+                n += 1
+                if pnl_pct > 0:
+                    wins += 1
+    except (OSError, csv.Error) as e:
+        print(f"  [reflection] ledger_stats read failed (non-fatal): {e}")
+        return None
+    if n == 0:
+        return None
+    return n, wins / n
+
+
 def _new_id(now: str) -> str:
     return f"obs-{now[:10]}-{uuid.uuid4().hex[:6]}"
 
@@ -227,8 +279,18 @@ def _clean_evidence(raw: Any) -> list:
 
 
 def apply_curation_operations(existing: List[Dict[str, Any]], ops: Dict[str, list],
-                              now: Optional[str] = None) -> List[Dict[str, Any]]:
-    """Apply retire/update/add ops; enforce per-file cap by dropping oldest last_updated."""
+                              now: Optional[str] = None,
+                              portfolio_id: Optional[str] = None) -> List[Dict[str, Any]]:
+    """Apply retire/update/add ops; enforce per-file cap by dropping oldest last_updated.
+
+    When portfolio_id is given, stats are GROUNDED: sample_size / win_rate are
+    recomputed from the ledger over the op's evidence_tickers via ledger_stats().
+    Asserted numbers are never stored. Updates without groundable evidence keep
+    their previous stats (claim rewording still applies); adds without
+    groundable evidence of at least MIN_SAMPLE_FOR_NEW closed trades are
+    rejected outright. Without portfolio_id (legacy/test path) asserted stats
+    are accepted as before.
+    """
     now = now or (datetime.utcnow().isoformat() + "Z")
     by_id = {o["id"]: dict(o) for o in existing if "id" in o}
 
@@ -241,29 +303,50 @@ def apply_curation_operations(existing: List[Dict[str, Any]], ops: Dict[str, lis
             continue
         target = by_id[oid]
         if "claim" in upd:           target["claim"] = upd["claim"]
-        if "sample_size" in upd:     target["sample_size"] = int(upd["sample_size"])
-        if "win_rate" in upd:        target["win_rate"] = float(upd["win_rate"])
         if "evidence_tickers" in upd:
             target["evidence_tickers"] = _clean_evidence(upd["evidence_tickers"])
+        if portfolio_id:
+            evidence = _clean_evidence(upd.get("evidence_tickers")) or \
+                list(target.get("evidence_tickers") or [])
+            computed = ledger_stats(portfolio_id, evidence)
+            if computed:
+                target["sample_size"], target["win_rate"] = computed[0], computed[1]
+                target["stats_source"] = "ledger"
+            # else: keep prior stats — an asserted refresh with no ledger
+            # backing is exactly the failure mode grounding exists to stop.
+        else:
+            if "sample_size" in upd:     target["sample_size"] = int(upd["sample_size"])
+            if "win_rate" in upd:        target["win_rate"] = float(upd["win_rate"])
         target["last_updated"] = now
         target.setdefault("first_seen", target.get("first_seen") or now)
 
     for add in ops.get("add", []):
-        try:
-            n = int(add.get("sample_size") or 0)
-        except (TypeError, ValueError):
-            continue
-        if n < MIN_SAMPLE_FOR_NEW:
-            continue
+        evidence = _clean_evidence(add.get("evidence_tickers"))
+        if portfolio_id:
+            computed = ledger_stats(portfolio_id, evidence)
+            if not computed or computed[0] < MIN_SAMPLE_FOR_NEW:
+                continue  # claim not supported by the ledger evidence it cites
+            n, win_rate = computed[0], computed[1]
+            stats_source = "ledger"
+        else:
+            try:
+                n = int(add.get("sample_size") or 0)
+            except (TypeError, ValueError):
+                continue
+            if n < MIN_SAMPLE_FOR_NEW:
+                continue
+            win_rate = float(add.get("win_rate") or 0.0)
+            stats_source = "model"
         new = {
             "id": _new_id(now),
             "regime": str(add.get("regime") or "ALL").upper(),
             "claim": str(add.get("claim") or "").strip(),
             "sample_size": n,
-            "win_rate": float(add.get("win_rate") or 0.0),
+            "win_rate": win_rate,
+            "stats_source": stats_source,
             "first_seen": now,
             "last_updated": now,
-            "evidence_tickers": _clean_evidence(add.get("evidence_tickers")),
+            "evidence_tickers": evidence,
         }
         if not new["claim"]:
             continue
@@ -277,16 +360,33 @@ def apply_curation_operations(existing: List[Dict[str, Any]], ops: Dict[str, lis
 
 
 def _apply_shared_operations(existing: List[Dict[str, Any]], add_shared: list,
-                             portfolio_id: str, now: str) -> List[Dict[str, Any]]:
-    """Same shape as apply_curation_operations but for the shared pool. Only adds."""
+                             portfolio_id: str, now: str,
+                             ground: bool = True) -> List[Dict[str, Any]]:
+    """Same shape as apply_curation_operations but for the shared pool. Only adds.
+
+    Grounded like the per-portfolio pool: stats are recomputed from the
+    contributing portfolio's ledger over the cited evidence_tickers; adds
+    without ledger backing of at least MIN_SAMPLE_FOR_NEW closes are rejected.
+    Pass ground=False for the legacy asserted-stats behavior (tests).
+    """
     by_id = {o["id"]: dict(o) for o in existing if "id" in o}
     for add in add_shared or []:
-        try:
-            n = int(add.get("sample_size") or 0)
-        except (TypeError, ValueError):
-            continue
-        if n < MIN_SAMPLE_FOR_NEW:
-            continue
+        evidence = _clean_evidence(add.get("evidence_tickers"))
+        if ground:
+            computed = ledger_stats(portfolio_id, evidence)
+            if not computed or computed[0] < MIN_SAMPLE_FOR_NEW:
+                continue  # claim not supported by the contributing ledger
+            n, win_rate = computed[0], computed[1]
+            stats_source = "ledger"
+        else:
+            try:
+                n = int(add.get("sample_size") or 0)
+            except (TypeError, ValueError):
+                continue
+            if n < MIN_SAMPLE_FOR_NEW:
+                continue
+            win_rate = float(add.get("win_rate") or 0.0)
+            stats_source = "model"
         claim = str(add.get("claim") or "").strip()
         if not claim:
             continue
@@ -294,7 +394,8 @@ def _apply_shared_operations(existing: List[Dict[str, Any]], add_shared: list,
         match = next((o for o in by_id.values() if o.get("claim") == claim), None)
         if match:
             match["sample_size"] = max(int(match.get("sample_size") or 0), n)
-            match["win_rate"] = float(add.get("win_rate") or match.get("win_rate") or 0.0)
+            match["win_rate"] = win_rate
+            match["stats_source"] = stats_source
             match["last_updated"] = now
             ports = set(match.get("portfolios") or [])
             ports.add(portfolio_id)
@@ -305,10 +406,11 @@ def _apply_shared_operations(existing: List[Dict[str, Any]], add_shared: list,
             "regime": str(add.get("regime") or "ALL").upper(),
             "claim": claim,
             "sample_size": n,
-            "win_rate": float(add.get("win_rate") or 0.0),
+            "win_rate": win_rate,
+            "stats_source": stats_source,
             "first_seen": now,
             "last_updated": now,
-            "evidence_tickers": _clean_evidence(add.get("evidence_tickers")),
+            "evidence_tickers": evidence,
             "portfolios": [portfolio_id],
         }
         by_id[new["id"]] = new
@@ -359,7 +461,8 @@ def run_reflection(portfolio_id: str, regime: str,
         return False
 
     now = datetime.utcnow().isoformat() + "Z"
-    new_obs = apply_curation_operations(portfolio_obs, ops, now=now)
+    new_obs = apply_curation_operations(portfolio_obs, ops, now=now,
+                                        portfolio_id=portfolio_id)
     write_observations(portfolio_id, new_obs)
 
     if ops["add_shared"]:

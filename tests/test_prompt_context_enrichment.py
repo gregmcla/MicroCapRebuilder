@@ -125,7 +125,7 @@ def _run_prompt(prompt_extras=None, entry_date=None):
     from ai_allocator import _build_allocation_prompt
     from market_regime import MarketRegime
     state = _make_state(entry_date=entry_date)
-    return _build_allocation_prompt(
+    prompt, _blocks = _build_allocation_prompt(
         state=state,
         layer1_sells=[],
         scored_candidates=[],
@@ -136,6 +136,7 @@ def _run_prompt(prompt_extras=None, entry_date=None):
         available_cash=50000.0,
         prompt_extras=prompt_extras,
     )
+    return prompt
 
 
 def test_prompt_includes_days_held_when_entry_date_set():

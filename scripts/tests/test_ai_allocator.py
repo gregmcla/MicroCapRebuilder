@@ -342,7 +342,7 @@ def _minimal_prompt(mode: str = "full") -> str:
         regime_analysis=None,
     )
     with patch("ai_allocator.get_macro_context", return_value=""):
-        return _build_allocation_prompt(
+        prompt, _blocks = _build_allocation_prompt(
             state=state,
             layer1_sells=[],
             scored_candidates=[],
@@ -358,6 +358,7 @@ def _minimal_prompt(mode: str = "full") -> str:
             portfolio_id="_test_prompt",
             mode=mode,
         )
+        return prompt
 
 
 def test_build_prompt_full_mode_omits_directive():
@@ -479,7 +480,7 @@ def test_run_ai_allocation_threads_mode_to_prompt_and_validate(monkeypatch):
 
     def _fake_build(*args, **kwargs):
         captured["prompt_mode"] = kwargs.get("mode")
-        return "PROMPT_BODY"
+        return "PROMPT_BODY", []
 
     def _fake_validate(*args, **kwargs):
         captured["validate_mode"] = kwargs.get("mode")
@@ -603,3 +604,62 @@ class TestUniverseMembership:
             held_tickers={"MSFT"}, held_price_map={"MSFT": 300.0},
         )
         assert len(buys) == 1
+
+
+def test_build_prompt_blocks_manifest_matches_prompt_content(tmp_path, monkeypatch):
+    """blocks_included is an explicit manifest — it must agree with the text.
+
+    Regression for the 2026-07-09 audit finding: the old substring markers
+    ("RECENT TRADES" vs the real "YOUR RECENT TRADE DECISIONS" header, etc.)
+    never matched, so decision traces claimed the model didn't see blocks it
+    demonstrably received.
+    """
+    from unittest.mock import patch
+    from ai_allocator import _build_allocation_prompt
+    from market_regime import MarketRegime
+
+    # Hermetic: don't let real repo observations/journals leak into the prompt
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+
+    state = SimpleNamespace(
+        positions=pd.DataFrame(columns=["ticker", "shares", "avg_cost_basis",
+                                        "current_price", "market_value",
+                                        "unrealized_pnl_pct", "stop_loss",
+                                        "take_profit", "entry_date"]),
+        transactions=pd.DataFrame(),
+        cash=100_000.0,
+        total_equity=100_000.0,
+        num_positions=0,
+        regime=MarketRegime.SIDEWAYS,
+        config={"max_positions": 10, "default_stop_loss_pct": 8.0},
+        portfolio_id="_test_prompt",
+        regime_analysis=None,
+    )
+    with patch("ai_allocator.get_macro_context", return_value=""):
+        prompt, blocks = _build_allocation_prompt(
+            state=state,
+            layer1_sells=[],
+            scored_candidates=[],
+            sector_map={},
+            regime=MarketRegime.SIDEWAYS,
+            warning_severity="NORMAL",
+            strategy_dna="Test strategy",
+            available_cash=100_000.0,
+            info_cache={},
+            full_watchlist=False,
+            regime_analysis=None,
+            prompt_extras=None,
+            portfolio_id="_test_prompt",
+            mode="full",
+        )
+    assert isinstance(blocks, list)
+    # Manifest ↔ text agreement for the blocks with stable headers
+    assert ("journal" in blocks) == ("PORTFOLIO JOURNAL" in prompt)
+    assert ("recent_trades" in blocks) == ("YOUR RECENT TRADE DECISIONS" in prompt)
+    assert ("observations" in blocks) == (
+        "OBSERVATIONS FROM YOUR OWN HISTORY" in prompt
+        or "CROSS-PORTFOLIO OBSERVATIONS" in prompt
+    )
+    assert ("macro" in blocks) == ("MACRO CONTEXT" in prompt)
+    # macro was patched to "" — it must NOT be reported as included
+    assert "macro" not in blocks

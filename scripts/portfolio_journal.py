@@ -48,6 +48,54 @@ def read_journal(portfolio_id: str) -> Optional[str]:
         return None
 
 
+def journal_lookback(portfolio_id: str, versions_back: int = 3,
+                     max_excerpt_chars: int = 600) -> Optional[dict]:
+    """An earlier allocator-written journal version, for mechanical thesis grading.
+
+    The accountability loop: the allocator prompt shows the PM what it claimed
+    N sessions ago next to what the ledger did since — confident theses stop
+    being free. Returns {"ts", "excerpt", "versions_back"} for the allocator
+    version `versions_back` before the latest (clamped to the oldest), or None
+    when fewer than 2 allocator-written versions exist. Prefers the "## Thesis"
+    section — that's the falsifiable part.
+    """
+    hp = _history_path(portfolio_id)
+    if not hp.exists():
+        return None
+    versions = []
+    try:
+        with hp.open() as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    entry = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if entry.get("source") == "ai_allocator" and entry.get("content"):
+                    versions.append(entry)
+    except OSError:
+        return None
+    if len(versions) < 2:
+        return None
+    idx = max(0, len(versions) - 1 - versions_back)
+    target = versions[idx]
+    content = str(target["content"]).strip()
+    t = content.lower().find("## thesis")
+    if t >= 0:
+        nxt = content.find("\n## ", t + 3)
+        content = (content[t:nxt] if nxt > t else content[t:]).strip()
+    excerpt = content[:max_excerpt_chars]
+    if len(content) > max_excerpt_chars:
+        excerpt += "…"
+    return {
+        "ts": str(target.get("ts") or ""),
+        "excerpt": excerpt,
+        "versions_back": (len(versions) - 1) - idx,
+    }
+
+
 def write_journal(portfolio_id: str, content: str, source: str = "ai_allocator") -> bool:
     """Replace the journal (atomic) and append the version to history.
 

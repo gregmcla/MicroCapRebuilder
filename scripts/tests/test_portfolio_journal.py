@@ -48,3 +48,51 @@ def test_oversized_journal_is_truncated_at_cap(tmp_path, monkeypatch):
     stored = portfolio_journal.read_journal("p1")
     assert len(stored) <= portfolio_journal.MAX_JOURNAL_CHARS + 50
     assert stored.endswith("[truncated at cap]")
+
+
+# ─── journal_lookback (accountability loop, 2026-07-09) ────────────────────────
+
+def _write_versions(pid, texts, source="ai_allocator"):
+    for t in texts:
+        assert portfolio_journal.write_journal(pid, t, source=source)
+
+
+def test_lookback_returns_none_with_fewer_than_two_versions(tmp_path, monkeypatch):
+    _redirect(tmp_path, monkeypatch)
+    assert portfolio_journal.journal_lookback("p1") is None
+    _write_versions("p1", ["only one version"])
+    assert portfolio_journal.journal_lookback("p1") is None
+
+
+def test_lookback_picks_n_versions_back_clamped(tmp_path, monkeypatch):
+    _redirect(tmp_path, monkeypatch)
+    _write_versions("p1", [f"version {i}" for i in range(5)])  # v0..v4, current=v4
+    lb = portfolio_journal.journal_lookback("p1", versions_back=3)
+    assert lb["excerpt"].startswith("version 1")
+    assert lb["versions_back"] == 3
+    # Ask further back than history holds → clamps to the oldest
+    lb = portfolio_journal.journal_lookback("p1", versions_back=99)
+    assert lb["excerpt"].startswith("version 0")
+    assert lb["versions_back"] == 4
+
+
+def test_lookback_prefers_thesis_section_and_truncates(tmp_path, monkeypatch):
+    _redirect(tmp_path, monkeypatch)
+    body = "# Journal\n\n## Thesis (current read)\n" + ("T" * 700) + "\n\n## Watching\nstuff"
+    _write_versions("p1", [body, "newer version"])
+    lb = portfolio_journal.journal_lookback("p1", versions_back=1)
+    assert lb["excerpt"].startswith("## Thesis")
+    assert "## Watching" not in lb["excerpt"]
+    assert lb["excerpt"].endswith("…")            # truncated at cap
+    assert len(lb["excerpt"]) <= 601
+
+
+def test_lookback_ignores_non_allocator_versions(tmp_path, monkeypatch):
+    _redirect(tmp_path, monkeypatch)
+    _write_versions("p1", ["factory seed"], source="factory")
+    _write_versions("p1", ["allocator v1"])
+    # Only one allocator-written version → nothing to grade against
+    assert portfolio_journal.journal_lookback("p1") is None
+    _write_versions("p1", ["allocator v2"])
+    lb = portfolio_journal.journal_lookback("p1", versions_back=1)
+    assert lb["excerpt"].startswith("allocator v1")

@@ -11,6 +11,7 @@ from reflection import (
     build_reflection_prompt,
     parse_reflection_response,
     apply_curation_operations,
+    ledger_stats,
     run_reflection,
     MAX_OBSERVATIONS_PER_PORTFOLIO,
     MIN_SAMPLE_FOR_NEW,
@@ -23,6 +24,15 @@ def _seed(tmp_path, portfolio_id, observations):
     (pdir / "observations.json").write_text(json.dumps({
         "updated": "2026-05-20T00:00:00Z", "cycle_count": 0, "observations": observations
     }))
+
+
+def _seed_ledger(tmp_path, portfolio_id, rows):
+    """rows: list of (ticker, close_date, pnl, pnl_pct)."""
+    pdir = tmp_path / "portfolios" / portfolio_id
+    pdir.mkdir(parents=True, exist_ok=True)
+    lines = ["ticker,close_date,pnl,pnl_pct"]
+    lines += [f"{t},{d},{pnl},{pct}" for t, d, pnl, pct in rows]
+    (pdir / "post_mortems.csv").write_text("\n".join(lines) + "\n")
 
 
 def test_read_observations_returns_empty_when_no_file(tmp_path, monkeypatch):
@@ -163,6 +173,18 @@ def test_run_reflection_full_flow(tmp_path, monkeypatch):
         {"id": "obs-existing-1", "regime": "BULL", "claim": "Existing", "sample_size": 10, "win_rate": 0.5,
          "first_seen": "2026-05-01T00:00:00Z", "last_updated": "2026-05-01T00:00:00Z"}
     ])
+    # Grounding contract: stats come from the ledger, so the ledger must exist.
+    _seed_ledger(tmp_path, "p1", [
+        ("NVDA", "2026-05-10", 500.0, 5.0),
+        ("NVDA", "2026-05-15", 200.0, 2.0),
+        ("NVDA", "2026-05-20", -100.0, -1.0),
+        ("HIMX", "2026-05-12", 400.0, 4.0),
+        ("NVEC", "2026-05-14", 300.0, 3.0),
+        ("HIMX", "2026-05-22", -200.0, -2.0),
+        ("X", "2026-05-16", 100.0, 1.0),
+        ("Y", "2026-05-18", -100.0, -1.0),
+        ("X", "2026-05-24", 200.0, 2.0),
+    ])
 
     fake_client = MagicMock()
     fake_response = MagicMock()
@@ -187,13 +209,23 @@ def test_run_reflection_full_flow(tmp_path, monkeypatch):
     obs = read_observations("p1")
     refreshed = next(o for o in obs if o["id"] == "obs-existing-1")
     assert refreshed["claim"] == "Refreshed claim"
-    assert refreshed["sample_size"] == 15
-    assert any(o["claim"].startswith("New BULL pattern") for o in obs)
+    # Model asserted n=15 win=0.6; the ledger says NVDA closed 3 times, 2 wins.
+    assert refreshed["sample_size"] == 3
+    assert refreshed["win_rate"] == pytest.approx(2 / 3)
+    assert refreshed["stats_source"] == "ledger"
+    new_obs = next(o for o in obs if o["claim"].startswith("New BULL pattern"))
+    # Model asserted n=5; HIMX+NVEC have 3 closes (2 wins) in the ledger.
+    assert new_obs["sample_size"] == 3
+    assert new_obs["win_rate"] == pytest.approx(2 / 3)
+    assert new_obs["stats_source"] == "ledger"
 
     shared = read_shared_observations()
-    assert any(o["claim"] == "Cross-portfolio factor pattern" for o in shared)
     cross = next(o for o in shared if o["claim"] == "Cross-portfolio factor pattern")
     assert "p1" in cross.get("portfolios", [])
+    # Model asserted n=22 win=0.45; X+Y have 3 closes (2 wins) in p1's ledger.
+    assert cross["sample_size"] == 3
+    assert cross["win_rate"] == pytest.approx(2 / 3)
+    assert cross["stats_source"] == "ledger"
 
 
 def test_run_reflection_fails_soft_on_api_error(tmp_path, monkeypatch):
@@ -218,3 +250,92 @@ def test_run_reflection_skips_when_no_trades(tmp_path, monkeypatch):
         result = run_reflection(portfolio_id="p1", regime="BULL", recent_trades=[])
     assert result is False
     fake_client.messages.create.assert_not_called()
+
+# ─── Grounding (2026-07-09 integrity audit): stats come from the ledger ────────
+
+def _ledger(tmp_path, rows):
+    _seed_ledger(tmp_path, "p1", rows)
+
+
+def test_ledger_stats_counts_trades_not_tickers(tmp_path, monkeypatch):
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    _ledger(tmp_path, [
+        ("AAPL", "2026-05-01", 100.0, 2.0),
+        ("AAPL", "2026-05-10", -50.0, -1.0),
+        ("AAPL", "2026-05-20", 200.0, 4.0),
+        ("MSFT", "2026-05-15", 300.0, 3.0),
+    ])
+    n, win_rate = ledger_stats("p1", ["AAPL"])
+    assert n == 3                       # 3 closed trades, one ticker
+    assert win_rate == pytest.approx(2 / 3)
+    assert ledger_stats("p1", ["ZZZZ"]) is None      # no matching closes
+    assert ledger_stats("p1", []) is None            # no evidence cited
+    assert ledger_stats("nonexistent", ["AAPL"]) is None  # no ledger
+
+
+def test_grounded_add_overrides_asserted_stats(tmp_path, monkeypatch):
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    _ledger(tmp_path, [
+        ("HIMX", "2026-05-01", 100.0, 2.0),
+        ("HIMX", "2026-05-10", 100.0, 1.0),
+        ("NVEC", "2026-05-15", -100.0, -3.0),
+    ])
+    ops = {"retire": [], "update": [], "add": [
+        # Model asserts a flattering n=20 win=0.9; ledger says 3 closes, 2 wins.
+        {"regime": "BULL", "claim": "momentum works", "sample_size": 20,
+         "win_rate": 0.9, "evidence_tickers": ["HIMX", "NVEC"]}
+    ]}
+    result = apply_curation_operations([], ops, now="2026-07-09T12:00:00Z",
+                                       portfolio_id="p1")
+    assert len(result) == 1
+    assert result[0]["sample_size"] == 3
+    assert result[0]["win_rate"] == pytest.approx(2 / 3)
+    assert result[0]["stats_source"] == "ledger"
+
+
+def test_grounded_add_rejected_without_ledger_evidence(tmp_path, monkeypatch):
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    _ledger(tmp_path, [("AAPL", "2026-05-01", 100.0, 2.0)])
+    ops = {"retire": [], "update": [], "add": [
+        # No evidence cited at all
+        {"regime": "BULL", "claim": "no evidence", "sample_size": 10,
+         "win_rate": 0.8, "evidence_tickers": []},
+        # Evidence cited but only 1 close in the ledger (< MIN_SAMPLE_FOR_NEW)
+        {"regime": "BULL", "claim": "thin evidence", "sample_size": 10,
+         "win_rate": 0.8, "evidence_tickers": ["AAPL"]},
+    ]}
+    result = apply_curation_operations([], ops, now="2026-07-09T12:00:00Z",
+                                       portfolio_id="p1")
+    assert result == []
+
+
+def test_grounded_update_keeps_prior_stats_without_ledger_backing(tmp_path, monkeypatch):
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    (tmp_path / "portfolios" / "p1").mkdir(parents=True)  # no post_mortems.csv
+    existing = [{"id": "o1", "regime": "BULL", "claim": "old", "sample_size": 5,
+                 "win_rate": 0.4, "first_seen": "2026-01-01T00:00:00Z",
+                 "last_updated": "2026-01-01T00:00:00Z"}]
+    ops = {"retire": [], "update": [
+        {"id": "o1", "claim": "reworded", "sample_size": 50, "win_rate": 0.99,
+         "evidence_tickers": ["GHOST"]}
+    ], "add": []}
+    result = apply_curation_operations(existing, ops, now="2026-07-09T12:00:00Z",
+                                       portfolio_id="p1")
+    o1 = result[0]
+    assert o1["claim"] == "reworded"          # claim rewording still applies
+    assert o1["sample_size"] == 5             # asserted stats NOT taken
+    assert o1["win_rate"] == 0.4
+
+
+def test_format_observations_block_flags_unverified_stats():
+    obs = [
+        {"id": "a", "regime": "BULL", "claim": "grounded", "sample_size": 5,
+         "win_rate": 0.6, "stats_source": "ledger"},
+        {"id": "b", "regime": "BULL", "claim": "legacy asserted", "sample_size": 9,
+         "win_rate": 0.9},
+    ]
+    block = format_observations_block(obs, "BULL")
+    grounded_line = next(l for l in block.splitlines() if "[a]" in l)
+    legacy_line = next(l for l in block.splitlines() if "[b]" in l)
+    assert "UNVERIFIED" not in grounded_line
+    assert "UNVERIFIED" in legacy_line

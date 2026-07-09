@@ -48,6 +48,50 @@ def _parse_json(raw) -> dict:
         return {}
 
 
+def closed_trades_since(portfolio_id: str, since_iso: str) -> Dict[str, Any] | None:
+    """Mechanical scorecard: closed-trade outcomes since a timestamp.
+
+    Reads post_mortems.csv directly (the ledger's exit record). Returns
+    {"n", "wins", "losses", "avg_pnl_pct", "total_pnl"} — n may be 0 —
+    or None when the ledger is missing/unreadable or the timestamp is
+    unparseable. Used by the journal accountability block in the allocator
+    prompt, so it must never raise.
+    """
+    pm_file = _data_dir() / "portfolios" / portfolio_id / "post_mortems.csv"
+    if not pm_file.exists():
+        return None
+    try:
+        since = pd.to_datetime(since_iso)
+        if pd.isna(since):
+            return None
+    except (ValueError, TypeError):
+        return None
+    try:
+        pm = pd.read_csv(pm_file, dtype=str)
+    except Exception as e:
+        print(f"  [recent_trades] post_mortems read failed (non-fatal): {e}")
+        return None
+    empty = {"n": 0, "wins": 0, "losses": 0, "avg_pnl_pct": 0.0, "total_pnl": 0.0}
+    if pm.empty or "close_date" not in pm.columns:
+        return empty
+    dates = pd.to_datetime(pm["close_date"], errors="coerce", format="mixed")
+    pnl_pct = pd.to_numeric(pm.get("pnl_pct"), errors="coerce")
+    pnl = pd.to_numeric(pm.get("pnl"), errors="coerce")
+    mask = dates.notna() & (dates >= since) & pnl_pct.notna()
+    n = int(mask.sum())
+    if n == 0:
+        return empty
+    sel_pct = pnl_pct[mask]
+    wins = int((sel_pct > 0).sum())
+    return {
+        "n": n,
+        "wins": wins,
+        "losses": n - wins,
+        "avg_pnl_pct": float(sel_pct.mean()),
+        "total_pnl": float(pnl[mask].fillna(0.0).sum()),
+    }
+
+
 def get_recent_trade_details(portfolio_id: str, limit: int = 15) -> List[Dict[str, Any]]:
     """Return the last N closed trades with rich per-trade detail.
 

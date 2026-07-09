@@ -142,3 +142,42 @@ def test_format_clustered_history_block_renders_stats():
 def test_format_clustered_history_block_empty():
     from recent_trades import format_clustered_history_block
     assert format_clustered_history_block([]) == ""
+
+
+# ─── closed_trades_since (journal accountability scorecard, 2026-07-09) ────────
+
+def _seed_pm(tmp_path, pid, rows):
+    pdir = tmp_path / "portfolios" / pid
+    pdir.mkdir(parents=True, exist_ok=True)
+    lines = ["ticker,close_date,pnl,pnl_pct"]
+    lines += [f"{t},{d},{pnl},{pct}" for t, d, pnl, pct in rows]
+    (pdir / "post_mortems.csv").write_text("\n".join(lines) + "\n")
+
+
+def test_closed_trades_since_counts_only_after_cutoff(tmp_path, monkeypatch):
+    from recent_trades import closed_trades_since
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    _seed_pm(tmp_path, "p1", [
+        ("OLD", "2026-06-01", 100.0, 2.0),
+        ("A", "2026-07-01", 500.0, 5.0),
+        ("B", "2026-07-05", -300.0, -3.0),
+        ("C", "2026-07-08", 100.0, 1.0),
+    ])
+    sc = closed_trades_since("p1", "2026-06-15T00:00:00")
+    assert sc["n"] == 3
+    assert sc["wins"] == 2 and sc["losses"] == 1
+    assert sc["total_pnl"] == 300.0
+    assert abs(sc["avg_pnl_pct"] - 1.0) < 1e-9
+
+
+def test_closed_trades_since_zero_and_missing(tmp_path, monkeypatch):
+    from recent_trades import closed_trades_since
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    # Missing ledger → None (caller skips the block)
+    assert closed_trades_since("ghost", "2026-07-01") is None
+    # Ledger exists but nothing since the cutoff → zero scorecard, not None
+    _seed_pm(tmp_path, "p1", [("OLD", "2026-06-01", 100.0, 2.0)])
+    sc = closed_trades_since("p1", "2026-07-01")
+    assert sc == {"n": 0, "wins": 0, "losses": 0, "avg_pnl_pct": 0.0, "total_pnl": 0.0}
+    # Garbage timestamp → None
+    assert closed_trades_since("p1", "not-a-date") is None

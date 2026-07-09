@@ -103,7 +103,7 @@ def run_ai_allocation(
     from datetime import datetime as _dt
     _pb_start = _time.time()
     _pb_started_at = _dt.now().isoformat()
-    prompt = _build_allocation_prompt(
+    prompt, _blocks_included = _build_allocation_prompt(
         state=state,
         layer1_sells=layer1_sells,
         scored_candidates=scored_candidates,
@@ -122,19 +122,8 @@ def run_ai_allocation(
 
     if trace is not None:
         from decision_trace import AiAllocatorPromptStep as _APStep
-        # Detect which optional blocks were included via simple substring marker
-        # checks against the assembled prompt. Cheap and resilient to prompt edits.
-        _block_markers = [
-            ("journal", "PORTFOLIO JOURNAL"),
-            ("macro", "MACRO CONTEXT"),
-            ("observations", "PORTFOLIO OBSERVATIONS"),
-            ("factor_scores", "FACTOR SCORES BY POSITION"),
-            ("recent_trades", "RECENT TRADES"),
-            ("sector_overlap", "SECTOR OVERLAP"),
-            ("reentry_guard", "RECENTLY SOLD"),
-            ("regime", "MARKET REGIME"),
-        ]
-        _blocks_included = [name for name, marker in _block_markers if marker in prompt]
+        # blocks_included comes straight from the prompt builder — an explicit
+        # manifest, not substring sniffing (which drifted and misreported).
         trace.add_step(_APStep(
             step_name="ai_allocator_prompt",
             started_at=_pb_started_at,
@@ -413,8 +402,13 @@ def _build_allocation_prompt(
     prompt_extras: Optional[dict] = None,
     portfolio_id: str = None,
     mode: str = "full",
-) -> str:
-    """Build the full allocation prompt for Claude."""
+) -> "tuple[str, list[str]]":
+    """Build the full allocation prompt for Claude.
+
+    Returns (prompt, blocks_included) — the manifest of optional blocks that
+    actually made it into the prompt, built from the same variables that
+    assemble the text so it can never drift from the real headers.
+    """
 
     if mode == "buys_only":
         mode_directive = (
@@ -831,6 +825,36 @@ def _build_allocation_prompt(
                 "written by you, for you):\n"
                 f"{_journal_text}\n"
             )
+            # Accountability loop: show what the PM claimed a few sessions ago
+            # next to what the ledger actually did since. Mechanical, not
+            # model-generated — without this, confident theses are never graded.
+            try:
+                from portfolio_journal import journal_lookback
+                from recent_trades import closed_trades_since
+                _lb = journal_lookback(portfolio_id)
+                if _lb and _lb.get("ts"):
+                    _sc = closed_trades_since(portfolio_id, _lb["ts"])
+                    if _sc is not None:
+                        if _sc["n"] > 0:
+                            _sc_line = (
+                                f"Realized since then: {_sc['n']} closes "
+                                f"({_sc['wins']}W/{_sc['losses']}L, "
+                                f"{_sc['avg_pnl_pct']:+.1f}% avg, "
+                                f"${_sc['total_pnl']:+,.0f} total P&L)."
+                            )
+                        else:
+                            _sc_line = "Realized since then: 0 closed trades."
+                        _journal_block += (
+                            "\nJOURNAL ACCOUNTABILITY (mechanical scorecard — not your words):\n"
+                            f"Your journal from {_lb['ts'][:10]} "
+                            f"({_lb['versions_back']} versions back) said:\n"
+                            f'  "{_lb["excerpt"]}"\n'
+                            f"{_sc_line}\n"
+                            "Grade that thesis in this session's journal_update — keep what "
+                            "the ledger proved, kill what it refuted.\n"
+                        )
+            except Exception as _acc_exc:
+                print(f"  [AI Allocator] journal accountability skipped (non-fatal): {_acc_exc}")
         else:
             _journal_block = (
                 "\nPORTFOLIO JOURNAL: (empty — this is your first journaled "
@@ -917,7 +941,31 @@ Note: buy validation uses current cash + proceeds from your sells[], so you can 
 JOURNAL (journal_update):
 This is your persistent working memory — the only context that survives between sessions besides the books. Rewrite it each session (full replacement, <=600 words, markdown). Carry forward what still matters, drop what's resolved. Useful structure: Thesis (current read on the tape and this book), Watching (names + the specific trigger you're waiting for), Lessons (self-observations about YOUR decision patterns — e.g. "I exited winners too early in the last three BULL runs"), Open questions. Do NOT recap trades (the ledger holds those) or restate the DNA. Write it for your future self — specific beats general. Omitting journal_update or sending "" keeps the previous journal unchanged."""
 
-    return prompt
+    # Explicit block manifest for the decision trace. The old approach —
+    # substring markers sniffed against the assembled prompt — silently
+    # underreported: three of eight markers never matched the real headers
+    # ("RECENT TRADES" vs "YOUR RECENT TRADE DECISIONS", etc.), so traces
+    # claimed the model never saw blocks it demonstrably received.
+    blocks_included = [
+        name for name, text in (
+            ("journal", _journal_block),
+            ("freshness", _freshness_block),
+            ("performance", _perf_block),
+            ("alerts", _alerts_block),
+            ("factor_intelligence", _factor_block),
+            ("recent_trades", _trade_history_block),
+            ("clustered_history", _clustered_history_block),
+            ("observations", _observations_block),
+            ("regime", regime_block),
+            ("macro", macro_block),
+            ("layer1_sells", l1_block),
+            ("reentry_guard", recently_sold_block),
+            ("candidates", candidates_block),
+            ("sector_overlap", sector_block),
+        ) if text and str(text).strip()
+    ]
+
+    return prompt, blocks_included
 
 
 # ─── Validation ───────────────────────────────────────────────────────────────
