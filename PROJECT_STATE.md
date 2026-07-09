@@ -7,7 +7,21 @@
 
 ## Current Phase
 
-**Operational — 6 active live-mode desks (max, asymmetric-catalyst-hunters, gov-infra, unloved-microcap-cash-cows, max2, max-b) + manualbuy (paused/out-of-rotation, still trades via Telegram approve) + quiet-strength (INCUBATING Wallflower desk, born 2026-07-06). All `ai_driven=True`. Cron hardened; 9:32 market-open book update PROPOSED (crontab line awaiting Greg — see session 6). Portfolio lifecycle system live (portfolio_factory).**
+**Operational — 6 active live-mode desks (max, asymmetric-catalyst-hunters, gov-infra, unloved-microcap-cash-cows, max2, max-b) + manualbuy (paused/out-of-rotation, still trades via Telegram approve) + quiet-strength (INCUBATING Wallflower desk, born 2026-07-06). All `ai_driven=True`. Cron hardened; 9:32 market-open book update INSTALLED; analyze.sh DISABLED 2026-07-09 (analyze is manual-only, watchlists still refresh via 9:35 scan.sh). Portfolio lifecycle system live (portfolio_factory).**
+
+---
+
+## Recently Completed (2026-07-09, session 7) — Integrity Audit + Fixes (commits 8cb010cc, e728cd11)
+
+**Read-only system integrity audit first** (convergence real vs self-agreement; journals shaping vs annotating), then Greg approved the fixes. Full findings delivered in-session; the load-bearing ones:
+
+- **Convergence was fully orphaned AND a tautology** — `/convergent-signals` had zero consumers (no dashboard UI ever existed, `get_best_score` had zero callers, shared-cache `factor_scores` hardcoded `{}`). Signal-wise: all desks source the same `curated_universe.json` → scan overlap 94-99%; of 1,928 "convergent" tickers (48h), 92% owed their count to the max-family (max/max2 have byte-identical DNA). **Deleted**: both shared-cache writes in `stock_discovery.py`, the route, `scripts/shared_universe.py` + tests. `data/shared_scan_cache/` left on disk (safe to rm).
+- **Observation stats are now ledger-grounded** (`reflection.py::ledger_stats`): sample_size/win_rate were stored as model-asserted — Claude quoting Claude. Now recomputed from `post_mortems.csv` over cited `evidence_tickers`; ungroundable adds rejected, ungroundable updates keep prior stats, grounded ones stamped `stats_source=ledger`, legacy asserted stats render as **UNVERIFIED** in the allocator prompt. Live check: max obs-070c53 asserted n=24/29% win; its own cited evidence computes 12/58%.
+- **Journal accountability loop**: allocator prompt now shows the journal from ~3 sessions back next to a mechanical scorecard of closes since (`portfolio_journal.journal_lookback` + `recent_trades.closed_trades_since`) with "grade that thesis" instruction. Confident theses are no longer free.
+- **Decision-trace `blocks_included` was lying** — 3 of 8 substring markers never matched real headers (e.g. `"RECENT TRADES"` vs `"YOUR RECENT TRADE DECISIONS"`), so traces underreported the model's inputs. `_build_allocation_prompt` now returns an explicit manifest (breaking-ish: returns `(prompt, blocks)` tuple; block names expanded — journal/freshness/performance/alerts/factor_intelligence/recent_trades/clustered_history/observations/regime/macro/layer1_sells/reentry_guard/candidates/sector_overlap).
+- Suite **491 green** (was 483: −4 shared_universe tests, +12 new). API restarted + verified (health OK, `/convergent-signals` 404, journal route 200, real max prompt renders the accountability block).
+
+**Audit findings NOT yet acted on:** max-family should count as one strategy in any future aggregate/consensus math; no cross-book exposure aggregation exists (APA in 3 books); pre-grounding legacy observations keep their asserted stats until the curator re-grounds them (they show UNVERIFIED meanwhile).
 
 ---
 
