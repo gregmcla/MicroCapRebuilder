@@ -73,7 +73,7 @@ function NarrativeSection() {
           disabled={regenerateMutation.isPending}
           className="text-xs text-zinc-600 hover:text-zinc-300 transition-colors font-mono disabled:opacity-40"
         >
-          {regenerateMutation.isPending ? "Generating…" : "Regenerate ↺"}
+          {regenerateMutation.isPending ? "Generating…" : data?.narrative ? "Regenerate ↺" : "Generate ↺"}
         </button>
       </div>
 
@@ -91,7 +91,7 @@ function NarrativeSection() {
         <p className="text-sm text-zinc-600 italic">
           {data?.error
             ? "Narrative unavailable — Claude call failed."
-            : "No briefing yet. Check back after the first cron run."}
+            : "No briefing generated yet — click Generate above."}
         </p>
       )}
     </section>

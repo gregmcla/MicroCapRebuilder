@@ -43,16 +43,28 @@ function FormattedText({ text }: { text: string }) {
 
 // ---------- Audit Brief sub-component ----------
 
+const AUDIT_BOX_STYLE = {
+  margin: "20px 24px 0",
+  background: "rgba(124,92,252,0.06)",
+  border: "1px solid rgba(124,92,252,0.22)",
+  borderTop: "1px solid rgba(124,92,252,0.35)",
+  borderLeft: "4px solid #7c5cfc",
+  borderRadius: "10px",
+  padding: "20px 24px",
+  boxShadow: "inset 0 1px 0 rgba(124,92,252,0.2), 0 4px 20px rgba(0,0,0,0.5), 0 0 40px rgba(124,92,252,0.08)",
+  flexShrink: 0,
+} as const;
+
 function AuditBrief({ portfolioId }: { portfolioId: string }) {
   const [brief, setBrief] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const fetched = useRef(false);
+  const [requested, setRequested] = useState(false);
 
-  useEffect(() => {
-    if (fetched.current) return;
-    fetched.current = true;
+  function generate() {
+    setRequested(true);
     setLoading(true);
+    setError(null);
     api.getAuditBrief(portfolioId)
       .then(r => {
         setBrief(r.brief);
@@ -60,7 +72,45 @@ function AuditBrief({ portfolioId }: { portfolioId: string }) {
       })
       .catch(e => setError(String(e)))
       .finally(() => setLoading(false));
-  }, [portfolioId]);
+  }
+
+  // Not yet requested — explicit trigger, no auto-fetch on tab open
+  if (!requested) {
+    return (
+      <div style={AUDIT_BOX_STYLE}>
+        <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "14px" }}>
+          <span style={{
+            fontSize: "9px", letterSpacing: "0.12em", fontWeight: 700,
+            background: "rgba(124,92,252,0.2)", color: "#7c5cfc",
+            border: "1px solid rgba(124,92,252,0.3)", borderRadius: "3px",
+            padding: "2px 8px", fontFamily: DATA_FONT,
+          }}>
+            GSCOTT
+          </span>
+          <span style={{ fontSize: "10px", color: "rgba(255,255,255,0.5)", letterSpacing: "0.1em", marginLeft: "8px", fontFamily: PROSE_FONT }}>
+            PORTFOLIO AUDIT
+          </span>
+        </div>
+        <button
+          onClick={generate}
+          style={{
+            background: "#7c5cfc",
+            color: "#fff",
+            border: "none",
+            borderRadius: "8px",
+            padding: "8px 16px",
+            fontSize: "12px",
+            fontFamily: PROSE_FONT,
+            fontWeight: 600,
+            letterSpacing: "0.04em",
+            cursor: "pointer",
+          }}
+        >
+          Generate Audit Brief
+        </button>
+      </div>
+    );
+  }
 
   // Skeleton loading
   if (loading) {

@@ -1,24 +1,29 @@
-# Portfolio Journal — 2026-07-06
+# Portfolio Journal — 2026-07-08
 
 ## Thesis
-BULL-weak (VIX 16, ^MID +9.9% >200d). Book was AGAIN distorted by SPCX at 47.4% — the trim I logged last session did NOT persist. Enforced the ceiling for real this session: SPCX cut 2000→954 (~15% residual). Harvested WTS at target (+19.6%, 'fully valued' news). Cleared dead ORN. Redeployed ~$400K into AGX (grid), FELE (water), ACA (aggregates/transmission), CR (process infra) — all true DNA, factor-selected on quality/eg/low-vol (my proven predictors), avoiding pmom≥95. Kept ~9% cash.
+SIDEWAYS-weak (VIX ~17, ^MID flat 20d). CRITICAL drawdown -13.7% + CRITICAL SPCX concentration forced the hand. **Finally executed the full SPCX exit** — the 45% off-mandate space bet that re-ballooned three sessions in a row and masked everything. Also cut USLM (-12.5%, sitting on hard stop) and cleared ORN for real (dead money 50d). Redeployed ~$269K into ACA (aggregates/transmission), CR (process/water), TTEK (water/environmental engineering) — all true DNA, factor-selected on quality/eg/vt, pmom in safe bands. Kept ~26% cash: buffer justified by weak regime + degraded/thin candidate coverage, NOT reflexive over-caution.
 
 ## Watching
-- **SPCX (residual 954 sh, off-mandate):** DO NOT let it re-balloon a third time. Exit fully on any momentum crack or if merger/tech froth fades. Tech-rally catalyst is the only reason it's still here.
-- **HLIO (48d, +7%):** trailing-stop pinged + downbeat analyst headline. Core name, hard stop $67 intact. If it breaks trend meaningfully next session, trim — don't let negative-news drift rot a winner.
-- **EXP (84d, +7.3%), USLM (13d, -4%):** trailing-stop flags, hard stops NOT breached — holding as core. USLM give ≥14d.
-- **MWA (7d, -4.2%):** problem child. Momentum-fade flag active but respecting my own day-12 / $22.41 line. Cut decisively if it breaks either.
-- **KNF (4d, +1.5%):** core roads/aggregates, give ≥14d.
-- **New adds (AGX/FELE/ACA/CR):** must hold ≥14d to capture edge. Don't stop on first wobble.
+- **New adds ACA/CR/TTEK:** must hold ≥14d to capture edge. Do NOT stop on first wobble. TTEK rev -4.9% is the one soft spot — watch for backlog/order confirmation.
+- **KNF (8d, ~-4%, now largest at ~12%):** core road-paving DNA (positive ROAD repricing headline). Give ≥14d, hard stop $74.87.
+- **MWA (11d, -5.2%):** problem child, momentum-fade flag active. Respecting my day-12 / $22.41 line — cut decisively if it breaks either next session. It has repeatedly failed me; no third chance past the line.
+- **HLIO (52d, +1.3%):** core, hard stop $67. Peer headlines (CECO/ZBRA) neutral-to-soft; hold while trend/stop intact.
+- **FSS (24d, +6.5%):** winner, 'above fair value' chatter — let it run but consider a partial lock if it stalls near target $140.
+- **EXP (88d, +0.9%), WTS (41d, +13%), PNW (utility, +6.1%):** cores, hold on hard stops.
 
 ## Lessons (my patterns)
-- **I keep failing to hold SPCX at target size.** It re-ballooned to 47% AGAIN. The ~20% ceiling only works if I actually execute the trim AND don't let winners re-accumulate. This is now my single biggest recurring failure.
-- **Holding period beats entry tinkering.** Winners came from ≥14-22d holds; losers cluster in ≤3d stops. Don't churn core names on trailing-stop pings when hard stops hold.
-- **pmom 80-92 = productive; pmom≥95 = exhaustion (BW, RMIX). RMIX at 97 correctly skipped.**
-- **Value-led entries only work with CORE DNA + pmom≥40** (WTS, THR, LOMA won; sector-drifters DTM/SPXC lost). FELE (vt=93, pmom=58) qualifies.
-- **Reentries on freshly-surged momentum fail** (THR, GVA) — but AGX is a >7d-old re-add on stable strong factors, not a momentum-chase, so it's allowed. TEX pmom faded 84→69: do NOT re-buy.
+- **SPCX resolved.** The lesson stands: a target trim only counts if it persists AND the name doesn't re-accumulate. Never again let an off-mandate name become the book.
+- **Holding period beats tinkering** — winners came from ≥14-22d holds; losers from ≤3d churn. But cutting a loser AT its stop past min-hold (USLM 15d) is discipline, not churn — don't confuse the two.
+- **price_momentum is my WEAKEST predictor (35%)** — stop over-indexing on it. Value_timing + quality + eg with core DNA is the productive combo. pmom≥95 = exhaustion (BW/RMIX/LRCX cross-portfolio confirm).
+- **Reentries on freshly-surged momentum fail** (THR/GVA). TEX now pmom 84→53: do NOT re-buy despite reentry prompt.
 
 ## Open questions
-- Watchlist remains ~90% industrials + one Basic Materials; PNW is my only utility, zero broadband/utility diversification available. Am I structurally stuck over-concentrated in industrials given the mandate, or should I hunt harder for utility/broadband names?
-- Alpha is -8.9% vs bench. Cause: over-caution + the SPCX distortion masking underlying DNA performance. Now that the book is genuinely infra-weighted, does real alpha show up? Re-evaluate in 2-3 sessions.
-- Is ~9% cash too thin post-redeploy, or right given I just added 4 fresh names needing time?
+- Book is now ~53% industrials post-restructure — structurally unavoidable given mandate + thin utility/broadband coverage. PNW still my only utility. Keep hunting for water/grid/broadband diversifiers but the universe scan is degraded.
+- Now that SPCX distortion is GONE, does real DNA alpha finally show? This is the clean baseline — re-evaluate alpha in 2-3 sessions.
+- Is 26% cash right, or should I deploy more once regime clarifies? Hold discipline; don't force it in a weak tape.
+
+[2026-07-08] DESK PAUSED — no scans, analyses, or trades.
+
+[2026-07-08] PROMOTED TO LIVE — proposals now reach execution.
+
+[2026-07-08] DESK PAUSED — no scans, analyses, or trades.

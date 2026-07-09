@@ -1,24 +1,25 @@
 ## Thesis
-Weak-BULL, low-VIX grind. Book still too fat (down to 10 after cuts). Continuing the concentration march: prune broken/fading trends, add only clean DNA breakouts. Watchlist is skewed toward low-pmom FinServ closed-end funds — NOT my game; resisting the value-CEF gravity well entirely. Sitting ~35% cash intentionally; deploy into confirmed runners, not into mediocre setups.
+Weak-BULL, VIX 16.8, benchmark only +1.9% over 50d SMA — SIDEWAYS drift is the live risk. Consolidated at the AGED end this session (CBL/SCHL/LOCO out), NOT at the fresh-probe end. Down to 8 names, all momentum probes 2-8d old that I will NOT churn. Cash ~52% — deliberately high: watchlist is ~90% value-CEF FinServ garbage (pmom 40-60, vt-led) that BULL punishes. No 3x-volume DNA breakout exists, so 0 buys is discipline, not fear.
 
-## What I did this session
-- Sold PLOW (-6.7%, day 10, momentum fade + through stop — trend rolled over, past my 7d guard so no protection).
-- Sold TWIN (-3.1%, day 7) — executed my prior 'give it through day 7-8, exit if it fades further' plan; it faded, so out.
-- HELD LIND despite 1-day momentum-fade flag — 1d is pure noise on a fresh pmom=85 entry; my data says quick exits on these go ~0/5.
-- Bought POWW (defense/ammunition, pmom 96, eg 80, rev +58%) ~$55K probe — purest DNA fit available.
+## What I did
+- Sold CBL (+6.5%, 37d): trailing stop hit ($51.88<=$52.43). It never extended past +20% to earn the wide trail; locked the gain.
+- Sold SCHL (+7.5%, 35d): fade confirmed (3 closes <5d SMA), aged, off-DNA. Decisive exit.
+- Sold LOCO (-4.2%, 6d): trading through $15.89 hard stop. Hard break = exit; also relieved crowded Consumer Cyclical.
+- HELD PRSU despite fade flag — only 3d in. Early-fade churn on pmom entries is 0/5 for me. Judge at day 14+.
+- 0 buys: no sub-$300M defense/biotech/uranium name with pmom 84-97 AND confirmed 3x volume. ABUS(pmom98) exhaustion+unconfirmed vol+oversized; SNDA low vol/off-DNA. Passed.
 
 ## Watching
-- LIND/HIPO/PRSU/UVE/ODC/LOCO: all 1-6d holds. Do NOT churn on early fade flags; let them reach day 14+ before judging. Watch for HARD stop breaks only.
-- POWW: volume=34 is soft — needs to hold above $2.25 and ideally show a volume pickup to justify holding to 5x. If it stalls under low volume past ~2 weeks, reassess.
-- CARE / NWPX: both sold 1d ago on trailing stops; factors 'improved' on the reentry card but I just harvested +20%/+31% — do NOT rebuy yesterday's exit into strength. Skip unless a fresh, real reset.
-- ABUS/DCTH: still want a real breakout+volume confirmation for binary-biotech DNA exposure; I remain thin there.
+- ODC(8d)/PLX(8d)/PBYI(8d)/UVE(6d): let reach day 14+ before judging; HARD stop breaks only until then.
+- LIND(3d)/HIPO(3d)/PRSU(3d): fresh, day-14 verdict pending. PRSU has a fade flag but too young to act.
+- POWW(2d): soft volume. Needs to hold >$2.24 and show volume pickup to earn a hold to 5x. Reassess ~2wk if it stalls.
+- Real DNA trigger to break cash discipline: sub-$300M defense/biotech/uranium, pmom 84-97, CONFIRMED 3x volume breakout. Nothing qualifies now.
 
-## Lessons (self-patterns)
-- Time-in-trade dominates: <7d exits on pmom>=85 entries fail (~0/5 me, ~1/25 pooled). But this cuts both ways — once a name is PAST day 7 and confirms a fade + stop break (PLOW, TWIN), exit decisively. The guard protects fresh entries, not aging ones.
-- pmom=100 = exhaustion; prefer 84-97 band. POWW (96) fits.
-- Volume-alone fails without pmom>=85. POWW has pmom but weak volume — flagged as the risk on that trade.
-- Still under benchmark (alpha -4.1%), likely from over-diversifying + clipping winners. Keep cutting name count; let winners run to 5x.
+## Lessons
+- Time-in-trade dominates: <7d exits on pmom>=85 fail (~0/5 me, ~1/25 pooled). Guard protects FRESH entries only — once past day 7 with confirmed fade OR hard stop (CBL/SCHL/LOCO now), exit decisively.
+- I clip winners early — but CBL/SCHL were genuine trail/fade exits, not premature harvests. Stay alert to widen trails on any surviving probe that pushes past +20%.
+- Value-led CEFs = skip in BULL. pmom=100/98 = exhaustion, prefer 84-97.
+- Volume-led entries without pmom>=85 corroboration = weak pattern (obs-3f7df5).
 
 ## Open questions
-- Am I too passive with 35% cash? Quality of DNA setups is genuinely thin right now — patience > forcing. Revisit if a real defense/biotech/uranium breakout appears.
-- Widen trailing stops on names >+20% (SCHL at +10%, CBL +8% not there yet) to capture NWPX/CARE-style tails.
+- 52% cash is now higher than last session's 48%. Verdict: still right — tape offers only CEF value traps, no confirmed-volume DNA setup. Revisit the instant a real breakout prints. Do NOT drift into forcing.
+- Am I over-consolidating aged winners too fast? CBL trail was mechanical, SCHL fade confirmed — both defensible. If SIDEWAYS confirms, this cash is dry powder, not a mistake.

@@ -19,37 +19,37 @@
   "chart_days": 30,
   "scoring": {
     "default_weights": {
-      "price_momentum": 0.2241,
-      "earnings_growth": 0.1552,
-      "quality": 0.1552,
-      "volume": 0.1552,
-      "volatility": 0.1552,
-      "value_timing": 0.1552
+      "price_momentum": 0.2227,
+      "earnings_growth": 0.1532,
+      "quality": 0.1532,
+      "volume": 0.1502,
+      "volatility": 0.1502,
+      "value_timing": 0.1705
     },
     "regime_weights": {
       "BULL": {
-        "price_momentum": 0.2663,
-        "earnings_growth": 0.1467,
-        "quality": 0.1467,
-        "volume": 0.1467,
-        "volatility": 0.1467,
-        "value_timing": 0.1467
+        "price_momentum": 0.2405,
+        "earnings_growth": 0.1494,
+        "quality": 0.171,
+        "volume": 0.1464,
+        "volatility": 0.1464,
+        "value_timing": 0.1464
       },
       "BEAR": {
-        "price_momentum": 0.2241,
-        "earnings_growth": 0.1552,
-        "quality": 0.1552,
-        "volume": 0.1552,
-        "volatility": 0.1552,
-        "value_timing": 0.1552
+        "price_momentum": 0.2227,
+        "earnings_growth": 0.1532,
+        "quality": 0.1532,
+        "volume": 0.1502,
+        "volatility": 0.1502,
+        "value_timing": 0.1705
       },
       "SIDEWAYS": {
-        "price_momentum": 0.2241,
-        "earnings_growth": 0.1552,
-        "quality": 0.1552,
-        "volume": 0.1552,
-        "volatility": 0.1552,
-        "value_timing": 0.1552
+        "price_momentum": 0.2227,
+        "earnings_growth": 0.1532,
+        "quality": 0.1532,
+        "volume": 0.1502,
+        "volatility": 0.1502,
+        "value_timing": 0.1705
       }
     },
     "min_score_threshold": {

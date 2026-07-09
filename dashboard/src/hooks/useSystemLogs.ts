@@ -19,6 +19,7 @@ export function useSystemNarrative(logDate?: string) {
     queryFn: () => api.generateNarrative(logDate),
     staleTime: 10 * 60 * 1000,  // 10 min — matches server cache
     retry: false,               // don't retry Claude failures
+    enabled: false,             // never auto-fetch — Claude call only fires from the Generate/Regenerate button
   });
 }
 

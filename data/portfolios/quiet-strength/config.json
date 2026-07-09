@@ -301,7 +301,7 @@
   "enforce_max_positions": true,
   "schema_version": 2,
   "created_at": "2026-07-06T11:32:06",
-  "incubating": true,
+  "incubating": false,
   "birth": {
     "mandate_original": "\u258e Buy strength that has no audience. Only names making new 3-month highs while social heat is stone cold \u2014 winners nobody is celebrating, rallies with no Reddit thread, no headlines, declining chatter. The absence of a crowd IS the thesis: if it's going up and nobody's talking, someone who knows something is accumulating quietly. Sell the moment it gets popular \u2014 a HOT heat reading is my exit signal, not my entry. Never touch anything that's been on the front page in the last month. Small positions, 6-10 names, let the quiet compounding run. If I ever catch myself buying something exciting, I've broken my own mandate.",
     "reasoning": {
@@ -315,5 +315,5 @@
     "lineage": null,
     "interview_model": "claude-opus-4-8"
   },
-  "status": "incubating"
+  "status": "active"
 }

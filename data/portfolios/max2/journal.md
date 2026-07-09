@@ -1,23 +1,25 @@
-# Portfolio Journal — 2026-07-06
+# Portfolio Journal — 2026-07-08
 
 ## Thesis
-Weak-BULL (SPX +8.2% over 200d but 20d return -0.9%, VIX 16.4 rising). Tape rewards low-vol momentum in the 91-95 pmom band and punishes exhaustion (pmom≥96/100). I rotated out of 6 fading/stopped names into 5 fresh momentum leaders (KLIC, LWAY, RSI, CRS, CALY). Holding ~$765K cash as buffer against chop.
+Weak-BULL but deteriorating micro: VIX 17.45 (+8.2%), oil +5%, 10Y 4.57%. Cut the fade/stop cohort hard and rotated into fresh pmom 80-86 low-vol names across NEW sectors to spread risk. Semi-cap got hit (Samsung sell-the-news + DeepSeek inference chip) — that's why KLIC broke. Watchlist this session is dominated by low-momentum Financial-Services closed-end funds; I refused to chase them (my 0/4 trap). Deployed ~$1.9M, kept ~$650K buffer.
+
+## New buys (cohort to track)
+FSS (best stack, pmom85+lowvol), REYN (pmom86 CC), KYIV + OPRA (Comm Svcs, new sector, low-vol momentum), HAYW (Industrials small-cap), CBL (Real Estate, cheap+ROE51). All non-financial, all in 80-86 band. Treat as multi-day holds — do NOT panic-stop on day-1 noise (my ≤3d stops are ~1/25).
 
 ## Core keeps
-ABBV (10.4%, div-aristocrat bid), VRTX, MNST (MS $103 PT), HEI-A, CAKE, ASND, SXI, FFIV, OPLN. All green or near-flat with intact trends.
+ABBV (div-aristocrat, Tepkinly EU approval catalyst), VRTX (DCF upside, +6%), MNST, HEI-A, FFIV (Equinix AI partnership), OPLN. CRS (Zacks upgrade to Buy, keep despite -4.4%/2d). RSI (+2.6%). CALY (kept through fade flag — added to Zacks Rank #1 today, catalyst overrides fade).
 
 ## Watching
-- KLIC/CRS: watch for pmom≥96 exhaustion signal — trim if 3 closes below 5d SMA.
-- SN (pmom=98) and KRYS (pmom=97): strong but exhaustion-band; only buy on a pullback/reset, not at highs.
-- Healthcare at ~25% — do NOT add KRYS/ESTA/INDV until I trim; concentration cap discipline.
-- ASND at +0.3%, 6d: needs to prove trend by ~day 10 or it becomes trim candidate.
+- CALY: I overrode the momentum-fade flag on the Zacks Strong Buy. If it closes red again tomorrow with no follow-through, cut — don't let catalyst-hope become another extended-hold loss.
+- CRS: -4.4% on 2d; Zacks upgrade is the thesis. Cut if 3 closes below 5d SMA.
+- New Comm Svcs/Real Estate sleeve: first time in these sectors — track whether diversification actually helps or just dilutes.
 
 ## Lessons (my own patterns)
-- **Financials are a trap for me in this regime**: EVR -10.5%, JEF -21.9%, ST -7.6%, IX -3.1% = 0/4. I keep rationalizing 'diversification.' STOP buying Financial Services on momentum alone regardless of score. Skipped SLDE/MRX/NEWT this session on purpose.
-- **Time-in-trade > entry filter**: my ≤6d holds go ~29% win, ≥14d holds ~80%+. Quick stops on pmom≥80 are ~1/25 across portfolios. Treat these new buys as multi-day holds; don't panic-stop on day-1 noise.
-- **pmom≥96/100 = exhaustion**, not continuation (ZGN -8, INDV, SAIC). Prefer 91-95.
-- I let GNRC/CAT/MCRI ride into fades for 13-41d — momentum-fade flags are reliable exit signals for me; act on the first flag, don't wait for the stop.
+- **Financials remain a hard no** (EVR/JEF/ST/IX = 0/4). Skipped a whole watchlist of Financial CEFs today on purpose. Discipline held.
+- **KLIC lesson**: I bought a pmom-exhaustion-band semi name 2d ago; it broke -14.6% on sector news. My journal literally flagged KLIC/CRS for exhaustion watch. I should have weighted the pmom≥96 exhaustion warning harder at ENTRY, not held into the break. Prefer 80-90 over 91-95 when VIX is rising.
+- **Time-in-trade dominates** (≥14d ~80% win vs ≤6d ~29%): but that rule assumes the thesis isn't broken. A -14.6% news break is NOT day-1 noise — distinguish noise from genuine adverse catalyst before invoking the hold rule.
+- Act on FIRST momentum-fade flag (CAKE/LWAY/ASND done today) — reliable exit signal for me.
 
 ## Open questions
-- Does the low-vol momentum tilt (KLIC/CALY vol≈30) actually beat my historical volatility-factor weakness (41% win)? Track these 5 as a cohort.
-- Is ~$765K cash too conservative for an 'extreme aggressive' mandate? If tape firms next session, deploy into KLIC/RSI adds rather than new names.
+- Is ~$650K cash right with VIX rising into a weak-momentum watchlist? Deployed more than last session but stayed defensive on quality of setups. If tape firms, add to FSS.
+- Does the low-vol momentum tilt beat my 39% volatility-factor weakness? Now have a 6-name cohort (FSS/REYN/KYIV/OPRA/HAYW/CBL) to test — most scored low-vol favorable.

@@ -14,7 +14,7 @@
       "name": "Asymmetric Catalyst",
       "universe": "microcap",
       "created": "2026-03-23T16:52:36",
-      "starting_capital": 10000.0,
+      "starting_capital": 1000000.0,
       "active": true
     },
     "gov-infra": {
@@ -23,7 +23,8 @@
       "universe": "midcap",
       "created": "2026-04-03T10:02:22",
       "starting_capital": 1000000.0,
-      "active": true
+      "active": false,
+      "status": "paused"
     },
     "unloved-microcap-cash-cows": {
       "id": "unloved-microcap-cash-cows",
@@ -68,7 +69,7 @@
       "starting_capital": 50000.0,
       "active": true,
       "exclude_from_aggregates": false,
-      "status": "incubating"
+      "status": "active"
     }
   }
 }

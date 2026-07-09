@@ -19,29 +19,29 @@
   "chart_days": 30,
   "scoring": {
     "default_weights": {
-      "price_momentum": 0.16,
-      "earnings_growth": 0.18,
-      "quality": 0.18,
-      "volume": 0.16,
-      "volatility": 0.16,
-      "value_timing": 0.16
+      "price_momentum": 0.163,
+      "earnings_growth": 0.174,
+      "quality": 0.174,
+      "volume": 0.163,
+      "volatility": 0.163,
+      "value_timing": 0.163
     },
     "regime_weights": {
       "BULL": {
-        "price_momentum": 0.2599,
-        "earnings_growth": 0.163,
-        "quality": 0.163,
-        "volume": 0.138,
-        "volatility": 0.138,
-        "value_timing": 0.138
+        "price_momentum": 0.2619,
+        "earnings_growth": 0.1575,
+        "quality": 0.1575,
+        "volume": 0.141,
+        "volatility": 0.141,
+        "value_timing": 0.141
       },
       "BEAR": {
-        "price_momentum": 0.16,
-        "earnings_growth": 0.18,
-        "quality": 0.18,
-        "volume": 0.16,
-        "volatility": 0.16,
-        "value_timing": 0.16
+        "price_momentum": 0.163,
+        "earnings_growth": 0.174,
+        "quality": 0.174,
+        "volume": 0.163,
+        "volatility": 0.163,
+        "value_timing": 0.163
       },
       "SIDEWAYS": {
         "price_momentum": 0.1517,
@@ -334,5 +334,7 @@
     "ai_rationale": null
   },
   "ai_driven": true,
-  "strategy_dna": "US companies that directly benefit from federal infrastructure spending \u2014 roads, bridges, water systems, broadband, grid modernization. Focus on companies with growing government contract backlogs. Not the big primes (Lockheed, Raytheon) \u2014 the small/mid-cap subcontractors and materials suppliers that actually build things."
+  "strategy_dna": "US companies that directly benefit from federal infrastructure spending \u2014 roads, bridges, water systems, broadband, grid modernization. Focus on companies with growing government contract backlogs. Not the big primes (Lockheed, Raytheon) \u2014 the small/mid-cap subcontractors and materials suppliers that actually build things.",
+  "incubating": false,
+  "status": "paused"
 }
