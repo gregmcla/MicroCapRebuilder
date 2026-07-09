@@ -7,7 +7,7 @@
 
 ## Current Phase
 
-**Operational — 6 active live-mode desks (max, asymmetric-catalyst-hunters, gov-infra, unloved-microcap-cash-cows, max2, max-b) + manualbuy (paused/out-of-rotation, still trades via Telegram approve) + quiet-strength (INCUBATING Wallflower desk, born 2026-07-06). All `ai_driven=True`. Cron hardened; 9:32 market-open book update INSTALLED; analyze.sh DISABLED 2026-07-09 (analyze is manual-only, watchlists still refresh via 9:35 scan.sh). Portfolio lifecycle system live (portfolio_factory).**
+**Operational — 7 active live-mode desks (max, asymmetric-catalyst-hunters, gov-infra, unloved-microcap-cash-cows, max2, max-b, quiet-strength — the Wallflower desk, born 2026-07-06 incubating, PROMOTED by Greg 2026-07-09) + manualbuy (paused/out-of-rotation, still trades via Telegram approve). All `ai_driven=True`. Cron hardened; 9:32 market-open book update INSTALLED; analyze.sh DISABLED 2026-07-09 (analyze is manual-only, watchlists still refresh via 9:35 scan.sh). Portfolio lifecycle system live (portfolio_factory).**
 
 ---
 
