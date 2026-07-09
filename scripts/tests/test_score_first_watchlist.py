@@ -88,9 +88,9 @@ def test_watchlist_api_includes_score_delta(tmp_path):
 def test_update_watchlist_does_not_inject_cross_portfolio_candidates(tmp_path):
     """update_watchlist() must not add tickers from other portfolios' scans.
 
-    The shared universe supplement was removed. This test verifies that even when
-    a SharedUniverse mock is wired up in the lazy-import path, foreign tickers
-    never appear — and confirms the supplement code is gone.
+    The shared universe supplement was removed (and the shared_universe module
+    itself deleted in the 2026-07-09 convergence cleanup). This test verifies
+    foreign tickers never appear in the rebuilt watchlist.
     """
     import json
     from unittest.mock import MagicMock, patch
@@ -166,14 +166,13 @@ def test_score_all_uses_portfolio_config_weights():
             captured_scorer["config"] = config
             original_init(self, regime=regime, lookback_days=lookback_days, config=config)
 
-        # ScoreStore and SharedUniverse are lazy-imported — patch at source modules
+        # ScoreStore is lazy-imported — patch at the source module
         with patch.object(StockScorer, "__init__", capturing_init), \
              patch.object(sd, "_prewarm_cache"), \
              patch.object(sd, "_prewarm_info_cache"), \
              patch.object(sd, "_passes_price_volume_filter", return_value=True), \
              patch.object(sd, "_passes_filters", return_value=True), \
-             patch("score_store.ScoreStore"), \
-             patch("shared_universe.SharedUniverse"):
+             patch("score_store.ScoreStore"):
             sd._score_all_universe()
 
     assert "config" in captured_scorer, "_score_all_universe() must instantiate StockScorer"

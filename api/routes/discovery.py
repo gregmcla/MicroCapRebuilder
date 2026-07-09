@@ -8,10 +8,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException
 from api.deps import serialize, validate_portfolio_id
-
-from shared_universe import SharedUniverse
 
 logger = logging.getLogger(__name__)
 
@@ -182,28 +180,3 @@ def get_scan_status(portfolio_id: str = Depends(validate_portfolio_id)):
         }
 
 
-@global_router.get("/convergent-signals")
-def get_convergent_signals(
-    min_portfolios: int = Query(default=2, ge=1, description="Minimum number of portfolios that must have discovered the ticker"),
-):
-    """Get tickers discovered by multiple portfolios (cross-portfolio convergence signal)."""
-    try:
-        shared = SharedUniverse()
-        convergent = shared.get_convergent_tickers(min_portfolios=min_portfolios)
-
-        # Sort by portfolio_count (most convergent first), then by score
-        sorted_signals = sorted(
-            convergent.items(),
-            key=lambda x: (x[1]["portfolio_count"], x[1]["best_score"]),
-            reverse=True,
-        )
-
-        return serialize({
-            "convergent_tickers": [
-                {"ticker": ticker, **data}
-                for ticker, data in sorted_signals
-            ],
-            "total": len(sorted_signals),
-        })
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))

@@ -40,7 +40,7 @@ class BaseEvent:
 
 @dataclass(kw_only=True)
 class WatchlistAddedEvent(BaseEvent):
-    reason: str = ""          # e.g. "scan:momentum_breakouts", "manual", "shared_universe"
+    reason: str = ""          # e.g. "scan:momentum_breakouts", "manual"
     source: str = ""          # "discovery" / "manual" / "shared"
 
 
