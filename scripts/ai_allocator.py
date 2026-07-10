@@ -612,6 +612,13 @@ def _build_allocation_prompt(
 
         header = f"WATCHLIST CANDIDATES (top {len(candidates_to_show)} by quant score — advisory data for your reasoning, sorted highest to lowest):"
 
+    # Gate transparency: when candidate_gates pre-filtered the board, the PM
+    # is told what was removed and why — a filtered board must never look
+    # like the whole board.
+    _cg_note = (prompt_extras or {}).get("candidate_gate_note")
+    if _cg_note:
+        header += f"\n  NOTE: {_cg_note}"
+
     candidates_block = header + "".join(cand_lines)
 
     # RECENTLY SOLD summary — top-level visibility so Claude doesn't re-buy yesterday's exits

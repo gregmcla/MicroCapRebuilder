@@ -144,6 +144,7 @@ def _run_ai_driven_analysis(
 
     _ws_start = _time.time()
     _ws_started_at = _dt.now().isoformat()
+    _gate_note = ""
     if mode == "sells_only":
         # Skip the watchlist scoring entirely — no buys will be emitted.
         scored_candidates = []
@@ -209,6 +210,18 @@ def _run_ai_driven_analysis(
             scored_candidates.sort(key=lambda x: x["composite_score"], reverse=True)
             print(f"  Scored {len(scored_candidates)} candidate(s) for AI review")
 
+            # DNA-aware gates (config `candidate_gates`, fail-open): cut
+            # board chaff that can never fit this desk's mandate before it
+            # eats 40% of the prompt. The note reaches the PM via the
+            # candidates block header — the board is never silently filtered.
+            try:
+                from candidate_gates import apply_candidate_gates
+                scored_candidates, _gate_note = apply_candidate_gates(scored_candidates, config)
+                if _gate_note:
+                    print(f"  {_gate_note}")
+            except Exception as e:
+                logging.warning("candidate_gates failed (fail-open, full board): %s", e)
+
     if trace is not None:
         from decision_trace import WatchlistScoringStep as _WSStep
         # Light per-candidate payload; full factor scores already captured
@@ -264,6 +277,7 @@ def _run_ai_driven_analysis(
         "warnings": [],
         "days_since_last_buy": None,
         "factor_summary": None,
+        "candidate_gate_note": _gate_note or None,
     }
     _portfolio_id = state.portfolio_id
 

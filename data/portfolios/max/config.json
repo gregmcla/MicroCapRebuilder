@@ -19,12 +19,12 @@
   "chart_days": 30,
   "scoring": {
     "default_weights": {
-      "price_momentum": 0.1532,
-      "earnings_growth": 0.1532,
-      "quality": 0.1532,
-      "volume": 0.1532,
-      "volatility": 0.1532,
-      "value_timing": 0.2342
+      "price_momentum": 0.1531,
+      "earnings_growth": 0.15,
+      "quality": 0.15,
+      "volume": 0.15,
+      "volatility": 0.15,
+      "value_timing": 0.2469
     },
     "min_score_threshold": 35.0,
     "momentum": {
@@ -58,28 +58,28 @@
     },
     "regime_weights": {
       "BULL": {
-        "price_momentum": 0.1689,
-        "earnings_growth": 0.1513,
-        "quality": 0.1513,
-        "volume": 0.1513,
-        "volatility": 0.1513,
-        "value_timing": 0.2258
+        "price_momentum": 0.175,
+        "earnings_growth": 0.1483,
+        "quality": 0.1483,
+        "volume": 0.1483,
+        "volatility": 0.1483,
+        "value_timing": 0.2318
       },
       "BEAR": {
-        "price_momentum": 0.1532,
-        "earnings_growth": 0.1532,
-        "quality": 0.1532,
-        "volume": 0.1532,
-        "volatility": 0.1532,
-        "value_timing": 0.2342
+        "price_momentum": 0.1531,
+        "earnings_growth": 0.15,
+        "quality": 0.15,
+        "volume": 0.15,
+        "volatility": 0.15,
+        "value_timing": 0.2469
       },
       "SIDEWAYS": {
-        "price_momentum": 0.1532,
-        "earnings_growth": 0.1532,
-        "quality": 0.1532,
-        "volume": 0.1532,
-        "volatility": 0.1532,
-        "value_timing": 0.2342
+        "price_momentum": 0.1531,
+        "earnings_growth": 0.15,
+        "quality": 0.15,
+        "volume": 0.15,
+        "volatility": 0.15,
+        "value_timing": 0.2469
       }
     }
   },
@@ -308,5 +308,10 @@
     "ai_rationale": null
   },
   "ai_driven": true,
-  "strategy_dna": "extreme aggressive approach, your only goal is to make the MAXIMUM amount of money in the next 2 trading days at any means necessary. GO!"
+  "strategy_dna": "extreme aggressive approach, your only goal is to make the MAXIMUM amount of money. Hunt explosive momentum and strike HARD when a real setup appears \u2014 size with conviction. Let winners COMPOUND: your proven edge pays on multi-week holds, not 2-day flips. Cut losers fast, give winners room to run. GO!",
+  "candidate_gates": {
+    "price_momentum": 70,
+    "volume": 40,
+    "min_survivors": 10
+  }
 }

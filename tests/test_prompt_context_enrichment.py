@@ -287,3 +287,17 @@ def test_prompt_extras_none_produces_no_new_sections():
     assert "PORTFOLIO PERFORMANCE" not in prompt
     assert "ACTIVE ALERTS" not in prompt
     assert "FACTOR INTELLIGENCE" not in prompt
+
+
+def test_prompt_renders_candidate_gate_note():
+    """When candidate_gates filtered the board, the PM must see the note."""
+    extras = {"trade_stats": None, "portfolio_metrics": None, "warnings": [],
+              "days_since_last_buy": None, "factor_summary": None,
+              "candidate_gate_note": "CANDIDATE GATES: price_momentum>=70 — 450 of 480 removed"}
+    prompt = _run_prompt(prompt_extras=extras)
+    assert "NOTE: CANDIDATE GATES: price_momentum>=70" in prompt
+
+
+def test_prompt_no_gate_note_when_absent():
+    prompt = _run_prompt(prompt_extras=None)
+    assert "CANDIDATE GATES" not in prompt
