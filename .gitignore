@@ -33,8 +33,11 @@ data/social_cache/
 data/sector_mapping.json
 # Per-portfolio runtime artifacts: write locks, manual-fix backup dirs, and .bak files
 data/portfolios/*/.write.lock
+data/portfolios/*/.analyzing.lock
 data/portfolios/*/.backup-*/
 data/portfolios/*/*.bak
+data/portfolios/*/*.csv.*
+CLAUDE.full.md.bak
 
 # Test / tooling output
 .coverage

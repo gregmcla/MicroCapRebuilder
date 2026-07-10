@@ -31,3 +31,5 @@ Software ROLLOVER confirmed — PANW + CRWD both trailing-stop triggered same cy
 ## Open questions
 - If software keeps bleeding, does CRWD's remaining half survive the week? Set a hard mental line at ~$185.
 - When SIDEWAYS confirms, how low do I let equity exposure go? Comfortable near 55-60% invested until a clean setup prints.
+
+[2026-07-09] DESK PAUSED — no scans, analyses, or trades.
