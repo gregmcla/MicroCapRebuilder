@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import List
 
 from cache_layer import get_logger
+from security_type import is_fund_like
 
 _log = get_logger("exchange_universe")
 
@@ -26,6 +27,9 @@ DATA_DIR = SCRIPT_DIR.parent / "data"
 CACHE_FILE = DATA_DIR / "exchange_universe_cache.json"
 
 CACHE_TTL_DAYS = 7
+# Bump when the parse-time filters change — a cache built under old filters
+# (e.g. the pre-2026-07-10 one full of closed-end funds) must not be served.
+FILTER_VERSION = 2
 
 NASDAQ_TRADED_URL = "https://www.nasdaqtrader.com/dynamic/SymDir/nasdaqtraded.txt"
 OTHER_LISTED_URL  = "https://www.nasdaqtrader.com/dynamic/SymDir/otherlisted.txt"
@@ -95,7 +99,10 @@ class ExchangeUniverseProvider:
             # parts[5]=ETF, parts[7]=Test Issue, parts[8]=Financial Status
             if parts[5] == "N" and parts[7] == "N" and parts[8] == "N":
                 sym = parts[1].strip()
-                if self._is_valid_symbol(sym):
+                # parts[2] = Security Name — the ETF column does NOT flag
+                # closed-end funds ("BlackRock MuniYield Quality Fund" carries
+                # ETF=N), so funds must be caught by name here.
+                if self._is_valid_symbol(sym) and not is_fund_like(sym, name=parts[2]):
                     symbols.add(sym)
         return symbols
 
@@ -112,7 +119,8 @@ class ExchangeUniverseProvider:
             # parts[4]=ETF, parts[6]=Test Issue
             if parts[4] == "N" and parts[6] == "N":
                 sym = parts[0].strip()
-                if self._is_valid_symbol(sym):
+                # parts[1] = Security Name — same CEF gap as nasdaqtraded.txt.
+                if self._is_valid_symbol(sym) and not is_fund_like(sym, name=parts[1]):
                     symbols.add(sym)
         return symbols
 
@@ -133,7 +141,9 @@ class ExchangeUniverseProvider:
             return response.read().decode("utf-8").splitlines()
 
     def _is_fresh(self, cache: dict) -> bool:
-        """Return True if cache was populated within TTL."""
+        """Return True if cache was populated within TTL under current filters."""
+        if cache.get("filter_version") != FILTER_VERSION:
+            return False
         ts = cache.get("timestamp")
         if not ts:
             return False
@@ -161,6 +171,7 @@ class ExchangeUniverseProvider:
             with open(tmp, "w") as f:
                 json.dump({
                     "timestamp": datetime.now().isoformat(),
+                    "filter_version": FILTER_VERSION,
                     "count": len(tickers),  # convenience field for human inspection
                     "tickers": tickers,
                 }, f)

@@ -464,6 +464,19 @@ class StockDiscovery:
         if any(kw in company_name for kw in ("acquisition", "spac", "blank check")):
             return False
 
+        # Reject fund vehicles (closed-end funds, ETFs, trusts) — they pass
+        # every fundamental check above (no revenue, ~100% "margins") and then
+        # out-score operating companies on value_timing/volatility. The .info
+        # stage catches fund-named-as-Trust cases the exchange-file name
+        # filter deliberately lets through. Per-desk escape hatch:
+        # config universe.allow_funds.
+        from security_type import is_fund_like
+        _allow = set((self.config.get("universe", {}) or {}).get("allow_funds") or []) \
+            if isinstance(getattr(self, "config", None), dict) else set()
+        if is_fund_like(ticker, name=info.get("longName") or info.get("shortName"),
+                        info=info, allowlist=_allow):
+            return False
+
         return True
 
     def _calculate_discovery_score(

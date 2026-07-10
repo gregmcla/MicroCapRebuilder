@@ -37,6 +37,9 @@ def _filter_signature(config: dict) -> dict:
     not the order they happen to appear in.
     """
     return {
+        # Bumped when result-shaping filters change (2 = 2026-07-10 fund
+        # exclusion) so pre-filter caches can never be served.
+        "filter_version": 2,
         "sectors": sorted(config.get("sectors") or []),
         "industries": sorted(config.get("industries") or []),
         "market_cap_min": config.get("market_cap_min"),
@@ -211,7 +214,24 @@ def run_screen(config: dict, portfolio_id: str = None) -> list:
             print(f"[screener] Page {page}: no 'symbol' column in response")
             break
 
-        page_tickers = df["symbol"].dropna().tolist()
+        # Yahoo's "equity" type includes closed-end funds; drop fund-like
+        # rows using whatever identity columns this response carries.
+        from security_type import is_fund_like
+        name_col = next((c for c in ("longName", "shortName", "displayName") if c in df.columns), None)
+        qt_col = "quoteType" if "quoteType" in df.columns else None
+        page_tickers = []
+        dropped_funds = 0
+        for _, row in df.iterrows():
+            sym = row.get("symbol")
+            if not sym or (isinstance(sym, float)):
+                continue
+            info = {"quoteType": row.get(qt_col)} if qt_col else None
+            if is_fund_like(str(sym), name=(str(row[name_col]) if name_col and row.get(name_col) else None), info=info):
+                dropped_funds += 1
+                continue
+            page_tickers.append(str(sym))
+        if dropped_funds:
+            print(f"[screener] Page {page}: dropped {dropped_funds} fund-like rows")
         all_tickers.extend(page_tickers)
 
         # If fewer than a full page came back, we've exhausted the results
