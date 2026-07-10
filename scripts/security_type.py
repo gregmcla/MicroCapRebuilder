@@ -20,7 +20,11 @@ Two detection stages, layered by what data is available:
 
 Per-desk escape hatch: config `universe.allow_funds: ["TICK", ...]`.
 """
+import json
+import os
 import re
+import threading
+from pathlib import Path
 from typing import Optional
 
 # Word-boundary name signals. Deliberately narrow — false positives here
@@ -49,12 +53,63 @@ _SUMMARY_FUND = re.compile(
 )
 
 
+# ── sticky blocklist ──────────────────────────────────────────────────────────
+# The .info prewarm is capped and shuffled, so the info-stage verdict for a
+# Trust-named CEF flip-flops between scans (GGT/GUT observed live 2026-07-10).
+# Verdicts are therefore made STICKY: once any stage catches a ticker, it is
+# recorded here and blocked deterministically ever after. Reversible via the
+# per-desk allowlist, which always wins.
+
+def _blocklist_path() -> Path:
+    return Path(os.environ.get("MCR_DATA_DIR")
+                or (Path(__file__).parent.parent / "data")) / "fund_blocklist.json"
+
+
+_bl_lock = threading.Lock()
+_bl_cache: Optional[set] = None
+
+
+def load_blocklist() -> set:
+    global _bl_cache
+    with _bl_lock:
+        if _bl_cache is None:
+            try:
+                _bl_cache = {str(t).upper() for t in
+                             json.loads(_blocklist_path().read_text()).get("tickers", [])}
+            except (OSError, json.JSONDecodeError, AttributeError):
+                _bl_cache = set()
+        return set(_bl_cache)
+
+
+def record_fund(ticker: str) -> None:
+    """Persist a fund verdict so it survives prewarm-window luck."""
+    global _bl_cache
+    t = str(ticker).upper()
+    bl = load_blocklist()
+    if t in bl:
+        return
+    bl.add(t)
+    p = _blocklist_path()
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = p.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"tickers": sorted(bl)}, indent=1))
+        tmp.replace(p)
+        with _bl_lock:
+            _bl_cache = bl
+    except OSError as e:
+        print(f"[security_type] blocklist write failed (non-fatal): {e}")
+
+
 def is_fund_like(ticker: str, name: Optional[str] = None, info: Optional[dict] = None,
                  allowlist: Optional[set] = None) -> bool:
     """True if this instrument looks like a fund/trust vehicle rather than
     an operating company. Missing data is never treated as fund-like."""
     if allowlist and ticker and ticker.upper() in {str(t).upper() for t in allowlist}:
         return False
+
+    if ticker and str(ticker).upper() in load_blocklist():
+        return True
 
     if name:
         if _NAME_FUND.search(name) or _NAME_TRUST_FUND.search(name):

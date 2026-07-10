@@ -543,6 +543,23 @@ class WatchlistManager:
                         "delta": delta,
                         "source": "SCORE_ALL",
                     }
+                # Fossil guard (2026-07-10): when THIS cycle's discovery ran
+                # healthy, a ticker absent from its output was excluded from
+                # the universe (e.g. by the fund filter) — its ≤7-day-old
+                # ScoreStore rows must not resurrect it onto the watchlist.
+                # Under a failed/degraded scan we deliberately skip this and
+                # keep the previous board (scan-health resilience). Observed
+                # live: 14 CEFs rode this morning's pre-filter scores back
+                # onto max's board after the filtered afternoon rescan.
+                if discovered_stocks and not stats.get("discovery_error"):
+                    scanned = {s.ticker for s in discovered_stocks}
+                    fossils = [t for t in candidate_tickers_with_meta
+                               if t not in scanned]
+                    for t in fossils:
+                        candidate_tickers_with_meta.pop(t, None)
+                    if fossils:
+                        print(f"  Fossil guard: dropped {len(fossils)} ticker(s) "
+                              f"no longer in the scanned universe")
             except Exception as e:
                 print(f"  ScoreStore read failed (non-fatal): {e}")
 

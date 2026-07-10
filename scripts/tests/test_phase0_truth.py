@@ -107,3 +107,95 @@ def test_summarize_computes_alpha():
     assert s["5"]["proposed"]["alpha_vs_spy_pct"] == 3.0
     assert s["5"]["refused"]["alpha_vs_spy_pct"] == 0.5
     assert s["20"]["menu"] is None
+
+
+# ── watchlist fossil guard ─────────────────────────────────────────────────────
+
+def test_fossil_guard_drops_unscanned_tickers(tmp_path):
+    """A ticker absent from a HEALTHY scan's output must not ride stale
+    ScoreStore rows back onto the watchlist (the CEF-resurrection bug,
+    observed live 2026-07-10)."""
+    from unittest.mock import MagicMock, patch
+    from watchlist_manager import WatchlistManager
+
+    mgr = WatchlistManager.__new__(WatchlistManager)
+    mgr.portfolio_id = "test-fossil"
+    mgr.max_tickers = 10
+    mgr.config = {}
+    mgr.discovery_config = {}
+    mgr._watchlist_file = tmp_path / "watchlist.jsonl"
+    mgr._core_watchlist_file = tmp_path / "core.jsonl"
+
+    fresh = MagicMock(ticker="FRESH", discovery_score=70.0, source="SCORE_ALL",
+                      sector="Tech", market_cap_m=500, avg_volume=1e6)
+    mock_store = MagicMock()
+    mock_store.get_top_by_blended.return_value = [("FOSSIL", 80.0, 0.0), ("FRESH", 70.0, 0.0)]
+
+    with patch("score_store.ScoreStore", return_value=mock_store), \
+         patch("stock_discovery.discover_stocks", return_value=[fresh]), \
+         patch.object(mgr, "remove_poor_performers", return_value=0), \
+         patch.object(mgr, "_load_core_watchlist", return_value=set()), \
+         patch.object(mgr, "_backfill_missing_sectors", return_value=0), \
+         patch.object(mgr, "_is_bucketed_mode", return_value=True), \
+         patch.object(mgr, "enforce_bucket_sizes", return_value=0), \
+         patch.object(mgr, "get_active_tickers", return_value=[]), \
+         patch("os.environ.get", return_value="true"):
+        mgr.update_watchlist(run_discovery=True)
+
+    import json as _json
+    active = [_json.loads(l)["ticker"] for l in mgr._watchlist_file.read_text().splitlines() if l.strip()]
+    assert "FRESH" in active
+    assert "FOSSIL" not in active   # dropped by the fossil guard
+
+
+def test_fossil_guard_skips_when_scan_failed(tmp_path):
+    """Under a failed scan the previous board must survive (scan-health
+    resilience) — the guard only fires on healthy discovery output."""
+    from unittest.mock import MagicMock, patch
+    from watchlist_manager import WatchlistManager
+
+    mgr = WatchlistManager.__new__(WatchlistManager)
+    mgr.portfolio_id = "test-fossil2"
+    mgr.max_tickers = 10
+    mgr.config = {}
+    mgr.discovery_config = {}
+    mgr._watchlist_file = tmp_path / "watchlist.jsonl"
+    mgr._core_watchlist_file = tmp_path / "core.jsonl"
+
+    mock_store = MagicMock()
+    mock_store.get_top_by_blended.return_value = [("FOSSIL", 80.0, 0.0)]
+
+    with patch("score_store.ScoreStore", return_value=mock_store), \
+         patch("stock_discovery.discover_stocks", side_effect=RuntimeError("yahoo down")), \
+         patch.object(mgr, "remove_poor_performers", return_value=0), \
+         patch.object(mgr, "_load_core_watchlist", return_value=set()), \
+         patch.object(mgr, "_backfill_missing_sectors", return_value=0), \
+         patch.object(mgr, "_is_bucketed_mode", return_value=True), \
+         patch.object(mgr, "enforce_bucket_sizes", return_value=0), \
+         patch.object(mgr, "get_active_tickers", return_value=[]), \
+         patch("os.environ.get", return_value="true"):
+        mgr.update_watchlist(run_discovery=True)
+
+    import json as _json
+    active = [_json.loads(l)["ticker"] for l in mgr._watchlist_file.read_text().splitlines() if l.strip()]
+    assert "FOSSIL" in active   # previous board preserved on scan failure
+
+
+# ── sticky fund blocklist ──────────────────────────────────────────────────────
+
+def test_blocklist_makes_fund_verdicts_sticky(tmp_path, monkeypatch):
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    import security_type
+    security_type._bl_cache = None  # reset process cache for the tmp dir
+    from security_type import is_fund_like, record_fund
+
+    # No info this scan (outside the prewarm window) → passes
+    assert not is_fund_like("GGT", name="The Gabelli Multimedia Trust Inc.")
+    # A later scan HAS info and catches it → recorded
+    record_fund("GGT")
+    # Next scan without info: still blocked
+    assert is_fund_like("GGT", name="The Gabelli Multimedia Trust Inc.")
+    assert is_fund_like("GGT")           # even with no name at all
+    # Allowlist always wins over the blocklist
+    assert not is_fund_like("GGT", allowlist={"GGT"})
+    security_type._bl_cache = None       # don't leak tmp state to other tests

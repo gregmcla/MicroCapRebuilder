@@ -470,11 +470,12 @@ class StockDiscovery:
         # stage catches fund-named-as-Trust cases the exchange-file name
         # filter deliberately lets through. Per-desk escape hatch:
         # config universe.allow_funds.
-        from security_type import is_fund_like
+        from security_type import is_fund_like, record_fund
         _allow = set((self.config.get("universe", {}) or {}).get("allow_funds") or []) \
             if isinstance(getattr(self, "config", None), dict) else set()
         if is_fund_like(ticker, name=info.get("longName") or info.get("shortName"),
                         info=info, allowlist=_allow):
+            record_fund(ticker)  # sticky: survives prewarm-window luck next scan
             return False
 
         return True
