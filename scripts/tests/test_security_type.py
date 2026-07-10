@@ -8,9 +8,23 @@ decisive.
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+import security_type
 from security_type import is_fund_like
+
+
+@pytest.fixture(autouse=True)
+def _hermetic_blocklist(tmp_path, monkeypatch):
+    """These tests exercise the classifier STAGES; the live seeded blocklist
+    (data/fund_blocklist.json) would short-circuit them. Point at an empty
+    tmp blocklist and reset the process cache both sides."""
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    security_type._bl_cache = None
+    yield
+    security_type._bl_cache = None
 
 
 # ── name stage: the CEFs that actually flooded the July boards ────────────────
