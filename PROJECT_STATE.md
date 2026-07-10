@@ -11,6 +11,21 @@
 
 ---
 
+## Recently Completed (2026-07-10, session 8c) — First-Principles Drill + PHASE 0 "TRUTH" SHIPPED (commits 464369f6, 27e6aa77)
+
+**Drill first (3 adversarial agents vs the remediation plan):** the plan's premise COLLAPSED on ledger evidence — all 43 July buys fleet-wide: **-$192K (-2.71%) vs SPY +0.5%** at 2-8d marks; max2 ("the healthy twin") lost MORE than frozen max (-6.87% vs -6.68%); refused CEFs moved +0.09% (PM's "cannot move" exactly right); stops ≈ wash except KLIC sold into a gap-down open. Caveat pre-registered: 28/43 buys still open and max's edge pays at 14d+ — **CHECKPOINT 2026-07-22: mark the July buy cohort at 10d horizon** (`mcr bench` covers it). Drill also corrected the audit itself: factor_learning cron line was a read-only demo (ONE weight writer, not two), and re-rank experiment showed weight drift caused ~HALF the board collapse (9→18 fit names under old weights), tape/universe the rest. Verdict: objective is NOT "resume buying" — it's measurable, better-selected decisions. Plan rebuilt: measure → entry quality → small machine (data-gated).
+
+**Phase 0 shipped (Greg-approved):**
+- **0.1 Shadow bench** (`scripts/shadow_bench.py`): grades menu/proposed/refused cohorts vs SPY at 5/10/20d from the exact prompt candidate lines in decision traces; cached bars only + prompt-vs-close sanity band (first run caught IESC shown at $2.41 vs real ~$600 — stale-quote artifact). Surfaces: `mcr bench`, `GET /api/{id}/shadow-bench`, nightly in `cron/update.sh`. First reading (max, 20d): menu -1.0%/refusals -0.9% alpha at 5d (refusing the CEF board was RIGHT); proposals +3.7% alpha at 10d (n=2).
+- **0.2 Fund filter** (`scripts/security_type.py::is_fund_like` + 3 chokepoints + cache-version bumps): name stage removed 337 tickers from the NASDAQ file (5,916→5,579); info stage catches Trust-named CEFs via longBusinessSummary "closed-ended…mutual fund" (GGT/BHK/GUT/GAB live-verified — they report quoteType=EQUITY, no fundFamily). Per-desk `universe.allow_funds` escape hatch.
+- **0.3 Truth fixes**: real composite persisted at entry (was hardcoded 0 all AI era; risk_layer deterioration branch revives for NEW buys only, legacy zeros skipped, PM-advisory); bayesian no longer writes regime_weights to config (scorer never read them; history logging kept); factor_learning cron loop removed; CLAUDE.md corrected; quiet-strength 07-06 benchmark_value repaired 133.86→3009.54 (^RUT, was faking +2118% benchmark); max-b re-marked (MSM was frozen at cost, actually +$1.7K).
+- **0.4 Open-gap guard** (`execution.open_gap_guard`, default on): SELLs within 15min of the open into >3% gaps are deferred (the KLIC-into-the-gap incident class).
+- Suite **516 green** (+16 tests). API restarted; bench endpoint live. Fresh max scan kicked off post-filter.
+
+**Next (approved plan, not started): Phase 1 entry quality** — finalist enrichment (earnings date, ADV vs size, 5d tape) + cross-desk trade awareness (max-b stopped out of FSS -9.4% on 07-09; max2 bought it 07-08 blind) + legacy-book drawdown attribution. **Phase 2 (data-gated by bench): static DNA weights, delete learner+watchlist abstraction.**
+
+---
+
 ## Recently Completed (2026-07-10, session 8b) — FULL-SYSTEM DEEP AUDIT (read-only; no code changed)
 
 Greg asked for an end-to-end truth-seeking audit of the fleet-wide no-buy behavior + watchlist construction, plus a visual. 136 decision traces mined; 3 subsystem maps (universe / watchlist+scoring / execution+learning) with file:line evidence. **Visual: https://claude.ai/code/artifact/f1f425ad-d0fa-484e-b5ff-b28b0e0f17cf** (companion prompt-anatomy artifact: 79e1c3ca…).
