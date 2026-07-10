@@ -11,6 +11,17 @@
 
 ---
 
+## Recently Completed (2026-07-10, session 8) — MAX No-Buy Diagnosis + Candidate Gates (commit 5cdb3fc6)
+
+**Greg noticed desks (esp. MAX) stopped buying; suspected the journal.** Diagnosis: NOT the journal feature — max2 (identical DNA, same board, journaled) bought 11 last week vs MAX's 2. MAX's ledger-verified observations correctly say its momentum entries closed ≤7d win 11% (1/8) while ≥14d holds win 73% (n=15, +39% avg) — the "MAXIMUM money in 2 trading days" DNA forced exactly the trades its post-mortems condemn; not buying was rational. Second factor: composite ranking serves muni/CEF boards to a momentum desk (7 of 50 top candidates fit pmom≥70+vol≥40 on 2026-07-10). Greg approved both fixes:
+
+- **MAX `strategy_dna` rewritten** — aggressive character kept, 2-day flip constraint dropped, multi-week compounding blessed. NOTE: this diverges the MAX/MAX2 DNA-replica experiment as of 2026-07-10 — max2 still carries the old 2-day DNA.
+- **`scripts/candidate_gates.py`** — per-desk config `candidate_gates` (factor minimums + `composite_min` + `min_survivors` fail-open floor, default 10), applied in `unified_analysis` to the FULL scored list before the top-50 prompt cut; filtered boards carry an explicit NOTE in the candidates header. Malformed config / too-few survivors = fail-open with note. **Only MAX gated so far** (pmom≥70, vol≥40); other desks opt in with one config key. Verified live: 480 scored → 30 fit survivors.
+- Suite **498 green** (+9 tests). API restarted.
+- MAX book at diagnosis: 4 positions, 53% cash ($3.2M/$6.06M), 4 sells executed 07-10, zero buys in 5 sessions.
+
+---
+
 ## Recently Completed (2026-07-09, session 7) — Integrity Audit + Fixes (commits 8cb010cc, e728cd11)
 
 **Read-only system integrity audit first** (convergence real vs self-agreement; journals shaping vs annotating), then Greg approved the fixes. Full findings delivered in-session; the load-bearing ones:
