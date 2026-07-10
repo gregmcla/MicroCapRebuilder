@@ -11,6 +11,26 @@
 
 ---
 
+## Recently Completed (2026-07-10, session 8b) — FULL-SYSTEM DEEP AUDIT (read-only; no code changed)
+
+Greg asked for an end-to-end truth-seeking audit of the fleet-wide no-buy behavior + watchlist construction, plus a visual. 136 decision traces mined; 3 subsystem maps (universe / watchlist+scoring / execution+learning) with file:line evidence. **Visual: https://claude.ai/code/artifact/f1f425ad-d0fa-484e-b5ff-b28b0e0f17cf** (companion prompt-anatomy artifact: 79e1c3ca…).
+
+**The freeze, measured:** fleet buys-proposed cliff on 07-08 (max 0-for-4 cycles; ach 0-for-2) after healthy 07-05/06. max board fitness (top-50 with pmom≥70) 35→9, pmom≥85 15→0, while max2 (identical DNA/board universe) kept 18-33 fit names and kept buying. max cash 7%→77% in 3 sessions; max2 flat ~12%. Journal ACQUITTED (amplifier, not cause — every zero-buy thesis blames the board; max2/qs bought with journals live). This week's integrity fixes ACQUITTED (shipped after the cliff).
+
+**Root causes (all verified in code):**
+1. **DUAL WEIGHT LEARNERS** — `bayesian_weights.py` (on execute-with-sells) AND the "retired" `factor_learning.py` (still in `cron/update.sh:25`, daily) both write `scoring.default_weights` with different algorithms/clamps (0.40 vs 0.55 cap). Last writer wins.
+2. **Weight doom-loop** — desk's own weights rank its board; momentum stop-outs drove max default_weights pmom 0.232→0.153 / value_timing→0.247 (lines cross 07-05/06, the day boards flipped). No exploration term, no recency decay; weights freeze when a desk stops closing trades; reentry guard removes stopped-out names from future evidence. Bistable: max2 span the same loop upward (pmom 0.268).
+3. **CEF contamination** — NO security-type filter anywhere. CEFs enter via NASDAQ exchange-listings file (filters ETFs, NOT CEFs; cache 5,916 tickers, refreshed 07-08 06:30) AND yfscreen (type "equity"). Prescreen permissive on missing data; CEF ~100% gross margin scores quality=85; value_timing (=near-SMA+RSI, max's top weight) + low-vol volatility factor are mathematically the CEF profile.
+4. **Rotation retirement 07-06** made the full ~3,100-ticker universe (CEFs included) scan daily — locked the flood in.
+5. **Watchlist hygiene dormant** — `mark_stale_tickers`/`remove_stale_tickers`/`_remove_zero_score_tickers` NEVER called; STALE_SCORE_DAYS=7 inert under daily scans; CORE empty on all desks; cap is 500 (config), 480 active is under cap; sector-balancing evicts lowest-composite = keeps CEFs. CEF cohort persists indefinitely.
+6. **regime_weights are DEAD** — scorer reads only `default_weights` (`stock_scorer.py:129-137`); bayesian writes regime_weights nobody reads; CLAUDE.md "6 regime-weighted factors" is stale.
+7. **Analyze frequency collapsed** — cron disabled 07-09; 12-26 cycles/day → 2-3 manual.
+8. Smaller: global `universe_cache.json` clobbered per-desk; `refresh_frequency_days` dead config; `verify_ledger` detect-only; PM thinking streamed but never persisted to traces.
+
+**NO FIXES APPLIED — decisions awaiting Greg:** kill one weight learner (recommend: remove factor_learning from cron); add quoteType/fund filter (exchange provider + screener + prescreen); learner exploration/decay; wire or delete regime_weights; revive watchlist staleness; persist thinking to trace; re-enable analyze cron or accept manual cadence.
+
+---
+
 ## Recently Completed (2026-07-10, session 8) — MAX No-Buy Diagnosis + Candidate Gates (commit 5cdb3fc6)
 
 **Greg noticed desks (esp. MAX) stopped buying; suspected the journal.** Diagnosis: NOT the journal feature — max2 (identical DNA, same board, journaled) bought 11 last week vs MAX's 2. MAX's ledger-verified observations correctly say its momentum entries closed ≤7d win 11% (1/8) while ≥14d holds win 73% (n=15, +39% avg) — the "MAXIMUM money in 2 trading days" DNA forced exactly the trades its post-mortems condemn; not buying was rational. Second factor: composite ranking serves muni/CEF boards to a momentum desk (7 of 50 top candidates fit pmom≥70+vol≥40 on 2026-07-10). Greg approved both fixes:
