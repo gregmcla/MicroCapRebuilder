@@ -19,11 +19,14 @@ source .venv/bin/activate
 if [ -f .env ]; then set -a; source .env; set +a; fi
 export DISABLE_SOCIAL=true
 
-PORTFOLIOS=$(python3 scripts/list_portfolios.py 2>>"$LOG")
-for PORTFOLIO in $PORTFOLIOS; do
-    # factor_learning is non-fatal (needs >= 5 completed trades)
-    python3 scripts/factor_learning.py --portfolio "$PORTFOLIO" >> "$LOG" 2>&1 || true
-done
+# factor_learning CLI removed 2026-07-10: its __main__ only PRINTS weight
+# suggestions (never applies them) — a read-only demo burning a full
+# per-portfolio loop every cron run. Weight learning happens in
+# bayesian_weights, triggered by execute-with-sells.
+
+# Shadow bench (Phase 0.1, 2026-07-10): grade every desk's menus, PM picks,
+# and refusals vs SPY at 5/10/20d horizons from cached bars. Non-fatal.
+python3 scripts/shadow_bench.py >> "$LOG" 2>&1 || true
 
 log "=== UPDATE COMPLETE ==="
 python3 scripts/telegram_notifier.py update-snapshot \

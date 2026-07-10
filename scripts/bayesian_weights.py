@@ -202,7 +202,12 @@ def update_weights_for_portfolio(portfolio_id: str) -> bool:
 
     scoring = cfg.setdefault("scoring", {})
     scoring["default_weights"] = default_weights
-    scoring["regime_weights"] = regime_weights
+    # regime_weights deliberately NOT written to config (2026-07-10 audit):
+    # the scorer reads only default_weights (stock_scorer._load_weights) and
+    # nothing else consumes the config copy — writing it implied a live
+    # regime-switch that doesn't exist. The per-regime learning is still
+    # computed and logged to weight_history.jsonl below for analytics.
+    scoring.pop("regime_weights", None)
     cfg_file.write_text(json.dumps(cfg, indent=2))
 
     audit_entry = {

@@ -1028,6 +1028,7 @@ def _validate_allocation(
 
     price_map = {c["ticker"]: c.get("current_price", 0) for c in scored_candidates}
     factor_scores_map = {c["ticker"]: c.get("factor_scores", {}) for c in scored_candidates}
+    composite_map = {c["ticker"]: c.get("composite_score", 0.0) for c in scored_candidates}
     max_position = total_equity * 0.25
     if held_tickers is None:
         held_tickers = set()
@@ -1143,6 +1144,7 @@ def _validate_allocation(
             "take_profit": take_profit,
             "reasoning": reasoning,
             "factor_scores": factor_scores_map.get(ticker, {}),
+            "composite_score": composite_map.get(ticker, 0.0),
         })
 
     # AI sells — validate against held positions
@@ -1224,7 +1226,12 @@ def _convert_to_reviewed_actions(
             price=buy["price"],
             stop_loss=buy["stop_loss"],
             take_profit=buy["take_profit"],
-            quant_score=0,  # AI-driven — no single quant score
+            # The candidate's real composite at decision time. Was hardcoded 0
+            # for the entire AI era (2026-07-10 audit finding) — which blanked
+            # post-mortem entry scores and silently killed the risk layer's
+            # score-deterioration branch. The score is advisory to the PM but
+            # the LEDGER must record what was actually on the screen.
+            quant_score=float(buy.get("composite_score") or 0.0),
             factor_scores=buy.get("factor_scores", {}),
             regime=regime.value,
             reason="AI allocation",

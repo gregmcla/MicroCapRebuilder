@@ -479,6 +479,14 @@ class RiskLayer:
             current_score = current_score_obj.composite_score
             entry_score = self._get_entry_score_from_transactions(ticker, state)
 
+            # Entry composites were stored as 0 for the entire AI era, which
+            # made this branch structurally dead (0 - current < 0 never
+            # crosses a threshold). As of 2026-07-10 real composites persist
+            # again — an entry_score of 0 therefore means "legacy row, no
+            # real entry score"; skip rather than compare against a lie.
+            if not entry_score or entry_score <= 0:
+                continue
+
             score_drop = entry_score - current_score
 
             if score_drop >= self.min_score_drop_sell:

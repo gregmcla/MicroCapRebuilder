@@ -61,7 +61,7 @@ Adaptive multi-portfolio trading system. Python backend (`scripts/`) + FastAPI (
 - Factor scores stored on each BUY; post-mortems on each SELL (`post_mortems.csv`). `factor_learning.py` adjusts weights ±5%/cycle, min 10 completed trades (fast learning at 5). No factor below 5% or above 40%.
 
 ## Scoring (constraints only — full model in `stock_scorer.py`)
-- 6 regime-weighted factors. Min score threshold: BULL 40 / SIDEWAYS 50 / BEAR 60. Fundamental pre-screen rejects negative gross margins, >15% revenue decline, SPACs; missing data = permissive.
+- 6 factors weighted by `scoring.default_weights` ONLY — `regime_weights` are NOT read by the scorer (no live regime-switch; corrected 2026-07-10; the learner logs per-regime weights to `weight_history.jsonl` for analytics only). Min score threshold: BULL 40 / SIDEWAYS 50 / BEAR 60. Fundamental pre-screen rejects negative gross margins, >15% revenue decline, SPACs, and fund vehicles (`security_type.is_fund_like`; per-desk escape hatch `universe.allow_funds`); missing data = permissive.
 
 ## Dashboard invariants
 - **Never remove the `ErrorBoundary` in `App.tsx`** — it catches render crashes instead of blanking the page.

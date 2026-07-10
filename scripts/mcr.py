@@ -428,6 +428,20 @@ def cmd_backup(args) -> int:
     return 0 if dest else 1
 
 
+def cmd_bench(args) -> int:
+    """Shadow bench: grade menus, PM picks, and refusals vs SPY."""
+    import json as _json
+    from shadow_bench import run_bench, run_bench_all
+    if args.portfolio:
+        rep = run_bench(args.portfolio, lookback_days=args.days)
+        print(_json.dumps(rep["summary"], indent=2))
+    else:
+        for pid, summary in run_bench_all(lookback_days=args.days).items():
+            print(f"\n═══ {pid} ═══")
+            print(_json.dumps(summary, indent=2))
+    return 0
+
+
 # ── parser ────────────────────────────────────────────────────────────────────
 
 
@@ -477,6 +491,11 @@ def build_parser() -> argparse.ArgumentParser:
     v = sub.add_parser("verify", help="ledger↔positions reconciliation")
     v.add_argument("--portfolio")
     v.set_defaults(fn=cmd_verify)
+
+    sb = sub.add_parser("bench", help="shadow bench: grade menus, PM picks, refusals vs SPY")
+    sb.add_argument("--portfolio", help="one desk (default: all active)")
+    sb.add_argument("--days", type=int, default=30)
+    sb.set_defaults(fn=cmd_bench)
 
     b = sub.add_parser("backup", help="snapshot the book files now")
     b.add_argument("--portfolio")

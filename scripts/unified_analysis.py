@@ -1328,6 +1328,31 @@ def _atomic_state_writes(portfolio_id: str | None):
             raise
 
 
+def _open_gap_defer(ratio: float, ogg_cfg: dict, now_et=None) -> bool:
+    """True when a SELL should be deferred by the open-gap guard.
+
+    Phase 0.4 (2026-07-10): the 07-08 09:30:13 execute sold KLIC directly
+    into a -15% gap-down open that snapped back +7.8% in two days. A SELL
+    filled in the first minutes of the session, into a large gap vs
+    prev_close, trades at the day's most panicked print. Defer it — the
+    action is skipped this run, not dropped forever; re-analyze/approve
+    after the open settles. Config: execution.open_gap_guard
+    {enabled: true, window_minutes: 15, gap_pct: 3.0}.
+    """
+    if not (ogg_cfg or {}).get("enabled", True):
+        return False
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    now = now_et or datetime.now(ZoneInfo("America/New_York"))
+    if now.weekday() >= 5:
+        return False
+    mins = now.hour * 60 + now.minute
+    window = int(ogg_cfg.get("window_minutes", 15))
+    gap = float(ogg_cfg.get("gap_pct", 3.0)) / 100.0
+    open_min = 9 * 60 + 30
+    return (open_min <= mins < open_min + window) and abs(ratio - 1.0) > gap
+
+
 def execute_approved_actions(
     analysis_result: dict,
     portfolio_id: str = None,
@@ -1459,6 +1484,26 @@ def execute_approved_actions(
                     # but mark the proposal_id explicitly so the trace shows the
                     # real reason (price sanity) not a generic "no live price".
                     continue
+
+                # Open-gap guard (Phase 0.4, 2026-07-10): the 07-08 09:30:13
+                # execute sold KLIC directly into a -15% gap-down open that
+                # snapped back +7.8% in two days. A SELL approved in the first
+                # minutes of the session, into a large gap, fills at the
+                # session's most panicked print. Skip it (not drop-forever —
+                # re-analyze/approve after the open settles). Config:
+                # execution.open_gap_guard {enabled, window_minutes, gap_pct}.
+                if action.action_type == "SELL":
+                    try:
+                        from data_files import load_config as _ogg_load
+                        _ogg_cfg = _ogg_load(portfolio_id) or {}
+                    except Exception:
+                        _ogg_cfg = {}
+                    _ogg = (_ogg_cfg.get("execution", {}) or {}).get("open_gap_guard", {})
+                    if _open_gap_defer(ratio, _ogg):
+                        print(f"  ⏸ {action.ticker}: SELL into a {100*(ratio-1):+.1f}% opening gap "
+                              f"— deferred (open_gap_guard); re-run execute after the open settles")
+                        bad_data_tickers.add(action.ticker)
+                        continue
             confirmed_live.add(action.ticker)
             old_price = action.price
             if abs(fresh - old_price) / old_price < 0.001:
