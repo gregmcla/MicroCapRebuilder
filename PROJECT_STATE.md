@@ -11,6 +11,28 @@
 
 ---
 
+## NEXT UP (queued 2026-07-10 for the next session)
+
+**1. Morning health check (~15 min, do first):**
+- Fleet boards post-filter — the 6:30 scan applies the fund filter + fossil guard to ALL desks; verify each board is fund-free and fit (the board-fitness parse from the audit works per desk).
+- `mcr bench` — first multi-day readings; watch the refused-vs-menu alpha per desk.
+- **max's first analyze on the clean board** — the real test of the whole intervention stack (new DNA + gates + accountability + fund-free board). Does it buy? What does it say? This is the single most informative event pending.
+
+**2. Phase 1 — ENTRY QUALITY (approved, unbuilt; the measured P&L lever):**
+- Finalist enrichment in the prompt: earnings date, dollar-ADV vs intended position size, 5-day price path for top candidates.
+- **Cross-desk trade awareness**: "max-b stopped out of FSS -9.4% yesterday" injected when another desk proposes the same name (July cost: FSS bought twice, KLIC held by two desks into the same break).
+- Legacy-book drawdown attribution in the digest (July's real bleeder was the legacy book, not the freeze).
+
+**3. Checkpoints & decisions parked with Greg:**
+- **2026-07-22: `mcr bench` July-cohort checkpoint (10d horizon)** — pre-registered test of "was July buying losing"; gates the cadence decision (cron-analyze-with-Telegram vs manual).
+- max2: still on the ORIGINAL 2-day DNA with no gates — keep as contrast desk or align with max?
+- max-b / gov-infra paused — resume?
+- Phase 2 (gated on ~1-2 weeks of bench data): static DNA weights, delete the weight learner, collapse the watchlist abstraction (~2,300 LOC).
+
+**4. Small known holes (fit in cracks):** SPAC verdicts not sticky (CCAQ rides prewarm luck like the CEFs did — same blocklist pattern); global `universe_cache.json` cross-desk clobber; `refresh_frequency_days` dead config; dormant staleness functions in watchlist_manager (dead code — delete); PM thinking never persisted to decision traces; cross-book exposure view (same ticker in 3 books is invisible as household risk).
+
+---
+
 ## Recently Completed (2026-07-10, session 8c) — First-Principles Drill + PHASE 0 "TRUTH" SHIPPED (commits 464369f6, 27e6aa77)
 
 **Drill first (3 adversarial agents vs the remediation plan):** the plan's premise COLLAPSED on ledger evidence — all 43 July buys fleet-wide: **-$192K (-2.71%) vs SPY +0.5%** at 2-8d marks; max2 ("the healthy twin") lost MORE than frozen max (-6.87% vs -6.68%); refused CEFs moved +0.09% (PM's "cannot move" exactly right); stops ≈ wash except KLIC sold into a gap-down open. Caveat pre-registered: 28/43 buys still open and max's edge pays at 14d+ — **CHECKPOINT 2026-07-22: mark the July buy cohort at 10d horizon** (`mcr bench` covers it). Drill also corrected the audit itself: factor_learning cron line was a read-only demo (ONE weight writer, not two), and re-rank experiment showed weight drift caused ~HALF the board collapse (9→18 fit names under old weights), tape/universe the rest. Verdict: objective is NOT "resume buying" — it's measurable, better-selected decisions. Plan rebuilt: measure → entry quality → small machine (data-gated).
