@@ -653,8 +653,16 @@ export function AnalysisTheater() {
       {debrief && (
         <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
         <div
-          className={`flex flex-col pointer-events-auto${reducedMotion ? "" : " animate-[fadeUp_0.5s_ease-out_both]"}`}
+          className={`flex flex-col${reducedMotion ? "" : " animate-[fadeUp_0.5s_ease-out_both]"}`}
           style={{
+            // pointerEvents lives here and NOT as a `pointer-events-auto` class.
+            // The wrapper is pointer-events-none, so this single property is the
+            // only thing that makes the debrief's buttons clickable. As a class it
+            // sat glued to the `${...}` interpolation above — Tailwind's scanner
+            // reads that as one unrecognizable token, never emitted the utility,
+            // and the whole panel went inert (ESC was the only way out, 2026-07-21).
+            // An inline style cannot be lost to a scanner miss. Never move it back.
+            pointerEvents: "auto",
             width: "min(760px, calc(100vw - 32px))",
             maxHeight: "86vh",
             background: "rgba(13,13,18,0.92)",
