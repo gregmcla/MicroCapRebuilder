@@ -518,7 +518,18 @@ class RiskLayer:
 
             score_drop = entry_score - current_score
 
-            if score_drop >= self.min_score_drop_sell:
+            # Three severity bands from the three configured thresholds, assigned
+            # by MAGNITUDE (biggest drop → most severe action), not by config-key
+            # name. Audit 1.6: the old fixed key→action mapping let a lower
+            # threshold (partial=15) shadow a higher one (alert=20) in the elif
+            # chain, making the alert tier dead code on all 8 desks. Sorting
+            # guarantees all three bands are reachable and correctly ordered:
+            # largest drop → full exit, middle → partial, smallest → alert.
+            _t_full, _t_partial, _t_alert = sorted(
+                [self.min_score_drop_sell, self.min_score_drop_partial,
+                 self.min_score_drop_alert], reverse=True)
+
+            if score_drop >= _t_full:
                 # Bug #4: full exit on 20+ point drop
                 deterioration = DeteriorationSignal(
                     ticker=ticker,
@@ -542,8 +553,8 @@ class RiskLayer:
                 ))
                 continue  # Don't pile on stagnation/liquidity/fade proposals in the same cycle
 
-            elif score_drop >= self.min_score_drop_partial:
-                # Bug #4: partial exit (50% of shares) on 15–19 point drop
+            elif score_drop >= _t_partial:
+                # Partial exit (50% of shares) — the middle severity band
                 deterioration = DeteriorationSignal(
                     ticker=ticker,
                     entry_score=entry_score,
@@ -568,8 +579,8 @@ class RiskLayer:
                     ))
                 continue  # Don't pile on stagnation/liquidity/fade proposals in the same cycle
 
-            elif score_drop >= self.min_score_drop_alert:
-                # Alert only — no sell
+            elif score_drop >= _t_alert:
+                # Alert only — no sell (the smallest severity band)
                 deterioration = DeteriorationSignal(
                     ticker=ticker,
                     entry_score=entry_score,
