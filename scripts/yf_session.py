@@ -141,6 +141,14 @@ def cached_download(
                         "deleting and refetching"
                     )
                     cache_file.unlink(missing_ok=True)
+                except OSError as e:
+                    # Audit 0.3: a transient IO/fd condition (Errno 24 "Too many
+                    # open files" under a cron scan) is NOT corruption. Deleting
+                    # the file here forced a re-download → more fds → more Errno
+                    # 24 → a self-amplifying data-destruction spiral. Leave the
+                    # valid cache in place and fall through to a normal miss.
+                    _log.miss(cache_key, reason="io_error", error=str(e), ticker=ticker_str)
+                    _diag.warning("transient IO error reading cache (kept, not evicted): %s", e)
                 except Exception as e:
                     _log.evict(cache_key, reason="corrupt", error=str(e))
                     _diag.warning("corrupt cache file, removing: %s", e)

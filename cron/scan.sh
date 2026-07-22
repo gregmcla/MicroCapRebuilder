@@ -43,6 +43,8 @@ log "=========================================="
 
 cd "$DIR"
 source .venv/bin/activate
+# Audit 0.3: cron inherits maxfiles=256; a 3000-ticker scan needs far more.
+ulimit -n 8192 2>/dev/null || true
 export DISABLE_SOCIAL=true
 
 if [ -f .env ]; then

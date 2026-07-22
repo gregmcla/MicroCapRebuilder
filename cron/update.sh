@@ -16,6 +16,7 @@ log "=== POSITION UPDATE START ==="
 
 cd "$DIR"
 source .venv/bin/activate
+ulimit -n 8192 2>/dev/null || true  # audit 0.3
 if [ -f .env ]; then set -a; source .env; set +a; fi
 export DISABLE_SOCIAL=true
 

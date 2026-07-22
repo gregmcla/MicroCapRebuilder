@@ -1089,6 +1089,15 @@ class StockDiscovery:
         emit_stage("scan_universe", tickers=len(self.scan_universe),
                    symbols=list(self.scan_universe)[:3000])
 
+        # Raise the fd soft limit first (audit 0.3): under cron the inherited
+        # limit is 256, which a 3000-ticker threaded scan blows past → Errno 24.
+        try:
+            from runtime_limits import raise_fd_limit
+            soft, _ = raise_fd_limit()
+            print(f"  fd soft limit: {soft}")
+        except Exception as e:
+            print(f"  [scan] fd-limit raise skipped: {e}")
+
         # Bound the disk cache: drop bars files older than the overnight TTL so the
         # per-key files don't accumulate into multi-GB write-only bloat.
         try:
