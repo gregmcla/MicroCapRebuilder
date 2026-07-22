@@ -165,3 +165,24 @@ def test_slippage_books_buy_above_quote_when_enabled(seed_portfolio,
     r = row[row["ticker"] == "AAPL"].iloc[-1]
     assert float(r["price"]) > 100.0, f"10bps slippage should book above quote, got {r['price']}"
     assert abs(float(r["price"]) - 100.10) < 0.02
+
+
+def test_fresh_buy_persists_nonzero_composite(seed_portfolio, mock_yfinance, mock_public_com):
+    """Tier-0 guard (audit 7.1/12.1): a fresh BUY must record a real composite_score,
+    not 0. Composite=0 blanks post-mortem entry scores and kills the risk layer's
+    deterioration branch (89% of the book was dead this way pre-2026-07-10)."""
+    import pandas as pd
+    mock_yfinance.prices = {"AAPL": 150.0}
+    mock_yfinance.prev_closes = {"AAPL": 150.0}
+    mock_public_com.prices = {"AAPL": 150.0}
+    sp = seed_portfolio(starting_capital=1_000_000.0, config_overrides={"ai_driven": True})
+    buy = _proposed_buy("AAPL", 10, 150.0, 138.0, 180.0)
+    buy["original"]["quant_score"] = 72.5  # the composite the scorer produced
+    analysis = _analysis([buy])
+    from unified_analysis import execute_approved_actions
+    execute_approved_actions(analysis, portfolio_id=sp.portfolio_id)
+    txns = pd.read_csv(sp.transactions_path())
+    row = txns[(txns["ticker"] == "AAPL") & (txns["action"] == "BUY")].iloc[-1]
+    cs = float(row["composite_score"])
+    assert cs > 0, f"fresh BUY recorded composite_score={cs} (the dead-deterioration regression)"
+    assert abs(cs - 72.5) < 0.01
