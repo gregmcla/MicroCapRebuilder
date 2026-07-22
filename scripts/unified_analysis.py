@@ -1507,6 +1507,29 @@ def execute_approved_actions(
         src_summary = f"{len(public_tickers)} via Public.com, {len(live_prices) - len(public_tickers)} via yfinance"
         print(f"  📡 Live prices: {src_summary} (of {len(all_tickers)} requested)")
 
+        # Decision-vs-execution drift guard (audit 3.3). decision_prices records
+        # the price the AI decided on, per action, so the ledger can later show
+        # how far the fill drifted. When guard_decision_drift is enabled, an
+        # action whose fill has moved more than decision_drift_pct from the
+        # decision price is DEFERRED for re-review rather than silently rescaled
+        # (APPF was decided at $167.84 and executed at $175 — 4.3% — and the
+        # decision premise was even more stale by fill time).
+        decision_prices: dict = {}
+        try:
+            from data_files import load_config as _dd_load
+            _exec_cfg = _dd_load(portfolio_id) or {}
+        except Exception:
+            _exec_cfg = {}
+        _drift_pct = float(_exec_cfg.get("decision_drift_pct", 0.02) or 0.02)
+        _drift_guard_on = bool(_exec_cfg.get("guard_decision_drift", False))
+        # Slippage model (audit 3.7). Default 0 = OFF: the recorded fill equals
+        # the fetched quote, unchanged. Set slippage_bps (per side) to book BUYs
+        # above / SELLs below the quote — makes recorded P&L reflect real market
+        # impact on ~$202M of gross trading. Gated off because whether the
+        # system's price IS the real broker fill or an estimate is the owner's
+        # call; commissions stay $0 (Public.com is commission-free).
+        _slippage_bps = float(_exec_cfg.get("slippage_bps", 0) or 0)
+
         for reviewed in actions_to_execute:
             action = reviewed.original
             fresh = live_prices.get(action.ticker)
@@ -1550,10 +1573,27 @@ def execute_approved_actions(
                               f"— deferred (open_gap_guard); re-run execute after the open settles")
                         bad_data_tickers.add(action.ticker)
                         continue
-            confirmed_live.add(action.ticker)
             old_price = action.price
-            if abs(fresh - old_price) / old_price < 0.001:
-                continue  # price hasn't moved meaningfully, skip
+            _drift = abs(fresh - old_price) / old_price if old_price > 0 else 0.0
+            decision_prices[action.proposal_id or action.ticker] = old_price
+            # Decision-drift guard (audit 3.3): warn always; defer when enabled.
+            if _drift > _drift_pct:
+                print(f"  ⚠ {action.ticker}: price drifted {_drift*100:.1f}% since decision "
+                      f"(${old_price:.2f} → ${fresh:.2f})")
+                if _drift_guard_on:
+                    print(f"  ⏸ {action.ticker}: deferred — decision drift {_drift*100:.1f}% "
+                          f"exceeds {_drift_pct*100:.0f}% (guard_decision_drift). Re-analyze/approve.")
+                    bad_data_tickers.add(action.ticker)
+                    dropped_actions.append({
+                        "ticker": action.ticker,
+                        "reason": f"decision drift {_drift*100:.1f}%",
+                        "proposal_id": action.proposal_id,
+                        "dropped_at": "decision_drift",
+                    })
+                    continue  # NOT confirmed_live → dropped below
+            confirmed_live.add(action.ticker)
+            if _drift < 0.001:
+                continue  # price hasn't moved meaningfully, skip rescale
             if action.action_type == "BUY":
                 # Preserve stop/target as % distances from the old price, then rescale
                 stop_pct = (old_price - action.stop_loss) / old_price if old_price > 0 else 0.08
@@ -1656,6 +1696,13 @@ def execute_approved_actions(
                     shares = max_affordable
                 available_cash -= shares * action.price
 
+            # Apply the (default-off) slippage model to the booked fill price.
+            _booked_price = action.price
+            if _slippage_bps:
+                _adj = _slippage_bps / 10000.0
+                _booked_price = action.price * (1 + _adj) if action.action_type == "BUY" \
+                    else action.price * (1 - _adj)
+
             # Build trade rationale JSON so the UI can display "why was this trade made"
             _fs = action.factor_scores or {}
             _top_factors = sorted(
@@ -1679,8 +1726,9 @@ def execute_approved_actions(
                 "ticker": action.ticker,
                 "action": action.action_type,
                 "shares": shares,
-                "price": round(action.price, 2),
-                "total_value": round(shares * action.price, 2),
+                "price": round(_booked_price, 2),
+                "decision_price": round(decision_prices.get(action.proposal_id or action.ticker, action.price), 2),
+                "total_value": round(shares * _booked_price, 2),
                 "stop_loss": round(stop_loss, 2) if action.action_type == "BUY" else "",
                 "take_profit": round(take_profit, 2) if action.action_type == "BUY" else "",
                 "reason": "SIGNAL" if action.action_type == "BUY" else (

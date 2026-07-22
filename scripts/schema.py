@@ -12,7 +12,8 @@ TRANSACTION_COLUMNS = [
     "ticker",           # Stock symbol
     "action",           # BUY or SELL
     "shares",           # Number of shares
-    "price",            # Execution price per share
+    "price",            # Execution (fill) price per share
+    "decision_price",   # Price the AI decided on at analyze time (audit 3.3); drift = price/decision_price - 1
     "total_value",      # shares * price
     "stop_loss",        # Stop loss price (set at entry for buys)
     "take_profit",      # Take profit price (set at entry for buys)

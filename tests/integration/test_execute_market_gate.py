@@ -115,3 +115,53 @@ def test_lone_public_quote_is_not_trusted(seed_portfolio, mock_public_com):
     import pandas as pd
     txns = pd.read_csv(sp.transactions_path()) if sp.transactions_path().exists() else pd.DataFrame()
     assert txns.empty or "AAPL" not in set(txns.get("ticker", [])), "lone Public quote should not fill"
+
+
+def test_decision_price_recorded_and_drift_defers_when_guarded(seed_portfolio,
+                                                               mock_yfinance, mock_public_com):
+    """decision_price is recorded; with guard_decision_drift on, a >2% drift defers."""
+    import pandas as pd
+    # Decided at 150, fills at 160 → 6.7% drift.
+    mock_yfinance.prices = {"AAPL": 160.0}
+    mock_yfinance.prev_closes = {"AAPL": 160.0}
+    mock_public_com.prices = {"AAPL": 160.0}
+    sp = seed_portfolio(starting_capital=1_000_000.0,
+                        config_overrides={"ai_driven": True, "guard_decision_drift": True})
+    analysis = _analysis([_proposed_buy("AAPL", 10, 150.0, 138.0, 180.0)])
+    from unified_analysis import execute_approved_actions
+    result = execute_approved_actions(analysis, portfolio_id=sp.portfolio_id)
+    txns = pd.read_csv(sp.transactions_path()) if sp.transactions_path().exists() else pd.DataFrame()
+    assert txns.empty or "AAPL" not in set(txns.get("ticker", [])), "drifted trade should defer"
+
+
+def test_decision_price_recorded_when_not_guarded(seed_portfolio,
+                                                  mock_yfinance, mock_public_com):
+    """Without the guard, the trade fills but records the decision price for audit."""
+    import pandas as pd
+    mock_yfinance.prices = {"AAPL": 152.0}   # 1.3% drift, under 2%
+    mock_yfinance.prev_closes = {"AAPL": 152.0}
+    mock_public_com.prices = {"AAPL": 152.0}
+    sp = seed_portfolio(starting_capital=1_000_000.0, config_overrides={"ai_driven": True})
+    analysis = _analysis([_proposed_buy("AAPL", 10, 150.0, 138.0, 180.0)])
+    from unified_analysis import execute_approved_actions
+    execute_approved_actions(analysis, portfolio_id=sp.portfolio_id)
+    txns = pd.read_csv(sp.transactions_path())
+    row = txns[txns["ticker"] == "AAPL"].iloc[-1]
+    assert abs(float(row["decision_price"]) - 150.0) < 0.01, f"decision_price={row['decision_price']}"
+
+
+def test_slippage_books_buy_above_quote_when_enabled(seed_portfolio,
+                                                     mock_yfinance, mock_public_com):
+    import pandas as pd
+    mock_yfinance.prices = {"AAPL": 100.0}
+    mock_yfinance.prev_closes = {"AAPL": 100.0}
+    mock_public_com.prices = {"AAPL": 100.0}
+    sp = seed_portfolio(starting_capital=1_000_000.0,
+                        config_overrides={"ai_driven": True, "slippage_bps": 10})
+    analysis = _analysis([_proposed_buy("AAPL", 10, 100.0, 90.0, 130.0)])
+    from unified_analysis import execute_approved_actions
+    execute_approved_actions(analysis, portfolio_id=sp.portfolio_id)
+    row = pd.read_csv(sp.transactions_path())
+    r = row[row["ticker"] == "AAPL"].iloc[-1]
+    assert float(r["price"]) > 100.0, f"10bps slippage should book above quote, got {r['price']}"
+    assert abs(float(r["price"]) - 100.10) < 0.02
