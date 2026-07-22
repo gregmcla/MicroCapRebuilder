@@ -74,3 +74,44 @@ def test_allow_closed_override_bypasses_the_gate(seed_portfolio, mock_yfinance,
         result = execute_approved_actions(analysis, portfolio_id=sp.portfolio_id,
                                           allow_closed=True)
     assert not result.get("blocked")
+
+
+def _read_fill_price(sp, ticker):
+    import pandas as pd
+    df = pd.read_csv(sp.transactions_path())
+    rows = df[df["ticker"] == ticker]
+    return float(rows.iloc[-1]["price"]) if not rows.empty else None
+
+
+def test_cross_source_disagreement_prefers_yfinance(seed_portfolio, mock_yfinance,
+                                                    mock_public_com):
+    """Public $175 vs yfinance $167.84 = 4.27% > 2% band → book at yfinance."""
+    mock_yfinance.prices = {"AAPL": 167.84}
+    mock_yfinance.prev_closes = {"AAPL": 167.84}
+    mock_public_com.prices = {"AAPL": 175.0}
+    sp = seed_portfolio(starting_capital=100_000.0, config_overrides={"ai_driven": True})
+    analysis = _analysis([_proposed_buy("AAPL", 10, 167.84, 150.0, 200.0)])
+
+    from unified_analysis import execute_approved_actions
+    result = execute_approved_actions(analysis, portfolio_id=sp.portfolio_id)
+    assert not result.get("blocked")
+    fill = _read_fill_price(sp, "AAPL")
+    assert fill is not None and abs(fill - 167.84) < 0.01, f"expected yfinance 167.84, got {fill}"
+
+
+def test_lone_public_quote_is_not_trusted(seed_portfolio, mock_public_com):
+    """A Public.com quote with no yfinance cross-check must not book a fill."""
+    from unittest.mock import patch
+    mock_public_com.prices = {"AAPL": 175.0}
+    sp = seed_portfolio(starting_capital=100_000.0, config_overrides={"ai_driven": True})
+    analysis = _analysis([_proposed_buy("AAPL", 10, 167.84, 150.0, 200.0)])
+
+    # yfinance returns nothing for AAPL → lone Public quote.
+    def _empty(tickers):
+        return {}, list(tickers), {}, {}
+    from unified_analysis import execute_approved_actions
+    with patch("unified_analysis.fetch_prices_batch", side_effect=_empty):
+        result = execute_approved_actions(analysis, portfolio_id=sp.portfolio_id)
+    import pandas as pd
+    txns = pd.read_csv(sp.transactions_path()) if sp.transactions_path().exists() else pd.DataFrame()
+    assert txns.empty or "AAPL" not in set(txns.get("ticker", [])), "lone Public quote should not fill"

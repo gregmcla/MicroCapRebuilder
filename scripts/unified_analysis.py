@@ -1477,7 +1477,12 @@ def execute_approved_actions(
         # otherwise trust yfinance (more verifiable via prev_close).
         live_prices: dict = {}
         public_tickers: set[str] = set()
-        CROSS_SOURCE_TOLERANCE = 0.05  # 5% disagreement = prefer yfinance
+        # Audit 0.1 / exec-2: the band must be TIGHTER than the errors that
+        # actually occur. The old 5% was sized for the 19% INTC incident, but
+        # real disagreements are 1-5% (APPF: Public $175.00 vs yf $167.84 =
+        # 4.27% sailed under 5% and Public was preferred). 2% forces yfinance
+        # (verifiable via prev_close) on any material disagreement.
+        CROSS_SOURCE_TOLERANCE = 0.02
         for ticker in all_tickers:
             pub = pub_prices.get(ticker)
             yf = yf_prices.get(ticker)
@@ -1489,9 +1494,14 @@ def execute_approved_actions(
                 else:
                     live_prices[ticker] = pub
                     public_tickers.add(ticker)
-            elif pub and pub > 0:
-                live_prices[ticker] = pub
-                public_tickers.add(ticker)
+            elif pub and pub > 0 and not (yf and yf > 0):
+                # Lone Public.com quote, no yfinance cross-check. This is exactly
+                # what poisoned the books on 2026-07-05 (and portfolio_state.py
+                # already rejects it for display). Refuse to BOOK A FILL against
+                # an uncrossed quote — drop the ticker so the action is skipped
+                # as "no confirmed live price". (The market gate already ensures
+                # we're in-session, when yfinance should have data.)
+                print(f"  ⛔ {ticker}: lone Public.com quote ${pub:.2f}, no yfinance cross-check — not trusted for a fill")
             elif yf and yf > 0:
                 live_prices[ticker] = yf
         src_summary = f"{len(public_tickers)} via Public.com, {len(live_prices) - len(public_tickers)} via yfinance"
