@@ -51,7 +51,7 @@ Adaptive multi-portfolio trading system. Python backend (`scripts/`) + FastAPI (
 ## Scans & perf
 - `SCAN` → `watchlist_manager.update_watchlist(run_discovery=True)`. **Corrected 2026-07-22:** `run_all_scans` unconditionally `return self._score_all_universe()` at `stock_discovery.py:1319`; the "5 scan types" block below it is dead code. The system runs **score-all mode only** — the 5 scan types never execute. Warm scan ~12s since the 2026-06-26 overhaul (prewarmed 3mo bars passed into `score_stock` — no per-ticker re-download; scoring parallelized; `.info` cached 30d).
 - Remaining slowness is yfinance throttling on cold fetches. `SCAN_CONCURRENCY` (default 1) is a process-wide semaphore so portfolios don't stampede Yahoo.
-- API can be OOM-killed during heavy scans — restart: `uvicorn api.main:app --host 0.0.0.0 --port 8001`.
+- API can be OOM-killed during heavy scans — restart: `uvicorn api.main:app --host 127.0.0.1 --port 8001`. **Bind 127.0.0.1, never 0.0.0.0** (audit 9.1): the API has no auth and every money route is unauthenticated, so `0.0.0.0` exposes them to the LAN. localhost-only is the correct bind; the dashboard proxies to it locally.
 
 ## Worktrees (you now run parallel Claudes)
 - **Removing a worktree does NOT stop its uvicorn.** A stale API process from a deleted worktree keeps answering with stale/missing data. `kill` it explicitly (`lsof -p <pid> | grep cwd` to find it) before/after `wt rm`.

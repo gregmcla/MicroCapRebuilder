@@ -27,7 +27,7 @@ echo ""
 # Start FastAPI
 echo -e "  API:       ${GREEN}http://localhost:8001${NC}"
 source .venv/bin/activate
-DISABLE_SOCIAL=true uvicorn api.main:app --port 8001 &
+DISABLE_SOCIAL=true uvicorn api.main:app --host 127.0.0.1 --port 8001 &  # audit 9.1: localhost only (API has no auth)
 API_PID=$!
 
 # Start Telegram bot
@@ -39,7 +39,7 @@ BOT_PID=$!
 # Start Vite dev server
 echo -e "  Dashboard: ${GREEN}http://localhost:5173${NC}"
 cd dashboard
-npm run dev -- --host &
+npm run dev &  # audit 9.1: no --host → Vite binds localhost, not 0.0.0.0 (it proxies /api locally)
 VITE_PID=$!
 cd "$DIR"
 

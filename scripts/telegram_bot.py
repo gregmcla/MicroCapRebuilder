@@ -23,7 +23,25 @@ from pathlib import Path
 import httpx
 import requests  # used only by sync expiry-loop helper _edit_message_sync
 from telegram import BotCommand, Update
-from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes
+from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes, filters
+
+
+def _authorized_chat_id():
+    """The single chat allowed to command the bot (audit 9.3). Any other sender
+    is ignored — the bot exposes full book data via /status and burns Opus spend
+    via /analyze, so it must not answer strangers."""
+    try:
+        return int(os.getenv("TELEGRAM_CHAT_ID", ""))
+    except (TypeError, ValueError):
+        return None
+
+
+def _is_authorized(update: "Update") -> bool:
+    auth = _authorized_chat_id()
+    if auth is None:
+        return True  # no chat configured → single-user dev, don't lock out
+    chat = getattr(update, "effective_chat", None)
+    return chat is not None and chat.id == auth
 
 _SCRIPTS_DIR = Path(__file__).resolve().parent
 _PROJECT_ROOT = _SCRIPTS_DIR.parent
@@ -121,6 +139,11 @@ def _edit_message_sync(message_id: int, chat_id: str, text: str) -> None:
 # ---------------------------------------------------------------------------
 
 async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    # Audit 9.3: only the authorized chat may press APPROVE/REJECT etc.
+    if not _is_authorized(update):
+        log.warning("Ignoring callback from unauthorized chat %s",
+                    getattr(getattr(update, "effective_chat", None), "id", "?"))
+        return
     query = update.callback_query
     await query.answer()
 
@@ -475,10 +498,15 @@ def main() -> None:
         .post_init(_post_init)
         .build()
     )
+    # Audit 9.3: gate every handler to the authorized chat. Commands are filtered
+    # at registration; the callback handler self-checks (CallbackQueryHandler
+    # can't take a chat filter the same way).
+    _auth = _authorized_chat_id()
+    _cmd_filter = filters.Chat(chat_id=_auth) if _auth is not None else None
     application.add_handler(CallbackQueryHandler(handle_callback))
-    application.add_handler(CommandHandler("status", handle_status))
-    application.add_handler(CommandHandler("scan", handle_scan))
-    application.add_handler(CommandHandler("analyze", handle_analyze))
+    application.add_handler(CommandHandler("status", handle_status, filters=_cmd_filter))
+    application.add_handler(CommandHandler("scan", handle_scan, filters=_cmd_filter))
+    application.add_handler(CommandHandler("analyze", handle_analyze, filters=_cmd_filter))
 
     log.info("Starting long polling...")
     application.run_polling(allowed_updates=Update.ALL_TYPES)
