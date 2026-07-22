@@ -11,6 +11,45 @@
 
 ---
 
+## INCIDENT 2026-07-22 — phantom stop breach (FIXED)
+
+MAX's analyze sold APPF on a stop breach that never happened. The prompt
+rendered positions as `APPF: 4982 shares @ $167.84, ... stop $161.58`; `N shares
+@ $X` reads as a fill price, so Claude took the CURRENT price as ENTRY, applied
+the -6.6% P&L a second time, got a phantom $156.76, and called it a breach. Real
+state: $167.84 vs $161.58 stop — 3.9% ABOVE, not breached. Sold 4982 sh @
+$175.00. **Realized loss $23,564.86.** ETSY was the same misread, held by luck.
+
+The error size equals the P&L%, so it only ever fabricates breaches on the
+biggest losers. It only fires when `risk_manager.check_stop_losses` is silent —
+flagged tickers come with an explicit trigger and read correctly.
+
+Fixed (all in `scripts/ai_allocator.py`):
+- Position line is now `entry $A → NOW $B (P&L x%) | STOP $C → NOT BREACHED (NOW
+  is n% ABOVE stop)` — both prices labelled, stop verdict precomputed.
+- Layer-1 block declares the negative explicitly when nothing is flagged
+  (silence previously left room to invent a breach). Same `@ $X` ambiguity fixed
+  in the flagged-positions and candidate lines.
+- `_validate_allocation` mechanically REJECTS any sell whose rationale claims a
+  stop breach when the risk layer didn't flag it and live price > stop
+  (`_claims_stop_breach`). Always-on, not config-gated. Blocks the whole action,
+  not just the claim — a sell resting on a false premise isn't trustworthy.
+- 33 tests in `scripts/tests/test_phantom_stop_breach.py`, incl. the verbatim
+  APPF/ETSY payloads and the invariant `current > stop ⇒ no stop-driven sale`.
+  Full suite 558 green.
+
+**Outcome note (report honestly):** APPF has since fallen to $159.90, now truly
+below its stop. The bad-process trade is +$69,021.65 ahead of holding, to date.
+Bad process, lucky outcome — the fix stands on the process.
+
+**Open, not addressed by the fix:** in the same reasoning pass the model
+overrode three of its own rules — the learned ≤6d churn rule (0% win rate), the
+regime rule ("deploy only on confirmed strength"), and stop discipline for ETSY
+(held *because* it was the largest position — disposition effect). Prompt and
+guard fixes don't touch self-override. Worth a separate look.
+
+---
+
 ## NEXT UP (queued 2026-07-10 for the next session)
 
 **1. Morning health check (~15 min, do first):**

@@ -12,6 +12,7 @@ only activates when the AI client is unavailable.
 
 import json
 import logging
+import math
 import re
 from typing import Optional
 import pandas as pd
@@ -68,6 +69,7 @@ def run_ai_allocation(
     held_tickers: set = set()
     held_shares_map: dict = {}
     held_price_map: dict = {}
+    held_stop_map: dict = {}
     if not state.positions.empty:
         held_tickers = set(state.positions["ticker"].tolist())
         held_shares_map = dict(zip(state.positions["ticker"], state.positions["shares"].astype(int)))
@@ -75,6 +77,20 @@ def run_ai_allocation(
         # (hallucinated) prices on buys that press existing winners and on sells,
         # neither of which appear in the scored-candidate price map.
         held_price_map = dict(zip(state.positions["ticker"], state.positions["current_price"].astype(float)))
+        # Stops per held position + the risk layer's authoritative breach set.
+        # Together these let _validate_allocation reject phantom stop breaches.
+        if "stop_loss" in state.positions.columns:
+            held_stop_map = dict(zip(
+                state.positions["ticker"],
+                pd.to_numeric(state.positions["stop_loss"], errors="coerce").fillna(0.0).astype(float),
+            ))
+
+    triggered_stop_tickers: set = {
+        str(getattr(s, "ticker", "")).strip().upper()
+        for s in (layer1_sells or [])
+        if "stop" in str(getattr(s, "reason", "")).lower()
+    }
+    triggered_stop_tickers.discard("")
 
     # layer1_sells are FLAGS only — Claude makes all final decisions.
     # If the AI client is unavailable, fall back to executing Layer 1 sells mechanically.
@@ -302,6 +318,8 @@ def run_ai_allocation(
             held_tickers=held_tickers,
             held_shares_map=held_shares_map,
             held_price_map=held_price_map,
+            held_stop_map=held_stop_map,
+            triggered_stop_tickers=triggered_stop_tickers,
             max_positions=state.config.get("max_positions") if enforce_cap else None,
             mode=mode,
         )
@@ -387,6 +405,48 @@ def _alert_ai_bypass(portfolio_id, reason: str, n_mech_sells: int, trace=None) -
 
 # ─── Prompt Builder ────────────────────────────────────────────────────────────
 
+def _pos_float(pos, key: str) -> float:
+    """Read a numeric position field, coercing NaN/None/'' to 0.0.
+
+    NaN floats are truthy, so `pos.get(k, 0) or 0` returns NaN — see the
+    data-model gotchas in CLAUDE.md.
+    """
+    try:
+        v = float(pos.get(key, 0) or 0)
+    except (TypeError, ValueError):
+        return 0.0
+    return 0.0 if math.isnan(v) else v
+
+
+# Phrases that mean "this sell is justified by a stop being hit". If Claude uses
+# any of these, the risk layer is the only authority allowed to confirm it —
+# see _validate_allocation's stop-breach guard.
+# The two halves of a breach claim must sit inside one clause, so an unrelated
+# "Thesis broken. Stop $161.58" doesn't read as a breach claim. _CLAUSE is "any
+# char except a clause break", where a "." only counts as a break when it isn't
+# a decimal point — otherwise "$346.49 broken" would be split mid-price.
+_BREACH_VERB = r"breach|broke|broken|break|trigger|violat|blown|blew|hit|exceed"
+_CLAUSE = r"(?:[^.;\n]|\.(?=\d))"
+_STOP_CLAIM_RE = re.compile(
+    # "stop $346.49 broken", "stop loss triggered", "stop breach"
+    rf"\bstop\w*(?:[\s\-_]*loss(?:es)?)?\b{_CLAUSE}{{0,40}}?\b(?:{_BREACH_VERB})"
+    # "broke below my hard stop", "cleanly through my stop"
+    rf"|\b(?:{_BREACH_VERB}|through|below|under)\w*\b{_CLAUSE}{{0,40}}?\bstop\b"
+    # "stopped out"
+    r"|\bstop\w*[\s\-_]+out\b"
+    # "honoring the stop", "firing the stop"
+    r"|\b(?:honou?r|fir)\w*[\s\-_]+(?:the|my|its|a)?[\s\-_]*stop\b",
+    re.IGNORECASE,
+)
+
+
+def _claims_stop_breach(reasoning: str) -> bool:
+    """True if the sell rationale asserts a stop was hit/breached."""
+    if not reasoning:
+        return False
+    return bool(_STOP_CLAIM_RE.search(str(reasoning)))
+
+
 def _build_allocation_prompt(
     state,
     layer1_sells: list,
@@ -447,12 +507,48 @@ def _build_allocation_prompt(
             except Exception as e:
                 print(f"  [days_held] {ticker}: {e}")
 
+            # 2026-07-22 incident: the old format was
+            #   "{shares} shares @ ${current_price}, P&L -6.6%, ... stop $X"
+            # "N shares @ $X" is trade-confirmation syntax, so Claude read the
+            # CURRENT price as the ENTRY price, then applied P&L a second time
+            # to derive a phantom current price. On APPF that manufactured a
+            # stop breach that did not exist and closed a live position at a
+            # $23.5k realized loss. Entry and NOW are now labelled distinctly,
+            # and the stop comparison is precomputed so Claude never has to do
+            # the arithmetic that produced the phantom.
+            now_px = _pos_float(pos, "current_price")
+            entry_px = _pos_float(pos, "avg_cost_basis")
+            shares_n = int(_pos_float(pos, "shares"))
+
+            entry_part = f"entry ${entry_px:.2f} → " if entry_px > 0 else ""
+            if stop > 0 and now_px > 0:
+                gap_pct = (now_px - stop) / stop * 100
+                if now_px <= stop:
+                    stop_part = f"STOP ${stop:.2f} → BREACHED (NOW is {abs(gap_pct):.1f}% BELOW stop)"
+                else:
+                    stop_part = f"STOP ${stop:.2f} → NOT BREACHED (NOW is {gap_pct:.1f}% ABOVE stop)"
+            elif stop > 0:
+                stop_part = f"STOP ${stop:.2f} → cannot evaluate (no current price)"
+            else:
+                stop_part = "STOP none set"
+
+            if target > 0 and now_px > 0:
+                target_part = f"target ${target:.2f} ({(target - now_px) / now_px * 100:+.1f}% away)"
+            elif target > 0:
+                target_part = f"target ${target:.2f}"
+            else:
+                target_part = "target none set"
+
             positions_lines.append(
-                f"  {ticker}: {pos['shares']} shares @ ${pos['current_price']:.2f}, "
-                f"P&L {pnl_pct:+.1f}%, weight {weight:.1f}%, sector: {sector}, "
-                f"stop ${stop:.2f}, target ${target:.2f}{days_held}"
+                f"  {ticker}: {shares_n} sh | {entry_part}NOW ${now_px:.2f} "
+                f"(P&L {pnl_pct:+.1f}%) | {stop_part} | {target_part} | "
+                f"weight {weight:.1f}% | sector: {sector}{days_held}"
             )
-        positions_block = "CURRENT POSITIONS:\n" + "\n".join(positions_lines)
+        positions_block = (
+            "CURRENT POSITIONS (NOW = live market price; the stop comparison is "
+            "already computed for you — do NOT re-derive prices from P&L%):\n"
+            + "\n".join(positions_lines)
+        )
     else:
         positions_block = "CURRENT POSITIONS: None (new portfolio — start fresh)"
 
@@ -483,12 +579,26 @@ def _build_allocation_prompt(
         l1_lines = []
         for s in layer1_sells:
             value = s.shares * s.price
+            # Same "@ $X" ambiguity as the positions block — s.price is the
+            # CURRENT price, not a fill price. Label it explicitly.
             l1_lines.append(
-                f"  {s.ticker}: {s.shares} shares @ ${s.price:.2f} (${value:,.0f}) — TRIGGER: {s.reason}"
+                f"  {s.ticker}: {s.shares} sh, NOW ${s.price:.2f} "
+                f"(position value ${value:,.0f}) — TRIGGER: {s.reason}"
             )
         l1_block = (
-            "POSITIONS FLAGGED BY RISK ANALYSIS (you decide whether to sell — include in sells[] if you agree):\n"
+            "POSITIONS FLAGGED BY RISK ANALYSIS (you decide whether to sell — include in sells[] if you agree).\n"
+            "THIS LIST IS THE ONLY AUTHORITY ON STOP BREACHES. A held position that is "
+            "NOT listed here with a stop trigger has NOT breached its stop, no matter what "
+            "arithmetic suggests:\n"
             + "\n".join(l1_lines) + "\n"
+        )
+    elif not state.positions.empty:
+        # Explicit negative. Silence here previously left Claude free to invent a
+        # breach; state plainly that the risk layer cleared every position.
+        l1_block = (
+            "POSITIONS FLAGGED BY RISK ANALYSIS: NONE. The risk layer evaluated every "
+            "held position against its stop using live prices and found ZERO stop "
+            "breaches. Do not classify any sell this run as a stop breach.\n"
         )
     else:
         l1_block = ""
@@ -545,7 +655,7 @@ def _build_allocation_prompt(
                     fund_part = f" | revG={rg} gm={gm} P/E={pe}"
 
             cand_lines.append(
-                f"\n  {ticker} | {score:.0f} | ${price:.2f} | {sector} | {factor_part}{fund_part}{_overlap_str(sector)}"
+                f"\n  {ticker} | {score:.0f} | now ${price:.2f} | {sector} | {factor_part}{fund_part}{_overlap_str(sector)}"
             )
 
             rc = c.get("reentry_context")
@@ -579,7 +689,7 @@ def _build_allocation_prompt(
                 f"{k}={'N/A' if k in _FUNDAMENTAL_DEFAULTS and v == 50.0 else f'{v:.0f}'}"
                 for k, v in factors.items()
             )
-            cand_lines.append(f"\n  {ticker}: score={score:.0f}/100, ${price:.2f}, sector={sector}")
+            cand_lines.append(f"\n  {ticker}: score={score:.0f}/100, now ${price:.2f}, sector={sector}")
             cand_lines.append(f"    factors: [{factor_str}] data_quality={data_comp}/6")
             cand_lines.append(f"   {_overlap_str(sector).lstrip(' |')}")
 
@@ -911,6 +1021,12 @@ YOUR AUTHORITY:
   * Use FULL sells for: stop-outs, broken thesis, dead money, locking gains on a fully reversed winner
 - Each candidate line includes an OVERLAP annotation showing how many positions you already hold in that sector and what % of the book it represents. Treat this as data for your judgment — your strategy DNA tells you whether concentration is desired or to be avoided.
 
+STOP BREACHES — THE RISK LAYER IS AUTHORITATIVE (non-negotiable):
+- A position has breached its stop IF AND ONLY IF the CURRENT POSITIONS line says "STOP ... → BREACHED", or the ticker appears under POSITIONS FLAGGED BY RISK ANALYSIS with a stop trigger.
+- Do NOT derive prices yourself. "NOW $X" is the live market price. Do NOT multiply it by the P&L% — that double-counts the loss and invents a breach that does not exist. This exact error closed a healthy position at a real loss on 2026-07-22.
+- If your arithmetic disagrees with the "BREACHED / NOT BREACHED" label, the label is right and you are wrong. Say so and move on.
+- You may still sell a NOT-BREACHED position for other reasons (broken thesis, dead money, sector trim, better opportunity) — but you must justify it on those grounds and must NOT call it a stop breach. Sells whose stated reason claims a stop breach on a NOT-BREACHED position are rejected mechanically before execution.
+
 REENTRY GUARD GUIDANCE:
 - If a candidate appears in the RECENTLY SOLD block above, treat it as guilty until proven innocent.
 - DO NOT re-buy a name sold within the last 7 days unless its factor profile shows MEANINGFUL improvement since exit (the reentry block tells you when this is true).
@@ -985,6 +1101,8 @@ def _validate_allocation(
     held_tickers: set | None = None,
     held_shares_map: dict | None = None,
     held_price_map: dict | None = None,
+    held_stop_map: dict | None = None,
+    triggered_stop_tickers: set | None = None,
     max_positions: int | None = None,
     mode: str = "full",
 ) -> tuple[list, list]:
@@ -1036,6 +1154,10 @@ def _validate_allocation(
         held_shares_map = {}
     if held_price_map is None:
         held_price_map = {}
+    if held_stop_map is None:
+        held_stop_map = {}
+    if triggered_stop_tickers is None:
+        triggered_stop_tickers = set()
 
     valid_buys = []
     running_cost = 0.0
@@ -1163,6 +1285,45 @@ def _validate_allocation(
         if ticker not in held_tickers:
             print(f"  [Validate] Skipping sell {ticker}: not held")
             continue
+
+        # ── Phantom stop-breach guard (2026-07-22 incident) ──────────────────
+        # The risk layer is the sole authority on stop breaches. If Claude
+        # justifies a sell as a stop breach but (a) the risk layer did not flag
+        # this ticker and (b) the live price is provably ABOVE the stop, the
+        # premise is false and the sell is rejected outright.
+        #
+        # Blocking the whole action (rather than stripping the claim) is
+        # deliberate: the rationale IS the decision basis, so a sell resting on
+        # a false premise is not a sell we can trust the rest of. Claude can
+        # re-propose next cycle on honest grounds. Cost of a wrong block is one
+        # cycle of delay; cost of a wrong execution was $23,564.86 on APPF.
+        #
+        # Note on capital preservation: get_adjusted_stop_loss() tightens stops
+        # to current_price * (1 - pct/100), which is always BELOW current price.
+        # So current > stored_stop implies current > every adjusted stop too —
+        # this guard cannot false-positive on a preservation-tightened breach.
+        reasoning = sell.get("reasoning", "AI-initiated sell")
+        if _claims_stop_breach(reasoning) and ticker not in triggered_stop_tickers:
+            stop_px = held_stop_map.get(ticker) or 0
+            now_px = held_price_map.get(ticker) or 0
+            try:
+                stop_px, now_px = float(stop_px), float(now_px)
+            except (TypeError, ValueError):
+                stop_px, now_px = 0.0, 0.0
+            if stop_px > 0 and now_px > 0 and now_px > stop_px:
+                msg = (
+                    f"  [Validate] REJECTED sell {ticker}: rationale claims a stop breach, "
+                    f"but the risk layer did not flag it and NOW ${now_px:.2f} is "
+                    f"{(now_px - stop_px) / stop_px * 100:.1f}% ABOVE stop ${stop_px:.2f}. "
+                    f"Phantom breach — action blocked."
+                )
+                print(msg)
+                logging.error(
+                    "phantom_stop_breach_blocked ticker=%s now=%.2f stop=%.2f reasoning=%r",
+                    ticker, now_px, stop_px, str(reasoning)[:300],
+                )
+                continue
+
         # Pin sell price to the real held-position price — Claude's stated sell
         # price is an unreliable guess (held names aren't in the scored map).
         trusted_price = held_price_map.get(ticker, 0)
@@ -1179,7 +1340,7 @@ def _validate_allocation(
             "ticker": ticker,
             "shares": shares,
             "price": price,
-            "reasoning": sell.get("reasoning", "AI-initiated sell"),
+            "reasoning": reasoning,
         })
 
     # ── Total position-count cap ────────────────────────────────────────────
