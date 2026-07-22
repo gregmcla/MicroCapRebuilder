@@ -74,12 +74,16 @@ def get_chart_data(ticker: str, range: str = "1M", interval: Optional[str] = Non
     interval = interval or default_interval
 
     try:
-        # Fetch historical data
-        data = yf.download(
+        # Fetch historical data via the cached session (audit 8.8 / CLAUDE.md:
+        # OHLCV must go through yf_session.cached_download, never yf.download —
+        # for the curl_cffi session, the tiered cache, and CacheLogger). The
+        # cache key includes period+interval, so chart ranges don't collide.
+        from yf_session import cached_download
+        data = cached_download(
             ticker,
             period=period,
             interval=interval,
-            progress=False
+            progress=False,
         )
 
         if data.empty:
