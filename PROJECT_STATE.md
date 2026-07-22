@@ -94,6 +94,26 @@ the `active` bool, so incubating desks keep scanning/analyzing. Live result: max
 ACH, unloved, max2, quiet-strength, consensus-lag count; gov-infra, manualbuy,
 max-b, maxfork don't. 4 tests in `tests/test_task1_registry.py`.
 
+**WORKING TREE RECONCILED — and one near-miss worth remembering.** The tree had
+carried uncommitted changes since 07-21. Asked to discard them as superseded WIP,
+I discarded and re-ran the suite: **7 new failures.** `test_phase0_truth.py`'s
+merge-forward / cold-cache / unbought tests were committed by remediation commit
+`8e6d1072` **while their implementation (`scripts/shadow_bench.py`) was left
+uncommitted** — main had been red-by-omission. Restored from a pre-discard patch
+and committed properly (`3646a332`). The data files were likewise not old work:
+the `config.json` diffs are the bayesian learner's live weights **plus the
+remediation's own `regime_weights` removal**, and the `journal.md` diffs were the
+PMs' entries from today (max tracked at "session 6 / 07-09", actual "session 14 /
+07-22") — discarding would have reverted remediation output and given five desks
+two weeks of amnesia in every future prompt. **Lesson: before discarding
+uncommitted work, run the suite without it — HEAD's tests may depend on it, and
+`data/portfolios/**` churn is live state, not work.**
+
+Also: `consensus-lag` + `maxfork` `config.json`/`journal.md` are now tracked
+(`bdc5b349`) — the two newest desks were the only ones with no version history.
+Suite **620 green** (`5b47524b` unstuck the telegram send test, stale since
+`915e92ac`'s PYTEST_CURRENT_TEST guard, and added a direct test of the guard).
+
 **Minor gap:** `manualbuy` got no journal entry for the retirement. `set_status`
 falls back to `previous = "retired"` when a desk has no `status` key and
 `active: false`, so `previous != status` was False and the journal write was
@@ -189,7 +209,7 @@ guard fixes don't touch self-override. Worth a separate look.
 
 **1. Morning health check (~15 min, do first):**
 - Fleet boards post-filter — the 6:30 scan applies the fund filter + fossil guard to ALL desks; verify each board is fund-free and fit (the board-fitness parse from the audit works per desk).
-- `mcr bench` — first multi-day readings; watch the refused-vs-menu alpha per desk.
+- `mcr bench` — first multi-day readings; watch the unbought-vs-menu alpha per desk (but see the 0.1 correction below — `unbought` ≈ `menu` by construction, it is not a discipline signal).
 - **max's first analyze on the clean board** — the real test of the whole intervention stack (new DNA + gates + accountability + fund-free board). Does it buy? What does it say? This is the single most informative event pending.
 
 **2. Phase 1 — ENTRY QUALITY (approved, unbuilt; the measured P&L lever):**
@@ -212,7 +232,7 @@ guard fixes don't touch self-override. Worth a separate look.
 **Drill first (3 adversarial agents vs the remediation plan):** the plan's premise COLLAPSED on ledger evidence — all 43 July buys fleet-wide: **-$192K (-2.71%) vs SPY +0.5%** at 2-8d marks; max2 ("the healthy twin") lost MORE than frozen max (-6.87% vs -6.68%); refused CEFs moved +0.09% (PM's "cannot move" exactly right); stops ≈ wash except KLIC sold into a gap-down open. Caveat pre-registered: 28/43 buys still open and max's edge pays at 14d+ — **CHECKPOINT 2026-07-22: mark the July buy cohort at 10d horizon** (`mcr bench` covers it). Drill also corrected the audit itself: factor_learning cron line was a read-only demo (ONE weight writer, not two), and re-rank experiment showed weight drift caused ~HALF the board collapse (9→18 fit names under old weights), tape/universe the rest. Verdict: objective is NOT "resume buying" — it's measurable, better-selected decisions. Plan rebuilt: measure → entry quality → small machine (data-gated).
 
 **Phase 0 shipped (Greg-approved):**
-- **0.1 Shadow bench** (`scripts/shadow_bench.py`): grades menu/proposed/refused cohorts vs SPY at 5/10/20d from the exact prompt candidate lines in decision traces; cached bars only + prompt-vs-close sanity band (first run caught IESC shown at $2.41 vs real ~$600 — stale-quote artifact). Surfaces: `mcr bench`, `GET /api/{id}/shadow-bench`, nightly in `cron/update.sh`. First reading (max, 20d): menu -1.0%/refusals -0.9% alpha at 5d (refusing the CEF board was RIGHT); proposals +3.7% alpha at 10d (n=2).
+- **0.1 Shadow bench** (`scripts/shadow_bench.py`): grades menu/proposed/**unbought** cohorts vs SPY at 5/10/20d from the exact prompt candidate lines in decision traces; cached bars only + prompt-vs-close sanity band (first run caught IESC shown at $2.41 vs real ~$600 — stale-quote artifact). Surfaces: `mcr bench`, `GET /api/{id}/shadow-bench`, nightly in `cron/update.sh`. First reading (max, 20d): menu -1.0%/unbought -0.9% alpha at 5d; proposals +3.7% alpha at 10d (n=2). **CORRECTED 2026-07-22 (was "refusals … refusing the CEF board was RIGHT"): that reading is NOT supported.** The cohort was renamed `refused` → `unbought` because the decision trace has no structured list of names the PM considered and declined — an unbought ticker was usually never mentioned at all. So the cohort is "board minus the few bought," which is ≈ `menu` by construction (note the two numbers: −1.0 vs −0.9). **Do not read a positive `unbought` alpha as "refusing paid off."** A genuine discipline cohort needs the allocator to emit declined tickers.
 - **0.2 Fund filter** (`scripts/security_type.py::is_fund_like` + 3 chokepoints + cache-version bumps): name stage removed 337 tickers from the NASDAQ file (5,916→5,579); info stage catches Trust-named CEFs via longBusinessSummary "closed-ended…mutual fund" (GGT/BHK/GUT/GAB live-verified — they report quoteType=EQUITY, no fundFamily). Per-desk `universe.allow_funds` escape hatch.
 - **0.3 Truth fixes**: real composite persisted at entry (was hardcoded 0 all AI era; risk_layer deterioration branch revives for NEW buys only, legacy zeros skipped, PM-advisory); bayesian no longer writes regime_weights to config (scorer never read them; history logging kept); factor_learning cron loop removed; CLAUDE.md corrected; quiet-strength 07-06 benchmark_value repaired 133.86→3009.54 (^RUT, was faking +2118% benchmark); max-b re-marked (MSM was frozen at cost, actually +$1.7K).
 - **0.4 Open-gap guard** (`execution.open_gap_guard`, default on): SELLs within 15min of the open into >3% gaps are deferred (the KLIC-into-the-gap incident class).
