@@ -1305,18 +1305,24 @@ class StockDiscovery:
         all_candidates = []
         scan_start = time.time()
 
-        # Deterministic order so download chunks are identical across same-day
-        # scans (stable batch cache keys). The universe arrives pre-ordered from
-        # the provider; MAX_UNIVERSE (3000) never bites at real sizes (~1.2k), so
-        # sorting introduces no selection bias.
-        self.scan_universe = sorted(self.scan_universe)
+        # Week-seeded deterministic shuffle (audit 2.21). The old code sorted
+        # alphabetically then capped at MAX_UNIVERSE, so for max/max2 (universe
+        # >3000) the alphabetical tail (W–Z) was dropped EVERY day — a permanent
+        # blind spot that defeats the week-seeded shuffle the provider applies
+        # upstream. A shuffle seeded on the ISO week is identical within a week
+        # (download chunks stay stable → batch cache keys hold) but rotates which
+        # names fall past the cap across weeks.
+        import random as _rnd
+        _week = date.today().isocalendar()[1]
+        self.scan_universe = sorted(self.scan_universe)  # canonical base
+        _rnd.Random(_week).shuffle(self.scan_universe)
 
         # Cap universe to avoid exceeding the API timeout (~480s).
-        # At ~150s per 1000 tickers, 3000 is safe; upstream extended_max already
-        # limits allcap portfolios to 3000 so this is mainly a safety ceiling.
         MAX_UNIVERSE = 3000
         if len(self.scan_universe) > MAX_UNIVERSE:
-            print(f"  Universe capped at {MAX_UNIVERSE} (was {len(self.scan_universe)})")
+            _dropped = len(self.scan_universe) - MAX_UNIVERSE
+            print(f"  Universe capped at {MAX_UNIVERSE} (was {len(self.scan_universe)}; "
+                  f"{_dropped} rotated out this week — not a fixed alphabetical tail)")
             self.scan_universe = self.scan_universe[:MAX_UNIVERSE]
 
         print(f"Running discovery scans on {len(self.scan_universe)} tickers...")

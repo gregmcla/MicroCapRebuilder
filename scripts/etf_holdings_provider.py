@@ -210,12 +210,31 @@ class ETFHoldingsProvider:
         try:
             ticker = yf.Ticker(etf_symbol)
 
+            # Audit E7: yfinance funds_data/.info can hang indefinitely (CLAUDE.md
+            # mandates a per-ticker timeout "or scans hang"). This provider is
+            # active on quiet-strength/unloved. Wrap both accesses with a bounded
+            # thread-join so one stuck ETF can't stall the whole scan.
+            def _with_timeout(fn, seconds=5):
+                import threading
+                box = [None]
+                def _run():
+                    try:
+                        box[0] = fn()
+                    except Exception as _e:
+                        box[0] = _e
+                t = threading.Thread(target=_run, daemon=True)
+                t.start()
+                t.join(timeout=seconds)
+                if t.is_alive():
+                    return None  # timed out
+                return box[0]
+
             # Try to get holdings from yfinance
-            # Note: yfinance may not provide holdings for all ETFs
             if hasattr(ticker, 'funds_data'):
                 try:
-                    funds_data = ticker.funds_data
-                    if funds_data and hasattr(funds_data, 'top_holdings'):
+                    funds_data = _with_timeout(lambda: ticker.funds_data)
+                    if funds_data and not isinstance(funds_data, Exception) \
+                            and hasattr(funds_data, 'top_holdings'):
                         top_holdings = funds_data.top_holdings
                         if top_holdings is not None and not top_holdings.empty:
                             holdings = top_holdings.index.tolist()
@@ -225,8 +244,8 @@ class ETFHoldingsProvider:
             # Fallback: try the older API
             if not holdings:
                 try:
-                    info = ticker.info
-                    if 'holdings' in info:
+                    info = _with_timeout(lambda: ticker.info)
+                    if isinstance(info, dict) and 'holdings' in info:
                         holdings = [h.get('symbol', '') for h in info['holdings'] if h.get('symbol')]
                 except Exception as e:
                     print(f"Warning: info holdings fetch failed for {etf_symbol}: {e}")
