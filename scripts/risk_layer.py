@@ -99,9 +99,10 @@ class RiskLayer:
         scores = scorer.score_watchlist(tickers)
         score_map = {s.ticker: s for s in scores if s}
 
-        # Check capital preservation once for all positions (Bug #13)
+        # Check capital preservation once for all positions (Bug #13).
+        # Per-desk: a bare call judges the DEFAULT portfolio, not this one.
         try:
-            preservation = get_preservation_status()
+            preservation = get_preservation_status(state.portfolio_id)
         except Exception as e:
             print(f"Warning: failed to get preservation status: {e}")
             preservation = None
@@ -446,9 +447,10 @@ class RiskLayer:
                 "no_live_price": no_live_price,
             }
 
-        # Check capital preservation status once for the sell-proposal loop (Bug #13)
+        # Check capital preservation status once for the sell-proposal loop (Bug #13).
+        # Per-desk: a bare call judges the DEFAULT portfolio, not this one.
         try:
-            pres_status = get_preservation_status()
+            pres_status = get_preservation_status(state.portfolio_id)
         except Exception as e:
             print(f"Warning: failed to get preservation status: {e}")
             pres_status = None

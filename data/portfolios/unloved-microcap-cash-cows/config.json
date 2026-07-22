@@ -63,7 +63,7 @@
   },
   "risk_management": {
     "capital_preservation": {
-      "enabled": true,
+      "enabled": false,
       "triggers": {
         "drawdown_threshold_pct": 10.0,
         "risk_score_threshold": 40,

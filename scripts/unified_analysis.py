@@ -1031,7 +1031,7 @@ def run_unified_analysis(dry_run: bool = True, portfolio_id: str = None, mode: s
 
     # Check preservation mode
     try:
-        preservation = get_preservation_status()
+        preservation = get_preservation_status(state.portfolio_id)
         preservation_active = preservation.active
         if preservation_active:
             print("⚠️  CAPITAL PRESERVATION MODE ACTIVE - No new buys")

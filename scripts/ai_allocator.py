@@ -139,7 +139,9 @@ def run_ai_allocation(
     # printed "CAPITAL PRESERVATION ACTIVE — No new buys" and then bought $690K.
     try:
         from capital_preservation import get_preservation_status as _get_pres
-        _pres = _get_pres()
+        # Per-desk: without the id this fell through to the DEFAULT portfolio
+        # and halted the whole fleet on one desk's drawdown (2026-07-22).
+        _pres = _get_pres(state.portfolio_id)
     except Exception as _pres_exc:
         print(f"  [preservation] status unavailable (non-fatal): {_pres_exc}")
         _pres = None

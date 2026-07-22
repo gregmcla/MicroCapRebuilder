@@ -28,8 +28,22 @@ DATA_DIR = SCRIPT_DIR.parent / "data"
 CONFIG_PATH = DATA_DIR / "config.json"
 
 
-def load_config() -> dict:
-    """Load configuration from config.json."""
+def load_config(portfolio_id: Optional[str] = None) -> dict:
+    """Load configuration — the desk's own config.json when given a portfolio_id.
+
+    Every desk carries its own `risk_management.capital_preservation` block
+    (max/max2 differ from the rest), but this module used to read only the
+    global data/config.json, so none of them were honored. Falls back to the
+    global config when the desk has no config of its own.
+    """
+    if portfolio_id:
+        desk_path = DATA_DIR / "portfolios" / portfolio_id / "config.json"
+        if desk_path.exists():
+            try:
+                with open(desk_path) as f:
+                    return json.load(f)
+            except (OSError, json.JSONDecodeError) as e:
+                print(f"[preservation] {portfolio_id}: config unreadable ({e}) — using global")
     with open(CONFIG_PATH) as f:
         return json.load(f)
 
@@ -82,12 +96,16 @@ class CapitalPreservationManager:
         }
     }
 
-    def __init__(self):
-        self.config = load_config()
+    def __init__(self, portfolio_id: Optional[str] = None):
+        # A desk is judged on ITS OWN book. Without this, every call fell
+        # through to load_portfolio_state's default portfolio (max) and the
+        # whole fleet inherited max's verdict — see the module tests.
+        self.portfolio_id = portfolio_id
+        self.config = load_config(portfolio_id)
         self.preservation_config = self._get_preservation_config()
 
     def _get_preservation_config(self) -> dict:
-        """Get preservation config from main config or use defaults."""
+        """Get preservation config from the desk's config or use defaults."""
         risk_mgmt = self.config.get("risk_management", {})
         return risk_mgmt.get("capital_preservation", self.DEFAULT_CONFIG)
 
@@ -170,9 +188,9 @@ class CapitalPreservationManager:
         )
 
     def _get_current_drawdown(self) -> float:
-        """Get current drawdown percentage."""
+        """Get this desk's current drawdown percentage."""
         try:
-            scoreboard = get_risk_scoreboard()
+            scoreboard = get_risk_scoreboard(portfolio_id=self.portfolio_id)
             for c in scoreboard.components:
                 if c.name == "Drawdown":
                     return c.value  # This is the drawdown percentage
@@ -182,9 +200,9 @@ class CapitalPreservationManager:
             return 0.0
 
     def _get_risk_score(self) -> Optional[float]:
-        """Get current overall risk score."""
+        """Get this desk's overall risk score."""
         try:
-            scoreboard = get_risk_scoreboard()
+            scoreboard = get_risk_scoreboard(portfolio_id=self.portfolio_id)
             return scoreboard.overall_score
         except Exception as e:
             print(f"Warning: failed to get risk score from scoreboard: {e}")
@@ -230,21 +248,21 @@ class CapitalPreservationManager:
         return status.active and status.halt_new_buys
 
 
-def get_preservation_status() -> PreservationStatus:
-    """Get current capital preservation status."""
-    manager = CapitalPreservationManager()
+def get_preservation_status(portfolio_id: Optional[str] = None) -> PreservationStatus:
+    """Get one desk's capital preservation status."""
+    manager = CapitalPreservationManager(portfolio_id)
     return manager.check_status()
 
 
-def should_halt_buys() -> bool:
-    """Quick check if buys should be halted."""
-    manager = CapitalPreservationManager()
+def should_halt_buys(portfolio_id: Optional[str] = None) -> bool:
+    """Quick check if this desk's buys should be halted."""
+    manager = CapitalPreservationManager(portfolio_id)
     return manager.should_halt_buys()
 
 
-def get_position_size_multiplier() -> float:
-    """Get current position size multiplier."""
-    manager = CapitalPreservationManager()
+def get_position_size_multiplier(portfolio_id: Optional[str] = None) -> float:
+    """Get this desk's position size multiplier."""
+    manager = CapitalPreservationManager(portfolio_id)
     return manager.get_position_size_multiplier()
 
 
