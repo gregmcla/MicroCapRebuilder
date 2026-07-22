@@ -78,21 +78,41 @@ reconcile. Greg's call was to leave it. If it's ever fixed, the guard must be
 "clean only when `positions.csv` is also absent/empty" — missing ledger *with*
 live positions is a genuine divergence.
 
-**AGGREGATES NOW FOLLOW STATUS (`portfolio_registry.list_portfolios`).** Greg:
-"any portfolio that is not active should not be included in the aggregate stats."
+**AGGREGATES NOW FOLLOW STATUS (`portfolio_registry.list_portfolios`)** — but
+read the correction below before believing this fixed a bug. Greg: "any portfolio
+that is not active should not be included in the aggregate stats."
 `exclude_from_aggregates` was written by `set_status` for `incubating` **only** —
-pause/retire left it alone, so paused/retired desks carried a stale `False` and
-**contributed their equity/P&L to fleet totals on every `all=true` surface** (the
-Manage view; the default overview already filtered them via the `active` bool).
+pause/retire left it alone, so paused/retired desks carried a stale `False`.
 Fix: the flag is **derived** at the single registry seam —
 `exclude = stored_flag OR status != "active"` — so overview, digest,
 model-experiment A/B and the dashboard all inherit it at once. Legacy desks with
 no `status` key but `active: true` still resolve to active and keep counting; the
 stored flag survives as an explicit opt-out for a live desk that shouldn't
 aggregate. **Rotation membership is untouched** — `active_only` still filters on
-the `active` bool, so incubating desks keep scanning/analyzing. Live result: max,
-ACH, unloved, max2, quiet-strength, consensus-lag count; gov-infra, manualbuy,
-max-b, maxfork don't. 4 tests in `tests/test_task1_registry.py`.
+the `active` bool, so incubating desks keep scanning/analyzing. 4 tests in
+`tests/test_task1_registry.py`.
+
+**CORRECTED — my commit message for `442dc3f6` overstates this. There was no
+leak, and the change is behavior-neutral.** I claimed paused/retired desks
+"contributed their equity/P&L to fleet totals on every `all=true` surface." They
+did not. Greg caught it: the stats didn't move after the fix, because nothing
+was wrong. Verified:
+- `/overview` (`portfolios.py:386`) — the ONLY endpoint that computes fleet money
+  — calls `list_portfolios(active_only=True)` at `:413`, hardcoded, no `all`
+  param. `active: false` desks were never in it.
+- The dashboard's return %/equity/up-down counts read `overview?.portfolios`
+  (`OverviewPage.tsx:1393`) — that same endpoint.
+- `digest_service:285` and `system.py:295` are also `active_only=True`.
+- `?all=true` has exactly one caller — `HiringDesk.tsx:402`, the Manage view —
+  which only LISTS desks for the lifecycle buttons. It does no money math.
+
+So the `active` bool was already filtering everywhere it mattered, and the
+`exclude_from_aggregates` check inside `/overview` only ever bit on **incubating**
+desks (`active: true`, shadow money) and paper mode. **The change is
+defense-in-depth, not a fix:** the invariant now holds by construction rather
+than by the accident that every aggregate caller happens to pass
+`active_only=True`. Keep it on those grounds. The lesson: a stale flag plus a
+plausible-looking code path is not a bug until you confirm the path executes.
 
 **WORKING TREE RECONCILED — and one near-miss worth remembering.** The tree had
 carried uncommitted changes since 07-21. Asked to discard them as superseded WIP,
