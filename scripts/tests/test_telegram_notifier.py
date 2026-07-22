@@ -44,8 +44,28 @@ def test_send_message_skips_when_no_token(monkeypatch):
     assert result is None
 
 
+def test_send_message_is_inert_under_pytest(monkeypatch):
+    """The test-run guard (915e92ac) short-circuits BEFORE any network call.
+
+    pytest sets PYTEST_CURRENT_TEST for every test; the AI-bypass alert path
+    fires whenever the suite exercises a no-AI-client case, which used to spam
+    the operator's phone. This asserts the backstop directly — every other test
+    in the suite depends on it silently.
+    """
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "fake_token")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "123456")
+    with patch("requests.post") as post:
+        from telegram_notifier import _send_message
+        assert _send_message("hello") is None
+        post.assert_not_called()
+
+
 def test_send_message_returns_message_id_on_success(monkeypatch):
     """_send_message returns message_id from Telegram response."""
+    # Drop the test-run guard so the real send path is exercised. Without this
+    # the guard returns None first and the assertion below can never hold —
+    # which is exactly how this test went stale when 915e92ac landed.
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
     monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "fake_token")
     monkeypatch.setenv("TELEGRAM_CHAT_ID", "123456")
     mock_resp = MagicMock()
