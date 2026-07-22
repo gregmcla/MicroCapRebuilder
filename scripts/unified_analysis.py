@@ -1047,8 +1047,11 @@ def run_unified_analysis(dry_run: bool = True, portfolio_id: str = None, mode: s
         elif warning_severity == "CAUTION":
             print("🟠 EARLY WARNING: CAUTION level — position sizing reduced 25%")
     except Exception as e:
-        print(f"  [WARN] Early warning severity check failed: {e}")
-        warning_severity = "NORMAL"
+        # Audit 4.2: fail CLOSED. If we can't determine the warning level, assume
+        # the most cautious posture rather than silently clearing it to NORMAL
+        # (which is what the preservation fail-safe at :1039-1040 already does).
+        print(f"  [WARN] Early warning severity check failed — assuming CAUTION: {e}")
+        warning_severity = "CAUTION"
 
     info_cache: dict = {}  # Pre-warmed fundamental data for scoring and AI review
 

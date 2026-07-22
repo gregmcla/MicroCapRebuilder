@@ -245,8 +245,13 @@ def format_macro_block(
         return ""
 
     lines: list[str] = []
-    fetched = datetime.now(timezone.utc).strftime("%H:%M UTC")
-    lines.append(f"MACRO CONTEXT (fetched {fetched}):")
+    # Audit 4.8: the indicators are the LATEST DAILY CLOSE (during a session
+    # that's the prior close), not a live "fetched now" value — two prompts
+    # 2h apart across the market open showed byte-identical figures under a
+    # moving "fetched HH:MM" stamp. Label them for what they are; the headline
+    # ages below ARE live and stay as-is.
+    retrieved = datetime.now(timezone.utc).strftime("%H:%M UTC")
+    lines.append(f"MACRO CONTEXT (indicators = latest daily close; retrieved {retrieved}):")
 
     # Indicators — single line, comma-separated
     if indicators:

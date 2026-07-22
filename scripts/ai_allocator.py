@@ -555,6 +555,19 @@ def _build_allocation_prompt(
                 f"{_mult:.0%} of normal — validation enforces this. Size conservatively.\n"
             )
 
+    # Early-warning severity (audit 4.2). warning_severity was threaded through
+    # three signatures and never shown to the model. Surface it so a CAUTION/
+    # DANGER posture actually informs sizing (the mechanical size cut it used to
+    # drive is dead on the AI path).
+    _sev = str(warning_severity or "NORMAL").upper()
+    warning_directive = ""
+    if _sev == "DANGER":
+        warning_directive = ("\n🔴 EARLY-WARNING: DANGER. Portfolio risk is elevated — size new "
+                             "positions conservatively (≈50% of normal) and prefer risk reduction.\n")
+    elif _sev == "CAUTION":
+        warning_directive = ("\n🟠 EARLY-WARNING: CAUTION. Size new positions moderately (≈75% of "
+                             "normal) and be selective.\n")
+
     # Current positions block
     if not state.positions.empty:
         positions_lines = []
@@ -798,11 +811,15 @@ def _build_allocation_prompt(
                     gross_margin = info.get("grossMargins")
                     t_pe = info.get("trailingPE")
                     roe = info.get("returnOnEquity")
+                    # Audit 4.10: yfinance returns debtToEquity as a percentage
+                    # (×100), so a 0.5 ratio comes back as 50. The scorer divides
+                    # by 100; the prompt did not, printing "D/E=282.1". Normalize.
                     d2e = info.get("debtToEquity")
+                    d2e_ratio = (d2e / 100.0) if isinstance(d2e, (int, float)) else d2e
                     cand_lines.append(
                         f"    fundamentals: rev_growth={_pct(rev_growth)}, "
                         f"gross_margin={_pct(gross_margin)}, P/E={_num(t_pe)}, "
-                        f"ROE={_pct(roe)}, D/E={_num(d2e)}"
+                        f"ROE={_pct(roe)}, D/E={_num(d2e_ratio)}"
                     )
 
             rc = c.get("reentry_context")
@@ -833,7 +850,12 @@ def _build_allocation_prompt(
     recently_sold_block = ""
     if recently_sold_summary:
         rs_lines = []
-        for tk, days, reason, meaningful in sorted(recently_sold_summary, key=lambda x: x[1] or 999):
+        # Audit 4.10: `x[1] or 999` mapped days_since_exit==0 (sold TODAY) to
+        # 999, sorting today's exits LAST — the opposite of most-recent-first,
+        # which is exactly the churn the block warns against. Use an explicit
+        # None check so 0 stays first.
+        for tk, days, reason, meaningful in sorted(
+            recently_sold_summary, key=lambda x: x[1] if x[1] is not None else 999):
             d = f"{days}d ago" if days is not None else "recent"
             tag = "factor improved" if meaningful else "no meaningful change"
             rs_lines.append(f"  {tk}: sold {d} (reason: {reason}) — {tag}")
@@ -974,26 +996,24 @@ def _build_allocation_prompt(
             ]
             _alerts_block = _hdr + "\n" + "\n".join(_alert_lines) + "\n"
 
-        # FACTOR INTELLIGENCE — only when >= 10 completed trades AND factor_summary available
-        if _factor_summary and _stats and _stats.total_trades >= 10:
-            _factors = _factor_summary.get("factors", [])
-            _top3 = _factors[:3]
-            _worst = _factors[-1] if len(_factors) > 3 else None
-            _f_lines = ["  Strongest predictors for this portfolio:"]
-            for _f in _top3:
-                _f_lines.append(
-                    f"    {_f['factor']:<20} — {_f['win_rate']:.0f}% win rate, trend: {_f['trend']}"
-                )
-            if _worst:
-                _f_lines.append(
-                    f"  Weakest: {_worst['factor']} ({_worst['win_rate']:.0f}% win rate,"
-                    f" trend: {_worst['trend']})"
-                )
-            _f_lines.append(
-                "  Note: Weight your decisions toward stocks scoring well on the top factors above."
-            )
+        # LEARNED FACTOR WEIGHTS (audit 4.3). The old FACTOR INTELLIGENCE block
+        # ranked factors by total_contribution, which is monotone in a factor's
+        # AVERAGE SCORE, not its predictive power — so every factor showed the
+        # same win rate and, in a losing book, it named the factor the desk
+        # scores LOWEST on as "strongest" (Spearman -0.71 vs the Bayesian learner
+        # on max; it told a momentum desk momentum was its weakest factor). The
+        # permanent "trend: stable" was also bogus (its data file has no writer).
+        # Replace it with the learner's ACTUAL weights — the real signal, already
+        # baked into the composite scores the model sees.
+        _learned_w = ((state.config.get("scoring", {}) or {}).get("default_weights", {})) or {}
+        if _learned_w and _stats and _stats.total_trades >= 10:
+            _ranked = sorted(_learned_w.items(), key=lambda kv: kv[1], reverse=True)
+            _f_lines = [f"    {k:<18} weight {v:.0%}" for k, v in _ranked]
             _factor_block = (
-                f"FACTOR INTELLIGENCE ({_stats.total_trades} completed trades):\n"
+                f"LEARNED FACTOR WEIGHTS ({_stats.total_trades} completed trades). The Bayesian "
+                f"learner raises the weight of factors that preceded YOUR wins and lowers the rest; "
+                f"these weights already drive the composite scores shown below — higher weight = the "
+                f"factor the ledger found more predictive for this desk:\n"
                 + "\n".join(_f_lines) + "\n"
             )
 
@@ -1110,10 +1130,10 @@ PORTFOLIO STATE:
 {l1_block}
 {recently_sold_block}
 {candidates_block}
-{_sizing_block}{mode_directive}{preservation_directive}
+{_sizing_block}{mode_directive}{preservation_directive}{warning_directive}
 HARD CONSTRAINTS (non-negotiable):
 1. Total cost of ALL buys MUST NOT exceed available cash: ${available_cash:,.2f}
-2. Every BUY entry in allocation_plan MUST include stop_loss and take_profit
+2. Every BUY entry in allocation_plan MUST include stop_loss and take_profit. NOTE: your stop_loss is a STARTING point — from the next cycle on, the risk layer sets the OPERATIVE stop as the TIGHTEST of your fixed stop, a trailing stop, a volatility stop, and a regime stop, so the position is usually protected TIGHTER than the number you set (currently the regime stop governs every position). Set an honest stop; the system will not run it looser than you asked.
 3. No single position may exceed 25% of total equity (${state.total_equity * 0.25:,.0f})
 4. "shares" must be positive integers (whole shares only)
 5. Use candidate list prices as reference (up to 4 hours old — may differ slightly from live)

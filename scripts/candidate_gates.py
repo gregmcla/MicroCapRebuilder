@@ -80,8 +80,11 @@ def apply_candidate_gates(scored_candidates: List[dict], config: dict) -> Tuple[
         )
 
     dropped = len(scored_candidates) - len(kept)
+    # Audit 4.10: don't claim "all N shown below" — the prompt caps the candidate
+    # list at the top 50 by score, so len(kept) can exceed what's rendered. State
+    # how many PASS; the candidate header states the display cap.
     return kept, (
         f"CANDIDATE GATES: {gates_str} — {dropped} of {len(scored_candidates)} "
         f"scored candidates removed as unfit for this desk's DNA; "
-        f"all {len(kept)} shown below pass."
+        f"{len(kept)} pass these gates (top-scoring shown below)."
     )

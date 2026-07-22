@@ -93,9 +93,27 @@ def write_shared_observations(observations: List[Dict[str, Any]]) -> None:
 
 def format_observations_block(observations: List[Dict[str, Any]], regime: str,
                               shared: Optional[List[Dict[str, Any]]] = None) -> str:
-    """Render observations filtered to current regime (+ ALL). Shared shown separately."""
-    matches = [o for o in observations if o.get("regime") in (regime, "ALL")]
-    matches.sort(key=lambda o: -(o.get("sample_size") or 0))
+    """Render observations for the prompt.
+
+    Audit 4.4: the old code filtered to the current regime (+ ALL), but every
+    observation on every desk is tagged BULL, so a SIDEWAYS tape dropped ALL of
+    them — including max's ledger-grounded rules, on the exact days around the
+    APPF incident when the model was described as "overriding its own rules" it
+    could not actually see. LEDGER-GROUNDED observations are empirical rules
+    from the desk's own trades and apply across regimes, so they are always
+    shown (tagged with their origin regime when it differs). Model-asserted
+    observations stay regime-gated to avoid cross-regime noise.
+    """
+    def _regime_ok(o):
+        return o.get("regime") in (regime, "ALL")
+
+    def _is_ledger(o):
+        return o.get("stats_source") == "ledger"
+
+    matches = [o for o in observations if _regime_ok(o) or _is_ledger(o)]
+    # Prioritize ledger-grounded, then sample size — so grounded rules are never
+    # crowded out of the prompt by the OBSERVATIONS_IN_PROMPT cap.
+    matches.sort(key=lambda o: (_is_ledger(o), o.get("sample_size") or 0), reverse=True)
     take = matches[:OBSERVATIONS_IN_PROMPT]
     if not take and not shared:
         return ""
@@ -107,10 +125,12 @@ def format_observations_block(observations: List[Dict[str, Any]], regime: str,
         return "" if o.get("stats_source") == "ledger" else ", UNVERIFIED"
 
     if take:
-        lines.append(f"\nOBSERVATIONS FROM YOUR OWN HISTORY ({regime}-regime + ALL, ranked by sample size):")
+        lines.append(f"\nOBSERVATIONS FROM YOUR OWN HISTORY (current regime {regime} + ALL + ledger-grounded rules from any regime):")
         for o in take:
+            _origin = o.get("regime")
+            _regime_note = f", from {_origin}" if _origin and _origin not in (regime, "ALL") else ""
             lines.append(
-                f"  [{o['id']}] (n={o.get('sample_size',0)}, win={o.get('win_rate',0):.0%}{_verified(o)}) "
+                f"  [{o['id']}] (n={o.get('sample_size',0)}, win={o.get('win_rate',0):.0%}{_verified(o)}{_regime_note}) "
                 f"{o.get('claim','')}"
             )
     if shared:

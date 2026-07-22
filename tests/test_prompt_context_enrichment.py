@@ -115,7 +115,15 @@ def _make_state(entry_date=None, cash=50000.0, total_equity=100000.0):
     state.cash = cash
     state.total_equity = total_equity
     state.num_positions = len(positions)
-    state.config = {"full_watchlist_prompt": False}
+    state.config = {
+        "full_watchlist_prompt": False,
+        # Learned factor weights drive the corrected LEARNED FACTOR WEIGHTS block
+        # (audit 4.3 replaced the anti-correlated FACTOR INTELLIGENCE block).
+        "scoring": {"default_weights": {
+            "value_timing": 0.238, "price_momentum": 0.156, "quality": 0.151,
+            "volatility": 0.151, "volume": 0.151, "earnings_growth": 0.153,
+        }},
+    }
     state.portfolio_id = "test"
     return state
 
@@ -231,7 +239,9 @@ def test_prompt_omits_alerts_block_when_no_warnings():
 
 
 def test_prompt_includes_factor_block_when_enough_trades():
-    """FACTOR INTELLIGENCE block must appear when >= 10 trades and factor_summary available."""
+    """LEARNED FACTOR WEIGHTS block appears when >= 10 trades (audit 4.3: the old
+    FACTOR INTELLIGENCE block, anti-correlated with the real learner, was replaced
+    by the actual learned weights)."""
     from trade_analyzer import TradeStats
     stats = TradeStats(total_trades=22, winning_trades=14, losing_trades=8,
                        win_rate_pct=63.6, avg_win_pct=8.0, avg_loss_pct=-4.0,
@@ -256,9 +266,12 @@ def test_prompt_includes_factor_block_when_enough_trades():
     extras = {"trade_stats": stats, "portfolio_metrics": None,
               "warnings": [], "days_since_last_buy": None, "factor_summary": factor_summary}
     prompt = _run_prompt(prompt_extras=extras)
-    assert "FACTOR INTELLIGENCE" in prompt
+    assert "LEARNED FACTOR WEIGHTS" in prompt
     assert "value_timing" in prompt
-    assert "71%" in prompt
+    assert "24%" in prompt  # value_timing weight 0.238 → 24%
+    # The bogus win-rate ranking and "trend" narrative are gone.
+    assert "Strongest predictors" not in prompt
+    assert "71%" not in prompt
 
 
 def test_prompt_omits_factor_block_under_10_trades():
