@@ -28,6 +28,23 @@ DATA_DIR = Path(__file__).parent.parent / "data"
 CONFIG_FILE = DATA_DIR / "config.json"
 
 
+def evaluate_stop(effective_stop: float, live_price) -> str:
+    """Classify a stop check without ever judging a breach on a stale price.
+
+    Returns one of: 'no_stop' (no stop set), 'no_data' (no live price — cannot
+    evaluate), 'breach' (live price at/below stop), 'ok' (live price above stop).
+
+    Audit E1b: the old code fell back to the last CSV price on a fetch miss and
+    tested `stale_price <= stop`, silently passing a real breach as "not
+    breached". A missing live price must be 'no_data', never a silent pass.
+    """
+    if not effective_stop or effective_stop <= 0:
+        return "no_stop"
+    if live_price is None:
+        return "no_data"
+    return "breach" if live_price <= effective_stop else "ok"
+
+
 def load_config() -> dict:
     """Load configuration."""
     with open(CONFIG_FILE) as f:
@@ -419,12 +436,14 @@ class RiskLayer:
 
         sell_proposals = []
         deterioration_alerts = []
+        no_live_price = []  # tickers whose stop could NOT be evaluated (no live price)
 
         if state.positions.empty:
             return {
                 "sell_proposals": sell_proposals,
                 "updated_stops": updated_stops,
-                "deterioration_alerts": deterioration_alerts
+                "deterioration_alerts": deterioration_alerts,
+                "no_live_price": no_live_price,
             }
 
         # Check capital preservation status once for the sell-proposal loop (Bug #13)
@@ -443,15 +462,25 @@ class RiskLayer:
 
         for _, pos in state.positions.iterrows():
             ticker = pos["ticker"]
+            # Display fallback keeps the CSV price for messages, but the stop
+            # DECISION uses only a live price. A cache miss = no live fetch.
             current_price = state.price_cache.get(ticker, pos["current_price"])
+            live_price = state.price_cache.get(ticker)
 
             # Use dynamic stop if available
             stop_levels = updated_stops.get(ticker)
             effective_stop = stop_levels.recommended_stop if stop_levels else pos.get("stop_loss", 0)
             take_profit = pos.get("take_profit", 0)
 
-            # Check stop loss (using dynamic stop)
-            if effective_stop > 0 and current_price <= effective_stop:
+            # Audit E1b: never evaluate a breach against a stale fallback price.
+            verdict = evaluate_stop(effective_stop, live_price)
+            if verdict == "no_data":
+                no_live_price.append(ticker)
+                print(f"  [risk] {ticker}: no live price — stop NOT evaluated (stale, not passed)")
+                continue
+
+            # Check stop loss (using dynamic stop) — only reached with a live price
+            if verdict == "breach":
                 stop_type_note = f" ({stop_levels.stop_type})" if stop_levels else ""
                 # Bug #13: note when preservation mode caused the tighter stop
                 pres_note = " [capital preservation active]" if pres_active and stop_levels and "preservation-tightened" in stop_levels.stop_type else ""
@@ -587,4 +616,5 @@ class RiskLayer:
             "updated_stops": updated_stops,
             "deterioration_alerts": deterioration_alerts,
             "held_score_map": score_map,  # Exposed for Layer 2 rotation
+            "no_live_price": no_live_price,  # stops that couldn't be evaluated
         }
