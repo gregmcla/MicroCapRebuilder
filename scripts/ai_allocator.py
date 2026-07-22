@@ -1361,14 +1361,24 @@ def _validate_allocation(
                 stop_px, now_px = float(stop_px), float(now_px)
             except (TypeError, ValueError):
                 stop_px, now_px = 0.0, 0.0
-            if stop_px > 0 and now_px > 0 and now_px > stop_px:
-                msg = (
-                    f"  [Validate] REJECTED sell {ticker}: rationale claims a stop breach, "
-                    f"but the risk layer did not flag it and NOW ${now_px:.2f} is "
-                    f"{(now_px - stop_px) / stop_px * 100:.1f}% ABOVE stop ${stop_px:.2f}. "
-                    f"Phantom breach — action blocked."
-                )
-                print(msg)
+            # The risk layer (authoritative) did NOT flag this ticker. The
+            # rationale claims a stop breach anyway. Three cases:
+            #   now > stop  → provably NOT breached → phantom, block
+            #   now <= stop → provably breached (risk layer missed it) → allow
+            #   no data     → CANNOT verify the claim → block (audit E9: the old
+            #                 code fell open here, so a breach claim on a stop-
+            #                 less position sailed through on a false premise)
+            if stop_px > 0 and now_px > 0 and now_px <= stop_px:
+                pass  # a genuine breach — let it through
+            else:
+                if stop_px > 0 and now_px > 0:
+                    detail = (f"NOW ${now_px:.2f} is "
+                              f"{(now_px - stop_px) / stop_px * 100:.1f}% ABOVE stop ${stop_px:.2f}")
+                else:
+                    detail = (f"and the breach is UNVERIFIABLE "
+                              f"(stop={stop_px or 'none'}, now={now_px or 'none'})")
+                print(f"  [Validate] REJECTED sell {ticker}: rationale claims a stop breach, "
+                      f"but the risk layer did not flag it {detail}. Blocked.")
                 logging.error(
                     "phantom_stop_breach_blocked ticker=%s now=%.2f stop=%.2f reasoning=%r",
                     ticker, now_px, stop_px, str(reasoning)[:300],

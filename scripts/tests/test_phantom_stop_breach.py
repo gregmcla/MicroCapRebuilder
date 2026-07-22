@@ -313,6 +313,41 @@ def test_approaching_a_stop_is_not_a_breach_claim(text):
     assert _claims_stop_breach(text) is False
 
 
+# ─── 6. The guard must not FAIL OPEN on a missing stop (audit E9) ─────────────
+
+def test_breach_claim_on_stopless_position_is_rejected():
+    """A sell claiming a stop breach on a position with NO stored stop, that the
+    risk layer did not flag, is unverifiable — it must be blocked, not passed."""
+    sells = _validate_allocation(
+        {"allocation_plan": [], "sells": [{
+            "ticker": "NOSTOP", "shares": 100, "price": 50.0,
+            "reasoning": "Stop breach — cutting the loser.",
+        }]},
+        available_cash=1_000_000.0, total_equity=5_000_000.0, scored_candidates=[],
+        held_tickers={"NOSTOP"}, held_shares_map={"NOSTOP": 100},
+        held_price_map={"NOSTOP": 50.0},
+        held_stop_map={"NOSTOP": 0.0},          # no stop on file
+        triggered_stop_tickers=set(),           # risk layer did not flag it
+    )[1]
+    assert sells == [], "unverifiable breach claim (no stop) must be blocked"
+
+
+def test_breach_claim_with_no_live_price_is_rejected():
+    """No current price to check against → unverifiable → blocked."""
+    sells = _validate_allocation(
+        {"allocation_plan": [], "sells": [{
+            "ticker": "NOPX", "shares": 100, "price": 50.0,
+            "reasoning": "Fixed stop broken — firing the stop.",
+        }]},
+        available_cash=1_000_000.0, total_equity=5_000_000.0, scored_candidates=[],
+        held_tickers={"NOPX"}, held_shares_map={"NOPX": 100},
+        held_price_map={"NOPX": 0.0},           # no live price
+        held_stop_map={"NOPX": 45.0},
+        triggered_stop_tickers=set(),
+    )[1]
+    assert sells == [], "unverifiable breach claim (no live price) must be blocked"
+
+
 def test_invariant_holds_under_capital_preservation_tightening():
     """Preservation tightens stops to current*(1-pct), always BELOW current.
 
