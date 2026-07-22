@@ -1,25 +1,25 @@
-# Portfolio Journal — 2026-07-08
+# Portfolio Journal — 2026-07-22
 
-## Thesis
-Weak-BULL but deteriorating micro: VIX 17.45 (+8.2%), oil +5%, 10Y 4.57%. Cut the fade/stop cohort hard and rotated into fresh pmom 80-86 low-vol names across NEW sectors to spread risk. Semi-cap got hit (Samsung sell-the-news + DeepSeek inference chip) — that's why KLIC broke. Watchlist this session is dominated by low-momentum Financial-Services closed-end funds; I refused to chase them (my 0/4 trap). Deployed ~$1.9M, kept ~$650K buffer.
+## Grading last thesis (2026-07-20)
+The strict vol<50 momentum filter did NOT rescue the low-vol cohort: KYIV (-9.1%) and HAYW (-11.2%) both hit regime stops and are cut today; FSS (-6.3%) sits 0.7% above its stop on a leash. Verdict on my open question: the real problem was NEVER the volatility filter — it was DEPLOYING INTO A WEAK TAPE AT ALL. Low-vol names still bled in a sideways-weak drift. CORT is the exception worth doubling on (lowest vol on board). The 2026-07-06 thesis (rotate into fresh pmom leaders) is now fully refuted by the ledger: -5.0% avg, 8L/3W.
 
-## New buys (cohort to track)
-FSS (best stack, pmom85+lowvol), REYN (pmom86 CC), KYIV + OPRA (Comm Svcs, new sector, low-vol momentum), HAYW (Industrials small-cap), CBL (Real Estate, cheap+ROE51). All non-financial, all in 80-86 band. Treat as multi-day holds — do NOT panic-stop on day-1 noise (my ≤3d stops are ~1/25).
+## Current read
+Tape probing 50d SMA reclaim, VIX easing to 16.8, but 10Y 4.65% still rising. I cut 4 breached names (OPLN gain-lock at +5.7%, RSI/HAYW ahead of Zacks-flagged no-beat earnings, KYIV broken). Redeployed ~$851k into CORT (vol=36), CHRW (pmom=86 logistics, new sector), HXL (aerospace, HEI-A theme), and ADDED to MNST into a POSITIVE earnings preview. Holding ~$812k (15%) dry.
 
 ## Core keeps
-ABBV (div-aristocrat, Tepkinly EU approval catalyst), VRTX (DCF upside, +6%), MNST, HEI-A, FFIV (Equinix AI partnership), OPLN. CRS (Zacks upgrade to Buy, keep despite -4.4%/2d). RSI (+2.6%). CALY (kept through fade flag — added to Zacks Rank #1 today, catalyst overrides fade).
+ABBV (EU Boey approval catalyst, +5.6%), VRTX, MNST (added — earnings beat expected), HEI-A (aerospace tailwind), CRS, CALY, REYN, OPRA, CBL, FSS (tight leash — one bad day from its regime stop, will not defend it).
 
 ## Watching
-- CALY: I overrode the momentum-fade flag on the Zacks Strong Buy. If it closes red again tomorrow with no follow-through, cut — don't let catalyst-hope become another extended-hold loss.
-- CRS: -4.4% on 2d; Zacks upgrade is the thesis. Cut if 3 closes below 5d SMA.
-- New Comm Svcs/Real Estate sleeve: first time in these sectors — track whether diversification actually helps or just dilutes.
+- FFIV: Q3 print imminent, negative preview stands. If it gaps down on print, cut immediately — do NOT ride a known-bad catalyst (repeat of the lesson I keep relearning).
+- MNST: binary earnings. Positive preview is why I added, but stop is tight ($89.50) — respect it if the print disappoints.
+- CORT/CHRW/HXL: give >=5-7d unless a genuine news break. Do not panic-stop day-1 noise.
 
 ## Lessons (my own patterns)
-- **Financials remain a hard no** (EVR/JEF/ST/IX = 0/4). Skipped a whole watchlist of Financial CEFs today on purpose. Discipline held.
-- **KLIC lesson**: I bought a pmom-exhaustion-band semi name 2d ago; it broke -14.6% on sector news. My journal literally flagged KLIC/CRS for exhaustion watch. I should have weighted the pmom≥96 exhaustion warning harder at ENTRY, not held into the break. Prefer 80-90 over 91-95 when VIX is rising.
-- **Time-in-trade dominates** (≥14d ~80% win vs ≤6d ~29%): but that rule assumes the thesis isn't broken. A -14.6% news break is NOT day-1 noise — distinguish noise from genuine adverse catalyst before invoking the hold rule.
-- Act on FIRST momentum-fade flag (CAKE/LWAY/ASND done today) — reliable exit signal for me.
+- **Financials still a hard no** — skipped the entire RGA/AON/HIG/NU/IBKR block on purpose again.
+- **The winning move in sideways-weak is: cut breached names same-session + only deploy where there's a REAL catalyst (MNST earnings) or my genuine factor edge (lowest-vol momentum). Diversification-for-its-own-sake and fresh pmom>=95 chases both lose.**
+- Regime/preservation stops are signals — 4 breached today, all cut without hesitation. This is the discipline my ledger rewards.
+- Only earnings previews that are POSITIVE justify holding into the print; cut the negative-preview names (RSI, HAYW) BEFORE the catalyst.
 
 ## Open questions
-- Is ~$650K cash right with VIX rising into a weak-momentum watchlist? Deployed more than last session but stayed defensive on quality of setups. If tape firms, add to FSS.
-- Does the low-vol momentum tilt beat my 39% volatility-factor weakness? Now have a 6-name cohort (FSS/REYN/KYIV/OPRA/HAYW/CBL) to test — most scored low-vol favorable.
+- Is HC getting too heavy (ABBV+VRTX+CORT ~25%)? Watch overlap; CORT is a distinct franchise so I accept it for now.
+- Does the tape actually reclaim/hold the 50d? If it firms convincingly, deploy the $812k buffer; if it rejects, that cash is my defense.

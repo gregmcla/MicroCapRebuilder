@@ -1,26 +1,29 @@
 ## Thesis
-Weak BULL, benchmark +17.4% vs me +5.6% (alpha -11.8%). Damage is ENTRY QUALITY (value_timing + energy), not cash level. Rule holds: in BULL deploy ONLY into pmom 84-97 + volume>=60, cash-flowing, held >=14d. Everything else = hold-or-skip. This session almost nothing qualified — watchlist is wall-to-wall vt-dominant value traps + low-volume momentum. Made ONE modest exception: LXRX (pmom 92, healthcare, my winning pmom-dominant cluster) sized small because volume=26 is under gate. Trimmed ECPG (roll-over, no buffer), cut TCBK+UFCS (fading value_timing financials) to unfreeze Financials. Cash ~35% — deliberate, awaiting a real momentum+volume setup.
+Weak BULL flirting SIDEWAYS (bench +11.6% vs 200d, 20d ~flat, regime-shift alert). Me +5.8% vs bench +17.6% (alpha -11.7%). Gate unchanged: pmom 84-97 + volume>=60 + cash-flowing + >=14d. This session: NOTHING qualified again — pmom-band names (ACRS 93/vol27, BAND 93/vol39, FTK 99/vol43, BJRI 100/vol54) all fail volume; high-volume names (DMLP vol90/pmom62, RPT vol98/pmom40) have dead momentum. 0 buys.
 
-## What's working / not
-- Healthcare still the live winner: HRMY +15.7, IRWD +17.3, RIGL +14.5, ADUS +7.4. Keep letting these run; lean adds here (LXRX).
-- Financials now ~20% after TCBK/UFCS cuts — room reopened. Only re-add community-bank vt names with >=14d commitment (the one vt exception that wins).
-- Energy still dead (2W/8L). Skipping NAT/DMLP/LPG/SD/NGS/DWSN reentries regardless of 'improved' vt — pmom is dead or exhausted on all.
+## This session's moves
+Six stops flagged. I did NOT blanket-dump. FULL exits on the truly broken: RIGL (round-tripper +14.5→+5.1), HRMY (spike-fade + negative revisions), ABUS (regime stop broken, -11%, litigation catalyst never fired). TRIMMED ~50% on AAT (+16.3%), CBZ (+20.8%), ADUS (+12.8%) — preservation stops breached by only 0.1-0.5% AT THEIR HIGHS, not reversals; banked half, kept half. Cash → ~52%.
+
+## Accountability — grading 7/06 thesis ('selectivity + patience, hold cash')
+Ledger since: 9 closes 2W/7L, -4.4% avg. SAME verdict holds: patience was RIGHT (forced energy/vt deploys — NGS, LPG, INTT, SD, DMLP — all bled); the leak was still-taken vt/quality re-entries (IRWD, INVA, ORMP). Patience posture CONFIRMED again. vt/quality re-entry exceptions remain KILLED.
+
+## The real tension now
+Cash at ~52% and rising vs +17.6% bench is itself the dominant alpha drag. But my ledger says forced deployment loses more than idle cash. Resolution this session: trim (not dump) healthy peak winners so I stay invested in the BULL tape rather than converting leaders to dead cash. IRWD lesson applies to REVERSED winners only — AAT/CBZ/ADUS were at highs, so half-lock, not full exit.
 
 ## Watching
-- ECPG (now ~4.5% after trim): remaining half rides above $73.53 stop. Cut rest if it breaks.
-- DCOM (5.5%, financials, momentum fade flagged, -2.1%): HELD, above stop. Cut if breaks $33.40 or fade deepens.
-- TILE (-7.3%, 14d): conflicting signal — risk flags fade but Zacks/IBD highlight momentum. Held; hard stop $28.00, cut clean on break.
-- RVLV (8d, -6.8%): past 7d floor, stop $18.80 NOT broken → HELD per my own rule. Cut cleanly only on stop break.
-- ORMP (2d, -6.5%): under 7d floor → HOLD, do NOT panic-cut (my 1/25 quick-stop lesson).
-- LXRX: new pmom add — MUST honor >=14d. No first-red-day cut.
-- ABUS: Moderna $179M settlement landing — watch for pop, let it work.
+- CBZ (kept 445 sh): earnings-decline print flagged by Zacks — watch reaction, cut remainder on miss.
+- ADUS (kept 298 sh) & AAT (kept 950 sh): let the halves run to targets; re-trim on any real reversal.
+- DCOM (28d, 5.6% wt): Dime reports Thursday pre-market — biggest single position, watch closely.
+- RVLV (+9.8%): let run toward $31, stop $24.99.
+- TILE (-3.4%, 28d): stop $31.27, cut clean on break.
+- LXRX (14d, -2.4%): honor >=14d done; regime stop $2.07.
 
 ## Lessons about ME
-- Quick stops (<7d) are ~1/25. Holding ORMP/RVLV/others through floors is me correcting this.
-- I over-re-enter recently-sold names (SD/NGS/DMLP/LPG/CRMD/TBPH all back on watchlist with 'improved' vt = price-drop value trap; pmom collapsed). SKIP.
-- value_timing-dominant = 17% win. Do not buy unless community-bank + >=14d.
-- Don't force deployment just to fight cash drag — bad entries cost more than idle cash. But don't hoard either.
+- Two failure modes now explicit: over-holding round-trippers AND over-cutting into idle cash. Trimming peak-winners at marginal preservation breaches threads both.
+- Fully-REVERSED winner = full sell (IRWD). At-highs winner tapping a glued trailing stop = trim, don't dump.
+- vt/quality/energy re-entries = my most avoidable losses. STILL banned.
+- ORMP proved even a clean gate-pass dies in regime change — do NOT lower the bar to fight cash drag.
 
 ## Open questions
-- Cash at ~35% is high. If next session still has NO pmom 84-97 + volume>=60 candidate, consider: (a) modest community-bank vt adds with >=14d, or (b) accept the drag. Do NOT lower the volume bar for regular momentum names — LXRX was a one-off exception on cluster strength.
-- Is the alpha gap recoverable by letting healthcare winners run rather than adding? Test: track HRMY/IRWD/RIGL/ADUS/LXRX contribution over next 14d.
+- If next 1-2 sessions STILL yield zero gate-passers, cash >50% becomes indefensible drag. Pre-commit: ONE modest community-bank vt add >=14d is the only sanctioned exception (obs: only consistent vt winners), and only if a name shows vt>=85 + volume>=50. Do NOT touch energy or repeat-losers.
+- Track whether the trimmed leaders + core financials offset drag over next 14d.

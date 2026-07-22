@@ -1,24 +1,20 @@
 ## Thesis
-Fresh $50k deployed, 7 names, ~90% in, ~$5.2k cash. Weak-BULL (^RUT +13.4%/200d, VIX 17.5 +8% rising, 20d +5.3%). Anchor CARG (~16%, pmom84/vol45, ROE58/PE18/GM92 — best fundamentals). Standard ~11-14%: CXW (Ind, pmom86 cooled-from-98, rev+26), RDNT (HC, pmom91 cooled-from-100, rev+22), CHEF (Cons Def, quiet vol25/pmom90, PE53 momentum-only), DFIN (Tech, pmom75/vol32, weak rev), OMCL (HC, quietest vol30/volatility28, PE99 momentum-only), CBZ (Ind NEW, pmom78/vol29/volatility30, cheap PE14 but weak rev+1.3).
+8 names, ~97% deployed, ~$1.7k buffer. Weak-BULL/sideways (^RUT +12.4%>200d but 20d -0.6%, VIX 17.6, 10Y 4.63% rising). Rotated WK→IPAR. Anchor CARG (16%, flat). Winners running on tight trailing stops: DFIN (+9.1%, stop 0.5% away), CBZ (+11.6%, stop 1.0% away, earnings soon), CXW (+6.7%). Momentum-only/rich-PE names on strict stops: CHEF (-0.9%), OMCL (-5.9%, Q2 7/30, stop 2.3% away = watch). AWR (Utilities, 2d, -1.9%). NEW IPAR (Cons Def, pmom89/vol28/quality82, PE23 real fundamentals — quietest volume on the board; doubles Cons Def intentionally as softening-tape defense).
 
 ## Watching
-- CARG: anchor. Volume/chatter spike = EXIT not add.
-- CXW & RDNT: cooled-from-max (was 98/100) continuation TEST is LIVE. Log outcome next review — continuation or rollover?
-- CHEF/OMCL: rich PE (53/99) momentum-only — honor stops strictly.
-- CBZ: new quiet name, weak rev — watch it isn't a stall; smallest-tier conviction with DFIN.
-- Industrials x2 (CXW/CBZ) + HC x2 (RDNT/OMCL) — measure whether doubled sectors help or should have gone wider.
-- Next-in-line quiet if slot opens: HAYW (pmom79 but vol60 loud), IIPR (RE, pmom68/rev-3.8 value-trap risk, skip unless resets), TILE (pmom62 faded).
-- Loud/avoid: VCEL/IPAR pmom98 exhaustion, VERA vol68, RLJ volatility66.
+- OMCL: -5.9% into 7/30 earnings, momentum-only PE99, stop only 2.3% away. If it breaches, gone — no averaging.
+- DFIN/CBZ/CXW: trailing stops 0.5-1.6% away. Let them hit; do NOT pre-sell strength. CBZ has an earnings-decline estimate headline — not selling on it, letting the stop govern.
+- AWR: utility into rising rates, first Utilities name — does it hold the highs? Stop $81.33.
+- IPAR: does the volume=28 quietest profile deliver the low-drawdown behavior WK failed to? Live retest of the 'quietest = fewest drawdowns' hypothesis with better fundamentals this time.
 
 ## Lessons (self-observations)
-- DON'T quick-stop (≤3d): cross-book ~1/25 win. ≥14d holds dominate. Hold through chop; ~13% stops absorb normal noise.
-- pmom=100/98 = exhaustion (0/5 cross-book). Favored 70-90 quiet bands this session; deliberately skipped VCEL/IPAR despite top scores.
-- BULL rewards momentum-led; every entry pmom≥70. No pure-value/weak-pmom buys.
-- Volume is my only quiet proxy — all 7 entries vol≤50, three at vol≤32.
+- WK KILLED the 'low-volatility(36) quiet-strength = smaller drawdowns' hypothesis: it dropped 9.3% in 2 days and breached its vol stop. Low volatility factor did NOT protect. PE238 momentum-only names have no valuation floor — when they roll, they roll fast. Prefer quiet-strength WITH real fundamentals (IPAR PE23) over pure momentum-only going forward.
+- The ≤3d 'don't quick-stop' rule is about noise flinches. A 9.3% move past a volatility-SCALED stop is not noise — it's a genuine break (like RDNT at 12d). Distinguish: marginal wobble = hold; large move exceeding vol bands + no valuation support = exit even if <3d.
+- Grading 2026-07-06 thesis: RDNT was the one close (-8.3%). Momentum-led names I kept (DFIN/CBZ/CXW) all carried — confirms BULL rewards pmom≥70. IIPR (rev -3.8 value-trap) I later correctly skipped; the RE/value names in that thesis were the weak spots. Ledger proves: momentum-led entries with fundamentals > pure value AND > pure momentum-only.
+- pmom100 = exhaustion (per cross-book); IPAR at 89 sits in the favored band.
 
 ## Open questions
-- CXW/RDNT cooled-from-max: continuation or rollover? PRIMARY live test.
-- Doubled HC + doubled Industrials — justified or over-concentrated? Revisit on results.
-- VIX rising in weak-BULL — watch for regime softening; kept ~10% cash buffer this time.
-- Still no explicit social-heat feed; confirm low-vol names show fewer sharp drawdowns at review.
-- Degraded discovery scan this session (89<150 universe) — candidate list incomplete, revisit if better universe next time.
+- Am I too deployed (~3% cash) into a softening tape? If ^RUT 20d turns more negative, raise buffer on next winner stop-out rather than immediately redeploy.
+- Doubling Cons Def (CHEF+IPAR) as regime hedge — does defensive doubling actually dampen drawdown vs going wider? Measure next review.
+- Still no Financial sector exposure (skipped APAM this cycle for IPAR's quieter profile) — APAM (PE9.8/ROE72) stays on deck if a slot opens.
+- Discovery scan still degraded (89<150) — candidate list incomplete, push for full universe.
