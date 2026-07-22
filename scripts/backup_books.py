@@ -31,6 +31,7 @@ BOOK_FILES = (
     "daily_snapshots.csv",
     "post_mortems.csv",
     "config.json",
+    "observations.json",  # audit 3.1: learned rules, gitignored, else unrecoverable
 )
 RETENTION_DAYS = 30
 MIN_KEEP = 10  # never prune below this many snapshots, regardless of age
@@ -84,21 +85,37 @@ def backup_books(portfolio_id: Optional[str] = None) -> Optional[Path]:
     return dest_root
 
 
-def ensure_daily_backup(max_age_hours: float = 24.0) -> Optional[Path]:
-    """Backup all portfolios unless a snapshot newer than max_age_hours exists.
-
-    Called from pipeline entry points — manual-first: backups happen whenever
-    the system is used, no scheduler required. Returns the new snapshot dir,
-    or None when a fresh one already exists.
-    """
+def _newest_backup_mtime(portfolio_id: str) -> float:
+    """Newest backup mtime FOR ONE DESK across all snapshot dirs (0.0 if none)."""
     bdir = _backups_dir()
-    if bdir.is_dir():
-        newest = max(
-            (d.stat().st_mtime for d in bdir.iterdir() if d.is_dir()),
-            default=0.0,
-        )
-        if time.time() - newest < max_age_hours * 3600:
-            return None
+    if not bdir.is_dir():
+        return 0.0
+    times = [
+        (snap / portfolio_id).stat().st_mtime
+        for snap in bdir.iterdir()
+        if snap.is_dir() and (snap / portfolio_id).is_dir()
+    ]
+    return max(times, default=0.0)
+
+
+def ensure_daily_backup(max_age_hours: float = 24.0) -> Optional[Path]:
+    """Backup all portfolios if ANY desk's own newest backup is stale.
+
+    Audit 0.6: freshness was `max(mtime)` across ALL snapshot dirs, so a single
+    desk's pre-execute backup reset the global clock and the all-desk backup was
+    skipped — leaving desks that didn't execute (max2, quiet-strength) days
+    unprotected on ungit-tracked books. Now freshness is PER DESK: if any
+    portfolio's own newest backup is older than max_age_hours, snapshot all of
+    them. Returns the new snapshot dir, or None when every desk is fresh.
+    """
+    cutoff = max_age_hours * 3600
+    now = time.time()
+    pids = _portfolio_ids()
+    if not pids:
+        return None
+    any_stale = any((now - _newest_backup_mtime(pid)) >= cutoff for pid in pids)
+    if not any_stale:
+        return None
     return backup_books()
 
 

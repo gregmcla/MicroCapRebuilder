@@ -117,8 +117,13 @@ def _fetch_current_prices(
             from data_freshness import market_status
             if market_status() != "OPEN":
                 use_public = False
-        except Exception:
-            pass  # freshness helper unavailable → keep prior behavior
+        except Exception as e:
+            # Audit E8: fail CLOSED. If we can't confirm the market is open, do
+            # not trust a "real-time" Public.com quote — yfinance's last close is
+            # the safe default (this guard exists because of the 2026-07-05
+            # closed-market stale-quote incident).
+            use_public = False
+            _diag.warning("market_status check failed — skipping Public.com (fail closed): %s", e)
 
     if use_public:
         pub_prices, pub_failures = fetch_live_quotes(tickers)
