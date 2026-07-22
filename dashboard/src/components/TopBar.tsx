@@ -455,8 +455,8 @@ export default function TopBar({
               useAnalysisStore.getState().runAnalysis("buys_only");
             }}
             disabled={isBuysOnlyRunning}
-            className="inline-flex items-center gap-1.5 font-semibold tracking-widest uppercase transition-all duration-150 rounded-[6px] disabled:opacity-40 disabled:cursor-not-allowed border border-[var(--accent)]/40 bg-[var(--accent)]/[0.08] text-[var(--accent)] hover:border-[var(--accent)]/70 hover:bg-[var(--accent)]/[0.14]"
-            style={{ fontSize: "10px", height: "28px", padding: "0 14px" }}
+            className="inline-flex items-center gap-1.5 font-semibold tracking-wide uppercase transition-all duration-150 rounded-[6px] disabled:opacity-40 disabled:cursor-not-allowed border border-[var(--accent)]/40 bg-[var(--accent)]/[0.08] text-[var(--accent)] hover:border-[var(--accent)]/70 hover:bg-[var(--accent)]/[0.14]"
+            style={{ fontSize: "10px", height: "28px", padding: "0 9px", whiteSpace: "nowrap" }}
             title="Analyze only — propose buys with current cash, ignore sell decisions"
           >
             {isBuysOnlyRunning ? "ANALYZING BUYS…" : "ANALYZE BUYS"}
@@ -469,8 +469,8 @@ export default function TopBar({
               useAnalysisStore.getState().runAnalysis("sells_only");
             }}
             disabled={isSellsOnlyRunning}
-            className="inline-flex items-center gap-1.5 font-semibold tracking-widest uppercase transition-all duration-150 rounded-[6px] disabled:opacity-40 disabled:cursor-not-allowed border border-[var(--accent)]/40 bg-[var(--accent)]/[0.08] text-[var(--accent)] hover:border-[var(--accent)]/70 hover:bg-[var(--accent)]/[0.14]"
-            style={{ fontSize: "10px", height: "28px", padding: "0 14px" }}
+            className="inline-flex items-center gap-1.5 font-semibold tracking-wide uppercase transition-all duration-150 rounded-[6px] disabled:opacity-40 disabled:cursor-not-allowed border border-[var(--accent)]/40 bg-[var(--accent)]/[0.08] text-[var(--accent)] hover:border-[var(--accent)]/70 hover:bg-[var(--accent)]/[0.14]"
+            style={{ fontSize: "10px", height: "28px", padding: "0 9px", whiteSpace: "nowrap" }}
             title="Analyze only — evaluate existing positions for sells, no new buys"
           >
             {isSellsOnlyRunning ? "ANALYZING SELLS…" : "ANALYZE SELLS"}
@@ -604,7 +604,10 @@ export default function TopBar({
           <MarketIndices />
         </div>
 
-        <div className="hidden-mobile flex items-center gap-2 shrink-0 px-3">
+        <div
+          className="hidden-mobile flex items-center gap-1 px-2 min-w-0"
+          style={{ overflowX: "auto", scrollbarWidth: "none" } as React.CSSProperties}
+        >
           <VDivider />
           {actionButtons}
         </div>
