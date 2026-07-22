@@ -30,5 +30,13 @@ export DISABLE_SOCIAL=true
 python3 scripts/shadow_bench.py >> "$LOG" 2>&1 || true
 
 log "=== UPDATE COMPLETE ==="
+# Audit 10.2 / E3: PORTFOLIOS was referenced here but NEVER assigned in this
+# file (only in scan.sh/execute.sh), so under `set -u` the reference errored,
+# `|| true` swallowed it, and the thrice-daily heartbeat went out with ZERO
+# portfolios every day. Assign it the same way scan.sh does.
+PORTFOLIOS=$(python3 scripts/list_portfolios.py 2>>"$LOG" || true)
+if [ -z "${PORTFOLIOS:-}" ]; then
+    log "WARN: no active portfolios resolved for the snapshot heartbeat"
+fi
 python3 scripts/telegram_notifier.py update-snapshot \
-    --ok "$(echo $PORTFOLIOS | tr '\n' ' ')" --failed "" >> "$LOG" 2>&1 || true
+    --ok "$(echo "${PORTFOLIOS:-}" | tr '\n' ' ')" --failed "" >> "$LOG" 2>&1 || true
