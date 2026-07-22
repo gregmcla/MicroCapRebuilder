@@ -5,6 +5,43 @@
 
 ---
 
+## REMEDIATION IN PROGRESS 2026-07-22 → plan `REMEDIATION_PLAN_2026_07_22.md`
+
+Executing the full-system-audit remediation. ~30 fix commits this session,
+suite 563 → 614, `scripts/verify_system.py` ALL GREEN across 9 desks (the new
+standing "is it working" check — run it any time).
+
+**DONE (Phases 0–11 core):** data foundation (fetch_prices failures cascade,
+stale-stop guard, cache-deletion spiral + fd limit, per-desk backups); operative
+stop persisted→API→dashboard (the stop that fires now shows); execute guards
+(market-status gate, 2% cross-source band, phantom-guard no-fail-open,
+validated-proceeds budget, API manual-trade lock, decision-price+drift,
+gated slippage); prompt truthfulness (preservation ENFORCED, warning severity,
+FACTOR INTELLIGENCE replaced with real learned weights, observations survive
+regime, one denominator, unknown-sector, stale alerts, macro honesty, D/E,
+recently-sold order); validation (resulting-position cap, trace records
+rejections, honest threshold); discovery (screener pagination 96%-loss fix,
+fossil guard on silent-degraded scan, RSI sign, universe rotation, etf .info
+timeout); scoring (deterioration bands reachable, weight cap opt-in); display
+(day-P&L market-move + correctly signed, $16.8K stable-sort, stale-alerts
+badges, ErrorBoundary, freshness, WCAG, chart caching); security (localhost bind,
+Telegram sender auth); ops (heartbeat populated, run_daily disabled); financial
+(post-mortem avg-cost, CAGR on elapsed time). CLAUDE.md's false claims corrected.
+
+**CARRY-FORWARD (tracked in .superpowers/sdd/progress.md):** Phase 5 sector-cap
+enforcement (opt-in design); Phase 7.1 legacy entry-score backfill + add-on
+composite=0, 7.4 dead-config-key cleanup; Phase 9.2/9.4/9.5 (dep bumps, shared
+secret, prompt-injection — deferred, low threat: local/no real money); Phase 10.1
+deadman switch (needs cron alerting), 10.3/10.5; Phase 11.3 Jensen alpha, 11.4
+corporate actions, 11.6 signal_rank/heat at entry, 11.7 benchmark_value; Phase 12
+test gaps; Phase 13 dead-code removal + node_modules untrack; Phase 14 efficacy tile.
+
+**Note:** Greg runs analyze + executes MANUALLY on his computer (~99.9%), not
+Telegram. No real broker — the recorded price IS the (simulated) fill; slippage
+stays gated off. Fixes were ordered for that manual path.
+
+---
+
 ## Current Phase
 
 **Operational — 5 ACTIVE live-mode desks (max, asymmetric-catalyst-hunters, unloved-microcap-cash-cows, max2, quiet-strength) + 3 PAUSED (gov-infra since 2026-07-08; max-b since 2026-07-09; manualbuy since ~2026-07-06, still trades via Telegram approve). quiet-strength (Wallflower desk, born 2026-07-06 incubating) was PROMOTED TO LIVE 2026-07-08 12:02. All `ai_driven=True`. Cron hardened; 9:32 market-open book update INSTALLED; analyze.sh DISABLED 2026-07-09 (analyze is manual-only, watchlists still refresh via 9:35 scan.sh). Portfolio lifecycle system live (portfolio_factory).**
