@@ -42,9 +42,52 @@ stays gated off. Fixes were ordered for that manual path.
 
 ---
 
+## FLEET CLEANUP 2026-07-22 (evening) — gov-infra + manualbuy RETIRED
+
+Ran `scripts/verify_system.py` first: **9 desks green on all 4 checks.** Then the
+one open action from the efficacy work — subtraction.
+
+**Retired via `portfolio_factory.retire()`:** `gov-infra` (−19.1 alpha) and
+`manualbuy` (−1.8 alpha). Both were already paused, so this is a **labeling /
+record change with zero behavioral difference** — registry `status: retired`,
+`active: false`, config synced, journal stamped. Their books are frozen for the
+record; **11 open positions each remain open and unmanaged** (see below).
+
+**`unloved` NOT retired — deliberately deferred (Greg, 2026-07-22).** It is still
+ACTIVE and in cron rotation with 15 open positions. Reason for the deferral is
+load-bearing: **`retire()` is a status flip only — it does NOT liquidate**
+(`portfolio_factory.py:504`). Retiring a desk that holds positions freezes them
+with no analyze, no stop management and no exit path, while they still count in
+fleet aggregates (`exclude_from_aggregates` is set for `incubating` only, never
+for `retired`). So retiring unloved is a real money decision, not a relabel —
+it needs a liquidate-then-retire pass, or a conscious choice to freeze. Parked.
+
+**Two things the earlier session docs don't mention:**
+- **`maxfork`** — a desk born 2026-07-22 17:05 (`MAX Fork`, incubating, $1M,
+  `exclude_from_aggregates: true`). Day-zero analyze ran 17:06, proposed 0 actions,
+  0 trades. **Confirmed deliberate — keep it.** Untracked in git.
+- **`consensus-lag`** — born 14:12, active, already has 6 transactions.
+
+**KNOWN NOISE (deliberately not fixed):** `verify_system.py` reports
+`ledger_reconciles FAIL` for **`maxfork`**. It is a **false positive, not book
+corruption** — `birth()` never writes empty `positions.csv`/`transactions.csv`
+(those appear on first execute), and `verify_ledger.py:47` treats a missing
+`transactions.csv` as a divergence. So **every newly-born desk reads FAIL until
+its first trade.** maxfork has 0 trades, 0 positions, $1M cash — nothing to
+reconcile. Greg's call was to leave it. If it's ever fixed, the guard must be
+"clean only when `positions.csv` is also absent/empty" — missing ledger *with*
+live positions is a genuine divergence.
+
+**Minor gap:** `manualbuy` got no journal entry for the retirement. `set_status`
+falls back to `previous = "retired"` when a desk has no `status` key and
+`active: false`, so `previous != status` was False and the journal write was
+skipped. gov-infra (previous `paused`) was stamped correctly.
+
+---
+
 ## Current Phase
 
-**Operational — 5 ACTIVE live-mode desks (max, asymmetric-catalyst-hunters, unloved-microcap-cash-cows, max2, quiet-strength) + 3 PAUSED (gov-infra since 2026-07-08; max-b since 2026-07-09; manualbuy since ~2026-07-06, still trades via Telegram approve). quiet-strength (Wallflower desk, born 2026-07-06 incubating) was PROMOTED TO LIVE 2026-07-08 12:02. All `ai_driven=True`. Cron hardened; 9:32 market-open book update INSTALLED; analyze.sh DISABLED 2026-07-09 (analyze is manual-only, watchlists still refresh via 9:35 scan.sh). Portfolio lifecycle system live (portfolio_factory).**
+**Operational — 6 ACTIVE live-mode desks (max, asymmetric-catalyst-hunters, unloved-microcap-cash-cows, max2, quiet-strength, consensus-lag) + 1 INCUBATING (maxfork, born 2026-07-22) + 1 PAUSED (max-b since 2026-07-09) + 2 RETIRED (gov-infra, manualbuy — both 2026-07-22, books frozen with positions still open). quiet-strength (Wallflower desk, born 2026-07-06 incubating) was PROMOTED TO LIVE 2026-07-08 12:02. All `ai_driven=True`. Cron hardened; 9:32 market-open book update INSTALLED; analyze.sh DISABLED 2026-07-09 (analyze is manual-only, watchlists still refresh via 9:35 scan.sh). Portfolio lifecycle system live (portfolio_factory).**
 
 ---
 

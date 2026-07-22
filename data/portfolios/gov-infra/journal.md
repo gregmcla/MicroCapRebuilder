@@ -27,3 +27,5 @@ SIDEWAYS-weak (VIX ~17, ^MID flat 20d). CRITICAL drawdown -13.7% + CRITICAL SPCX
 [2026-07-08] PROMOTED TO LIVE — proposals now reach execution.
 
 [2026-07-08] DESK PAUSED — no scans, analyses, or trades.
+
+[2026-07-22] DESK RETIRED — books frozen for the record.

@@ -24,7 +24,7 @@
       "created": "2026-04-03T10:02:22",
       "starting_capital": 1000000.0,
       "active": false,
-      "status": "paused"
+      "status": "retired"
     },
     "unloved-microcap-cash-cows": {
       "id": "unloved-microcap-cash-cows",
@@ -60,7 +60,8 @@
       "created": "2026-06-22T17:06:11",
       "starting_capital": 3500000.0,
       "active": false,
-      "exclude_from_aggregates": false
+      "exclude_from_aggregates": false,
+      "status": "retired"
     },
     "quiet-strength": {
       "id": "quiet-strength",
@@ -71,6 +72,26 @@
       "active": true,
       "exclude_from_aggregates": false,
       "status": "active"
+    },
+    "consensus-lag": {
+      "id": "consensus-lag",
+      "name": "Consensus Lag",
+      "universe": "allcap",
+      "created": "2026-07-22T14:12:09",
+      "starting_capital": 1000000.0,
+      "active": true,
+      "exclude_from_aggregates": false,
+      "status": "active"
+    },
+    "maxfork": {
+      "id": "maxfork",
+      "name": "MAX Fork",
+      "universe": "allcap",
+      "created": "2026-07-22T17:05:11",
+      "starting_capital": 1000000.0,
+      "active": true,
+      "exclude_from_aggregates": true,
+      "status": "incubating"
     }
   }
 }
