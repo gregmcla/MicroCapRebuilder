@@ -333,6 +333,10 @@ def list_portfolios(active_only: bool = True) -> list[PortfolioMeta]:
     registry = load_registry()
     result = []
     for pid, meta in registry.get("portfolios", {}).items():
+        # Legacy entries with active:false but no status (e.g. manualbuy,
+        # deliberately out of the cron rotation) read as PAUSED — books
+        # live, desk out of rotation. "retired" is only ever explicit.
+        status = meta.get("status", "active" if meta.get("active", True) else "paused")
         pm = PortfolioMeta(
             id=pid,
             name=meta.get("name", pid),
@@ -340,11 +344,20 @@ def list_portfolios(active_only: bool = True) -> list[PortfolioMeta]:
             created=meta.get("created", ""),
             starting_capital=meta.get("starting_capital", 50000.0),
             active=meta.get("active", True),
-            exclude_from_aggregates=meta.get("exclude_from_aggregates", False),
-            # Legacy entries with active:false but no status (e.g. manualbuy,
-            # deliberately out of the cron rotation) read as PAUSED — books
-            # live, desk out of rotation. "retired" is only ever explicit.
-            status=meta.get("status", "active" if meta.get("active", True) else "paused"),
+            # ONLY a status:active desk counts toward fleet aggregates.
+            # Derived, not trusted from the stored flag: `set_status` writes
+            # `exclude_from_aggregates` for `incubating` only and leaves it
+            # alone on pause/retire, so paused/retired desks carried a stale
+            # False and contributed their equity/P&L to fleet totals on any
+            # `all=true` surface (the Manage view). Deriving here fixes every
+            # consumer at once — overview, digest, model-experiment A/B, and
+            # the dashboard (which reads the flag off the API payload).
+            # The stored flag still stands on its own as an explicit opt-out
+            # for a live desk that shouldn't aggregate (replicas, paper).
+            exclude_from_aggregates=(
+                meta.get("exclude_from_aggregates", False) or status != "active"
+            ),
+            status=status,
         )
         if active_only and not pm.active:
             continue

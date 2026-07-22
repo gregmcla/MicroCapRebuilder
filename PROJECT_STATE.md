@@ -78,6 +78,22 @@ reconcile. Greg's call was to leave it. If it's ever fixed, the guard must be
 "clean only when `positions.csv` is also absent/empty" — missing ledger *with*
 live positions is a genuine divergence.
 
+**AGGREGATES NOW FOLLOW STATUS (`portfolio_registry.list_portfolios`).** Greg:
+"any portfolio that is not active should not be included in the aggregate stats."
+`exclude_from_aggregates` was written by `set_status` for `incubating` **only** —
+pause/retire left it alone, so paused/retired desks carried a stale `False` and
+**contributed their equity/P&L to fleet totals on every `all=true` surface** (the
+Manage view; the default overview already filtered them via the `active` bool).
+Fix: the flag is **derived** at the single registry seam —
+`exclude = stored_flag OR status != "active"` — so overview, digest,
+model-experiment A/B and the dashboard all inherit it at once. Legacy desks with
+no `status` key but `active: true` still resolve to active and keep counting; the
+stored flag survives as an explicit opt-out for a live desk that shouldn't
+aggregate. **Rotation membership is untouched** — `active_only` still filters on
+the `active` bool, so incubating desks keep scanning/analyzing. Live result: max,
+ACH, unloved, max2, quiet-strength, consensus-lag count; gov-infra, manualbuy,
+max-b, maxfork don't. 4 tests in `tests/test_task1_registry.py`.
+
 **Minor gap:** `manualbuy` got no journal entry for the retirement. `set_status`
 falls back to `previous = "retired"` when a desk has no `status` key and
 `active: false`, so `previous != status` was False and the journal write was
