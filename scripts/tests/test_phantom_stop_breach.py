@@ -365,3 +365,62 @@ def test_invariant_holds_under_capital_preservation_tightening():
             f">= current {now:.2f} — guard assumption violated"
         )
     assert hasattr(RiskManager, "get_adjusted_stop_loss")
+
+
+# ─── 7. Buy budget uses VALIDATED sell proceeds, not raw (audit 3.5) ──────────
+
+def test_rejected_funding_sell_does_not_fund_a_buy():
+    """A phantom-breach sell is blocked; its proceeds must NOT fund the buy.
+
+    The live case: $500K real cash + a phantom APPF sell claiming $871,850 of
+    proceeds previously approved $1.37M of buys."""
+    buys, sells = _validate_allocation(
+        {
+            "allocation_plan": [{
+                "ticker": "NEWBUY", "shares": 13718, "price": 100.0,
+                "stop_loss": 90.0, "take_profit": 130.0, "reasoning": "deploy",
+            }],
+            "sells": [{
+                "ticker": "APPF", "shares": 4982, "price": 175.0,
+                "reasoning": "STOP BREACH — cleanly through my hard stop.",
+            }],
+        },
+        available_cash=500_000.0, total_equity=5_800_000.0,
+        scored_candidates=[{"ticker": "NEWBUY", "current_price": 100.0,
+                            "factor_scores": {}, "composite_score": 70.0}],
+        held_tickers={"APPF"}, held_shares_map={"APPF": 4982},
+        held_price_map={"APPF": 167.84, "NEWBUY": 100.0},
+        held_stop_map={"APPF": 161.58},   # NOW 167.84 > stop → phantom
+        triggered_stop_tickers=set(),
+    )
+    assert sells == [], "phantom funding sell must be blocked"
+    # Buy budget is only the $500K real cash → at $100 that's <= 5,000 shares,
+    # NOT the 13,718 the phantom proceeds would have funded.
+    total_buy_cost = sum(b["shares"] * b["price"] for b in buys)
+    assert total_buy_cost <= 500_000.0 + 1, f"buys exceeded real cash: ${total_buy_cost:,.0f}"
+
+
+def test_validated_sell_proceeds_do_fund_a_buy():
+    """A legitimate sell's proceeds correctly extend the buy budget."""
+    buys, sells = _validate_allocation(
+        {
+            "allocation_plan": [{
+                "ticker": "NEWBUY", "shares": 8000, "price": 100.0,
+                "stop_loss": 90.0, "take_profit": 130.0, "reasoning": "deploy",
+            }],
+            "sells": [{
+                "ticker": "OLDPOS", "shares": 3000, "price": 100.0,
+                "reasoning": "Thesis broken — rotating out.",
+            }],
+        },
+        available_cash=500_000.0, total_equity=5_800_000.0,
+        scored_candidates=[{"ticker": "NEWBUY", "current_price": 100.0,
+                            "factor_scores": {}, "composite_score": 70.0}],
+        held_tickers={"OLDPOS"}, held_shares_map={"OLDPOS": 3000},
+        held_price_map={"OLDPOS": 100.0, "NEWBUY": 100.0},
+        held_stop_map={"OLDPOS": 90.0},
+        triggered_stop_tickers=set(),
+    )
+    assert len(sells) == 1  # legitimate sell survives
+    # Budget = 500K + 300K proceeds = 800K → the full 8000-share ($800K) buy fits.
+    assert sum(b["shares"] for b in buys) == 8000

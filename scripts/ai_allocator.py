@@ -321,12 +321,11 @@ def run_ai_allocation(
         except Exception:
             pass
 
-        # Available cash for buy validation = current cash + proceeds from Claude's own sells
-        claude_sell_proceeds = sum(
-            float(s.get("price", 0)) * int(float(s.get("shares", 0)))
-            for s in allocation_data.get("sells", [])
-        )
-        effective_cash = available_cash + claude_sell_proceeds
+        # Pass REAL cash — _validate_allocation now validates sells first and
+        # adds only the VALIDATED proceeds to the buy budget (audit 3.5). The old
+        # code added raw proceeds here, so a sell that validation later rejected
+        # (e.g. a phantom stop-breach) still funded buys that then got silently
+        # share-capped at execute time.
 
         # Opt-in only: pass max_positions when enforce_max_positions=true so
         # existing AI-driven portfolios (which were running without this cap)
@@ -336,7 +335,7 @@ def run_ai_allocation(
         _val_start = _time.time()
         _val_started_at = _dt.now().isoformat()
         valid_buys, ai_sells = _validate_allocation(
-            allocation_data, effective_cash, state.total_equity, scored_candidates,
+            allocation_data, available_cash, state.total_equity, scored_candidates,
             held_tickers=held_tickers,
             held_shares_map=held_shares_map,
             held_price_map=held_price_map,
@@ -1144,6 +1143,86 @@ This is your persistent working memory — the only context that survives betwee
 
 # ─── Validation ───────────────────────────────────────────────────────────────
 
+def _validate_ai_sells(
+    allocation_data: dict,
+    held_tickers: set,
+    held_shares_map: dict,
+    held_price_map: dict,
+    held_stop_map: dict,
+    triggered_stop_tickers: set,
+) -> list:
+    """Validate the AI's proposed sells against held positions + the phantom-
+    breach guard. Extracted so it can run BEFORE buy validation, so the buy
+    budget reflects only proceeds from sells that actually survive (audit 3.5).
+    """
+    ai_sells: list = []
+    for sell in allocation_data.get("sells", []):
+        ticker = str(sell.get("ticker", "")).strip().upper()
+        if not ticker:
+            continue
+        try:
+            shares = int(float(sell.get("shares", 0)))
+            price = float(sell.get("price", 0))
+        except (TypeError, ValueError):
+            continue
+        if shares < 1 or price <= 0:
+            continue
+        if ticker not in held_tickers:
+            print(f"  [Validate] Skipping sell {ticker}: not held")
+            continue
+
+        # ── Phantom stop-breach guard (2026-07-22 incident) ──────────────────
+        # The risk layer is the sole authority on stop breaches. A sell that
+        # claims a breach the risk layer didn't flag, and that we can't confirm
+        # from price vs stop, is rejected — cost of a wrong block is one cycle;
+        # cost of the wrong execution was $23,564.86 on APPF.
+        reasoning = sell.get("reasoning", "AI-initiated sell")
+        if _claims_stop_breach(reasoning) and ticker not in triggered_stop_tickers:
+            stop_px = held_stop_map.get(ticker) or 0
+            now_px = held_price_map.get(ticker) or 0
+            try:
+                stop_px, now_px = float(stop_px), float(now_px)
+            except (TypeError, ValueError):
+                stop_px, now_px = 0.0, 0.0
+            # now>stop → phantom (block); now<=stop → genuine (allow);
+            # no data → unverifiable (block, audit E9 — no fail-open).
+            if stop_px > 0 and now_px > 0 and now_px <= stop_px:
+                pass
+            else:
+                if stop_px > 0 and now_px > 0:
+                    detail = (f"NOW ${now_px:.2f} is "
+                              f"{(now_px - stop_px) / stop_px * 100:.1f}% ABOVE stop ${stop_px:.2f}")
+                else:
+                    detail = (f"and the breach is UNVERIFIABLE "
+                              f"(stop={stop_px or 'none'}, now={now_px or 'none'})")
+                print(f"  [Validate] REJECTED sell {ticker}: rationale claims a stop breach, "
+                      f"but the risk layer did not flag it {detail}. Blocked.")
+                logging.error(
+                    "phantom_stop_breach_blocked ticker=%s now=%.2f stop=%.2f reasoning=%r",
+                    ticker, now_px, stop_px, str(reasoning)[:300],
+                )
+                continue
+
+        # Pin sell price to the real held-position price.
+        trusted_price = held_price_map.get(ticker, 0)
+        if trusted_price and trusted_price > 0 and abs(price - trusted_price) / trusted_price > 0.05:
+            print(f"  [Validate] {ticker}: sell price corrected ${price:.2f} → ${trusted_price:.2f}")
+            price = trusted_price
+        actual_shares = held_shares_map.get(ticker, 0)
+        if shares > actual_shares:
+            print(f"  [Validate] {ticker}: capping sell {shares} → {actual_shares} (held)")
+            shares = actual_shares
+        if shares < 1:
+            continue
+        ai_sells.append({
+            "ticker": ticker,
+            "shares": shares,
+            "price": price,
+            "reasoning": reasoning,
+        })
+    return ai_sells
+
+
 def _validate_allocation(
     allocation_data: dict,
     available_cash: float,
@@ -1209,6 +1288,20 @@ def _validate_allocation(
         held_stop_map = {}
     if triggered_stop_tickers is None:
         triggered_stop_tickers = set()
+
+    # Validate sells FIRST so the buy budget reflects only proceeds from sells
+    # that survive validation (audit 3.5 / alloc-4). A rejected funding sell
+    # (e.g. a blocked phantom stop-breach) previously still inflated the budget:
+    # $500K real cash + $871,850 phantom proceeds → $1.37M of buys approved.
+    ai_sells = _validate_ai_sells(
+        allocation_data, held_tickers, held_shares_map, held_price_map,
+        held_stop_map, triggered_stop_tickers,
+    )
+    validated_proceeds = sum(s["shares"] * s["price"] for s in ai_sells)
+    buy_budget = available_cash + validated_proceeds
+    if validated_proceeds:
+        print(f"  [Validate] buy budget: ${available_cash:,.0f} cash "
+              f"+ ${validated_proceeds:,.0f} validated sell proceeds = ${buy_budget:,.0f}")
 
     valid_buys = []
     running_cost = 0.0
@@ -1298,15 +1391,15 @@ def _validate_allocation(
             cost = shares * price
             print(f"  [Validate] {ticker}: capped at 25% equity limit → {shares} shares")
 
-        # Cap to remaining cash
-        if running_cost + cost > available_cash:
-            affordable = max(0, int((available_cash - running_cost) / price))
+        # Cap to remaining budget (cash + validated sell proceeds).
+        if running_cost + cost > buy_budget:
+            affordable = max(0, int((buy_budget - running_cost) / price))
             if affordable < 1:
-                print(f"  [Validate] Skipping {ticker}: insufficient cash (${available_cash - running_cost:,.0f} remaining)")
+                print(f"  [Validate] Skipping {ticker}: insufficient budget (${buy_budget - running_cost:,.0f} remaining)")
                 continue
             shares = affordable
             cost = shares * price
-            print(f"  [Validate] {ticker}: reduced to {shares} shares (cash constraint)")
+            print(f"  [Validate] {ticker}: reduced to {shares} shares (budget constraint)")
 
         running_cost += cost
         valid_buys.append({
@@ -1320,89 +1413,7 @@ def _validate_allocation(
             "composite_score": composite_map.get(ticker, 0.0),
         })
 
-    # AI sells — validate against held positions
-    ai_sells = []
-    for sell in allocation_data.get("sells", []):
-        ticker = str(sell.get("ticker", "")).strip().upper()
-        if not ticker:
-            continue
-        try:
-            shares = int(float(sell.get("shares", 0)))
-            price = float(sell.get("price", 0))
-        except (TypeError, ValueError):
-            continue
-        if shares < 1 or price <= 0:
-            continue
-        if ticker not in held_tickers:
-            print(f"  [Validate] Skipping sell {ticker}: not held")
-            continue
-
-        # ── Phantom stop-breach guard (2026-07-22 incident) ──────────────────
-        # The risk layer is the sole authority on stop breaches. If Claude
-        # justifies a sell as a stop breach but (a) the risk layer did not flag
-        # this ticker and (b) the live price is provably ABOVE the stop, the
-        # premise is false and the sell is rejected outright.
-        #
-        # Blocking the whole action (rather than stripping the claim) is
-        # deliberate: the rationale IS the decision basis, so a sell resting on
-        # a false premise is not a sell we can trust the rest of. Claude can
-        # re-propose next cycle on honest grounds. Cost of a wrong block is one
-        # cycle of delay; cost of a wrong execution was $23,564.86 on APPF.
-        #
-        # Note on capital preservation: get_adjusted_stop_loss() tightens stops
-        # to current_price * (1 - pct/100), which is always BELOW current price.
-        # So current > stored_stop implies current > every adjusted stop too —
-        # this guard cannot false-positive on a preservation-tightened breach.
-        reasoning = sell.get("reasoning", "AI-initiated sell")
-        if _claims_stop_breach(reasoning) and ticker not in triggered_stop_tickers:
-            stop_px = held_stop_map.get(ticker) or 0
-            now_px = held_price_map.get(ticker) or 0
-            try:
-                stop_px, now_px = float(stop_px), float(now_px)
-            except (TypeError, ValueError):
-                stop_px, now_px = 0.0, 0.0
-            # The risk layer (authoritative) did NOT flag this ticker. The
-            # rationale claims a stop breach anyway. Three cases:
-            #   now > stop  → provably NOT breached → phantom, block
-            #   now <= stop → provably breached (risk layer missed it) → allow
-            #   no data     → CANNOT verify the claim → block (audit E9: the old
-            #                 code fell open here, so a breach claim on a stop-
-            #                 less position sailed through on a false premise)
-            if stop_px > 0 and now_px > 0 and now_px <= stop_px:
-                pass  # a genuine breach — let it through
-            else:
-                if stop_px > 0 and now_px > 0:
-                    detail = (f"NOW ${now_px:.2f} is "
-                              f"{(now_px - stop_px) / stop_px * 100:.1f}% ABOVE stop ${stop_px:.2f}")
-                else:
-                    detail = (f"and the breach is UNVERIFIABLE "
-                              f"(stop={stop_px or 'none'}, now={now_px or 'none'})")
-                print(f"  [Validate] REJECTED sell {ticker}: rationale claims a stop breach, "
-                      f"but the risk layer did not flag it {detail}. Blocked.")
-                logging.error(
-                    "phantom_stop_breach_blocked ticker=%s now=%.2f stop=%.2f reasoning=%r",
-                    ticker, now_px, stop_px, str(reasoning)[:300],
-                )
-                continue
-
-        # Pin sell price to the real held-position price — Claude's stated sell
-        # price is an unreliable guess (held names aren't in the scored map).
-        trusted_price = held_price_map.get(ticker, 0)
-        if trusted_price and trusted_price > 0 and abs(price - trusted_price) / trusted_price > 0.05:
-            print(f"  [Validate] {ticker}: sell price corrected ${price:.2f} → ${trusted_price:.2f}")
-            price = trusted_price
-        actual_shares = held_shares_map.get(ticker, 0)
-        if shares > actual_shares:
-            print(f"  [Validate] {ticker}: capping sell {shares} → {actual_shares} (held)")
-            shares = actual_shares
-        if shares < 1:
-            continue
-        ai_sells.append({
-            "ticker": ticker,
-            "shares": shares,
-            "price": price,
-            "reasoning": reasoning,
-        })
+    # (ai_sells was validated above, before the buy budget was computed.)
 
     # ── Total position-count cap ────────────────────────────────────────────
     # Claude's prompt mentions max_positions but Claude doesn't always honor it.
