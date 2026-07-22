@@ -599,7 +599,11 @@ export default function TopBar({
           </div>
         )}
 
-        <div className="hidden-mobile flex-1 flex justify-center items-center min-w-0 overflow-hidden">
+        {/* Market indices get PRIORITY — grow to center but never shrink, so
+            SPX/NDX/RUT always show in full (audit: the benchmark row was being
+            clipped to just the middle item when the buttons ate the space). The
+            button toolbar (scrollable) absorbs any overflow instead. */}
+        <div className="hidden-mobile grow shrink-0 flex justify-center items-center">
           <VDivider />
           <MarketIndices />
         </div>
