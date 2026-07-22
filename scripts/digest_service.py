@@ -204,7 +204,7 @@ def _compute_all_time_pnl(state) -> float:
     txns = state.transactions
     if txns is not None and not txns.empty and "action" in txns.columns:
         _holdings: dict = {}
-        for _, tx in txns.sort_values("date").iterrows():
+        for _, tx in txns.sort_values("date", kind="stable").iterrows():  # audit 1.10: stable keeps same-date ties in chronological file order (quicksort reordered them, skipping same-day BUY/SELL pairs — the $16.8K MAX drift)
             _ticker = str(tx.get("ticker", ""))
             _action = str(tx.get("action", ""))
             _shares = float(tx.get("shares", 0) or 0)

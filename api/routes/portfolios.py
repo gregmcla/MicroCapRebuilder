@@ -427,7 +427,15 @@ def get_overview():
             snapshots = state.snapshots
             day_pnl = 0.0
             market_open_today = date.today().weekday() < 5
-            if market_open_today and len(snapshots) >= 1:
+            # Audit 1.1: prefer the live per-position regular-session move (the
+            # true market move) over the snapshot's equity-delta day_pnl, which a
+            # trade realizing a stale mark can sign-flip.
+            _used_live = False
+            if (market_open_today and not state.positions.empty
+                    and "regular_session_change" in state.positions.columns):
+                day_pnl = round(float(state.positions["regular_session_change"].fillna(0).sum()), 2)
+                _used_live = True
+            if not _used_live and market_open_today and len(snapshots) >= 1:
                 today_row = snapshots.iloc[-1]
                 if str(today_row.get("date", "")).startswith(date.today().isoformat()):
                     day_pnl = float(today_row.get("day_pnl", 0) or 0)
@@ -453,7 +461,7 @@ def get_overview():
             txns = state.transactions
             if not txns.empty and "action" in txns.columns:
                 _holdings: dict = {}
-                for _, tx in txns.sort_values("date").iterrows():
+                for _, tx in txns.sort_values("date", kind="stable").iterrows():  # audit 1.10: stable keeps same-date ties in chronological file order (quicksort reordered them, skipping same-day BUY/SELL pairs — the $16.8K MAX drift)
                     _ticker = str(tx.get("ticker", ""))
                     _action = str(tx.get("action", ""))
                     _shares = float(tx.get("shares", 0) or 0)

@@ -198,7 +198,25 @@ def _serialize_state(state):
     regular_session_pnl_pct = 0.0
     starting_equity_for_pct = None
 
-    if session_status != "closed" and len(snapshots) >= 1:
+    # Audit 1.1: the day-P&L headline is the MARKET MOVE — the live sum of each
+    # position's regular_session_change — NOT the snapshot's day_pnl. The
+    # snapshot value is an equity-to-equity delta that a trade realizing a stale
+    # mark sign-FLIPS (max headline +$33K while the live position moves summed to
+    # −$33K). Prefer the live per-position sum; fall back to the snapshot delta
+    # only when positions carry no live session data.
+    _used_live_session = False
+    if session_status != "closed" and not positions.empty and "regular_session_change" in positions.columns:
+        _rs_sum = float(positions["regular_session_change"].fillna(0).sum())
+        regular_session_pnl = round(_rs_sum, 2)
+        prior_equity = state.total_equity - regular_session_pnl
+        if prior_equity > 0:
+            regular_session_pnl_pct = round((regular_session_pnl / prior_equity) * 100, 2)
+        starting_equity_for_pct = prior_equity
+        _used_live_session = True
+
+    # Fallback: snapshot-derived figure only when no live per-position data exists
+    # (e.g. a position file without the session-split columns).
+    if not _used_live_session and session_status != "closed" and len(snapshots) >= 1:
         last = snapshots.iloc[-1]
         snapshot_date = str(last.get("date", ""))
         if snapshot_date.startswith(today.isoformat()):
@@ -210,17 +228,6 @@ def _serialize_state(state):
                     starting_equity_for_pct = _eq - regular_session_pnl
             except Exception:
                 pass
-
-    # If we don't have a snapshot-derived figure (intraday before 16:15 cron, or
-    # snapshot is missing), fall back to summing per-position regular_session_change.
-    if regular_session_pnl == 0 and not positions.empty and "regular_session_change" in positions.columns:
-        _rs_sum = float(positions["regular_session_change"].fillna(0).sum())
-        if _rs_sum != 0:
-            regular_session_pnl = round(_rs_sum, 2)
-            # Approximate pct against prior-day equity = today's total - today's regular session move
-            prior_equity = state.total_equity - regular_session_pnl
-            if prior_equity > 0:
-                regular_session_pnl_pct = round((regular_session_pnl / prior_equity) * 100, 2)
 
     # Extended-hours P&L: sum of after-hours moves on still-held positions.
     # Only meaningful in after_hours / pre_market windows.
@@ -275,7 +282,7 @@ def _serialize_state(state):
     txns = state.transactions
     if not txns.empty and "action" in txns.columns:
         _holdings: dict = {}  # ticker -> (shares, total_cost)
-        for _, tx in txns.sort_values("date").iterrows():
+        for _, tx in txns.sort_values("date", kind="stable").iterrows():  # audit 1.10: stable keeps same-date ties in chronological file order (quicksort reordered them, skipping same-day BUY/SELL pairs — the $16.8K MAX drift)
             _tid = str(tx.get("transaction_id", ""))
             _ticker = str(tx.get("ticker", ""))
             _action = str(tx.get("action", ""))
