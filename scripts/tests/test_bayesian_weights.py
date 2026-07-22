@@ -228,3 +228,32 @@ def test_update_respects_per_portfolio_cap_override(tmp_path, monkeypatch):
     # With cap=0.55, dominant factor can exceed the default 0.40 ceiling
     assert weights["price_momentum"] == pytest.approx(0.55, abs=1e-4)
     assert max(weights.values()) <= 0.55 + 1e-6
+
+
+def test_max_weight_change_pct_clamps_per_cycle_move(tmp_path, monkeypatch):
+    """Opt-in per-cycle weight-change cap (audit 7.3). Default off; when set,
+    no factor moves more than max_weight_change_pct in one cycle."""
+    import json
+    import bayesian_weights as bw
+
+    monkeypatch.setattr(bw, "_data_dir", lambda: tmp_path)
+    pdir = tmp_path / "portfolios" / "capdesk"
+    pdir.mkdir(parents=True)
+    prev = {"price_momentum": 0.30, "value_timing": 0.20, "quality": 0.125,
+            "volatility": 0.125, "volume": 0.125, "earnings_growth": 0.125}
+    (pdir / "config.json").write_text(json.dumps({
+        "scoring": {"default_weights": dict(prev)},
+        "learning": {"min_trades_for_adjustment": 0, "max_weight_change_pct": 5.0},
+    }))
+    # Force the learner to "want" a big swing.
+    monkeypatch.setattr(bw, "_load_closed_trades", lambda pid: [{"regime": "BULL"}] * 20)
+    monkeypatch.setattr(bw, "learn_weights_for_regime",
+                        lambda *a, **k: {"price_momentum": 0.10, "value_timing": 0.40,
+                                         "quality": 0.125, "volatility": 0.125,
+                                         "volume": 0.125, "earnings_growth": 0.125})
+    ok = bw.update_weights_for_portfolio("capdesk")
+    assert ok
+    new = json.loads((pdir / "config.json").read_text())["scoring"]["default_weights"]
+    # price_momentum wanted 0.30→0.10 (20pp); clamp to ~5pp then renormalize.
+    assert new["price_momentum"] >= 0.24, f"clamp failed: {new['price_momentum']}"
+    assert abs(sum(new.values()) - 1.0) < 1e-6

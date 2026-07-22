@@ -200,6 +200,23 @@ def update_weights_for_portfolio(portfolio_id: str) -> bool:
                       for r in REGIMES}
     default_weights = learn_weights_for_regime(portfolio_id, "GLOBAL_FORCED_FALLBACK", closed, cap=cap, floor=floor)
 
+    # Per-cycle change clamp (audit 7.3/1.9). The documented ±5%/cycle cap was
+    # read only by the dead factor_learning path; this live writer had NO limit
+    # (observed single-cycle moves up to 9.83pp). Now `max_weight_change_pct`
+    # is honored HERE. Default None = unlimited (existing behavior preserved —
+    # opt-in per the new-behavior-is-opt-in rule); set it to enforce the cap.
+    _max_change = learning.get("max_weight_change_pct")
+    _prev_weights = (cfg.get("scoring", {}) or {}).get("default_weights", {}) or {}
+    if _max_change is not None and _prev_weights:
+        _cap_delta = float(_max_change) / 100.0
+        _clamped = {}
+        for _k, _v in default_weights.items():
+            _pv = float(_prev_weights.get(_k, _v))
+            _clamped[_k] = min(_pv + _cap_delta, max(_pv - _cap_delta, _v))
+        _s = sum(_clamped.values())
+        if _s > 0:
+            default_weights = {_k: _v / _s for _k, _v in _clamped.items()}
+
     scoring = cfg.setdefault("scoring", {})
     scoring["default_weights"] = default_weights
     # regime_weights deliberately NOT written to config (2026-07-10 audit):
