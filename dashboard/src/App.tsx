@@ -111,60 +111,62 @@ export default function App() {
 
   return (
     <div className="h-screen flex flex-col bg-bg-primary overflow-hidden">
-      <TopBar state={isOverview || isLogs ? undefined : state} isLoading={isOverview || isLogs ? false : isLoading} />
+      {/* ErrorBoundary wraps the whole app body — TopBar, ActivityFeed, and
+       *  Toaster included — so a render crash anywhere doesn't blank the app. */}
+      <ErrorBoundary>
+        <TopBar state={isOverview || isLogs ? undefined : state} isLoading={isOverview || isLogs ? false : isLoading} />
 
-      {/* Body row */}
-      <div className="flex-1 flex overflow-hidden">
-        <ErrorBoundary>
+        {/* Body row */}
+        <div className="flex-1 flex overflow-hidden">
           <AnalysisTheater />
-        {isLogs ? (
-          <main className="flex-1 flex flex-col overflow-hidden min-w-0">
-            <LogsPage />
-          </main>
-        ) : isOverview ? (
-          <main className="flex-1 flex flex-col overflow-hidden min-w-0">
-            <DailyDigest />
-          </main>
-        ) : (
-          <div className="flex-1 flex flex-col overflow-hidden min-w-0">
-            {/* Portfolio summary — full width above MatrixGrid */}
-            <PortfolioSummary />
+          {isLogs ? (
+            <main className="flex-1 flex flex-col overflow-hidden min-w-0">
+              <LogsPage />
+            </main>
+          ) : isOverview ? (
+            <main className="flex-1 flex flex-col overflow-hidden min-w-0">
+              <DailyDigest />
+            </main>
+          ) : (
+            <div className="flex-1 flex flex-col overflow-hidden min-w-0">
+              {/* Portfolio summary — full width above MatrixGrid */}
+              <PortfolioSummary />
 
-            {/* Three columns → replaced by MatrixGrid */}
-            <div style={{ flex: 1, minHeight: 0, overflow: "hidden" }}>
-              <MatrixGrid
-                key={portfolioId}
-                positions={matrixPositions}
-                portfolios={activeMatrixPortfolio ? [activeMatrixPortfolio] : []}
-                initialFilter={portfolioId ?? undefined}
-                transactions={state?.transactions ?? []}
-                watchlistCandidates={watchlistData?.candidates ?? []}
-                scanStatus={scanStatus}
-                positionRationales={state?.position_rationales ?? {}}
-                snapshots={state?.snapshots ?? []}
-                startingCapital={state?.starting_capital}
-              />
+              {/* Three columns → replaced by MatrixGrid */}
+              <div style={{ flex: 1, minHeight: 0, overflow: "hidden" }}>
+                <MatrixGrid
+                  key={portfolioId}
+                  positions={matrixPositions}
+                  portfolios={activeMatrixPortfolio ? [activeMatrixPortfolio] : []}
+                  initialFilter={portfolioId ?? undefined}
+                  transactions={state?.transactions ?? []}
+                  watchlistCandidates={watchlistData?.candidates ?? []}
+                  scanStatus={scanStatus}
+                  positionRationales={state?.position_rationales ?? {}}
+                  snapshots={state?.snapshots ?? []}
+                  startingCapital={state?.starting_capital}
+                />
+              </div>
             </div>
-          </div>
+          )}
+        </div>
+
+        {/* Activity feed slide-over */}
+        {activityOpen && (
+          <>
+            <div
+              className="fixed inset-0 bg-black/40 z-40"
+              onClick={toggleActivity}
+            />
+            <div className="fixed top-0 left-0 h-full w-72 bg-bg-surface border-r border-border z-50 overflow-y-auto">
+              <ActivityFeed transactions={state?.transactions ?? []} />
+            </div>
+          </>
         )}
-        </ErrorBoundary>
-      </div>
 
-      {/* Activity feed slide-over */}
-      {activityOpen && (
-        <>
-          <div
-            className="fixed inset-0 bg-black/40 z-40"
-            onClick={toggleActivity}
-          />
-          <div className="fixed top-0 left-0 h-full w-72 bg-bg-surface border-r border-border z-50 overflow-y-auto">
-            <ActivityFeed transactions={state?.transactions ?? []} />
-          </div>
-        </>
-      )}
-
-      {/* Global toast notifications */}
-      <Toaster />
+        {/* Global toast notifications */}
+        <Toaster />
+      </ErrorBoundary>
     </div>
   );
 }

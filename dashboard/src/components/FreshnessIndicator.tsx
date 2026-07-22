@@ -1,9 +1,10 @@
 /** Freshness indicator - shows data age with pulse animation */
 
 import { useEffect, useState } from "react";
-import { useFreshnessStore } from "../lib/store";
+import { useFreshnessStore, usePortfolioStore } from "../lib/store";
 
 export default function FreshnessIndicator() {
+  const portfolioId = usePortfolioStore((s) => s.activePortfolioId);
   const { getStalenessSeverity, getTimeAgo } = useFreshnessStore();
   const [, setTick] = useState(0);
 
@@ -13,8 +14,10 @@ export default function FreshnessIndicator() {
     return () => clearInterval(interval);
   }, []);
 
-  const severity = getStalenessSeverity("positions");
-  const timeAgo = getTimeAgo("positions");
+  // Keyed per-portfolio (not a shared "positions" bucket) so switching desks
+  // reflects that desk's own last-fetch age, driven by usePortfolioState.
+  const severity = getStalenessSeverity(portfolioId);
+  const timeAgo = getTimeAgo(portfolioId);
 
   // Map severity to design token colors and animations
   const severityStyle: Record<string, React.CSSProperties> = {

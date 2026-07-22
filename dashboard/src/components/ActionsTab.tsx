@@ -344,7 +344,7 @@ function PreFlightDashboard({ onAnalyze, lastAnalyzedAt, error }: {
   const regime = state?.regime ?? null;
   const cash = state?.cash ?? 0;
   const numPositions = state?.num_positions ?? 0;
-  const staleAlerts = state?.stale_alerts ?? [];
+  const staleAlerts = Object.entries(state?.stale_alerts ?? {});
   const deployedPct = state && state.total_equity > 0
     ? Math.round(state.positions_value / state.total_equity * 100)
     : 0;
@@ -420,13 +420,13 @@ function PreFlightDashboard({ onAnalyze, lastAnalyzedAt, error }: {
         </div>
         {staleAlerts.length > 0 && (
           <div style={{ marginTop: "8px", display: "flex", flexWrap: "wrap", gap: "4px" }}>
-            {staleAlerts.slice(0, 6).map((t) => (
-              <span key={t} style={{
+            {staleAlerts.slice(0, 6).map(([ticker, days]) => (
+              <span key={ticker} style={{
                 fontSize: "9px", padding: "2px 6px", borderRadius: "3px",
                 background: "rgba(251,191,36,0.12)", color: "var(--amber)",
                 fontFamily: "var(--font-mono)", fontWeight: 600,
               }}>
-                {t} stale
+                {ticker} {days}d stale
               </span>
             ))}
           </div>

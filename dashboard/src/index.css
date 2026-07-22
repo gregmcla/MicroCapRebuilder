@@ -103,11 +103,15 @@
   --accent-border: rgba(99,70,224,0.25);
   --accent-glow:   rgba(99,70,224,0.06);
   --accent-cyan:   #0e9a90;
-  --green:      #16a34a;
+  /* WCAG AA fix (audit 8.7): #16a34a/#d97706/#dc2626 measured 2.51/2.42/3.67:1
+   * against the elevated light surface (--surface-1 #e0e0e5) — below the
+   * 4.5:1 AA floor for normal text. Darkened for light theme only; dark
+   * theme values (#34d399/#fbbf24/#f87171) already pass and are untouched. */
+  --green:      #166534;
   --green-dim:  rgba(22,163,74,0.10);
-  --red:        #dc2626;
+  --red:        #b91c1c;
   --red-dim:    rgba(220,38,38,0.08);
-  --amber:      #d97706;
+  --amber:      #92400e;
   --amber-dim:  rgba(217,119,6,0.08);
   --border-0:   rgba(0,0,0,0.06);
   --border-1:   rgba(0,0,0,0.08);
@@ -136,11 +140,13 @@
   --color-accent-border: rgba(99,70,224,0.25);
   --color-accent-glow:   rgba(99,70,224,0.06);
   --color-accent-cyan:   #0e9a90;
-  --color-profit:        #16a34a;
+  /* Same AA fix mirrored to the Tailwind-facing aliases — these carried the
+   * identical failing hex values and feed text-profit/loss/warning utilities. */
+  --color-profit:        #166534;
   --color-profit-dim:    rgba(22,163,74,0.10);
-  --color-loss:          #dc2626;
+  --color-loss:          #b91c1c;
   --color-loss-dim:      rgba(220,38,38,0.08);
-  --color-warning:       #d97706;
+  --color-warning:       #92400e;
   --color-warning-dim:   rgba(217,119,6,0.08);
   --color-text-primary:   rgba(0,0,0,0.92);
   --color-text-secondary: rgba(0,0,0,0.50);

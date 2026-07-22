@@ -256,6 +256,13 @@ export const useAnalysisStore = create<AnalysisStore>((set, get) => {
 
 interface FreshnessStore {
   timestamps: Record<string, number>;
+  /** Set a key's freshness to an explicit point in time — an epoch-ms number
+   *  or an ISO string (e.g. the server's `state.timestamp`). This is what
+   *  actually reflects data age; prefer it over `updateTimestamp`. */
+  setTimestamp: (key: string, at: number | string) => void;
+  /** Stamps `key` with the current client clock. Only correct for actions
+   *  that are themselves the freshness event (none currently) — for any
+   *  fetched payload, use `setTimestamp` with the server's own timestamp. */
   updateTimestamp: (key: string) => void;
   getTimestamp: (key: string) => number | null;
   getStalenessSeverity: (key: string) => "fresh" | "stale" | "very-stale" | "critical";
@@ -264,6 +271,12 @@ interface FreshnessStore {
 
 export const useFreshnessStore = create<FreshnessStore>((set, get) => ({
   timestamps: {},
+  setTimestamp: (key, at) =>
+    set((state) => {
+      const ms = typeof at === "number" ? at : new Date(at).getTime();
+      if (Number.isNaN(ms)) return state;
+      return { timestamps: { ...state.timestamps, [key]: ms } };
+    }),
   updateTimestamp: (key) =>
     set((state) => ({
       timestamps: { ...state.timestamps, [key]: Date.now() },

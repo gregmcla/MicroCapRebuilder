@@ -364,7 +364,8 @@ export interface PortfolioState {
   num_positions: number;
   config: Record<string, unknown>;
   ai_driven?: boolean;
-  stale_alerts: string[];
+  /** Server returns {ticker: days_stale}, not a list. */
+  stale_alerts: Record<string, number>;
   paper_mode: boolean;
   price_failures: string[];
   day_pnl: number;

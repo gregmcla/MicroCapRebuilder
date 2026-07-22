@@ -426,9 +426,9 @@ export default function TopBar({
 
   const actionButtons = (
     <>
-      {(state?.stale_alerts.length ?? 0) > 0 && (
+      {Object.keys(state?.stale_alerts ?? {}).length > 0 && (
         <span style={{ fontSize: "9px", color: "var(--color-warning)", letterSpacing: "0.04em", fontWeight: 600 }}>
-          ⚠ {state!.stale_alerts.length}
+          ⚠ {Object.keys(state!.stale_alerts).length}
         </span>
       )}
       {(state?.price_failures.length ?? 0) > 0 && (

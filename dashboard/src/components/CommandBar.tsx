@@ -2,7 +2,7 @@
 
 import { useState, useRef, useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useAnalysisStore, useFreshnessStore, usePortfolioStore } from "../lib/store";
+import { useAnalysisStore, usePortfolioStore } from "../lib/store";
 import type { ScanResult } from "../lib/types";
 import { api } from "../lib/api";
 import { play } from "../lib/sounds";
@@ -36,7 +36,6 @@ const ACCENT_BTN = BASE
 
 export function UpdateButton() {
   const queryClient = useQueryClient();
-  const updateTimestamp = useFreshnessStore((s) => s.updateTimestamp);
   const portfolioId = usePortfolioStore((s) => s.activePortfolioId);
   const [updating, setUpdating] = useState(false);
   const [result, setResult] = useState<string | null>(null);
@@ -47,7 +46,9 @@ export function UpdateButton() {
     setResult(null);
     try {
       const res = await api.updatePrices(portfolioId);
-      updateTimestamp("positions");
+      // Freshness indicator updates itself from the server timestamp on the
+      // /state refetch triggered below (usePortfolioState) — no client-clock
+      // stamp needed here.
       setResult(`${res.num_positions} updated`);
       queryClient.invalidateQueries({ queryKey: ["portfolioState"] });
       queryClient.invalidateQueries({ queryKey: ["chartData"] });

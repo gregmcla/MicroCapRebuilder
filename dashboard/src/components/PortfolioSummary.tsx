@@ -241,7 +241,7 @@ export default function PortfolioSummary() {
             </span>
           </div>
 
-          {(state?.stale_alerts.length ?? 0) > 0 && (
+          {Object.keys(state?.stale_alerts ?? {}).length > 0 && (
             <span
               style={{
                 fontSize: "10px",
@@ -249,7 +249,7 @@ export default function PortfolioSummary() {
                 fontWeight: 600,
               }}
             >
-              ⚠ {state!.stale_alerts.length} stale
+              ⚠ {Object.keys(state!.stale_alerts).length} stale
             </span>
           )}
         </div>
