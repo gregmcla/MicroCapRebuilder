@@ -346,6 +346,23 @@ def make_bars_df(closes: list[float], start_date: str = "2026-01-01") -> "pd.Dat
 
 
 @pytest.fixture(autouse=True)
+def _preservation_inactive_by_default(monkeypatch):
+    """Allocation/execute tests exercise trade logic, not the global capital-
+    preservation drawdown state. That state (audit 4.1 is now ENFORCED) would
+    otherwise halt buys whenever the machine's live books are in a drawdown,
+    making the ai-driven suite depend on live P&L. Default preservation →
+    inactive; tests that assert the halt call _validate_allocation directly with
+    explicit flags."""
+    import capital_preservation
+    from types import SimpleNamespace
+    inactive = SimpleNamespace(active=False, halt_new_buys=False,
+                               position_size_multiplier=1.0, triggers=[],
+                               stop_loss_tightening_pct=0.0)
+    monkeypatch.setattr(capital_preservation, "get_preservation_status",
+                        lambda *a, **k: inactive)
+
+
+@pytest.fixture(autouse=True)
 def _market_open_by_default(monkeypatch):
     """Execute tests exercise fill logic, not the wall clock. The market-status
     gate (audit 0.1) would otherwise block execution whenever the suite runs

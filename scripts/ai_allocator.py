@@ -133,6 +133,23 @@ def run_ai_allocation(
 
     available_cash = state.cash
 
+    # Capital preservation (audit 4.1): ACTIVE preservation must be enforced on
+    # the AI path, not merely printed. The old code computed preservation in
+    # unified_analysis AFTER the ai_driven branch had already returned, so a run
+    # printed "CAPITAL PRESERVATION ACTIVE — No new buys" and then bought $690K.
+    try:
+        from capital_preservation import get_preservation_status as _get_pres
+        _pres = _get_pres()
+    except Exception as _pres_exc:
+        print(f"  [preservation] status unavailable (non-fatal): {_pres_exc}")
+        _pres = None
+    _pres_active = bool(_pres and getattr(_pres, "active", False))
+    _halt_buys = bool(_pres_active and getattr(_pres, "halt_new_buys", False))
+    _size_mult = float(getattr(_pres, "position_size_multiplier", 1.0)) if _pres_active else 1.0
+    if _pres_active:
+        print(f"  [preservation] ACTIVE — halt_new_buys={_halt_buys}, size×{_size_mult} "
+              f"(enforced on AI path)")
+
     full_watchlist = bool(state.config.get("full_watchlist_prompt", False))
 
     import time as _time
@@ -144,6 +161,7 @@ def run_ai_allocation(
         layer1_sells=layer1_sells,
         effective_stop_map=effective_stop_map,
         effective_stop_types=effective_stop_types,
+        preservation=_pres,
         scored_candidates=scored_candidates,
         sector_map=sector_map,
         regime=regime,
@@ -343,6 +361,8 @@ def run_ai_allocation(
             triggered_stop_tickers=triggered_stop_tickers,
             max_positions=state.config.get("max_positions") if enforce_cap else None,
             mode=mode,
+            halt_new_buys=_halt_buys,
+            size_multiplier=_size_mult,
         )
 
         response_model = getattr(response, "model", model)
@@ -488,6 +508,7 @@ def _build_allocation_prompt(
     mode: str = "full",
     effective_stop_map: Optional[dict] = None,
     effective_stop_types: Optional[dict] = None,
+    preservation=None,
 ) -> "tuple[str, list[str]]":
     """Build the full allocation prompt for Claude.
 
@@ -512,6 +533,27 @@ def _build_allocation_prompt(
         )
     else:
         mode_directive = ""
+
+    # Capital-preservation directive (audit 4.1). When active, this is ENFORCED
+    # by _validate_allocation — buys are dropped/downsized regardless of what
+    # Claude returns — so the prompt tells the truth about the constraint.
+    preservation_directive = ""
+    if preservation is not None and getattr(preservation, "active", False):
+        _halt = getattr(preservation, "halt_new_buys", False)
+        _mult = getattr(preservation, "position_size_multiplier", 1.0)
+        _trigs = getattr(preservation, "triggers", None) or []
+        _trig_txt = ("; ".join(str(t) for t in _trigs)) if _trigs else "drawdown/loss thresholds"
+        if _halt:
+            preservation_directive = (
+                f"\n🛑 CAPITAL PRESERVATION ACTIVE ({_trig_txt}). NEW BUYS ARE HALTED and will be "
+                f"REJECTED by validation. Return an empty allocation_plan[]. You may still SELL "
+                f"to reduce risk.\n"
+            )
+        else:
+            preservation_directive = (
+                f"\n⚠️ CAPITAL PRESERVATION ACTIVE ({_trig_txt}). New positions are sized at "
+                f"{_mult:.0%} of normal — validation enforces this. Size conservatively.\n"
+            )
 
     # Current positions block
     if not state.positions.empty:
@@ -1049,7 +1091,7 @@ PORTFOLIO STATE:
 {l1_block}
 {recently_sold_block}
 {candidates_block}
-{_sizing_block}{mode_directive}
+{_sizing_block}{mode_directive}{preservation_directive}
 HARD CONSTRAINTS (non-negotiable):
 1. Total cost of ALL buys MUST NOT exceed available cash: ${available_cash:,.2f}
 2. Every BUY entry in allocation_plan MUST include stop_loss and take_profit
@@ -1235,6 +1277,8 @@ def _validate_allocation(
     triggered_stop_tickers: set | None = None,
     max_positions: int | None = None,
     mode: str = "full",
+    halt_new_buys: bool = False,
+    size_multiplier: float = 1.0,
 ) -> tuple[list, list]:
     """
     Enforce hard constraints on AI allocation output.
@@ -1303,6 +1347,12 @@ def _validate_allocation(
         print(f"  [Validate] buy budget: ${available_cash:,.0f} cash "
               f"+ ${validated_proceeds:,.0f} validated sell proceeds = ${buy_budget:,.0f}")
 
+    # Capital preservation (audit 4.1): halt drops ALL buys; else downsize.
+    if halt_new_buys and allocation_data.get("allocation_plan"):
+        print(f"  [Validate] CAPITAL PRESERVATION: halting {len(allocation_data['allocation_plan'])} "
+              f"new buy(s) — preservation active")
+        allocation_data = {**allocation_data, "allocation_plan": []}
+
     valid_buys = []
     running_cost = 0.0
 
@@ -1332,6 +1382,12 @@ def _validate_allocation(
         except (TypeError, ValueError):
             print(f"  [Validate] Skipping {ticker}: invalid shares {buy.get('shares')}")
             continue
+        # Capital-preservation downsizing (audit 4.1).
+        if size_multiplier and size_multiplier != 1.0 and shares >= 1:
+            _reduced = max(1, int(shares * size_multiplier))
+            if _reduced != shares:
+                print(f"  [Validate] {ticker}: preservation size ×{size_multiplier} → {shares}→{_reduced} shares")
+                shares = _reduced
         if shares < 1:
             print(f"  [Validate] Skipping {ticker}: shares < 1")
             continue
