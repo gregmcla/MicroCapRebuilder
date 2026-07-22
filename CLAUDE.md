@@ -3,19 +3,19 @@
 Adaptive multi-portfolio trading system. Python backend (`scripts/`) + FastAPI (`api/`) + React/Vite dashboard (`dashboard/`). **LIVE mode** (`mode` key in config.json; `paper_trading.enabled` is a legacy field — ignore it). Global rules (session start/end, memory capture, planning, verify, git safety, creative/debugging guidelines) live in `~/.claude/CLAUDE.md` and are NOT repeated here. **Read `PROJECT_STATE.md` first.**
 
 ## Run it
-- **python3, not python.** API port **8001** (8000 conflicts with another project).
+- **python3, not python.** API port **8001** (8000 conflicts with another project). Tests: run via `.venv/bin/python -m pytest` (deps live in `.venv`, not the system python3).
 - Dashboard: `./run_dashboard.sh` (API 8001 + Vite 5173). Daily pipeline: `./run_daily.sh`.
 - Health: `curl -s http://localhost:8001/api/health`
 - After any backend change, restart uvicorn automatically — never ask the user to do it.
 
 ## Verify (run before claiming done)
-- Full suite: `python3 -m pytest tests/ scripts/tests/` — should be 242+ green.
+- Full suite: `.venv/bin/python -m pytest tests/ scripts/tests/` — **563 green** as of 2026-07-22 (was "242+"; also the integration set is now 97 tests, not 17). NOTE (2026-07-22 audit): the suite covers the *write* seam well and the *decide/display* seam barely — 0 of the audit's 5 Tier-0 findings would be caught; `capital_preservation`, `risk_layer`, `strategy_health`, `factor_learning`, screener pagination, and the fossil-guard degraded path have no real coverage.
 - **Touching `unified_analysis.py`, `yf_session.py`, `screener_provider.py`, or the `execute_approved_actions` write path? Run `python3 -m pytest tests/integration/ -v` FIRST.** 17 tests guard known production regressions (phantom sells, double-execute race, cash double-count, stale-price filter, atomic rollback). Hermetic, ~4s, all externals mocked.
 
 ## Architecture — the load-bearing rules
 - **Single source of truth: `portfolio_state.py`.** `load_portfolio_state(fetch_prices=True, portfolio_id=...)` → `PortfolioState`. No direct CSV reads/writes for trading data — everything goes through it.
 - **AI makes the calls.** For ai_driven portfolios, `ai_allocator.py` replaces mechanical Layers 2-4 (calls Claude, validates stop/take_profit, returns ReviewedAction). All active portfolios are ai_driven — the mechanical path is effectively dead code.
-- Daily pipeline: `load_portfolio_state` → `execute_sells` → `pick_from_watchlist` → `update_positions`. Dashboard: `run_unified_analysis(dry_run=True)` → `execute_approved_actions()`.
+- **Live path (all desks ai_driven):** `mcr analyze` → `analysis_service` → `run_unified_analysis` → `_run_ai_driven_analysis` (returns at `unified_analysis.py:1065`) → Telegram approve → `execute_approved_actions()`. The old "`load_portfolio_state` → `execute_sells` → `pick_from_watchlist` → `update_positions`" chain is the **retired `run_daily.sh` legacy path** — NOT in cron, not run on any live desk (verified 2026-07-22 audit). Everything downstream of the `:1065` return (Layers 2-4, `OpportunityLayer`, `CompositionLayer`, `RiskManager`, `ExecutionSequencer`) is dead for ai_driven desks — which is why ~50 config keys read as "declared but unenforced."
 - API is a **thin REST layer — no business logic.** One file per route group in `api/routes/`.
 - Everything else (every script, the full route table, dashboard component map, data schemas, directory tree) is discoverable in code — read it rather than trusting a stale list here. Live portfolio list: `python3 -c "import json; print(list(json.load(open('data/portfolios.json'))['portfolios']))"`.
 
@@ -29,7 +29,7 @@ Adaptive multi-portfolio trading system. Python backend (`scripts/`) + FastAPI (
 - `StockScore` is a **dataclass** — `.price_momentum_score` etc., not dict keys. `StockScorer._migrate_weight_keys()` converts old config weight keys; safe on any config dict.
 - `PreservationStatus` is a dataclass — `.active`, not `.get()`. `FactorLearner.get_factor_summary()` is a **method**, not a module-level function.
 - `day_change` in positions.csv is **total position dollars**, not per-share (per-share = `day_change / shares`).
-- `fetch_prices_batch()` returns a **3-tuple** `(prices, failures, prev_closes)`, period `5d`.
+- `fetch_prices_batch()` returns a **4-tuple** `(prices, failures, prev_closes, today_closes)`, period `5d`. (Corrected 2026-07-22: doc said 3-tuple; signature is `tuple[dict,list,dict,dict]`, all 7 call sites unpack 4.) **Footgun:** on a *total* fetch failure (429/timeout/empty frame) `failures` comes back **empty**, not full — callers must test `ticker not in prices`, never rely on the `failures` list alone (see `controls.py` for the correct idiom).
 - NaN floats are **truthy** — `float(NaN) or 0` returns NaN. Use `math.isnan()`; cross-portfolio float fields go through the overview `_f()` helper.
 - AI JSON responses need cleaning: strip markdown fences, find JSON boundaries, drop trailing commas.
 
@@ -49,7 +49,7 @@ Adaptive multi-portfolio trading system. Python backend (`scripts/`) + FastAPI (
 - **yfinance footguns:** never pass `session=` to `yf.download()` (curl_cffi, yfinance ≥0.2.50); always read OHLCV via `from yf_session import cached_download` (never `yf.download` directly); `.info` needs a 5s per-ticker timeout or scans hang.
 
 ## Scans & perf
-- `SCAN` → `watchlist_manager.update_watchlist(run_discovery=True)`. 5 scan types, all on. Warm scan ~12s since the 2026-06-26 overhaul (prewarmed 3mo bars passed into `score_stock` — no per-ticker re-download; scoring parallelized; `.info` cached 30d).
+- `SCAN` → `watchlist_manager.update_watchlist(run_discovery=True)`. **Corrected 2026-07-22:** `run_all_scans` unconditionally `return self._score_all_universe()` at `stock_discovery.py:1319`; the "5 scan types" block below it is dead code. The system runs **score-all mode only** — the 5 scan types never execute. Warm scan ~12s since the 2026-06-26 overhaul (prewarmed 3mo bars passed into `score_stock` — no per-ticker re-download; scoring parallelized; `.info` cached 30d).
 - Remaining slowness is yfinance throttling on cold fetches. `SCAN_CONCURRENCY` (default 1) is a process-wide semaphore so portfolios don't stampede Yahoo.
 - API can be OOM-killed during heavy scans — restart: `uvicorn api.main:app --host 0.0.0.0 --port 8001`.
 
@@ -58,10 +58,10 @@ Adaptive multi-portfolio trading system. Python backend (`scripts/`) + FastAPI (
 - **Git safety:** never `git stash`/`reset --hard`/`checkout` a different ref here — **including inside debug one-liners** (2026-07-05: a `git stash -q` in a lint-triage one-liner silently reverted live configs + ate uncommitted wiring; `-q` on state-changing git is how violations become invisible). For "is this pre-existing?" checks use `git show HEAD:<path>` or `git diff`. NOTE (corrected 2026-07-05): `data/portfolios/{id}/*.csv`/`*.jsonl` are **gitignored, NOT tracked** (`.gitignore:23-25`) — only each portfolio's `config.json` is in git. That's worse, not better: the books have **no version history at all**, so any destructive operation on them is unrecoverable. Copy files aside before editing runtime data; `git show <sha>:<path>` only works for config.json.
 
 ## Learning pipeline
-- Factor scores stored on each BUY; post-mortems on each SELL (`post_mortems.csv`). `factor_learning.py` adjusts weights ±5%/cycle, min 10 completed trades (fast learning at 5). No factor below 5% or above 40%.
+- Factor scores stored on each BUY; post-mortems on each SELL (`post_mortems.csv`). **Corrected 2026-07-22 audit:** the live weight writer is `bayesian_weights.update_weights_for_portfolio` (imported into `unified_analysis.py:45` under the misleading alias `_apply_weight_adjustments`), NOT `factor_learning`. It honors `min_trades_for_adjustment: 10` and `weight_floor: 0.05` — but has **no ±5%/cycle cap** (that key is read only by the dead `factor_learning.suggest_weight_adjustments`; observed single-cycle moves up to 9.83pp), there is **no "fast learning at 5"** anywhere in code, and the 40% ceiling is a per-desk `weight_cap` that **max/max2 override to 0.55**. `factor_learning.py`'s FACTOR INTELLIGENCE block that reaches the prompt ranks factors by a statistic anti-correlated with actual predictive power — treat it as unreliable.
 
 ## Scoring (constraints only — full model in `stock_scorer.py`)
-- 6 factors weighted by `scoring.default_weights` ONLY — `regime_weights` are NOT read by the scorer (no live regime-switch; corrected 2026-07-10; the learner logs per-regime weights to `weight_history.jsonl` for analytics only). Min score threshold: BULL 40 / SIDEWAYS 50 / BEAR 60. Fundamental pre-screen rejects negative gross margins, >15% revenue decline, SPACs, and fund vehicles (`security_type.is_fund_like`; per-desk escape hatch `universe.allow_funds`); missing data = permissive.
+- 6 factors weighted by `scoring.default_weights` ONLY — `regime_weights` are NOT read by the scorer (no live regime-switch; corrected 2026-07-10; the learner logs per-regime weights to `weight_history.jsonl` for analytics only). Min score threshold: config declares BULL 40 / SIDEWAYS 50 / BEAR 60, **but that is NOT enforced (corrected 2026-07-22):** `get_min_score_threshold()` collapses the dict to `min()`=40 always, and on the live ai_driven path the threshold only stamps the decision trace (`threshold_applied=`) and filters zero candidates. The real candidate gate is `candidate_gates.composite_min` — set on 0 of 8 desks. Fundamental pre-screen rejects negative gross margins, >15% revenue decline, SPACs, and fund vehicles (`security_type.is_fund_like`; per-desk escape hatch `universe.allow_funds`); missing data = permissive.
 
 ## Dashboard invariants
 - **Never remove the `ErrorBoundary` in `App.tsx`** — it catches render crashes instead of blanking the page.

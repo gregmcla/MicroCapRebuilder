@@ -11,7 +11,23 @@
 
 ---
 
-## WHOLE-SYSTEM AUDIT 2026-07-22 → see `AUDIT_2026_07_22.md`
+## FULL SYSTEM AUDIT 2026-07-22 → see `SYSTEM_AUDIT_FULL_2026_07_22.md`
+
+Sixteen parallel read-only audits: the 6 decision-chain seams (in `AUDIT_2026_07_22.md`)
+PLUS 8 cross-cutting dimensions (security, concurrency, error-handling, financial-math,
+testing, frontend, ops, code-health) PLUS strategy efficacy. TIER-0 (live money, fires on
+its own schedule): no market-status gate on execute ($16M off-session), `fetch_prices_batch`
+empty-failures cascade (resets the stale alarm + suppresses stop breaches), cache-deletion
+death-spiral (Errno-24 misread as corruption), fossil guard wipes boards on silent-degraded
+scans (max2 500→5), screener pagination 96% universe loss, backup starvation (active desks
+2 days unprotected), 22 positions through their operative stop. Security: API on 0.0.0.0 with
+zero auth; Telegram bot no sender check. Efficacy: only 2 of 8 desks beat their benchmark.
+Books themselves reconcile to the penny. Corrected 4 of my own earlier claims incl. the APPF
+"+$69K" (rested on a fictional $175 fill). Full ranked list + fix order in the audit file.
+
+---
+
+## WHOLE-SYSTEM AUDIT 2026-07-22 (wave 1) → see `AUDIT_2026_07_22.md`
 
 Six parallel read-only audits, one per seam of the decision chain. ~45 instances of one
 class confirmed system-wide: **the system computes the correct number, then acts on /
@@ -167,7 +183,7 @@ Greg asked for an end-to-end truth-seeking audit of the fleet-wide no-buy behavi
 **Open/flagged:**
 - **manualbuy registry `active` flipped true→false today WITHOUT a status field** — not the lifecycle system (it writes `status`), author unknown (possibly Greg via an old surface). Current state matches long-standing out-of-rotation intent; committed as truth, but worth confirming who/what flipped it.
 - 9:32 AM cron line for update.sh not yet installed (permission-gated): `32 9 * * 1-5 /Users/gregmclaughlin/MicroCapRebuilder/cron/update.sh`
-- MAX all-time P&L drift $16.8K (replay skips sells against untracked shares; 272 sells vs 255 buys) — traceable on request. ROIC metric definition still misleading (lifetime P&L ÷ current position value) — fix offered, not requested.
+- MAX all-time P&L drift $16.8K — **ROOT-CAUSED 2026-07-22: non-stable quicksort, NOT untracked shares.** `txns.sort_values("date")` (default `kind="quicksort"`) reorders same-day BUY/SELL ties on the 104 date-only-stamped rows, placing 6 sells before their buys → replay skips them. `kind="stable"` → 0 skipped, reconciles to the penny. Correct all-time P&L is $716,180.93 (14.31%), not the $732,984.54 (14.65%) shown by `/state`/`/overview`/`/digest`. Fix: `kind="stable"` at `state.py:278`, `portfolios.py:456`, `digest_service.py:207`. The prior "272 sells vs 255 buys / untracked shares" note was wrong. ROIC metric definition still misleading (lifetime P&L ÷ current position value) — fix offered, not requested.
 - Existing 6 desks still on rotating_3day (flip to daily = one config key each, awaiting Greg).
 - Journal has no dashboard tab yet (read via file / CLI).
 
