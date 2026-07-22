@@ -150,6 +150,13 @@ export interface Position {
   extended_hours_change?: number;
   extended_hours_change_pct?: number;
   alpha?: number;
+  // Operative stop (audit 0.7 / Phase 2.3) — the stop that actually fires:
+  // max(fixed, trailing, volatility, regime). stop_loss above remains the
+  // fixed stop only. Null when RiskLayer hasn't computed it yet for this
+  // position — UI falls back to stop_loss and labels it "fixed".
+  effective_stop?: number | null;
+  effective_stop_type?: string | null;
+  stop_distance_pct?: number | null;
 }
 
 export type SessionStatus = "regular_hours" | "after_hours" | "pre_market" | "closed";

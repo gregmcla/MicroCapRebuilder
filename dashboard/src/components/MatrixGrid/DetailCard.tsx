@@ -5,7 +5,7 @@ import { api } from "../../lib/api";
 import Sparkline from "./Sparkline";
 import Reticle from "./Reticle";
 import TradeThesis from "./TradeThesis";
-import { pc, MATRIX_FONT } from "./constants";
+import { pc, MATRIX_FONT, operativeStop, stopDistance, stopTypeLabel } from "./constants";
 
 const HEAT_COLOR: Record<string, string> = {
   SPIKING: "#f87171", HOT: "#fb923c", WARM: "#facc15", COLD: "#555",
@@ -290,19 +290,31 @@ export default function DetailCard({ pos, onClose, portfolioId, watchlistCandida
           })()}
 
           {/* Stop/Target row */}
-          {(pos.stopLoss != null || pos.takeProfit != null) && (
+          {(operativeStop(pos).stop != null || pos.takeProfit != null) && (
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginBottom: 12 }}>
-              {pos.stopLoss != null && (
-                <div style={{ background: "rgba(248,113,113,0.04)", padding: "8px 10px", border: "1px solid rgba(248,113,113,0.1)" }}>
-                  <div style={{ fontSize: 6, color: "#f87171", letterSpacing: "0.14em", marginBottom: 4 }}>STOP LOSS</div>
-                  <div style={{ fontSize: 13, color: "#f87171", fontWeight: 600 }}>${pos.stopLoss.toFixed(2)}</div>
-                  {pos.currentPrice != null && (
-                    <div style={{ fontSize: 8, color: "#666", marginTop: 2 }}>
-                      {((pos.stopLoss - pos.currentPrice) / pos.currentPrice * 100).toFixed(1)}% from current
+              {(() => {
+                const { stop, type, isFallback } = operativeStop(pos);
+                if (stop == null) return null;
+                const dist = stopDistance(pos);
+                return (
+                  <div style={{ background: "rgba(248,113,113,0.04)", padding: "8px 10px", border: "1px solid rgba(248,113,113,0.1)" }}>
+                    <div style={{ fontSize: 6, color: "#f87171", letterSpacing: "0.14em", marginBottom: 4 }}>
+                      STOP{type ? ` · ${stopTypeLabel(type)}` : ""}
                     </div>
-                  )}
-                </div>
-              )}
+                    <div style={{ fontSize: 13, color: "#f87171", fontWeight: 600 }}>${stop.toFixed(2)}</div>
+                    {dist != null && (
+                      <div style={{ fontSize: 8, color: dist < 0 ? "#f87171" : "#666", marginTop: 2 }}>
+                        {dist.toFixed(1)}% from current{dist < 0 ? " (thru stop)" : ""}
+                      </div>
+                    )}
+                    {!isFallback && pos.stopLoss != null && (
+                      <div style={{ fontSize: 7, color: "#555", marginTop: 2 }}>
+                        fixed ${pos.stopLoss.toFixed(2)}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
               {pos.takeProfit != null && (
                 <div style={{ background: "rgba(74,222,128,0.04)", padding: "8px 10px", border: "1px solid rgba(74,222,128,0.1)" }}>
                   <div style={{ fontSize: 6, color: "#4ade80", letterSpacing: "0.14em", marginBottom: 4 }}>TAKE PROFIT</div>

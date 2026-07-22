@@ -113,6 +113,9 @@ export function positionToMatrix(pos: Position, port: MatrixPortfolio): MatrixPo
     unrealizedPnl: pos.unrealized_pnl,
     stopLoss: pos.stop_loss,
     takeProfit: pos.take_profit,
+    effectiveStop: pos.effective_stop,
+    effectiveStopType: pos.effective_stop_type,
+    stopDistancePct: pos.stop_distance_pct,
     entryDate: pos.entry_date,
     dayChangeDollar: pos.day_change,
     regularSessionChangeDollar: pos.regular_session_change,
@@ -121,6 +124,45 @@ export function positionToMatrix(pos: Position, port: MatrixPortfolio): MatrixPo
     extendedHoursChangePct: pos.extended_hours_change_pct,
     alpha: pos.alpha,
   };
+}
+
+// ── Operative stop (audit 0.7 / Phase 2.3) ──────────────────────────────────
+// RiskLayer fires on max(fixed, trailing, volatility, regime) — `stopLoss` is
+// only the fixed leg (the loosest of the four). These helpers surface the
+// stop that actually fires, falling back to the fixed stop (labeled as such)
+// when `effectiveStop` hasn't been computed yet so nothing renders blank.
+
+export interface OperativeStop {
+  stop: number | null;
+  type: string | null;
+  /** true when there was no effectiveStop and we fell back to the fixed stop */
+  isFallback: boolean;
+}
+
+export function operativeStop(pos: MatrixPosition): OperativeStop {
+  if (pos.effectiveStop != null) {
+    return { stop: pos.effectiveStop, type: pos.effectiveStopType ?? null, isFallback: false };
+  }
+  if (pos.stopLoss != null) {
+    return { stop: pos.stopLoss, type: "fixed", isFallback: true };
+  }
+  return { stop: null, type: null, isFallback: false };
+}
+
+export function stopTypeLabel(type: string | null): string {
+  if (!type) return "FIXED";
+  if (type.startsWith("min_stop_pct")) return "MIN STOP";
+  return type.toUpperCase();
+}
+
+/** % the current price sits above the operative stop. Negative = through the
+ *  stop. Prefers the API-precomputed value (denominator = stop price); falls
+ *  back to a price-denominated calc when effectiveStop isn't available. */
+export function stopDistance(pos: MatrixPosition): number | null {
+  if (pos.stopDistancePct != null) return pos.stopDistancePct;
+  const { stop } = operativeStop(pos);
+  if (stop == null || pos.currentPrice == null || pos.currentPrice <= 0) return null;
+  return ((pos.currentPrice - stop) / pos.currentPrice) * 100;
 }
 
 export const pc = (p: number): string =>

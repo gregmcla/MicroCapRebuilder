@@ -31,6 +31,14 @@ export interface MatrixPosition {
   unrealizedPnl?: number;
   stopLoss?: number;
   takeProfit?: number;
+  // Operative stop (audit 0.7 / Phase 2.3) — the stop that actually fires:
+  // max(fixed, trailing, volatility, regime). `stopLoss` above stays the
+  // fixed stop, unchanged. Null when RiskLayer hasn't computed it yet —
+  // consumers fall back to stopLoss and label it "fixed" (see
+  // `operativeStop()` in constants.ts).
+  effectiveStop?: number | null;
+  effectiveStopType?: string | null;
+  stopDistancePct?: number | null;
   entryDate?: string;
   dayChangeDollar?: number;
   regularSessionChangeDollar?: number;

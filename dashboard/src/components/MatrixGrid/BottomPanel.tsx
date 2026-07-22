@@ -6,7 +6,7 @@ import InteractiveSparkline from "./InteractiveSparkline";
 import Reticle from "./Reticle";
 import TradeThesis from "./TradeThesis";
 import { tradeExplanation } from "../../lib/tradeUtils";
-import { pc, MATRIX_FONT } from "./constants";
+import { pc, MATRIX_FONT, operativeStop, stopDistance, stopTypeLabel } from "./constants";
 import SellModal from "../SellModal";
 
 function matrixToPosition(mp: MatrixPosition): Position {
@@ -20,6 +20,9 @@ function matrixToPosition(mp: MatrixPosition): Position {
     unrealized_pnl_pct: mp.perf,
     stop_loss: mp.stopLoss ?? 0,
     take_profit: mp.takeProfit ?? 0,
+    effective_stop: mp.effectiveStop ?? null,
+    effective_stop_type: mp.effectiveStopType ?? null,
+    stop_distance_pct: mp.stopDistancePct ?? null,
     entry_date: mp.entryDate ?? "",
     day_change: mp.dayChangeDollar,
     day_change_pct: mp.day,
@@ -260,17 +263,31 @@ export default function BottomPanel({ pos, onClose, portfolioId, watchlistCandid
 
           {/* Stop / take-profit + SELL inline */}
           <div style={{ display: "flex", gap: 6, alignItems: "flex-end" }}>
-            {pos.stopLoss != null && (
-              <div style={{ background: "rgba(248,113,113,0.04)", padding: "6px 8px", border: "1px solid rgba(248,113,113,0.18)", minWidth: 80 }}>
-                <div style={{ fontSize: 9, color: "#f87171", letterSpacing: "0.08em", marginBottom: 3 }}>STOP</div>
-                <div style={{ fontSize: 12, color: "#f87171", fontWeight: 600 }}>${pos.stopLoss.toFixed(2)}</div>
-                {pos.currentPrice != null && (
-                  <div style={{ fontSize: 9, color: "#666", marginTop: 2 }}>
-                    {((pos.stopLoss - pos.currentPrice) / pos.currentPrice * 100).toFixed(1)}%
+            {(() => {
+              const { stop, type, isFallback } = operativeStop(pos);
+              if (stop == null) return null;
+              const dist = stopDistance(pos);
+              return (
+                <div style={{ background: "rgba(248,113,113,0.04)", padding: "6px 8px", border: "1px solid rgba(248,113,113,0.18)", minWidth: 80 }}>
+                  <div style={{ fontSize: 9, color: "#f87171", letterSpacing: "0.08em", marginBottom: 3 }}>
+                    STOP{type ? ` · ${stopTypeLabel(type)}` : ""}
                   </div>
-                )}
-              </div>
-            )}
+                  <div style={{ fontSize: 12, color: "#f87171", fontWeight: 600 }}>${stop.toFixed(2)}</div>
+                  {dist != null && (
+                    <div style={{ fontSize: 9, color: dist < 0 ? "#f87171" : "#666", marginTop: 2 }}>
+                      {dist.toFixed(1)}%{dist < 0 ? " thru" : ""}
+                    </div>
+                  )}
+                  {/* Fixed stop is still the loosest of the four legs — disclose it
+                      rather than hiding it, unless it's already what's shown above. */}
+                  {!isFallback && pos.stopLoss != null && (
+                    <div style={{ fontSize: 8, color: "#555", marginTop: 2 }}>
+                      fixed ${pos.stopLoss.toFixed(2)}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
             {pos.takeProfit != null && (
               <div style={{ background: "rgba(74,222,128,0.04)", padding: "6px 8px", border: "1px solid rgba(74,222,128,0.18)", minWidth: 80 }}>
                 <div style={{ fontSize: 9, color: "#4ade80", letterSpacing: "0.08em", marginBottom: 3 }}>TARGET</div>

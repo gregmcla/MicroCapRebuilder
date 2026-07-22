@@ -2,7 +2,7 @@ import { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../../lib/api";
 import type { MatrixGridProps, MatrixPosition, Transaction, ScanJobStatus } from "./types";
-import { pc, pbg, MATRIX_FONT } from "./constants";
+import { pc, pbg, MATRIX_FONT, operativeStop } from "./constants";
 import Sparkline from "./Sparkline";
 import JournalTab from "../JournalTab";
 import Waveform from "./Waveform";
@@ -263,13 +263,17 @@ export default function MatrixGrid({
   }, [positions]);
 
   // Real at-risk detection: positions within 30% of stop-loss range (uses sorted indices)
+  // Uses the operative stop (audit 0.7 / Phase 2.3) — the stop that actually
+  // fires — not just the fixed stop_loss, falling back to stop_loss when
+  // effective_stop hasn't been computed yet.
   const atRiskSet = useMemo(() => {
     const s = new Set<number>();
     sorted.forEach((pos, i) => {
-      if (pos.stopLoss != null && pos.takeProfit != null && pos.currentPrice != null) {
-        const range = pos.takeProfit - pos.stopLoss;
+      const stop = operativeStop(pos).stop;
+      if (stop != null && pos.takeProfit != null && pos.currentPrice != null) {
+        const range = pos.takeProfit - stop;
         if (range > 0) {
-          const progress = ((pos.currentPrice - pos.stopLoss) / range) * 100;
+          const progress = ((pos.currentPrice - stop) / range) * 100;
           if (progress < 30) s.add(i);
         }
       }
@@ -640,9 +644,11 @@ export default function MatrixGrid({
               const micro = rect.w < 48  || rect.h < 36;
               const large = rect.w >= 150 && rect.h >= 110;
 
-              // Stop loss distance (% below current price)
-              const slDist = (pos.stopLoss != null && pos.currentPrice != null && pos.currentPrice > 0)
-                ? ((pos.currentPrice - pos.stopLoss) / pos.currentPrice * 100)
+              // Distance to the operative stop (% below current price) — the stop
+              // that actually fires, not just the fixed stop_loss (audit 0.7 / Phase 2.3).
+              const opStop = operativeStop(pos).stop;
+              const slDist = (opStop != null && pos.currentPrice != null && pos.currentPrice > 0)
+                ? ((pos.currentPrice - opStop) / pos.currentPrice * 100)
                 : null;
 
               // Days held

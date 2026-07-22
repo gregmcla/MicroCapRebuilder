@@ -10,7 +10,7 @@
 
 import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import type { MatrixPosition } from "./types";
-import { pc, MATRIX_FONT } from "./constants";
+import { pc, MATRIX_FONT, operativeStop } from "./constants";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -101,9 +101,13 @@ function GlyphTooltip({
   const days  = pos.entryDate
     ? Math.floor((Date.now() - new Date(pos.entryDate).getTime()) / 864e5)
     : null;
+  // Distance to the operative stop (audit 0.7 / Phase 2.3) — the stop that
+  // actually fires (max of fixed/trailing/volatility/regime), not just the
+  // fixed stop_loss. Falls back to stopLoss when effectiveStop is unset.
+  const opStop = operativeStop(pos).stop;
   const slDist =
-    pos.stopLoss != null && pos.currentPrice != null && pos.currentPrice > 0
-      ? ((pos.currentPrice - pos.stopLoss) / pos.currentPrice) * 100
+    opStop != null && pos.currentPrice != null && pos.currentPrice > 0
+      ? ((pos.currentPrice - opStop) / pos.currentPrice) * 100
       : null;
   const tpDist =
     pos.takeProfit != null && pos.currentPrice != null && pos.currentPrice > 0
