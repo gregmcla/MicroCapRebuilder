@@ -449,6 +449,13 @@ def _alert_ai_bypass(portfolio_id, reason: str, n_mech_sells: int, trace=None) -
     indefinitely, a directional behavior change nobody saw. Alert the operator
     and record it in the decision trace. Never raises.
     """
+    # Never alert for a test/scratch portfolio (defense in depth alongside the
+    # pytest guard in _send_message) — a leftover _test_pipeline_* / test-* desk
+    # analyzed outside pytest must not page the operator.
+    _pid = str(portfolio_id or "")
+    if _pid.startswith("_test") or _pid.startswith("test-") or _pid.startswith("_scratch"):
+        print(f"  [AI Allocator] bypass alert suppressed for test portfolio {_pid}")
+        return
     msg = (f"[{portfolio_id}] AI allocator BYPASSED — {reason}\n"
            f"All buys dropped; {n_mech_sells} mechanical stop-loss sell(s) only. "
            f"Fix the AI path or the portfolio trades sells-only until then.")

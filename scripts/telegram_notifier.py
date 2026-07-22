@@ -47,6 +47,14 @@ def _fmt_pct(n: float) -> str:
 
 def _send_message(text: str, reply_markup: Optional[dict] = None) -> Optional[int]:
     """POST sendMessage. Returns message_id or None on failure/unconfigured."""
+    # Never send Telegram from a test run. pytest sets PYTEST_CURRENT_TEST for
+    # every test; the AI-bypass alert path (_alert_ai_bypass) fires whenever the
+    # suite exercises a no-AI-client / allocation-error case, so without this
+    # guard every `pytest tests/` run spammed the operator's phone with alerts
+    # about transient _test_pipeline_* portfolios. This is the bulletproof
+    # backstop — no fixture required.
+    if os.getenv("PYTEST_CURRENT_TEST"):
+        return None
     token = os.getenv("TELEGRAM_BOT_TOKEN", "")
     chat_id = os.getenv("TELEGRAM_CHAT_ID", "")
     if not token or not chat_id:
