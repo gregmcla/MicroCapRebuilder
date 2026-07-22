@@ -1,6 +1,7 @@
 """Control endpoints for mode toggling and emergency actions."""
 
 import math
+import uuid
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from typing import Optional
@@ -17,6 +18,7 @@ from portfolio_state import (
     update_position,
 )
 from post_mortem import save_post_mortem, PostMortemAnalyzer
+from portfolio_lock import portfolio_lock
 
 
 class SellRequest(BaseModel):
@@ -58,68 +60,72 @@ def sell_position(
     portfolio_id: str = Depends(validate_portfolio_id),
 ):
     """Manually sell a position (full or partial) at market price."""
-    state = load_portfolio_state(fetch_prices=True, portfolio_id=portfolio_id)
+    # Audit 1.16: hold the lock across the full load→mutate→save. The load and
+    # save_positions were previously unlocked, so a concurrent execute between
+    # them silently clobbered holdings (the 2026-06-29 lost-update class).
+    with portfolio_lock(portfolio_id):
+        state = load_portfolio_state(fetch_prices=True, portfolio_id=portfolio_id)
 
-    if state.positions.empty:
-        raise HTTPException(status_code=400, detail="No positions")
+        if state.positions.empty:
+            raise HTTPException(status_code=400, detail="No positions")
 
-    pos_row = state.positions[state.positions["ticker"] == ticker]
-    if pos_row.empty:
-        raise HTTPException(status_code=404, detail=f"No position found for {ticker}")
+        pos_row = state.positions[state.positions["ticker"] == ticker]
+        if pos_row.empty:
+            raise HTTPException(status_code=404, detail=f"No position found for {ticker}")
 
-    pos = pos_row.iloc[0]
-    total_shares = int(pos["shares"])
-    sell_shares = body.shares if body.shares is not None else total_shares
-    is_partial = sell_shares < total_shares
+        pos = pos_row.iloc[0]
+        total_shares = int(pos["shares"])
+        sell_shares = body.shares if body.shares is not None else total_shares
+        is_partial = sell_shares < total_shares
 
-    if sell_shares <= 0:
-        raise HTTPException(status_code=400, detail="Shares must be positive")
-    if sell_shares > total_shares:
-        raise HTTPException(status_code=400, detail=f"Cannot sell {sell_shares} shares, only hold {total_shares}")
+        if sell_shares <= 0:
+            raise HTTPException(status_code=400, detail="Shares must be positive")
+        if sell_shares > total_shares:
+            raise HTTPException(status_code=400, detail=f"Cannot sell {sell_shares} shares, only hold {total_shares}")
 
-    price = float(pos["current_price"])
-    total_value = sell_shares * price
-    avg_cost = float(pos["avg_cost_basis"])
-    pnl = sell_shares * (price - avg_cost)
-    pnl_pct = (price - avg_cost) / avg_cost * 100 if avg_cost > 0 else 0
+        price = float(pos["current_price"])
+        total_value = sell_shares * price
+        avg_cost = float(pos["avg_cost_basis"])
+        pnl = sell_shares * (price - avg_cost)
+        pnl_pct = (price - avg_cost) / avg_cost * 100 if avg_cost > 0 else 0
 
-    transaction = {
-        "transaction_id": f"SELL_{ticker}_{date.today().isoformat()}",
-        "date": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"),
-        "ticker": ticker,
-        "action": "SELL",
-        "shares": sell_shares,
-        "price": round(price, 2),
-        "total_value": round(total_value, 2),
-        "stop_loss": 0.0,
-        "take_profit": 0.0,
-        "reason": "MANUAL",
-        "factor_scores": "{}",
-        "regime_at_entry": "",
-    }
+        transaction = {
+            "transaction_id": uuid.uuid4().hex[:12],  # audit 2.3: unique, not SELL_{tk}_{date}
+            "date": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"),
+            "ticker": ticker,
+            "action": "SELL",
+            "shares": sell_shares,
+            "price": round(price, 2),
+            "total_value": round(total_value, 2),
+            "stop_loss": 0.0,
+            "take_profit": 0.0,
+            "reason": "MANUAL",
+            "factor_scores": "{}",
+            "regime_at_entry": "",
+        }
 
-    state = save_transactions_batch(state, [transaction])
+        state = save_transactions_batch(state, [transaction])
 
-    if is_partial:
-        state = reduce_position(state, ticker, sell_shares)
-    else:
-        state = remove_position(state, ticker)
+        if is_partial:
+            state = reduce_position(state, ticker, sell_shares)
+        else:
+            state = remove_position(state, ticker)
 
-    save_positions(state)
+        save_positions(state)
 
-    # Post-mortem (non-fatal, only on full exit)
-    if not is_partial:
-        try:
-            buy_txns = state.transactions[
-                (state.transactions["ticker"] == ticker) &
-                (state.transactions["action"] == "BUY")
-            ]
-            if not buy_txns.empty:
-                analyzer = PostMortemAnalyzer()
-                pm = analyzer.analyze_trade(transaction, buy_txns.iloc[-1].to_dict(), "UNKNOWN")
-                save_post_mortem(pm, portfolio_id=portfolio_id)
-        except Exception as e:
-            print(f"Failed to generate post-mortem for {ticker}: {e}")
+        # Post-mortem (non-fatal, only on full exit)
+        if not is_partial:
+            try:
+                buy_txns = state.transactions[
+                    (state.transactions["ticker"] == ticker) &
+                    (state.transactions["action"] == "BUY")
+                ]
+                if not buy_txns.empty:
+                    analyzer = PostMortemAnalyzer()
+                    pm = analyzer.analyze_trade(transaction, buy_txns.iloc[-1].to_dict(), "UNKNOWN")
+                    save_post_mortem(pm, portfolio_id=portfolio_id)
+            except Exception as e:
+                print(f"Failed to generate post-mortem for {ticker}: {e}")
 
     label = f"Sold {sell_shares} of {total_shares} shares" if is_partial else f"Sold {sell_shares} shares"
     return {
@@ -139,51 +145,52 @@ def sell_position(
 @router.post("/close-all")
 def close_all(portfolio_id: str = Depends(validate_portfolio_id)):
     """Emergency close all positions at market price."""
-    state = load_portfolio_state(fetch_prices=True, portfolio_id=portfolio_id)
+    with portfolio_lock(portfolio_id):  # audit 1.16: atomic load→save
+        state = load_portfolio_state(fetch_prices=True, portfolio_id=portfolio_id)
 
-    if state.positions.empty:
-        raise HTTPException(status_code=400, detail="No positions to close")
+        if state.positions.empty:
+            raise HTTPException(status_code=400, detail="No positions to close")
 
-    transactions = []
-    closed_positions = []
+        transactions = []
+        closed_positions = []
 
-    for _, pos in state.positions.iterrows():
-        ticker = pos["ticker"]
-        shares = int(pos["shares"])
-        price = float(pos["current_price"])
-        total_value = shares * price
+        for _, pos in state.positions.iterrows():
+            ticker = pos["ticker"]
+            shares = int(pos["shares"])
+            price = float(pos["current_price"])
+            total_value = shares * price
 
-        transaction = {
-            "transaction_id": f"SELL_{ticker}_{date.today().isoformat()}",
-            "date": date.today().isoformat(),
-            "ticker": ticker,
-            "action": "SELL",
-            "shares": shares,
-            "price": round(price, 2),
-            "total_value": round(total_value, 2),
-            "stop_loss": 0.0,
-            "take_profit": 0.0,
-            "reason": "EMERGENCY_CLOSE",
-            "factor_scores": "{}",
-            "regime_at_entry": "",
-        }
-        transactions.append(transaction)
+            transaction = {
+                "transaction_id": uuid.uuid4().hex[:12],  # audit 2.3
+                "date": date.today().isoformat(),
+                "ticker": ticker,
+                "action": "SELL",
+                "shares": shares,
+                "price": round(price, 2),
+                "total_value": round(total_value, 2),
+                "stop_loss": 0.0,
+                "take_profit": 0.0,
+                "reason": "EMERGENCY_CLOSE",
+                "factor_scores": "{}",
+                "regime_at_entry": "",
+            }
+            transactions.append(transaction)
 
-        closed_positions.append({
-            "ticker": ticker,
-            "shares": shares,
-            "price": round(price, 2),
-            "total_value": round(total_value, 2),
-            "unrealized_pnl": round(float(pos["unrealized_pnl"]), 2),
-            "unrealized_pnl_pct": round(float(pos["unrealized_pnl_pct"]), 2),
-        })
+            closed_positions.append({
+                "ticker": ticker,
+                "shares": shares,
+                "price": round(price, 2),
+                "total_value": round(total_value, 2),
+                "unrealized_pnl": round(float(pos["unrealized_pnl"]), 2),
+                "unrealized_pnl_pct": round(float(pos["unrealized_pnl_pct"]), 2),
+            })
 
-    state = save_transactions_batch(state, transactions)
+        state = save_transactions_batch(state, transactions)
 
-    for pos_info in closed_positions:
-        state = remove_position(state, pos_info["ticker"])
+        for pos_info in closed_positions:
+            state = remove_position(state, pos_info["ticker"])
 
-    save_positions(state)
+        save_positions(state)
 
     analyzer = PostMortemAnalyzer()
     for pos_info, tx in zip(closed_positions, transactions):
@@ -273,36 +280,38 @@ def buy_position(body: BuyRequest, portfolio_id: str = Depends(validate_portfoli
         raise HTTPException(status_code=404, detail=f"Could not fetch price for {body.ticker}")
 
     price = prices[body.ticker]
-    state = load_portfolio_state(fetch_prices=False, portfolio_id=portfolio_id)
     total_cost = body.shares * price
-
-    if total_cost > state.cash + 0.01:
-        raise HTTPException(status_code=400, detail=f"Insufficient cash: need ${total_cost:,.2f}, have ${state.cash:,.2f}")
-
     config = load_config(portfolio_id)
     stop_pct = body.stop_loss_pct if body.stop_loss_pct is not None else config.get("default_stop_loss_pct", 7.0)
     take_pct = body.take_profit_pct if body.take_profit_pct is not None else config.get("default_take_profit_pct", 20.0)
     stop_loss = round(price * (1 - stop_pct / 100), 2)
     take_profit = round(price * (1 + take_pct / 100), 2)
 
-    transaction = {
-        "transaction_id": f"BUY_{body.ticker}_{date.today().isoformat()}",
-        "date": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"),
-        "ticker": body.ticker,
-        "action": "BUY",
-        "shares": body.shares,
-        "price": round(price, 2),
-        "total_value": round(total_cost, 2),
-        "stop_loss": stop_loss,
-        "take_profit": take_profit,
-        "reason": "MANUAL",
-        "factor_scores": "{}",
-        "regime_at_entry": "",
-    }
+    # Audit 1.16: cash check + write under one lock, so a concurrent trade can't
+    # invalidate the cash check between load and save.
+    with portfolio_lock(portfolio_id):
+        state = load_portfolio_state(fetch_prices=False, portfolio_id=portfolio_id)
+        if total_cost > state.cash + 0.01:
+            raise HTTPException(status_code=400, detail=f"Insufficient cash: need ${total_cost:,.2f}, have ${state.cash:,.2f}")
 
-    state = save_transactions_batch(state, [transaction])
-    state = update_position(state, body.ticker, body.shares, price, stop_loss, take_profit)
-    save_positions(state)
+        transaction = {
+            "transaction_id": uuid.uuid4().hex[:12],  # audit 2.3
+            "date": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"),
+            "ticker": body.ticker,
+            "action": "BUY",
+            "shares": body.shares,
+            "price": round(price, 2),
+            "total_value": round(total_cost, 2),
+            "stop_loss": stop_loss,
+            "take_profit": take_profit,
+            "reason": "MANUAL",
+            "factor_scores": "{}",
+            "regime_at_entry": "",
+        }
+
+        state = save_transactions_batch(state, [transaction])
+        state = update_position(state, body.ticker, body.shares, price, stop_loss, take_profit)
+        save_positions(state)
 
     return {
         "ticker": body.ticker,
