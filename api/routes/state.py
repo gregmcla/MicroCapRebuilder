@@ -265,9 +265,20 @@ def _serialize_state(state):
     if not snaps.empty and "total_equity" in snaps.columns and len(snaps) >= 2:
         _start_eq = float(snaps.iloc[0]["total_equity"])
         _end_eq = float(snaps.iloc[-1]["total_equity"])
-        _days = len(snaps)
-        if _start_eq > 0 and _days > 0:
-            _years = _days / 252
+        # Audit 11.2: annualize on ELAPSED calendar time, not snapshot row count
+        # (len(snaps) < trading days on sparse-snapshot desks → CAGR overstated).
+        _years = None
+        if "date" in snaps.columns:
+            try:
+                _d0 = pd.to_datetime(snaps.iloc[0]["date"])
+                _d1 = pd.to_datetime(snaps.iloc[-1]["date"])
+                _cal = max(1, int((_d1 - _d0).days))
+                _years = _cal / 365.0
+            except Exception:
+                _years = None
+        if _years is None:
+            _years = len(snaps) / 252
+        if _start_eq > 0 and _years > 0:
             cagr_pct = round(((_end_eq / _start_eq) ** (1 / _years) - 1) * 100, 2)
 
     # Benchmark comparison — since-inception returns for SPX, NDX, RUT

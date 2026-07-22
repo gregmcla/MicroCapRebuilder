@@ -445,8 +445,19 @@ class PortfolioAnalytics:
         start_equity = self.config.get("starting_capital", equity.iloc[0])
         total_return = ((equity.iloc[-1] - start_equity) / start_equity) * 100
 
-        # CAGR
-        cagr = self.calculate_cagr(equity, len(df))
+        # CAGR — annualize on ELAPSED time, not snapshot row count (audit 11.2).
+        # Passing len(df) (rows) overstated CAGR ~15% relative: sparse-snapshot
+        # desks have fewer rows than trading days (max: 85 rows over ~96 trading
+        # days → 48.7% shown vs ~42% true). Derive trading days from the date span.
+        _trading_days = len(df)
+        try:
+            if "date" in df.columns:
+                _dates = pd.to_datetime(df["date"])
+                _cal_days = max(1, int((_dates.iloc[-1] - _dates.iloc[0]).days))
+                _trading_days = _cal_days * 252 / 365  # → years = cal_days/365
+        except Exception:
+            pass
+        cagr = self.calculate_cagr(equity, _trading_days)
 
         # Exposure (from latest snapshot)
         positions_value = df["positions_value"].iloc[-1] if "positions_value" in df.columns else 0
