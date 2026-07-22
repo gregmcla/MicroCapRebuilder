@@ -1367,6 +1367,7 @@ def execute_approved_actions(
     analysis_result: dict,
     portfolio_id: str = None,
     user_rejected_proposals: list = None,
+    allow_closed: bool = False,
 ) -> dict:
     """
     Execute the approved and modified actions from unified analysis.
@@ -1393,6 +1394,31 @@ def execute_approved_actions(
     # No actions to execute AND no rejections to record → genuine no-op.
     if not actions_to_execute and not user_rejected_proposals:
         return {"executed": 0, "message": "No actions to execute"}
+
+    # ── Market-status gate (audit 0.1) ──────────────────────────────────────
+    # A fill can only be booked at a price that actually traded. Outside the
+    # regular session there is no live print — Public.com/yfinance serve the
+    # last close or a zero-volume quote, and booking against that recorded
+    # fiction (the 2026-07-22 APPF exit filled at a $175.00 pre-market quote
+    # vs a $167.85 session high; $16M of notional booked off-session). If the
+    # market is not OPEN we refuse to execute unless the caller explicitly
+    # overrides. This is a correctness invariant, not a strategy choice.
+    if actions_to_execute and not allow_closed:
+        try:
+            from data_freshness import market_status
+            _status = market_status()
+        except Exception as _ms_exc:
+            _status = "CLOSED"  # fail closed: can't confirm open → don't fill
+            print(f"  [execute] market_status check failed, failing closed: {_ms_exc}")
+        if _status != "OPEN":
+            msg = (
+                f"Execution BLOCKED: market is {_status}, not OPEN. Fills would be "
+                f"booked at a non-traded price (last close / zero-volume quote). "
+                f"Re-run during the regular session (9:30–16:00 ET), or pass "
+                f"allow_closed=True to override deliberately."
+            )
+            print(f"  ⛔ {msg}")
+            return {"executed": 0, "blocked": True, "market_status": _status, "message": msg}
 
     # Pre-trade snapshot (P0, 2026-07-05): the book CSVs are gitignored — this
     # backup is the only pre-state we'll have if this execute goes wrong.

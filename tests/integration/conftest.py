@@ -346,6 +346,19 @@ def make_bars_df(closes: list[float], start_date: str = "2026-01-01") -> "pd.Dat
 
 
 @pytest.fixture(autouse=True)
+def _market_open_by_default(monkeypatch):
+    """Execute tests exercise fill logic, not the wall clock. The market-status
+    gate (audit 0.1) would otherwise block execution whenever the suite runs
+    outside 9:30–16:00 ET, making the whole integration suite time-of-day
+    flaky. Default market_status → OPEN; tests that assert the gate patch it
+    themselves. Patched at the definition site (data_freshness) AND at the
+    call site's import (unified_analysis imports it lazily, so definition-site
+    patch is what binds)."""
+    import data_freshness
+    monkeypatch.setattr(data_freshness, "market_status", lambda *a, **k: "OPEN")
+
+
+@pytest.fixture(autouse=True)
 def _no_real_anthropic_key(monkeypatch):
     """
     Guard against accidental real API calls if a test forgets to use mock_anthropic.
