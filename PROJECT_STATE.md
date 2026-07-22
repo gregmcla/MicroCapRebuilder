@@ -11,6 +11,29 @@
 
 ---
 
+## WHOLE-SYSTEM AUDIT 2026-07-22 → see `AUDIT_2026_07_22.md`
+
+Six parallel read-only audits, one per seam of the decision chain. ~45 instances of one
+class confirmed system-wide: **the system computes the correct number, then acts on /
+displays / stores a different one.** Three variants: computed-then-dropped,
+declared-then-unenforced, and announced-then-ignored (the audit trail records enforcement
+that never happened).
+
+TIER 0 — live money, today, nothing shipped yet:
+- $16.0M / 108 txns booked at zero-volume off-hours quotes; `execute_approved_actions` has
+  no market-status gate. APPF exit overstated $35,621.
+- Capital preservation is ACTIVE (halt_new_buys=True, size×0.5) and unreachable on every
+  ai_driven desk. The 09:11 run printed "No new buys" and bought $690K of QLYS.
+- Screener pagination breaks on the post-filter count — ACH's universe is 473 of ~2900 (96% loss).
+- Fossil guard wiped max2's live board 500 → 5 today.
+- 22 positions through their operative stop; UI shows up to +48% cushion (AAT).
+
+NOTE: the incident diagnosis below is partly superseded — `reflection.py:97` regime-gates
+observations and every observation on all 8 desks is tagged BULL, so since the tape turned
+SIDEWAYS on 07-20 the model could NOT SEE the rules it was said to have overridden.
+
+---
+
 ## INCIDENT 2026-07-22 — phantom stop breach (FIXED)
 
 MAX's analyze sold APPF on a stop breach that never happened. The prompt
