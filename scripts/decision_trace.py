@@ -65,6 +65,12 @@ class WatchlistScoringStep(BaseStep):
     threshold_applied: float
     top_n_selected: int
     candidates: list          # [{ticker, score, factor_scores, score_delta}, ...]
+    # Audit 5.3: on the ai_driven path the min-score threshold is ADVISORY —
+    # candidates are shown to the PM as "you may pick any", nothing is filtered
+    # (top_n_selected == total_scored). This flag records whether the threshold
+    # actually gated anything, so the trace stops implying a filter that a
+    # reader would otherwise infer from `threshold_applied`.
+    threshold_enforced: bool = False
 
 
 @dataclass(kw_only=True)

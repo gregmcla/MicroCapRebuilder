@@ -248,6 +248,7 @@ def _run_ai_driven_analysis(
             total_scored=len(scored_candidates),
             threshold_applied=threshold,
             top_n_selected=len(scored_candidates),
+            threshold_enforced=False,  # audit 5.3: advisory on the ai_driven path
             candidates=cand_summary,
         ))
 

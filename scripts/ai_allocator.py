@@ -385,6 +385,33 @@ def run_ai_allocation(
                     "modifications": [],
                     "rejection_reason": None,
                 })
+            # Audit 5.2: also record REJECTED proposals so the trace stops
+            # claiming 100% acceptance. Any ticker the model proposed that isn't
+            # in the accepted set was dropped by validation (off-universe buy,
+            # phantom-breach sell, cap truncation, insufficient budget, …). The
+            # per-drop reason lives in the console log; the trace records that it
+            # was rejected rather than silently vanishing.
+            _accepted_keys = {(a.original.ticker, a.original.action_type) for a in ai_actions}
+            for _b in (allocation_data.get("allocation_plan") or []):
+                _tk = str(_b.get("ticker", "")).strip().upper()
+                if _tk and (_tk, "BUY") not in _accepted_keys:
+                    _validations.append({
+                        "proposal_id": None, "ticker": _tk, "action_type": "BUY",
+                        "shares": _b.get("shares"), "price": _b.get("price"),
+                        "stop_loss": _b.get("stop_loss"), "take_profit": _b.get("take_profit"),
+                        "accepted": False, "modifications": [],
+                        "rejection_reason": "dropped in validation (see log: off-universe / cap / budget / stop-target)",
+                    })
+            for _s in (allocation_data.get("sells") or []):
+                _tk = str(_s.get("ticker", "")).strip().upper()
+                if _tk and (_tk, "SELL") not in _accepted_keys:
+                    _validations.append({
+                        "proposal_id": None, "ticker": _tk, "action_type": "SELL",
+                        "shares": _s.get("shares"), "price": _s.get("price"),
+                        "stop_loss": None, "take_profit": None,
+                        "accepted": False, "modifications": [],
+                        "rejection_reason": "dropped in validation (see log: not-held / phantom stop-breach / share-cap)",
+                    })
             trace.add_step(_AVStep(
                 step_name="ai_allocator_validate",
                 started_at=_val_started_at,
@@ -901,16 +928,22 @@ def _build_allocation_prompt(
     _sizing_block = ""
     if state.config.get("enforce_max_positions", False):
         deployment_target_pct = state.config.get("initial_deployment_target_pct", 90.0)
-        max_position_pct = state.config.get("max_position_pct", 8.0)
+        # Audit 5.1: the enforced hard ceiling is 25% of equity. A config
+        # max_position_pct above that (e.g. manualbuy's 35%) can't be the
+        # "standard" size — it would exceed the ceiling and every standard-size
+        # proposal would be silently truncated. Clamp the standard to the ceiling.
+        CEILING_PCT = 25.0
+        max_position_pct = min(state.config.get("max_position_pct", 8.0), CEILING_PCT)
         deploy_target_cash = available_cash * deployment_target_pct / 100
         std_pos_value = state.total_equity * max_position_pct / 100
-        max_pos_value = state.total_equity * 0.25
+        max_pos_value = state.total_equity * CEILING_PCT / 100
         _sizing_block = (
             "SIZING TARGETS (config-driven, this portfolio):\n"
             f"  - Deployment target: deploy ~{deployment_target_pct:.0f}% of available cash this cycle "
             f"(~${deploy_target_cash:,.0f}). Holding large idle cash without justification is misalignment.\n"
             f"  - Standard position size: ~{max_position_pct:.0f}% of equity (~${std_pos_value:,.0f}) for normal-conviction names.\n"
-            f"  - High-conviction ceiling: 25% of equity (${max_pos_value:,.0f}) — only for the strongest setups.\n"
+            f"  - Hard ceiling: {CEILING_PCT:.0f}% of equity (${max_pos_value:,.0f}), enforced by validation on the "
+            f"RESULTING position — only for the strongest setups.\n"
             "  - These are anchors. Your conviction modulates around them; don't hold cash by default.\n"
         )
 
@@ -1480,12 +1513,21 @@ def _validate_allocation(
                 print(f"  [Validate] {ticker}: price corrected ${claude_price:.2f} → ${price:.2f} "
                       f"(stop ${stop_loss:.2f}, target ${take_profit:.2f}, {shares} sh)")
 
-        # Cap to 25% equity limit
+        # Cap to 25% equity limit — on the RESULTING position, not just the new
+        # buy (audit 5.1 / 2.2). Pressing a winner could otherwise reach ~45%: an
+        # existing 20% holding + a fresh 25% buy. Subtract any existing holding's
+        # value from the headroom.
         cost = shares * price
-        if cost > max_position:
-            shares = max(1, int(max_position / price))
+        existing_value = float(held_shares_map.get(ticker, 0) or 0) * float(held_price_map.get(ticker, 0) or 0)
+        headroom = max_position - existing_value
+        if headroom <= 0:
+            print(f"  [Validate] Skipping {ticker}: already at/over 25% equity (${existing_value:,.0f}) — no room to add")
+            continue
+        if cost > headroom:
+            shares = max(1, int(headroom / price))
             cost = shares * price
-            print(f"  [Validate] {ticker}: capped at 25% equity limit → {shares} shares")
+            print(f"  [Validate] {ticker}: capped so resulting position ≤ 25% equity → {shares} shares "
+                  f"(existing ${existing_value:,.0f} + new ${cost:,.0f})")
 
         # Cap to remaining budget (cash + validated sell proceeds).
         if running_cost + cost > buy_budget:
