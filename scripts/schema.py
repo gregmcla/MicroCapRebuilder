@@ -48,6 +48,11 @@ POSITION_COLUMNS = [
     "day_change_pct",   # Percent change today
     "price_high",       # Highest price since entry — used for trailing stops
     "sector",           # GICS sector (backfilled at scan time); on-disk since before this constant
+    "effective_stop",      # OPERATIVE stop = RiskLayer.recommended_stop = max(fixed,trailing,vol,regime).
+                           # This is the stop that ACTUALLY fires. stop_loss above is only the fixed
+                           # component (loosest of four). Persisted at book-update time; the display
+                           # layer must show THIS, not stop_loss (audit 0.7). Blank = never computed.
+    "effective_stop_type", # which component won: fixed|trailing|volatility|regime|min_stop_pct[...]
 ]
 
 # ─── Daily Snapshots Schema ───────────────────────────────────────────────────

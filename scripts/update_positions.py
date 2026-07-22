@@ -19,6 +19,40 @@ from portfolio_state import (
 )
 
 
+def persist_operative_stops(state) -> int:
+    """Compute RiskLayer's operative stop per position and write it onto
+    state.positions (columns effective_stop / effective_stop_type).
+
+    Returns the number of positions whose operative stop was updated. Only
+    updates tickers RiskLayer produced a value for — the write-guard means a
+    ticker RiskLayer couldn't evaluate keeps its previously-persisted stop
+    rather than being nulled.
+    """
+    from risk_layer import RiskLayer
+    import pandas as pd
+
+    stops = RiskLayer(state.config).calculate_dynamic_stops(state)
+    if "effective_stop" not in state.positions.columns:
+        state.positions["effective_stop"] = pd.NA
+    if "effective_stop_type" not in state.positions.columns:
+        state.positions["effective_stop_type"] = pd.NA
+
+    updated = 0
+    for idx, pos in state.positions.iterrows():
+        sl = stops.get(pos["ticker"])
+        if sl is None:
+            continue  # write-guard: leave the prior value intact
+        rec = getattr(sl, "recommended_stop", None)
+        if rec is None or float(rec) <= 0:
+            continue
+        state.positions.at[idx, "effective_stop"] = round(float(rec), 2)
+        state.positions.at[idx, "effective_stop_type"] = str(sl.stop_type)
+        updated += 1
+    if updated:
+        print(f"  Operative stops persisted for {updated}/{state.num_positions} positions")
+    return updated
+
+
 def main(portfolio_id: str = None):
     mode_indicator = get_mode_indicator()
     print(f"\n─── Updating Positions {mode_indicator} ───\n")
@@ -57,6 +91,19 @@ def main(portfolio_id: str = None):
             total_pnl = float(state.positions["unrealized_pnl"].sum())
             print(f"  ✅ {state.num_positions} positions updated: ${state.positions_value:,.2f} (P&L: ${total_pnl:+,.2f})")
         print()
+
+        # Compute + persist the OPERATIVE stop (audit 0.7). RiskLayer's
+        # recommended_stop = max(fixed, trailing, volatility, regime) is the
+        # stop that actually fires; positions.csv's stop_loss is only the
+        # fixed component. The display layer must show the operative one.
+        # Write-guard: only set a ticker's value when RiskLayer produced one —
+        # a throttled/failed compute must leave the prior value intact
+        # (has_value guard, per the day_change write-guard pattern).
+        if state.num_positions > 0:
+            try:
+                persist_operative_stops(state)
+            except Exception as stop_exc:
+                print(f"  [operative-stop] compute skipped (non-fatal): {stop_exc}")
 
         # Save updated positions
         print("Step 2: Saving positions...")

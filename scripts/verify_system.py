@@ -99,6 +99,25 @@ def _check_backup(pid: str):
     return ok, (f"{age_h:.1f}h old" if age_h < 1e6 else "no backup")
 
 
+# ─── Phase 2: operative stop persisted ───────────────────────────────────────
+
+@check("operative_stop_persisted")
+def _check_operative_stop(pid: str):
+    """Every held position carries an effective_stop (the stop that fires)."""
+    import pandas as pd
+    pos_file = DATA_DIR / "portfolios" / pid / "positions.csv"
+    if not pos_file.exists():
+        return True, "n/a (no positions file)"
+    df = pd.read_csv(pos_file)
+    if df.empty:
+        return True, "n/a (no positions)"
+    if "effective_stop" not in df.columns:
+        return False, "no effective_stop column"
+    missing = df[df["effective_stop"].isna()]["ticker"].tolist()
+    ok = not missing
+    return ok, ("all positions" if ok else f"missing: {missing}")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--portfolio", default=None)
