@@ -141,6 +141,49 @@ skipped. gov-infra (previous `paused`) was stamped correctly.
 
 ---
 
+## CAPITAL PRESERVATION — was halting the WHOLE FLEET; fixed + disabled (`69c683ef`)
+
+Greg ran analyze on `maxfork` and its journal said *"Fresh $1M book, ZERO
+positions. CAPITAL PRESERVATION HALT still active — every buy gets rejected."*
+The PM was telling the truth. Two bugs:
+
+**1. Preservation was portfolio-BLIND.** `CapitalPreservationManager` took no
+`portfolio_id` and called `get_risk_scoreboard()` with **no argument**, so
+`load_portfolio_state` fell through to the **default portfolio (max)**. Every
+desk was handed max's verdict. max is 11.6% off its peak (>10% threshold), so a
+desk opened that day at **0.0% drawdown** had every buy rejected — as did all 8
+desks under the line. **No desk in the fleet could open a position.** The config
+was blind too: `load_config()` read global `data/config.json` while every desk
+carries its own `risk_management.capital_preservation` (max/max2 differ) that was
+never read.
+
+**This became harmful only with the remediation.** Task 4.1 fixed audit 1.1 (a
+run printed "CAPITAL PRESERVATION ACTIVE — No new buys" then bought $690K of
+QLYS) by making the halt enforce. Correct — but the verdict it now enforces was
+computed on the wrong book. A cosmetic lie became a live fleet-wide buy halt.
+**Lesson: making a control enforce is only half the fix — verify WHAT it
+enforces is computed on the right subject.**
+
+Fixed by threading `portfolio_id` through every seam: the manager, the 3
+module-level helpers, and all 4 live call sites (`ai_allocator`,
+`unified_analysis`, `risk_layer` ×2). `risk_scoreboard` already accepted the
+param — nobody passed it.
+
+**2. Then the rule itself was DISABLED fleet-wide** (Greg: "remove that rule bc
+it's stupid") — `enabled: false` on all 10 desks + global. It fired 3 actions at
+once (halt buys, tighten stops 5%, halve position size); a drawdown trigger
+fights a trend-follower exactly when its edge requires trading through the
+drawdown, and max — the one proven edge — was the desk tripping it. Stops + PM
+judgment do the risk work now. Config-only and per-desk: **one key to re-arm.**
+
+Both fixes stand alone — the plumbing must be right whether or not the rule is
+armed, so the tests **vendor their own configs**; reading live ones would have
+gone green→red the instant the flag flipped (the known fixture-coupled-to-live-
+data class). 6 tests, suite **626 green**, all 10 desks verified
+`active=False halt=False size×1.0`.
+
+---
+
 ## Current Phase
 
 **Operational — 6 ACTIVE live-mode desks (max, asymmetric-catalyst-hunters, unloved-microcap-cash-cows, max2, quiet-strength, consensus-lag) + 1 INCUBATING (maxfork, born 2026-07-22) + 1 PAUSED (max-b since 2026-07-09) + 2 RETIRED (gov-infra, manualbuy — both 2026-07-22, books frozen with positions still open). quiet-strength (Wallflower desk, born 2026-07-06 incubating) was PROMOTED TO LIVE 2026-07-08 12:02. All `ai_driven=True`. Cron hardened; 9:32 market-open book update INSTALLED; analyze.sh DISABLED 2026-07-09 (analyze is manual-only, watchlists still refresh via 9:35 scan.sh). Portfolio lifecycle system live (portfolio_factory).**
