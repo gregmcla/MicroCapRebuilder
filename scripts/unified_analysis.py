@@ -1890,7 +1890,17 @@ def execute_approved_actions(
                 ]
                 if not buy_txns.empty:
                     buy_txn = buy_txns.iloc[-1].to_dict()
-                    pm = analyzer.analyze_trade(sell_tx, buy_txn, analysis_result.get("regime", "UNKNOWN"))
+                    # Weighted-average cost across all buys (audit 11.5) — not the
+                    # last buy's price, which mis-attributes P&L on multi-buy names.
+                    try:
+                        _sh = buy_txns["shares"].astype(float)
+                        _px = buy_txns["price"].astype(float)
+                        _avg_cost = float((_sh * _px).sum() / _sh.sum()) if _sh.sum() > 0 else None
+                    except Exception:
+                        _avg_cost = None
+                    pm = analyzer.analyze_trade(sell_tx, buy_txn,
+                                                analysis_result.get("regime", "UNKNOWN"),
+                                                avg_cost=_avg_cost)
                     save_post_mortem(pm, portfolio_id=portfolio_id)
                     print(f"    📝 {ticker}: {pm.summary}")
         except Exception as e:

@@ -106,6 +106,7 @@ class PostMortemAnalyzer:
         sell_txn: dict,
         buy_txn: dict,
         current_regime: str = "UNKNOWN",
+        avg_cost: float = None,
     ) -> PostMortem:
         """
         Generate post-mortem for a closed trade.
@@ -119,7 +120,15 @@ class PostMortemAnalyzer:
             PostMortem object with analysis
         """
         ticker = sell_txn["ticker"]
-        entry_price = buy_txn["price"]
+        # Audit 11.5: use the position's weighted-average cost basis when the
+        # caller can supply it. buy_txn["price"] is only the LAST buy's price,
+        # which mis-attributes P&L on positions built from multiple buys ($197K
+        # of mis-attribution across the fleet, feeding factor_learning/bayesian/
+        # reflection). Falls back to the last-buy price when avg_cost is absent.
+        try:
+            entry_price = float(avg_cost) if avg_cost and float(avg_cost) > 0 else float(buy_txn["price"])
+        except (TypeError, ValueError):
+            entry_price = float(buy_txn["price"])
         exit_price = sell_txn["price"]
         shares = sell_txn["shares"]
 

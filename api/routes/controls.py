@@ -122,7 +122,8 @@ def sell_position(
                 ]
                 if not buy_txns.empty:
                     analyzer = PostMortemAnalyzer()
-                    pm = analyzer.analyze_trade(transaction, buy_txns.iloc[-1].to_dict(), "UNKNOWN")
+                    pm = analyzer.analyze_trade(transaction, buy_txns.iloc[-1].to_dict(),
+                                                "UNKNOWN", avg_cost=avg_cost)  # audit 11.5
                     save_post_mortem(pm, portfolio_id=portfolio_id)
             except Exception as e:
                 print(f"Failed to generate post-mortem for {ticker}: {e}")
@@ -200,7 +201,12 @@ def close_all(portfolio_id: str = Depends(validate_portfolio_id)):
                 (state.transactions["action"] == "BUY")
             ]
             if not buy_txns.empty:
-                pm = analyzer.analyze_trade(tx, buy_txns.iloc[-1].to_dict(), "UNKNOWN")
+                try:  # weighted-average cost, not last-buy price (audit 11.5)
+                    _sh = buy_txns["shares"].astype(float)
+                    _avg = float((_sh * buy_txns["price"].astype(float)).sum() / _sh.sum()) if _sh.sum() > 0 else None
+                except Exception:
+                    _avg = None
+                pm = analyzer.analyze_trade(tx, buy_txns.iloc[-1].to_dict(), "UNKNOWN", avg_cost=_avg)
                 save_post_mortem(pm, portfolio_id=portfolio_id)
         except Exception as e:
             print(f"Failed to generate post-mortem for {pos_info['ticker']}: {e}")
