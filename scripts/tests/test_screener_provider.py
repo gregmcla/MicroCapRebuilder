@@ -210,3 +210,45 @@ def test_refinement_poisoned_empty_cache_on_disk_is_treated_as_miss(tmp_path, mo
 
     result = _refine(tickers, tmp_path, monkeypatch, '["T005", "T006"]')
     assert result == ["T005", "T006"], "poisoned empty cache must be bypassed and refreshed"
+
+
+def test_pagination_not_ended_by_a_filtered_fund(monkeypatch):
+    """Audit 0.5: one fund on a full page must NOT end the screen early.
+
+    The exhaustion check compares the RAW page row count against the page size,
+    not the post-fund-filter count. Before the fix, a single fund on page 0
+    dropped page_tickers to 249 < 250 and the screen stopped after one page —
+    ACH's universe collapsed to 106 of ~2557 (96% loss).
+    """
+    import pandas as pd
+    import screener_provider as sp
+
+    # 3 pages: page0 has 250 raw rows (1 is a fund), page1 250 raw, page2 100 (exhausted).
+    def _page(n, count, fund_symbol=None):
+        syms = [f"P{n}T{i}" for i in range(count)]
+        if fund_symbol and syms:
+            syms[0] = fund_symbol
+        return pd.DataFrame({"symbol": syms, "quoteType": ["EQUITY"] * count})
+
+    pages = {0: _page(0, 250, fund_symbol="FUNDX"),
+             1: _page(1, 250),
+             2: _page(2, 100)}
+
+    def _fake_get_data(payload):
+        return pages.get(payload["offset"] // 250, pd.DataFrame())
+
+    monkeypatch.setattr(sp, "get_data", _fake_get_data)
+    import security_type as _st
+    monkeypatch.setattr(_st, "is_fund_like",
+                        lambda sym, name=None, info=None: sym == "FUNDX")
+    monkeypatch.setattr(sp, "filter_us_listed", lambda ts: ts)  # pass-through
+
+    result = sp.run_screen({"universe": {"sources": {"screener": {"enabled": True}}}},
+                           portfolio_id=None)
+
+    # Must have pulled all 3 pages (not stopped after page 0's 249).
+    assert any(t.startswith("P1T") for t in result), "page 1 missing — screen stopped early"
+    assert any(t.startswith("P2T") for t in result), "page 2 missing"
+    assert "FUNDX" not in result, "the fund should still be filtered out"
+    # 249 (p0) + 250 (p1) + 100 (p2) = 599 real tickers.
+    assert len(result) == 599, f"expected 599 tickers across 3 pages, got {len(result)}"

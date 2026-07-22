@@ -551,7 +551,27 @@ class WatchlistManager:
                 # keep the previous board (scan-health resilience). Observed
                 # live: 14 CEFs rode this morning's pre-filter scores back
                 # onto max's board after the filtered afternoon rescan.
-                if discovered_stocks and not stats.get("discovery_error"):
+                # Audit 0.4: the fossil guard must NOT prune the board on a
+                # SILENTLY degraded scan. A scan starved by fd exhaustion returns
+                # a handful of stocks WITHOUT raising (discovery_error unset), so
+                # the old `discovered_stocks and not discovery_error` gate let it
+                # wipe the board (max2 went 500 → 5). Judge degradation BEFORE the
+                # destructive rebuild: a scan that discovered fewer stocks than
+                # the healthy floor is not trustworthy enough to drop fossils.
+                # Coverage signal: a healthy scan re-covers most of the recently
+                # scored pool; a starved scan (fd exhaustion) discovers a handful.
+                # Degraded = the scan covered < 10% of a non-trivial pool. max2's
+                # 500→5 wipe was 5 discovered against a 961 pool (0.5% coverage);
+                # a legitimate small scan (test pool of 2, 50% coverage) is not.
+                _pool_size = len(candidate_tickers_with_meta)
+                _scanned_n = len(discovered_stocks)
+                _degraded_scan = _pool_size >= 50 and _scanned_n < 0.10 * _pool_size
+                if _degraded_scan:
+                    stats["degraded_scan"] = True
+                    print(f"  Fossil guard SKIPPED: scan discovered {_scanned_n} of a "
+                          f"{_pool_size}-name pool (<10% coverage) — degraded scan, "
+                          f"keeping the prior board intact")
+                if discovered_stocks and not stats.get("discovery_error") and not _degraded_scan:
                     scanned = {s.ticker for s in discovered_stocks}
                     fossils = [t for t in candidate_tickers_with_meta
                                if t not in scanned]
@@ -729,6 +749,8 @@ class WatchlistManager:
                 reasons = []
                 if stats.get("discovery_error"):
                     reasons.append(f"discovery error: {str(stats['discovery_error'])[:120]}")
+                if stats.get("degraded_scan"):
+                    reasons.append("degraded scan (few stocks discovered) — board preserved")
                 u = health.get("universe")
                 if isinstance(u, int) and u < min_universe:
                     reasons.append(f"universe {u} < {min_universe}")

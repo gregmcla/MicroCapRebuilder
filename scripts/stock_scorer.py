@@ -266,9 +266,16 @@ class StockScorer:
         avg_gain = gain.ewm(span=period, adjust=False).mean()
         avg_loss = loss.ewm(span=period, adjust=False).mean()
 
-        # Avoid division by zero
-        rs = avg_gain / avg_loss.replace(0, np.inf)
+        # Avoid division by zero. Audit 1.17/S3: the old `avg_loss.replace(0, inf)`
+        # sent rs→0 when avg_loss==0, giving RSI 0 (maximally OVERSOLD) for a
+        # series with NO down day — the inverse of the truth. No losses means
+        # RSI 100 (fully overbought) when there are gains, or neutral 50 when the
+        # series is perfectly flat (no gain and no loss).
+        rs = avg_gain / avg_loss.replace(0, np.nan)
         rsi = 100 - (100 / (1 + rs))
+        no_loss = (avg_loss == 0)
+        rsi = rsi.where(~no_loss, other=pd.Series(np.where(avg_gain > 0, 100.0, 50.0),
+                                                  index=rsi.index))
 
         return rsi.fillna(50.0)
 

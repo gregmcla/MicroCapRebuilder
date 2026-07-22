@@ -198,17 +198,23 @@ def run_screen(config: dict, portfolio_id: str = None) -> list:
 
     all_tickers = []
     max_pages = 20
+    _PAGE_SIZE = 250
+    partial = False  # audit E5: set on a mid-pagination error → don't cache as complete
 
     for page in range(max_pages):
-        payload["offset"] = page * 250
+        payload["offset"] = page * _PAGE_SIZE
         try:
             df = get_data(payload)
         except Exception as e:
             print(f"[screener] Page {page} fetch error: {e}")
+            if page > 0:
+                partial = True  # we have some pages but the screen was cut short
             break
 
         if df is None or df.empty:
             break
+
+        raw_page_count = len(df)  # audit 0.5: exhaustion is judged on RAW rows
 
         if "symbol" not in df.columns:
             print(f"[screener] Page {page}: no 'symbol' column in response")
@@ -234,8 +240,12 @@ def run_screen(config: dict, portfolio_id: str = None) -> list:
             print(f"[screener] Page {page}: dropped {dropped_funds} fund-like rows")
         all_tickers.extend(page_tickers)
 
-        # If fewer than a full page came back, we've exhausted the results
-        if len(page_tickers) < 250:
+        # Exhaustion is judged on the RAW page row count, NOT the post-fund-filter
+        # count (audit 0.5). The 2026-07-10 fund filter redefined page_tickers to
+        # the filtered list but left this comparing it against the page size, so
+        # ONE fund on a full page ended the screen — ACH's universe collapsed to
+        # 106 of ~2557 available (96% loss).
+        if raw_page_count < _PAGE_SIZE:
             break
 
     raw_count = len(all_tickers)
@@ -256,7 +266,12 @@ def run_screen(config: dict, portfolio_id: str = None) -> list:
     # has no matching stocks." Caching it would poison discovery for the full
     # TTL (24h) and silently leave the portfolio scanning an empty universe.
     # Returning [] uncached means the next scan simply retries.
-    if cache_path is not None and unique:
+    # Also never cache a PARTIAL screen (audit E5) — a mid-pagination fetch error
+    # leaves a truncated but non-empty universe; caching it as complete would
+    # feed a shrunken candidate menu for the full TTL.
+    if partial:
+        print(f"[screener] partial result ({len(unique)} tickers) — NOT caching; next scan retries")
+    if cache_path is not None and unique and not partial:
         try:
             cache_path.parent.mkdir(parents=True, exist_ok=True)
             payload_str = json.dumps(
