@@ -268,8 +268,12 @@ def load_portfolio_state(fetch_prices: bool = True, portfolio_id: str | None = N
         # Update positions with fetched prices and day change
         positions = _update_positions_with_prices(positions, price_cache, prev_close_cache, today_close_cache)
 
-        # Track consecutive price fetch failures
-        successful = [t for t in tickers if t not in price_failures]
+        # Track consecutive price fetch failures. "Successful" = actually present
+        # in the price cache (the correct idiom — see controls.py), NOT merely
+        # "absent from the failures list". Belt-and-suspenders with the truthful
+        # failures set from fetch_prices_batch: on a total outage price_cache is
+        # empty, so successful is empty, and the stale tracker is NOT cleared.
+        successful = [t for t in tickers if t in price_cache]
         stale_alerts = update_stale_tracker(price_failures, successful, portfolio_id)
 
     # Calculate derived values
@@ -500,6 +504,13 @@ def fetch_prices_batch(tickers: list) -> tuple[dict, list, dict, dict]:
     prices = {}
     prev_closes = {}
     today_closes = {}
+    # `failures` is DERIVED at the return as "every requested ticker not
+    # successfully priced" — the piecemeal appends below are advisory only.
+    # 2026-07-22 bug (audit 0.2): appending only inside `if not df.empty` meant
+    # an empty frame or a timeout returned failures=[] on a total outage. A
+    # caller then read "nothing failed", cleared the stale tracker on the cycle
+    # data went dark (E1a), and fell back to stale prices for stop checks (E1b).
+    # Deriving from `prices` covers empty-frame, timeout, and partial uniformly.
     failures = []
 
     def _extract_prices(close_col, ticker, is_series=False):
@@ -619,7 +630,14 @@ def fetch_prices_batch(tickers: list) -> tuple[dict, list, dict, dict]:
                 _diag.warning("price fetch failed for %s: %s", ticker, e)
                 failures.append(ticker)
 
-    return prices, failures, prev_closes, today_closes
+    # Authoritative failure set: any requested ticker we could not price.
+    # Union with the piecemeal `failures` so an explicitly-flagged bad tick is
+    # still reported even in the (impossible) case it also landed in `prices`.
+    truthful_failures = [t for t in tickers if t not in prices]
+    for t in failures:
+        if t not in prices and t not in truthful_failures:
+            truthful_failures.append(t)
+    return prices, truthful_failures, prev_closes, today_closes
 
 
 # ─── Stale Price Tracking ───────────────────────────────────────────────────
