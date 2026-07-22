@@ -359,6 +359,25 @@ def _serialize_state(state):
             positions = positions.copy()
             positions["alpha"] = positions["ticker"].map(_alphas).fillna(0.0)
 
+    # Operative-stop distance (audit 0.7): % the current price sits ABOVE the
+    # stop that actually fires (effective_stop). Negative = through the stop.
+    # effective_stop / effective_stop_type ride along from positions.csv via
+    # serialize(); this adds the precomputed distance so the UI doesn't have to.
+    if not positions.empty and "effective_stop" in positions.columns:
+        positions = positions.copy()
+
+        def _stop_dist(row):
+            try:
+                es = float(row.get("effective_stop"))
+                cp = float(row.get("current_price"))
+            except (TypeError, ValueError):
+                return None
+            if not es or es <= 0 or not cp or cp <= 0:
+                return None
+            return round((cp - es) / es * 100, 2)
+
+        positions["stop_distance_pct"] = positions.apply(_stop_dist, axis=1)
+
     return {
         "cash": state.cash,
         "positions": serialize(positions.tail(50)),
