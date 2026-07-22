@@ -287,13 +287,17 @@ export default function MatrixGrid({
     const bottomReserve = selectedPos && showSecondaryTabs ? 296 : 0;
     const tw = containerSize.w;
     const th = Math.max(1, containerSize.h - bottomReserve);
-    // Pick sizing metric based on sort tab
+    // Pick sizing metric based on sort tab. sqrt-compress the magnitude so one
+    // position can't dominate the grid: with few positions, a raw |perf|/value
+    // metric made the biggest cell ~12x the smallest, ballooning cards far past
+    // their fixed-height content (huge empty cards, wasted vertical space). sqrt
+    // pulls the extremes in (~3x range) → more uniform, denser cards that fit.
     const sizeOf = (pos: typeof sorted[0]) => {
-      if (sortBy === "perf") return Math.max(Math.abs(pos.perf), 0.5);
-      if (sortBy === "day") return Math.max(Math.abs(pos.day), 0.5);
-      if (sortBy === "alpha") return Math.max(Math.abs(pos.alpha ?? 0), 0.5);
+      if (sortBy === "perf") return Math.sqrt(Math.max(Math.abs(pos.perf), 0.5));
+      if (sortBy === "day") return Math.sqrt(Math.max(Math.abs(pos.day), 0.5));
+      if (sortBy === "alpha") return Math.sqrt(Math.max(Math.abs(pos.alpha ?? 0), 0.5));
       if (sortBy === "entry") return 1; // uniform grid
-      return Math.max(pos.value, 1); // value / portfolio
+      return Math.sqrt(Math.max(pos.value, 1)); // value / portfolio
     };
     // Sort by size desc for squarified quality, track original indices
     const withIdx = sorted.map((pos, i) => ({ i, v: sizeOf(pos) }));
