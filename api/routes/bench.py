@@ -16,7 +16,7 @@ def get_shadow_bench(
     portfolio_id: str = Depends(validate_portfolio_id),
     refresh: bool = Query(default=False, description="Recompute now instead of serving the last report"),
 ):
-    """The desk's shadow-bench report: menu / proposed / refused cohorts vs SPY
+    """The desk's shadow-bench report: menu / proposed / unbought cohorts vs SPY
     at 5/10/20 trading-day horizons, priced from what the PM actually saw."""
     if refresh:
         try:

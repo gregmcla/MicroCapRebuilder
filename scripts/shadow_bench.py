@@ -12,14 +12,25 @@ saw on its screen (the prompt's candidate lines, via the decision trace):
 
   menu      — the top-N candidates shown to the PM (grades the BOARD)
   proposed  — the buys the PM asked for (grades the PM's picks)
-  refused   — shown minus proposed (grades the discipline / the freeze)
+  unbought  — menu minus proposed (grades the REST OF THE BOARD)
+
+NOTE on `unbought` (renamed from `refused` 2026-07-21): it is *not* a
+discipline signal. The decision trace records buys/sells/trims but has no
+structured list of names the PM explicitly considered and declined — an
+unbought ticker was usually never mentioned. So `unbought` measures
+"the board minus the handful bought," which is ≈ `menu` by construction.
+Do not read a positive `unbought` alpha as "refusing paid off." A genuine
+discipline cohort would require the allocator to emit declined tickers.
 
 Returns use the prompt price as entry basis and cached bars only
 (scans prewarm the whole universe daily, so closes are on disk; a missing
 ticker is skipped and counted, never fetched from the network here).
 
-Output: data/portfolios/{id}/shadow_bench.json — derived data, rebuilt
-atomically on every run. Consumed by `mcr bench` and GET /api/{id}/shadow-bench.
+Output: data/portfolios/{id}/shadow_bench.json — derived data. A cold-cache
+run (no benchmark bars) will NOT overwrite a good report with blanks, and
+previously graded cells are carried forward (merge-forward) so coverage
+never silently regresses — grades come from immutable historical closes.
+Consumed by `mcr bench` and GET /api/{id}/shadow-bench.
 
 Pre-registered checkpoint (2026-07-22): the July buy cohort at the 10-day
 horizon decides whether "July buying lost money" survives.
@@ -172,20 +183,101 @@ def grade_cohort(entries: List[dict], d0: str, horizon: int,
     }
 
 
+# ── merge-forward: never let coverage silently regress ─────────────────────────
+
+_COHORTS = ("menu", "proposed", "unbought")
+
+
+def _prior_cohort(horizon: dict, cohort: str) -> Optional[dict]:
+    """Read a cohort cell from a prior horizon dict, migrating the legacy
+    `refused` key to `unbought` (reports written before 2026-07-21)."""
+    if cohort == "unbought" and horizon.get("unbought") is None:
+        return horizon.get("refused")
+    return horizon.get(cohort)
+
+
+def _migrate_horizon(horizon: dict) -> dict:
+    """A prior horizon dict copied with `refused` renamed to `unbought`."""
+    return {
+        "spy_pct": horizon.get("spy_pct"),
+        "menu": horizon.get("menu"),
+        "proposed": horizon.get("proposed"),
+        "unbought": _prior_cohort(horizon, "unbought"),
+    }
+
+
+def _load_prior_report(path: Path) -> Optional[dict]:
+    try:
+        return json.loads(path.read_text())
+    except (OSError, json.JSONDecodeError):
+        return None
+
+
+def _merge_forward(new_rows: List[dict], prior_rows: List[dict]) -> List[dict]:
+    """Carry prior graded cells into the new report wherever the new run lost
+    them (cold cache) or graded fewer names than before. Grades derive from
+    immutable historical closes, so a cell that graded once stays valid — the
+    only reason it would shrink or vanish is a missing bar this run. Same-date
+    only: decisions that aged out of the window are dropped, not resurrected."""
+    prior_by_date = {r.get("date"): r for r in prior_rows}
+    for row in new_rows:
+        prior = prior_by_date.get(row.get("date"))
+        if not prior:
+            continue
+        prior_h = prior.get("horizons", {}) or {}
+        row_h = row.setdefault("horizons", {})
+        for h in HORIZONS:
+            hk = str(h)
+            old = prior_h.get(hk)
+            if not old:
+                continue
+            new = row_h.get(hk)
+            if not new:
+                # Whole horizon vanished this run — restore it wholesale.
+                row_h[hk] = _migrate_horizon(old)
+                continue
+            for c in _COHORTS:
+                ov, nv = _prior_cohort(old, c), new.get(c)
+                if nv is None and ov is not None:
+                    new[c] = ov                                   # lost → restore
+                elif nv is not None and ov is not None and ov.get("n", 0) > nv.get("n", 0):
+                    new[c] = ov                                   # prior more complete
+            if new.get("spy_pct") is None and old.get("spy_pct") is not None:
+                new["spy_pct"] = old["spy_pct"]
+    return new_rows
+
+
 # ── the bench ──────────────────────────────────────────────────────────────────
 
 def run_bench(portfolio_id: str, lookback_days: int = 30) -> dict:
-    """Rebuild the shadow bench for one desk. Returns the report it wrote."""
+    """Rebuild the shadow bench for one desk. Returns the report it wrote.
+
+    Cold-cache safety (2026-07-21): if the benchmark bars are unavailable the
+    run is uncalibrated — it keeps the last good report rather than clobbering
+    it with blanks. Otherwise prior graded cells are merged forward so coverage
+    can only grow."""
     import pandas as pd
     since = (pd.Timestamp.now() - pd.Timedelta(days=lookback_days)).strftime("%Y-%m-%d")
     decisions = collect_decisions(portfolio_id, since=since)
     spy = _close_series(BENCHMARK)
-    series_cache: Dict[str, object] = {}
+    out = _data_dir() / "portfolios" / portfolio_id / "shadow_bench.json"
+    prior = _load_prior_report(out)
 
+    # Without the benchmark, nothing can be graded against SPY. Never overwrite
+    # a good report with a blind run — return the prior, flagged stale.
+    if spy is None and prior is not None:
+        stale = dict(prior)
+        stale["stale"] = True
+        stale["write_skipped_reason"] = "benchmark_unavailable"
+        print(f"[bench] {portfolio_id}: benchmark ({BENCHMARK}) bars unavailable "
+              f"(cold cache) — kept prior report, not overwritten")
+        return stale
+
+    series_cache: Dict[str, object] = {}
     rows = []
     for dec in decisions:
-        refused = [s for s in dec["shown"]
-                   if s["ticker"] not in {p["ticker"] for p in dec["proposed"]}]
+        unbought = [s for s in dec["shown"]
+                    if s["ticker"] not in {p["ticker"] for p in dec["proposed"]}]
         row = {"date": dec["date"], "trace_id": dec["trace_id"],
                "shown_n": len(dec["shown"]), "proposed_n": len(dec["proposed"]),
                "horizons": {}}
@@ -195,11 +287,14 @@ def run_bench(portfolio_id: str, lookback_days: int = 30) -> dict:
                 "spy_pct": round(100 * spy_ret, 2) if spy_ret is not None else None,
                 "menu": grade_cohort(dec["shown"], dec["date"], h, series_cache),
                 "proposed": grade_cohort(dec["proposed"], dec["date"], h, series_cache),
-                "refused": grade_cohort(refused, dec["date"], h, series_cache),
+                "unbought": grade_cohort(unbought, dec["date"], h, series_cache),
             }
             if any(v for k, v in entry.items() if k != "spy_pct"):
                 row["horizons"][str(h)] = entry
         rows.append(row)
+
+    if prior is not None:
+        rows = _merge_forward(rows, prior.get("decisions", []))
 
     report = {
         "portfolio_id": portfolio_id,
@@ -208,7 +303,8 @@ def run_bench(portfolio_id: str, lookback_days: int = 30) -> dict:
         "decisions": rows,
         "summary": summarize(rows),
     }
-    out = _data_dir() / "portfolios" / portfolio_id / "shadow_bench.json"
+    if spy is None:
+        report["benchmark_unavailable"] = True   # first-ever run with a cold cache
     tmp = out.with_suffix(".tmp")
     tmp.write_text(json.dumps(report, indent=1))
     tmp.replace(out)
@@ -220,7 +316,7 @@ def summarize(rows: List[dict]) -> dict:
     agg: Dict[str, dict] = {}
     for h in HORIZONS:
         hk = str(h)
-        buckets = {"menu": [], "proposed": [], "refused": []}
+        buckets = {"menu": [], "proposed": [], "unbought": []}
         spy_vals = []
         for row in rows:
             hz = row.get("horizons", {}).get(hk)

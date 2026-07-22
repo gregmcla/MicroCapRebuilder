@@ -429,7 +429,7 @@ def cmd_backup(args) -> int:
 
 
 def cmd_bench(args) -> int:
-    """Shadow bench: grade menus, PM picks, and refusals vs SPY."""
+    """Shadow bench: grade menus, PM picks, and the unbought board vs SPY."""
     import json as _json
     from shadow_bench import run_bench, run_bench_all
     if args.portfolio:
@@ -492,7 +492,7 @@ def build_parser() -> argparse.ArgumentParser:
     v.add_argument("--portfolio")
     v.set_defaults(fn=cmd_verify)
 
-    sb = sub.add_parser("bench", help="shadow bench: grade menus, PM picks, refusals vs SPY")
+    sb = sub.add_parser("bench", help="shadow bench: grade menus, PM picks, unbought board vs SPY")
     sb.add_argument("--portfolio", help="one desk (default: all active)")
     sb.add_argument("--days", type=int, default=30)
     sb.set_defaults(fn=cmd_bench)
