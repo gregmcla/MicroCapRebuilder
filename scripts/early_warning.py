@@ -252,7 +252,13 @@ class EarlyWarningSystem:
         if positions_df.empty or "market_value" not in positions_df.columns:
             return warnings
 
-        total_value = positions_df["market_value"].sum()
+        # Audit 4.5: denominator is TOTAL EQUITY (incl. cash), matching the
+        # position-weight the prompt shows and the enforced 25%/equity cap.
+        # The old invested-only denominator made the PM see two different "% of
+        # portfolio" for one position (ETSY 16.5% weight vs a 21.5% alert).
+        total_value = float(getattr(self.state, "total_equity", 0) or 0)
+        if total_value <= 0:
+            total_value = positions_df["market_value"].sum()
         if total_value == 0:
             return warnings
 

@@ -711,6 +711,12 @@ def _build_allocation_prompt(
     recently_sold_summary: list = []  # (ticker, days_since_exit, exit_reason, meaningful_change)
 
     def _overlap_str(sec: str) -> str:
+        # Audit 4.6: an unknown sector is NOT an affirmative diversification
+        # claim. Saying "none (new sector)" for a sector-map miss told the PM
+        # QLYS (Technology, in a 22.6%-tech book) was a new sector and it was
+        # bought for $690K. Distinguish "unknown" from a genuinely new sector.
+        if not sec or sec == "Unknown":
+            return " | OVERLAP: sector UNKNOWN (verify before treating as diversifying)"
         info = sector_weight_map.get(sec)
         if not info or info[0] == 0:
             return " | OVERLAP: none (new sector)"
@@ -904,6 +910,19 @@ def _build_allocation_prompt(
     _factor_block = ""
     _freshness_block = ""
 
+    # STALE PRICE block (audit 4.9). state.stale_alerts (a {ticker: days} dict)
+    # was computed and then hardcoded to "" in the AI path — the PM never saw
+    # which positions were pricing on old data. Surface it.
+    _stale_block = ""
+    _stale = getattr(state, "stale_alerts", None) or {}
+    if isinstance(_stale, dict) and _stale:
+        _items = ", ".join(f"{t} ({d}d)" for t, d in sorted(_stale.items(), key=lambda kv: -kv[1]))
+        _stale_block = (
+            "⚠️ STALE PRICES — these held positions have failed to price for ≥2 days; "
+            "their P&L, weight, and stop distance may be unreliable. Do NOT act on a "
+            "stop/target for these without a fresh price:\n  " + _items + "\n\n"
+        )
+
     # DATA FRESHNESS (P1 manual-first, 2026-07-05): analyze can run at any hour
     # on any-age data — Claude must know exactly how stale its inputs are
     # instead of implicitly assuming market-open freshness.
@@ -1086,7 +1105,7 @@ PORTFOLIO STATE:
 {positions_block}
 
 {sector_block}
-{_freshness_block}{_perf_block}{_alerts_block}{_factor_block}{_trade_history_block}{_clustered_history_block}{_observations_block}{regime_block}
+{_stale_block}{_freshness_block}{_perf_block}{_alerts_block}{_factor_block}{_trade_history_block}{_clustered_history_block}{_observations_block}{regime_block}
 {macro_block}
 {l1_block}
 {recently_sold_block}
@@ -1164,6 +1183,7 @@ This is your persistent working memory — the only context that survives betwee
     blocks_included = [
         name for name, text in (
             ("journal", _journal_block),
+            ("stale_prices", _stale_block),
             ("freshness", _freshness_block),
             ("performance", _perf_block),
             ("alerts", _alerts_block),
