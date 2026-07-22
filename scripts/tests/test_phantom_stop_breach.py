@@ -235,6 +235,84 @@ def test_invariant_price_above_stop_never_yields_stop_driven_sale(now, stop):
         assert _validate_sell(pos, phrasing) == [], f"leaked on: {phrasing!r}"
 
 
+# ─── 5. The OPERATIVE stop is RiskLayer's, not positions.csv's ───────────────
+# RiskLayer computes recommended_stop = max(fixed, trailing, volatility,
+# regime) and that is what actually fires. positions.csv stores only the fixed
+# stop — the LOOSEST of the four. Live MAX data on 2026-07-22: BRO stored
+# $62.41, operative $64.54 (regime). Showing the fixed stop understated the
+# risk on every position in every portfolio.
+
+BRO = dict(ticker="BRO", shares=11523, avg_cost_basis=69.40, current_price=65.47,
+           stop_loss=62.41, take_profit=82.55, unrealized_pnl_pct=-5.66,
+           market_value=754_360.0, entry_date="2026-07-20", sector="Financials")
+BRO_EFFECTIVE = 64.54
+
+
+def test_prompt_shows_operative_stop_not_stored_stop():
+    prompt, _ = _build_allocation_prompt(
+        state=_FakeState([BRO]), layer1_sells=[], scored_candidates=[],
+        sector_map={"BRO": "Financials"}, regime=MarketRegime.SIDEWAYS,
+        warning_severity="none", strategy_dna="dna", available_cash=0.0,
+        portfolio_id="test",
+        effective_stop_map={"BRO": BRO_EFFECTIVE},
+        effective_stop_types={"BRO": "regime"},
+    )
+    line = _line_for(prompt, "BRO")
+    assert f"STOP ${BRO_EFFECTIVE:.2f} [regime]" in line
+    # The looser stored stop must be disclosed, never silently swapped.
+    assert "stored fixed stop $62.41 is LOOSER" in line
+    # 1.4% of real buffer, not the 4.6% the fixed stop implied.
+    assert "1.4% ABOVE stop" in line
+
+
+def test_guard_allows_a_real_breach_of_the_operative_stop():
+    """Price between the fixed and operative stop IS a genuine breach.
+
+    The first version of this guard compared against the stored fixed stop and
+    would have blocked this legitimate sell — 77% of live stop-claiming sells
+    (185/239) exit above the fixed stop, overwhelmingly trailing-stop exits
+    banking winners. Blocking those would have broken the strategy.
+    """
+    between = {**BRO, "current_price": 63.50}   # > fixed 62.41, < operative 64.54
+    sells = _validate_allocation(
+        {"allocation_plan": [], "sells": [{
+            "ticker": "BRO", "shares": 11523, "price": 63.50,
+            "reasoning": "Trailing/regime stop triggered — honoring the stop.",
+        }]},
+        available_cash=0.0, total_equity=5_800_000.0, scored_candidates=[],
+        held_tickers={"BRO"}, held_shares_map={"BRO": 11523},
+        held_price_map={"BRO": 63.50},
+        held_stop_map={"BRO": BRO_EFFECTIVE},   # operative stop governs
+        triggered_stop_tickers=set(),
+    )[1]
+    assert len(sells) == 1, "a real operative-stop breach must not be blocked"
+
+
+def test_guard_still_blocks_when_above_the_operative_stop():
+    sells = _validate_allocation(
+        {"allocation_plan": [], "sells": [{
+            "ticker": "BRO", "shares": 11523, "price": 65.47,
+            "reasoning": "Stop breach — cutting.",
+        }]},
+        available_cash=0.0, total_equity=5_800_000.0, scored_candidates=[],
+        held_tickers={"BRO"}, held_shares_map={"BRO": 11523},
+        held_price_map={"BRO": 65.47},
+        held_stop_map={"BRO": BRO_EFFECTIVE},
+        triggered_stop_tickers=set(),
+    )[1]
+    assert sells == []
+
+
+@pytest.mark.parametrize("text", [
+    # Real rationales from the 611-sell audit that must NOT read as breach claims.
+    "Underperforming energy position (-4.3%) approaching stop. Replacing with a better fit.",
+    "NUVB is at -6.1% P&L, dangerously close to the $3.98 stop loss.",
+])
+def test_approaching_a_stop_is_not_a_breach_claim(text):
+    """`\\b(?:under)\\w*` matched 'Underperforming' and flagged unrelated sells."""
+    assert _claims_stop_breach(text) is False
+
+
 def test_invariant_holds_under_capital_preservation_tightening():
     """Preservation tightens stops to current*(1-pct), always BELOW current.
 

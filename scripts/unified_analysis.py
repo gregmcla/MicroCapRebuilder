@@ -122,6 +122,7 @@ def _run_ai_driven_analysis(
     layer1_sell_actions: list,
     mode: str = "full",
     trace=None,
+    effective_stops: dict | None = None,
 ) -> dict:
     """
     AI-driven path: Layer 1 mechanicals + Claude as full portfolio manager.
@@ -348,6 +349,7 @@ def _run_ai_driven_analysis(
         prompt_extras=prompt_extras,
         mode=mode,
         trace=trace,
+        effective_stops=effective_stops,
     )
     import ai_allocator as _ai_alloc_mod
     ai_mode = _ai_alloc_mod._last_ai_mode
@@ -1068,6 +1070,14 @@ def run_unified_analysis(dry_run: bool = True, portfolio_id: str = None, mode: s
             layer1_sell_actions=proposed_actions,  # contains Layer 1 sells only at this point
             mode=mode,
             trace=trace,
+            # RiskLayer computes recommended_stop = max(fixed, trailing,
+            # volatility, regime) per position, then this was historically
+            # dropped on the floor. The model was shown positions.csv's FIXED
+            # stop — the LOOSEST of the four — while the system enforces the
+            # tightest. Every stop-related decision was made against a stop
+            # that would never fire. Thread it through so the prompt and the
+            # phantom-breach guard both use the operative stop.
+            effective_stops=layer1_output.get("updated_stops") or {},
         )
 
     # ─── Step 2: Score Watchlist Candidates ───────────────────────────────────

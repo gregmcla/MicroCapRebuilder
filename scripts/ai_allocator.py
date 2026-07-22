@@ -45,6 +45,7 @@ def run_ai_allocation(
     prompt_extras: Optional[dict] = None,
     mode: str = "full",
     trace=None,
+    effective_stops: Optional[dict] = None,
 ) -> list:
     """
     Run full AI allocation for an AI-driven portfolio.
@@ -85,6 +86,25 @@ def run_ai_allocation(
                 pd.to_numeric(state.positions["stop_loss"], errors="coerce").fillna(0.0).astype(float),
             ))
 
+    # Operative stop per ticker = RiskLayer's recommended_stop (tightest of
+    # fixed/trailing/volatility/regime). Falls back to the stored fixed stop
+    # only when RiskLayer produced nothing for that ticker.
+    effective_stop_map: dict = {}
+    for _tk, _sl in (effective_stops or {}).items():
+        _rec = getattr(_sl, "recommended_stop", None)
+        if _rec is None and isinstance(_sl, dict):
+            _rec = _sl.get("recommended_stop")
+        try:
+            _rec = float(_rec)
+        except (TypeError, ValueError):
+            continue
+        if not math.isnan(_rec) and _rec > 0:
+            effective_stop_map[_tk] = _rec
+    effective_stop_types: dict = {
+        _tk: str(getattr(_sl, "stop_type", "") or (_sl.get("stop_type", "") if isinstance(_sl, dict) else ""))
+        for _tk, _sl in (effective_stops or {}).items()
+    }
+
     triggered_stop_tickers: set = {
         str(getattr(s, "ticker", "")).strip().upper()
         for s in (layer1_sells or [])
@@ -122,6 +142,8 @@ def run_ai_allocation(
     prompt, _blocks_included = _build_allocation_prompt(
         state=state,
         layer1_sells=layer1_sells,
+        effective_stop_map=effective_stop_map,
+        effective_stop_types=effective_stop_types,
         scored_candidates=scored_candidates,
         sector_map=sector_map,
         regime=regime,
@@ -318,7 +340,7 @@ def run_ai_allocation(
             held_tickers=held_tickers,
             held_shares_map=held_shares_map,
             held_price_map=held_price_map,
-            held_stop_map=held_stop_map,
+            held_stop_map={**held_stop_map, **effective_stop_map},
             triggered_stop_tickers=triggered_stop_tickers,
             max_positions=state.config.get("max_positions") if enforce_cap else None,
             mode=mode,
@@ -430,8 +452,11 @@ _CLAUSE = r"(?:[^.;\n]|\.(?=\d))"
 _STOP_CLAIM_RE = re.compile(
     # "stop $346.49 broken", "stop loss triggered", "stop breach"
     rf"\bstop\w*(?:[\s\-_]*loss(?:es)?)?\b{_CLAUSE}{{0,40}}?\b(?:{_BREACH_VERB})"
-    # "broke below my hard stop", "cleanly through my stop"
-    rf"|\b(?:{_BREACH_VERB}|through|below|under)\w*\b{_CLAUSE}{{0,40}}?\bstop\b"
+    # "broke below my hard stop", "cleanly through my stop".
+    # `\w*` is NOT allowed after through/below/under — "Underperforming"
+    # matched "under" and flagged unrelated sells (audit of 611 live sells).
+    rf"|\b(?:{_BREACH_VERB})\w*\b{_CLAUSE}{{0,40}}?\bstop\b"
+    rf"|\b(?:through|below|under)\b{_CLAUSE}{{0,40}}?\bstop\b"
     # "stopped out"
     r"|\bstop\w*[\s\-_]+out\b"
     # "honoring the stop", "firing the stop"
@@ -462,6 +487,8 @@ def _build_allocation_prompt(
     prompt_extras: Optional[dict] = None,
     portfolio_id: str = None,
     mode: str = "full",
+    effective_stop_map: Optional[dict] = None,
+    effective_stop_types: Optional[dict] = None,
 ) -> "tuple[str, list[str]]":
     """Build the full allocation prompt for Claude.
 
@@ -521,14 +548,38 @@ def _build_allocation_prompt(
             shares_n = int(_pos_float(pos, "shares"))
 
             entry_part = f"entry ${entry_px:.2f} → " if entry_px > 0 else ""
-            if stop > 0 and now_px > 0:
-                gap_pct = (now_px - stop) / stop * 100
-                if now_px <= stop:
-                    stop_part = f"STOP ${stop:.2f} → BREACHED (NOW is {abs(gap_pct):.1f}% BELOW stop)"
+
+            # The OPERATIVE stop is RiskLayer's recommended_stop — the tightest
+            # of fixed/trailing/volatility/regime — not positions.csv's fixed
+            # stop. Showing the fixed stop understated risk on every position:
+            # BRO read as 4.6% of buffer against $62.41 while the system would
+            # actually fire at $64.54 (1.2%). Show the stop that fires.
+            eff_stop = (effective_stop_map or {}).get(ticker)
+            try:
+                eff_stop = float(eff_stop) if eff_stop is not None else None
+            except (TypeError, ValueError):
+                eff_stop = None
+            if eff_stop is not None and (math.isnan(eff_stop) or eff_stop <= 0):
+                eff_stop = None
+
+            op_stop = eff_stop if eff_stop is not None else stop
+            stop_kind = (effective_stop_types or {}).get(ticker, "") if eff_stop is not None else "fixed"
+            kind_note = f" [{stop_kind}]" if stop_kind else ""
+            # Surface the looser stored stop too, so the gap is never invisible.
+            fixed_note = ""
+            if eff_stop is not None and stop > 0 and abs(eff_stop - stop) > 0.005:
+                fixed_note = f" (stored fixed stop ${stop:.2f} is LOOSER and does NOT govern)"
+
+            if op_stop > 0 and now_px > 0:
+                gap_pct = (now_px - op_stop) / op_stop * 100
+                if now_px <= op_stop:
+                    stop_part = (f"STOP ${op_stop:.2f}{kind_note} → BREACHED "
+                                 f"(NOW is {abs(gap_pct):.1f}% BELOW stop){fixed_note}")
                 else:
-                    stop_part = f"STOP ${stop:.2f} → NOT BREACHED (NOW is {gap_pct:.1f}% ABOVE stop)"
-            elif stop > 0:
-                stop_part = f"STOP ${stop:.2f} → cannot evaluate (no current price)"
+                    stop_part = (f"STOP ${op_stop:.2f}{kind_note} → NOT BREACHED "
+                                 f"(NOW is {gap_pct:.1f}% ABOVE stop){fixed_note}")
+            elif op_stop > 0:
+                stop_part = f"STOP ${op_stop:.2f}{kind_note} → cannot evaluate (no current price)"
             else:
                 stop_part = "STOP none set"
 
