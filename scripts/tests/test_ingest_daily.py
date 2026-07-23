@@ -1,9 +1,20 @@
-import sys, datetime as dt
+import sys, datetime as dt, pickle
 from pathlib import Path
 import pandas as pd
+import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import ingest_daily as ing
 import market_store as ms
+
+
+@pytest.fixture(autouse=True)
+def _no_network_fundamentals(monkeypatch):
+    """Every ing.ingest() call in this file now also runs fundamentals_slice
+    (Task 5). Stub its default `.info` network fetch for every test in this
+    file so a pre-existing test that only cares about bars never silently
+    reaches yfinance. Tests that exercise fundamentals_slice directly pass
+    their own `fetch_info` explicitly, which overrides this default anyway."""
+    monkeypatch.setattr(ing, "_default_fetch_info", lambda t: {})
 
 
 def _yf_frame(n, start=100.0, last_split=1.0):
@@ -254,3 +265,94 @@ def test_fleet_universe_unions_scan_and_held_never_drops_owned_name(tmp_path, mo
     monkeypatch.setattr(ing, "get_positions_file", fake_positions_file)
 
     assert ing.fleet_universe() == ["AAA", "BBB", "CCC", "ZZZ"]
+
+
+# ─── Task 5: amortized fundamentals refresh ─────────────────────────────────
+
+def test_fundamentals_refreshes_oldest_slice(tmp_path, monkeypatch):
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    got = []
+    def fetch_info(t):
+        got.append(t)
+        return {"sector": "Technology", "marketCap": 1e9}
+    n = ing.fundamentals_slice([f"T{i:02d}" for i in range(60)],
+                               per_day=2, fetch_info=fetch_info)
+    assert n == 2 and len(got) == 2   # only ceil(universe/30)=2 per run
+
+
+def test_fundamentals_selects_oldest_and_unseen_first(tmp_path, monkeypatch):
+    """Unseen tickers (no cache entry at all) rank ahead of any seen entry,
+    and among seen entries the OLDEST stored as_of goes first. A freshly
+    (1-day-old) refreshed ticker must not be re-selected this run."""
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    universe = [f"T{i:02d}" for i in range(5)]
+
+    cache_dir = tmp_path / "yf_cache"
+    cache_dir.mkdir(parents=True)
+    now = dt.datetime(2026, 7, 23).timestamp()
+    seeded = {
+        "T00": ({"sector": "A"}, now - 20 * 86400),   # 20 days old
+        "T01": ({"sector": "B"}, now - 1 * 86400),    # 1 day old -- freshest
+        "T02": ({"sector": "C"}, now - 25 * 86400),   # 25 days old
+        # T03, T04: unseen -- no cache entry at all.
+    }
+    with open(cache_dir / "stock_info_cache.pkl", "wb") as f:
+        pickle.dump(seeded, f)
+
+    got = []
+    def fetch_info(t):
+        got.append(t)
+        return {"sector": "X"}
+
+    n = ing.fundamentals_slice(universe, per_day=3,
+                                now_date=dt.date(2026, 7, 23), fetch_info=fetch_info)
+    assert n == 3
+    assert set(got) == {"T03", "T04", "T02"}   # unseen + oldest-of-the-seen
+    assert "T01" not in got                    # freshest must not be re-picked
+
+
+def test_fundamentals_fetch_failure_does_not_abort_slice(tmp_path, monkeypatch):
+    """One ticker's fetch_info raising must not stop the rest of the slice."""
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    universe = [f"T{i:02d}" for i in range(3)]
+
+    def fetch_info(t):
+        if t == "T00":
+            raise RuntimeError("throttled")
+        return {"sector": "X"}
+
+    n = ing.fundamentals_slice(universe, per_day=3, fetch_info=fetch_info)
+    assert n == 2   # T00 failed; T01 and T02 still refreshed
+
+    with open(tmp_path / "yf_cache" / "stock_info_cache.pkl", "rb") as f:
+        cache = pickle.load(f)
+    assert "T00" not in cache
+    assert "T01" in cache and "T02" in cache
+
+
+def test_ingest_calls_fundamentals_slice(tmp_path, monkeypatch):
+    """ingest() wires fundamentals_slice in end-to-end: same universe, the
+    documented ceil(len/30) amortization, and reports the count."""
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    got = []
+    def fetch_info(t):
+        got.append(t)
+        return {"sector": "Technology"}
+    fetch = lambda t, **k: _yf_frame(10)
+    log = ing.ingest(tickers=["AAA", "BBB"], now_date=dt.date(2026, 6, 15),
+                      fetch=fetch, fetch_info=fetch_info)
+    assert log["fundamentals_refreshed"] == 1   # ceil(2/30) == 1
+    assert len(got) == 1
+
+
+def test_ingest_survives_fundamentals_slice_failure(tmp_path, monkeypatch):
+    """A fundamentals-subsystem failure must never abort the bars ingest."""
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    def boom(*a, **k):
+        raise RuntimeError("fundamentals subsystem down")
+    monkeypatch.setattr(ing, "fundamentals_slice", boom)
+    fetch = lambda t, **k: _yf_frame(10)
+    log = ing.ingest(tickers=["AAA", "BBB"], now_date=dt.date(2026, 6, 15), fetch=fetch)
+    assert log["covered"] == 2               # bars ingest unaffected
+    assert log["fundamentals_refreshed"] == 0
+    assert len(ms.read_bars(tickers=["AAA"])) == 10

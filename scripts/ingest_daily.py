@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
-"""Nightly single-writer ingest for the local bar store (Phase 3.4).
+"""Nightly single-writer ingest for the local bar store (Phase 3.4 + 3.5).
 
 Wires the store (market_store.py) and the corporate-action detector
 (corporate_actions.py) into the job that populates the store every night.
+Also runs `fundamentals_slice()` (Phase 3.5): an amortized `.info` refresh,
+independent of the bars ingest below, guarded by its own try/except so a
+fundamentals failure never aborts a bars-ingest run. See that function's
+docstring for why it replaces stock_discovery's shuffled 500-per-scan cap.
 
 Per active ticker, in order:
   1. Fetch. A ticker with zero bars in the store gets a full `2y` history
@@ -46,7 +50,11 @@ from ingestion just because discovery rotated off it while it's still owned.
 """
 import datetime as dt
 import logging
+import math
+import os
+import pickle
 import time
+from pathlib import Path
 
 import pandas as pd
 
@@ -188,7 +196,167 @@ def _yf_to_store_rows(ticker: str, raw: pd.DataFrame) -> pd.DataFrame:
     return out[_STORE_COLUMNS]
 
 
-def ingest(tickers: list = None, now_date=None, fetch=None) -> dict:
+# ─── Phase 3.5: amortized fundamentals refresh ─────────────────────────────
+#
+# stock_discovery.StockDiscovery caches `.info` fundamentals (sector, market
+# cap, revenue growth, gross margins, longBusinessSummary) on disk with a
+# 30-day TTL (cache_layer.TTL.FUNDAMENTALS_QUARTERLY), but at SCAN time it
+# only ever refreshes a shuffled 500-ticker cap per run -- against a universe
+# several times that size, ~83% of names get scored with stale-or-missing
+# fundamentals, and which 500 refresh changes every run (no coverage
+# guarantee for any one ticker). fundamentals_slice() replaces that: it
+# refreshes ceil(len(universe)/30) tickers per ingest run, OLDEST stored
+# as_of first (unseen tickers count as oldest of all), so every ticker is
+# guaranteed a refresh within its own 30-day TTL, deterministically, and the
+# scan itself never needs to hit `.info` on its hot path.
+_FUNDAMENTALS_TTL_DAYS = 30  # kept in lockstep with stock_discovery's
+                              # TTL.FUNDAMENTALS_QUARTERLY (30 days); the
+                              # amortization schedule below is sized against
+                              # this, not re-imported from cache_layer to
+                              # avoid coupling this module to stock_discovery
+                              # at import time.
+
+
+def _info_cache_dir() -> Path:
+    """The SAME `data/yf_cache/` directory stock_discovery.StockDiscovery
+    reads/writes at scan time -- computed the way market_store.py resolves
+    its data dir (MCR_DATA_DIR-aware per call) rather than stock_discovery's
+    module-level `DATA_DIR` constant, which is fixed at import time and never
+    reads MCR_DATA_DIR. Using stock_discovery's constant directly would make
+    every test here write into the REAL production cache file instead of the
+    test's tmp_path."""
+    return Path(os.environ.get("MCR_DATA_DIR") or (Path(__file__).parent.parent / "data")) / "yf_cache"
+
+
+def _info_cache_file() -> Path:
+    return _info_cache_dir() / "stock_info_cache.pkl"
+
+
+def _load_info_cache() -> dict:
+    """Read the on-disk fundamentals cache: `ticker -> (info_dict,
+    timestamp)`, the exact schema stock_discovery._disk_info_cache uses.
+    Missing/corrupt file -> empty dict, never raises (mirrors
+    StockDiscovery._load_disk_info_cache's own failure handling)."""
+    path = _info_cache_file()
+    if not path.exists():
+        return {}
+    try:
+        with open(path, "rb") as f:
+            return pickle.load(f)
+    except Exception as e:
+        logger.warning("ingest_daily: failed to load fundamentals cache (%s)", e)
+        return {}
+
+
+def _save_info_cache(cache: dict) -> None:
+    """Persist the fundamentals cache atomically: write to a temp file in the
+    same directory, then os-replace it over the target -- the identical
+    technique StockDiscovery._save_disk_info_cache uses (Phase 0), so a crash
+    mid-write leaves the previous cache byte-identical instead of truncated."""
+    try:
+        cache_dir = _info_cache_dir()
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        path = _info_cache_file()
+        tmp = path.with_suffix(".pkl.tmp")
+        try:
+            with open(tmp, "wb") as f:
+                pickle.dump(cache, f)
+            tmp.replace(path)  # atomic on same filesystem
+        finally:
+            tmp.unlink(missing_ok=True)  # no-op after a successful replace
+    except Exception as e:
+        logger.warning("ingest_daily: failed to save fundamentals cache (%s)", e)
+
+
+def _default_fetch_info(ticker: str, timeout: float = 5.0) -> dict:
+    """Real `.info` fetch: a raw, uncached network call, deliberately NOT
+    routed through StockDiscovery._get_stock_info -- that method has its own
+    TTL-cache short-circuit, and fundamentals_slice already owns the
+    freshness decision (oldest-as_of-first); double-caching through two
+    independent TTL checks would let a selected-as-stale ticker's fetch
+    silently no-op instead of actually refreshing. Same hard per-ticker
+    timeout pattern as StockDiscovery._get_stock_info: an executor with
+    wait=False shutdown so a hung request never blocks the ingest run."""
+    from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeoutError
+    import yfinance as yf
+    executor = ThreadPoolExecutor(max_workers=1)
+    try:
+        future = executor.submit(lambda: yf.Ticker(ticker).info)
+        try:
+            return future.result(timeout=timeout) or {}
+        except FutureTimeoutError:
+            return {}
+        except Exception as e:
+            logger.warning("ingest_daily: .info fetch failed for %s (%s)", ticker, e)
+            return {}
+    finally:
+        executor.shutdown(wait=False, cancel_futures=True)
+
+
+def fundamentals_slice(universe: list, per_day: int = None, now_date=None,
+                        fetch_info=None) -> int:
+    """Refresh a bounded, deterministic slice of `.info` fundamentals.
+
+    Selects `per_day` tickers from `universe` with the OLDEST stored as_of
+    (a ticker with no cache entry at all counts as oldest of all -- older
+    than any stale-but-present entry), fetches each via `fetch_info`, and
+    writes them through the same atomic `data/yf_cache/stock_info_cache.pkl`
+    cache stock_discovery.StockDiscovery reads at scan time.
+
+    `per_day` defaults to `ceil(len(universe)/30)` -- sized so every ticker
+    in the universe gets refreshed at least once within its 30-day TTL
+    (`_FUNDAMENTALS_TTL_DAYS`), deterministically, one bounded slice per day.
+
+    `fetch_info(ticker) -> dict` is injectable (default: `_default_fetch_info`,
+    a raw uncached `.info` network call) -- tests always inject a mock, never
+    touching the network. Per-ticker try/except: one ticker's fetch failure
+    is logged and skipped, never aborts the rest of the slice.
+
+    Returns the number of tickers actually refreshed (fetch succeeded and
+    returned non-empty info) -- may be less than `per_day` if some fetches
+    fail or come back empty.
+    """
+    universe = sorted({str(t).strip().upper() for t in universe if str(t).strip()})
+    if not universe:
+        return 0
+    if fetch_info is None:
+        fetch_info = _default_fetch_info
+    if per_day is None:
+        per_day = math.ceil(len(universe) / _FUNDAMENTALS_TTL_DAYS)
+    if per_day <= 0:
+        return 0
+    if now_date is None:
+        now_date = dt.date.today()
+    now_ts = dt.datetime.combine(now_date, dt.time()).timestamp()
+
+    cache = _load_info_cache()
+
+    def _as_of(ticker):
+        entry = cache.get(ticker)
+        return entry[1] if entry is not None else -1.0  # unseen sorts oldest-first
+
+    targets = sorted(universe, key=_as_of)[:per_day]
+
+    refreshed = 0
+    dirty = False
+    for ticker in targets:
+        try:
+            info = fetch_info(ticker)
+        except Exception as e:
+            logger.warning("ingest_daily: fundamentals fetch failed for %s (%s)", ticker, e)
+            continue
+        if not info:
+            continue
+        cache[ticker] = (info, now_ts)
+        dirty = True
+        refreshed += 1
+
+    if dirty:
+        _save_info_cache(cache)
+    return refreshed
+
+
+def ingest(tickers: list = None, now_date=None, fetch=None, fetch_info=None) -> dict:
     """Run one ingest pass. See module docstring for phase order.
 
     Args:
@@ -200,10 +368,14 @@ def ingest(tickers: list = None, now_date=None, fetch=None) -> dict:
         fetch: injectable download function, `fetch(ticker, **kwargs) ->
             DataFrame`. Defaults to `yf_session.cached_download`. Tests
             always inject a mock — no network in any test.
+        fetch_info: injectable `.info` fetch, `fetch_info(ticker) -> dict`,
+            passed through to `fundamentals_slice()`. Defaults to
+            `_default_fetch_info`. Tests always inject a mock — no network
+            in any test.
 
     Returns:
         The ingest_log record: {requested, covered, healed, quarantined,
-        holes_filled, elapsed_s, throttled}.
+        holes_filled, elapsed_s, throttled, fundamentals_refreshed}.
     """
     t0 = time.monotonic()
     if fetch is None:
@@ -213,6 +385,16 @@ def ingest(tickers: list = None, now_date=None, fetch=None) -> dict:
     if tickers is None:
         tickers = fleet_universe()
     tickers = sorted({str(t).strip().upper() for t in tickers if str(t).strip()})
+
+    # Amortized fundamentals refresh (Phase 3.5) — independent of the bars
+    # ingest below; a failure here must never abort it, hence the dedicated
+    # per-function try/except (see fundamentals_slice's own per-ticker
+    # isolation for failures within the slice itself).
+    try:
+        fundamentals_refreshed = fundamentals_slice(tickers, now_date=now_date, fetch_info=fetch_info)
+    except Exception as e:
+        logger.warning("ingest_daily: fundamentals_slice failed this run (%s)", e)
+        fundamentals_refreshed = 0
 
     requested = len(tickers)
     covered = 0
@@ -352,6 +534,7 @@ def ingest(tickers: list = None, now_date=None, fetch=None) -> dict:
         "holes_filled": holes_filled,
         "elapsed_s": round(time.monotonic() - t0, 3),
         "throttled": throttled,
+        "fundamentals_refreshed": fundamentals_refreshed,
     }
     logger.info("ingest_daily: %s", log)
     return log
