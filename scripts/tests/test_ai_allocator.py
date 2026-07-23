@@ -872,3 +872,53 @@ def test_no_track_record_block_does_not_argue_for_a_direction(monkeypatch):
     for lobbying in ("weight it accordingly", "deploy", "aggressive", "idle cash",
                      "misalignment", "bigger"):
         assert lobbying not in block.lower(), f"block lobbies for a direction: {lobbying!r}"
+
+
+def test_incubating_desk_is_told_execute_is_disabled(monkeypatch):
+    """An incubating desk plans deployments it cannot perform.
+
+    Execution is 409-gated at analysis_service.py:274 for incubating desks, but
+    grep -c "incubat" scripts/ai_allocator.py was 0 — nothing in the prompt said
+    so. maxfork wrote "EXECUTED the entry I kept describing. Deployed ~90%" for
+    a desk whose executes are refused outright.
+    """
+    from unittest.mock import patch
+    from ai_allocator import _build_allocation_prompt
+    from market_regime import MarketRegime
+    state = SimpleNamespace(
+        positions=pd.DataFrame(columns=["ticker","shares","avg_cost_basis","current_price",
+            "market_value","unrealized_pnl_pct","stop_loss","take_profit","entry_date"]),
+        transactions=pd.DataFrame(), cash=1_000_000.0, total_equity=1_000_000.0,
+        num_positions=0, regime=MarketRegime.SIDEWAYS,
+        config={"max_positions": 10, "default_stop_loss_pct": 8.0, "incubating": True},
+        portfolio_id="maxfork", regime_analysis=None)
+    with patch("ai_allocator.get_macro_context", return_value=""):
+        prompt, _ = _build_allocation_prompt(
+            state=state, layer1_sells=[], scored_candidates=[], sector_map={},
+            regime=MarketRegime.SIDEWAYS, warning_severity="NORMAL",
+            strategy_dna="GO!", available_cash=1_000_000.0, info_cache={},
+            full_watchlist=False, regime_analysis=None, prompt_extras=None,
+            portfolio_id="maxfork", mode="full")
+    assert "INCUBATING" in prompt
+    assert "cannot execute" in prompt.lower() or "not be executed" in prompt.lower()
+
+
+def test_live_desk_gets_no_incubation_notice(monkeypatch):
+    from unittest.mock import patch
+    from ai_allocator import _build_allocation_prompt
+    from market_regime import MarketRegime
+    state = SimpleNamespace(
+        positions=pd.DataFrame(columns=["ticker","shares","avg_cost_basis","current_price",
+            "market_value","unrealized_pnl_pct","stop_loss","take_profit","entry_date"]),
+        transactions=pd.DataFrame(), cash=100.0, total_equity=100.0,
+        num_positions=0, regime=MarketRegime.SIDEWAYS,
+        config={"max_positions": 10, "default_stop_loss_pct": 8.0, "incubating": False},
+        portfolio_id="max", regime_analysis=None)
+    with patch("ai_allocator.get_macro_context", return_value=""):
+        prompt, _ = _build_allocation_prompt(
+            state=state, layer1_sells=[], scored_candidates=[], sector_map={},
+            regime=MarketRegime.SIDEWAYS, warning_severity="NORMAL",
+            strategy_dna="GO!", available_cash=100.0, info_cache={},
+            full_watchlist=False, regime_analysis=None, prompt_extras=None,
+            portfolio_id="max", mode="full")
+    assert "INCUBATING" not in prompt

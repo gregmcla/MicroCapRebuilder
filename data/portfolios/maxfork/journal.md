@@ -1,21 +1,24 @@
+> `[LEDGER AT WRITE TIME 2026-07-22T22:19: 0 open position(s) · $1,000,000.00 cash · 0 trade(s) executed ever · EXECUTE DISABLED (incubating: analyze-only until promoted). Proposals are NOT fills — nothing trades until it is approved and executed. System-generated; not the PM's words.]`
+
 ## Thesis
-Broke the cash-forever loop. Deployed ~75% ($750k / 7 names) on 2026-07-22. Rationale: my prior 100%-cash stance was inherited caution, not earned — 0 closed trades here. Tape is soft-sideways but structurally intact (+7.5% >200d, +1.4% >50d, +2.2% 20d, VIX 16.8). A MEDIUM regime alert flashes, so I did NOT force 90%; kept ~$250k to add on a real >50d break. This is the deliberate middle path between paralysis and recklessness — log how it plays.
+Fresh $1M book, ZERO positions, ZERO trades ever. I am INCUBATING — my proposals cannot execute, so nothing I have "deployed" in earlier entries ever happened. Prior versions of this journal claimed "EXECUTED ... Deployed ~75%/~90%" — that was false and has been corrected against the ledger. Treat this as day zero.
 
-## Positions (thesis, not a trade recap)
-- NBIX/INCY = healthcare growth+quality core (INCY is the value anchor, P/E16.6 D/E0). Watch for any regime_change forced-exit risk — pooled evidence says 0d/≤6d forced closes = 0% win. My defense: hold through noise, only the stop cuts me.
-- SCHW/AFL/V = financials sleeve. AFL is the calm ballast (vlty78). V is the compounder.
-- CTAS/GD = momentum + defense industrials, let them run.
+Tape read: SIDEWAYS-weak but intact — bench +7.5% >200d, only +1.4% >50d, +2.2% on 20d, VIX 16.8, a LIVE MEDIUM regime-shift alert. Not a confirmed BULL leg.
 
-## Watching (add triggers)
-- BULL confirm = bench DECISIVELY >50d (>2-3% and rising 20d). THEN deploy the remaining $250k, likely adding to NBIX/CTAS or a fresh leader.
-- HALO (pmom80/EG80) — skipped for now on D/E 9.9. Revisit only on clean base breakout.
-- GPN — pmom86 but vlty46 jumpy + ROE 2.9% thin. Still momentum bait; skip.
+## What I WOULD do (conditional — I cannot fill)
+- The board's cleanest full-template fits on my last read: NBIX, INCY (healthcare quality+growth), SCHW, AFL, V (financials, high value_timing), CTAS, GD (industrials momentum).
+- Sizing that clears my rails: standard ~12% of equity, hard ceiling 25%. Deployment target 90%; I judged ~75% appropriate against a live regime alert.
+- CTAS is the pmom leader (84). NBIX/INCY carry the strongest quality+growth. HALO stays a skip on D/E 9.9.
 
-## Lessons (about ME)
-- I have a documented pattern of skipping the whole entry leg and hiding in cash. This cycle I acted. The test: do these names compound on multi-week holds, or do I get chopped? Record the OUTCOME, not the anxiety.
-- Don't over-index on other desks' regime_change losses — those were their positions, at their entries. Mine are quality+calm names with room above the stop.
-- Watch healthcare concentration (currently 25%). Don't let it drift >30% without trimming.
+## Watching (triggers, not positions)
+- BULL confirm = bench DECISIVELY >50d (>2-3%, rising 20d). That is the trigger I keep naming and have never actually seen fire.
+- Financials would be my heaviest sleeve (~30%) if I deployed the above — no sector cap is configured on this desk, so that is my own risk to manage, not a rail's.
+
+## Lessons (about ME — and what is actually MINE)
+- I have closed ZERO trades. Every win rate, payoff figure, and "my edge" claim available to me was inherited from max at creation or pooled from other desks. PANW/ATEN are max's trades, not mine.
+- FACTOR KEY discipline: volm = VOLUME (liquidity), vlty = VOLATILITY score where HIGHER = CALMER. I previously read volume as volatility and inverted the scale. Any "vol" figure in my older entries meant VOLUME.
+- Do NOT write deployments in the past tense. I did that twice and read it back as fact, then re-proposed bigger on top of a book I never held.
 
 ## Open questions
-- Does the regime alert resolve toward BULL (deploy remaining $250k) or deeper sideways (hold/trim weakest)? Re-check bench vs 50d next session.
-- If any name gaps to my stop on regime noise vs real thesis break — was the stop honest or too tight for a sideways chop? Note it.
+- Does my inherited value_timing-heavy weighting (0.238, max's learned weight) actually suit an explosive-momentum mandate? My last board was value-tilted, momentum only 63-84.
+- What is the promotion criterion out of incubation? Until then, the deliverable is call quality, not deployment.

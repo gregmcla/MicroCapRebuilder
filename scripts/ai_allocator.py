@@ -1135,6 +1135,26 @@ def _build_allocation_prompt(
         except Exception as _tr_exc:
             print(f"  [AI Allocator] track record unavailable (non-fatal): {_tr_exc}")
 
+    # An incubating desk's executes are refused outright (409 at
+    # analysis_service.py:274). Nothing in this prompt used to say so, and
+    # maxfork wrote "EXECUTED the entry I kept describing. Deployed ~90%
+    # ($899k / 8 names)" for a book that has never held a share. Say it.
+    _incubation_block = ""
+    try:
+        if bool((state.config or {}).get("incubating")):
+            _incubation_block = (
+                "\nINCUBATING DESK — YOUR PROPOSALS CANNOT EXECUTE:\n"
+                "This desk is in incubation (analyze-only until promoted). Execution is "
+                "refused at the service layer, so nothing you propose here will ever fill, "
+                "no matter how it is approved. You are being graded on the QUALITY of the "
+                "call, not on deployment.\n"
+                "Write your journal in the CONDITIONAL — 'I would deploy X' — never in the "
+                "past tense. Recording a deployment as done creates a false memory that you "
+                "will read back next session as fact.\n"
+            )
+    except Exception as _inc_exc:
+        print(f"  [AI Allocator] incubation check skipped (non-fatal): {_inc_exc}")
+
     _no_record_block = ""
     if not _track.get("has_own_evidence", True):
         _no_record_block = (
@@ -1215,7 +1235,7 @@ def _build_allocation_prompt(
 
 YOUR MANDATE — STRATEGY DNA:
 {strategy_dna or "Generate alpha through disciplined stock selection. Buy high-quality companies with strong momentum. Preserve capital. Manage risk tightly."}
-{_no_record_block}{_journal_block}
+{_incubation_block}{_no_record_block}{_journal_block}
 
 PORTFOLIO STATE:
 - Total Equity: ${state.total_equity:,.0f}
@@ -1302,6 +1322,7 @@ This is your persistent working memory — the only context that survives betwee
     # claimed the model never saw blocks it demonstrably received.
     blocks_included = [
         name for name, text in (
+            ("incubating", _incubation_block),
             ("no_track_record", _no_record_block),
             ("journal", _journal_block),
             ("stale_prices", _stale_block),

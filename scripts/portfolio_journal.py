@@ -81,7 +81,9 @@ def journal_lookback(portfolio_id: str, versions_back: int = 3,
         return None
     idx = max(0, len(versions) - 1 - versions_back)
     target = versions[idx]
-    content = str(target["content"]).strip()
+    # Strip the ledger stamp: the accountability block grades the PM's OWN
+    # thesis, and a system-generated line at the top would crowd the excerpt.
+    content = _strip_stamps(str(target["content"]).strip())
     t = content.lower().find("## thesis")
     if t >= 0:
         nxt = content.find("\n## ", t + 3)
@@ -96,18 +98,98 @@ def journal_lookback(portfolio_id: str, versions_back: int = 3,
     }
 
 
+_STAMP_MARKER = "LEDGER AT WRITE TIME"
+
+
+def _ledger_facts(portfolio_id: str) -> dict:
+    """Ground truth for the stamp, read straight off the books.
+
+    Must never raise — it runs inside every journal write, which runs inside
+    every allocation.
+    """
+    pdir = DATA_DIR / "portfolios" / portfolio_id
+    facts = {"positions": 0, "cash": 0.0, "trades": 0, "incubating": False}
+    try:
+        import pandas as pd
+        pos = pdir / "positions.csv"
+        if pos.exists():
+            facts["positions"] = int(len(pd.read_csv(pos)))
+    except Exception:
+        pass
+    try:
+        import pandas as pd
+        tx = pdir / "transactions.csv"
+        if tx.exists():
+            facts["trades"] = int(len(pd.read_csv(tx)))
+    except Exception:
+        pass
+    try:
+        from portfolio_state import load_portfolio_state
+        facts["cash"] = float(load_portfolio_state(
+            fetch_prices=False, portfolio_id=portfolio_id).cash)
+    except Exception:
+        pass
+    try:
+        cfg = pdir / "config.json"
+        if cfg.exists():
+            facts["incubating"] = bool(json.loads(cfg.read_text()).get("incubating"))
+    except Exception:
+        pass
+    return facts
+
+
+def _strip_stamps(text: str) -> str:
+    """Remove any stamp lines, including ones the model wrote itself.
+
+    The PM cannot be allowed to author or carry forward a stamp — it rewrites
+    the journal wholesale each session, so a forged line would otherwise
+    persist and read as system-generated truth.
+    """
+    return "\n".join(ln for ln in text.splitlines() if _STAMP_MARKER not in ln).strip()
+
+
+def _ledger_stamp(portfolio_id: str) -> str:
+    f = _ledger_facts(portfolio_id)
+    gate = " · EXECUTE DISABLED (incubating: analyze-only until promoted)" if f["incubating"] else ""
+    return (
+        f"> `[{_STAMP_MARKER} {datetime.now().isoformat(timespec='minutes')}: "
+        f"{f['positions']} open position(s) · ${f['cash']:,.2f} cash · "
+        f"{f['trades']} trade(s) executed ever{gate}. "
+        f"Proposals are NOT fills — nothing trades until it is approved and executed. "
+        f"System-generated; not the PM's words.]`"
+    )
+
+
 def write_journal(portfolio_id: str, content: str, source: str = "ai_allocator") -> bool:
     """Replace the journal (atomic) and append the version to history.
 
     Returns True on write, False when content is empty/whitespace (an empty
     update is treated as "no update", never as "erase the journal" — a
     truncated or lazy response must not destroy accumulated memory).
+
+    Every write is stamped with the ledger as it stands at write time. The
+    journal is written right after the model's response is parsed — before
+    validation, before approval, before execution — so a PM describing its plan
+    in the past tense produces a permanent record of trades that never
+    happened. maxfork journaled "EXECUTED ... Deployed ~90% ($899k / 8 names)"
+    with zero trades on the books, read it back next session, and re-proposed
+    bigger. The stamp is mechanical and unspoofable, so the prose can be
+    whatever the PM likes while the facts stay attached to it.
     """
     content = (content or "").strip()
     if not content:
         return False
-    if len(content) > MAX_JOURNAL_CHARS:
-        content = content[:MAX_JOURNAL_CHARS] + "\n\n[truncated at cap]"
+    content = _strip_stamps(content)
+    if not content:
+        return False
+    # Reserve room for the stamp so the STORED journal still respects the cap —
+    # it is sized to not crowd candidates out of the prompt.
+    stamp = _ledger_stamp(portfolio_id)
+    budget = MAX_JOURNAL_CHARS - len(stamp) - 2
+    if len(content) > budget:
+        content = content[:budget] + "\n\n[truncated at cap]"
+    # Stamp goes FIRST — it must be read before the narrative it qualifies.
+    content = f"{stamp}\n\n{content}"
 
     p = _journal_path(portfolio_id)
     p.parent.mkdir(parents=True, exist_ok=True)
