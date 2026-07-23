@@ -1,0 +1,297 @@
+#!/usr/bin/env python3
+"""Nightly single-writer ingest for the local bar store (Phase 3.4).
+
+Wires the store (market_store.py) and the corporate-action detector
+(corporate_actions.py) into the job that populates the store every night.
+
+Per active ticker, in order:
+  1. Fetch. A ticker with zero bars in the store gets a full `2y` history
+     fetch (cold). A ticker the store already has bars for gets a small
+     incremental `1mo` fetch — enough daily bars to comfortably cover the
+     `_OVERLAP_BARS` most recent stored sessions, so the freshly-fetched
+     closes can be compared against what's already on disk.
+  2. Classify. `detect_adjustment()` compares the last `_OVERLAP_BARS`
+     stored bars against the matching dates in the fresh fetch:
+       - "adjustment": a real split/dividend re-basing. HEAL — re-fetch the
+         ticker's full `2y` history (now on the new basis) and let it
+         overwrite (upsert-last-wins) every date it covers.
+       - "error": a lone bad tick, not a real corporate action. QUARANTINE —
+         skip this ticker entirely this run. Never rescale stored history on
+         unconfirmed evidence (see corporate_actions.py's module docstring
+         for why "adjustment" and "error" must never be confused).
+       - "none": routine day-to-day drift. Upsert the fresh rows.
+  3. Assemble every ticker's frame and call `market_store.write_bars()`
+     exactly once for the whole run (not per-ticker).
+
+Per-ticker try/except isolation: one ticker's fetch/parse failure is logged
+and skipped, never aborts the run. `fetch` is injectable (default
+`yf_session.cached_download`) so tests never touch the network.
+
+Callers MUST scope `tickers` to currently-active names (see market_store's
+`holes()` docstring — the store has no delisting concept and will show
+ever-growing holes for anything no longer active). `fleet_universe()` is the
+supported way to build that scope: every ACTIVE desk's today's-scan universe,
+unioned with every book's currently-held tickers, so a name is never dropped
+from ingestion just because discovery rotated off it while it's still owned.
+"""
+import datetime as dt
+import logging
+import time
+
+import pandas as pd
+
+import market_store as ms
+from corporate_actions import detect_adjustment
+from data_files import get_positions_file
+from portfolio_registry import list_portfolios
+from universe_provider import get_todays_scan_universe
+from yf_session import cached_download
+from yf_throttle import get_throttle_stats
+
+logger = logging.getLogger(__name__)
+
+_STORE_COLUMNS = [
+    "ticker", "date", "open", "high", "low", "close", "adj_close",
+    "volume", "dividend", "split_factor", "source", "ingested_at",
+]
+
+_INCREMENTAL_PERIOD = "1mo"   # warm ticker: small window, just enough to overlap
+_FULL_PERIOD = "2y"           # cold ticker, or healing a confirmed adjustment
+_OVERLAP_BARS = 5             # trailing stored bars compared against the fresh fetch
+
+# Soft circuit breaker: if Yahoo has thrown this many throttle-classified
+# errors (yf_throttle) since this run started, stop issuing new fetches and
+# let the rest wait for the next run rather than hammering an already-limited
+# Yahoo further. Not required to be exact — see yf_throttle.py's module
+# docstring; Phase 2 only restored the signal, this is a light consumer of it.
+_THROTTLE_STOP_THRESHOLD = 10
+
+
+def _held_tickers(portfolio_id: str) -> list:
+    """Tickers currently held in one book's positions.csv.
+
+    Read-only, direct-from-disk (mirrors the accepted pattern in
+    dna_genome.py / unified_analysis.py for read-only derived stats) —
+    deliberately NOT `load_portfolio_state()`, which fetches live prices and
+    regime data over the network even with `fetch_prices=False` (regime
+    analysis isn't gated by that flag). This helper must never touch the
+    network; it only needs the ticker column. Never raises: a missing or
+    corrupt positions file yields no held tickers, not a crash.
+    """
+    path = get_positions_file(portfolio_id)
+    if not path.exists():
+        return []
+    try:
+        df = pd.read_csv(path)
+        if df.empty or "ticker" not in df.columns:
+            return []
+        return [str(t).strip().upper() for t in df["ticker"].dropna() if str(t).strip()]
+    except Exception as e:
+        logger.warning("ingest_daily: could not read positions for %s (%s)", portfolio_id, e)
+        return []
+
+
+def fleet_universe() -> list:
+    """Sorted union of every ACTIVE desk's `get_todays_scan_universe()` plus
+    every book's held tickers. Never drops a name the fleet actually owns,
+    even if today's discovery rotation didn't surface it."""
+    names = set()
+    try:
+        portfolios = list_portfolios(active_only=True)
+    except Exception as e:
+        logger.warning("ingest_daily: could not list portfolios (%s)", e)
+        portfolios = []
+    for meta in portfolios:
+        try:
+            names.update(str(t).strip().upper() for t in get_todays_scan_universe(meta.id) if str(t).strip())
+        except Exception as e:
+            logger.warning("ingest_daily: scan universe fetch failed for %s (%s)", meta.id, e)
+        names.update(_held_tickers(meta.id))
+    return sorted(names)
+
+
+def _yf_to_store_rows(ticker: str, raw: pd.DataFrame) -> pd.DataFrame:
+    """Convert a `cached_download(..., auto_adjust=False, actions=True)`
+    frame (columns Open/High/Low/Close/Adj Close/Volume/Dividends/Stock
+    Splits, DatetimeIndex) to the store's long schema for one ticker.
+
+    `close` = Close (split-adjusted only), `adj_close` = Adj Close
+    (split+dividend adjusted), `dividend` = Dividends, `split_factor` =
+    Stock Splits with 0 -> 1.0 (yfinance's "no split today" sentinel isn't a
+    valid multiplicative factor). None/empty input -> empty frame with the
+    right columns, never raises on shape surprises the caller can recover
+    from by skipping the ticker.
+    """
+    if raw is None or raw.empty:
+        return pd.DataFrame(columns=_STORE_COLUMNS)
+
+    df = raw.copy()
+    if isinstance(df.columns, pd.MultiIndex):
+        # Multi-ticker-shaped response (group_by='ticker') — flatten to the
+        # OHLCV level, mirroring stock_discovery._fetch_price_data.
+        df.columns = df.columns.get_level_values(0)
+    df = df.loc[:, ~df.columns.duplicated()]
+
+    def _col(name, default=0.0):
+        if name not in df.columns:
+            return pd.Series(default, index=df.index)
+        s = df[name]
+        if getattr(s, "ndim", 1) > 1:
+            s = s.iloc[:, 0]
+        return pd.to_numeric(s, errors="coerce")
+
+    split_factor = _col("Stock Splits", 0.0).fillna(0.0)
+    split_factor = split_factor.where(split_factor != 0, 1.0)
+
+    now = pd.Timestamp.now()
+    out = pd.DataFrame({
+        "ticker": ticker,
+        "date": pd.to_datetime(df.index).date,
+        "open": _col("Open").values,
+        "high": _col("High").values,
+        "low": _col("Low").values,
+        "close": _col("Close").values,
+        "adj_close": _col("Adj Close").values,
+        "volume": _col("Volume").values,
+        "dividend": _col("Dividends", 0.0).fillna(0.0).values,
+        "split_factor": split_factor.values,
+        "source": "yf",
+        "ingested_at": now,
+    })
+    return out[_STORE_COLUMNS]
+
+
+def ingest(tickers: list = None, now_date=None, fetch=None) -> dict:
+    """Run one ingest pass. See module docstring for phase order.
+
+    Args:
+        tickers: tickers to ingest this run. Defaults to `fleet_universe()`
+            — callers passing an explicit list MUST scope it to currently
+            active names (see module docstring).
+        now_date: "today" for this run (holes/staleness bookkeeping).
+            Defaults to `datetime.date.today()`.
+        fetch: injectable download function, `fetch(ticker, **kwargs) ->
+            DataFrame`. Defaults to `yf_session.cached_download`. Tests
+            always inject a mock — no network in any test.
+
+    Returns:
+        The ingest_log record: {requested, covered, healed, quarantined,
+        holes_filled, elapsed_s, throttled}.
+    """
+    t0 = time.monotonic()
+    if fetch is None:
+        fetch = cached_download
+    if now_date is None:
+        now_date = dt.date.today()
+    if tickers is None:
+        tickers = fleet_universe()
+    tickers = sorted({str(t).strip().upper() for t in tickers if str(t).strip()})
+
+    requested = len(tickers)
+    covered = 0
+    healed = 0
+    quarantined = 0
+
+    try:
+        throttle_start = get_throttle_stats().get("throttle", 0)
+    except Exception as e:
+        logger.warning("ingest_daily: could not read throttle stats (%s)", e)
+        throttle_start = 0
+
+    existing = ms.read_bars(tickers=tickers) if tickers else pd.DataFrame(columns=_STORE_COLUMNS)
+    existing_by_ticker = (
+        {t: g for t, g in existing.groupby("ticker")} if not existing.empty else {}
+    )
+    holes_before = len(ms.holes(tickers, as_of=now_date)) if tickers else 0
+
+    frames = []
+    for ticker in tickers:
+        try:
+            try:
+                throttle_now = get_throttle_stats().get("throttle", 0)
+            except Exception as e:
+                logger.warning("ingest_daily: could not read throttle stats (%s)", e)
+                throttle_now = throttle_start
+            if throttle_now - throttle_start >= _THROTTLE_STOP_THRESHOLD:
+                logger.warning(
+                    "ingest_daily: stopping early — %d throttle events this run, "
+                    "%d ticker(s) deferred to the next run",
+                    throttle_now - throttle_start, requested - covered - quarantined,
+                )
+                break
+
+            stored = existing_by_ticker.get(ticker)
+            is_cold = stored is None or stored.empty
+            period = _FULL_PERIOD if is_cold else _INCREMENTAL_PERIOD
+
+            raw = fetch(ticker, period=period, auto_adjust=False, actions=True)
+            fresh = _yf_to_store_rows(ticker, raw)
+            if fresh.empty:
+                logger.warning("ingest_daily: empty fetch for %s, skipping this run", ticker)
+                continue
+
+            if is_cold:
+                frames.append(fresh)
+                covered += 1
+                continue
+
+            overlap_tail = stored.sort_values("date").tail(_OVERLAP_BARS)[["date", "close"]]
+            verdict = detect_adjustment(overlap_tail, fresh[["date", "close"]])
+            kind = verdict["kind"]
+
+            if kind == "error":
+                quarantined += 1
+                logger.warning("ingest_daily: quarantined %s (%s)", ticker, verdict["detail"])
+                continue
+
+            if kind == "adjustment":
+                full_raw = fetch(ticker, period=_FULL_PERIOD, auto_adjust=False, actions=True)
+                full_fresh = _yf_to_store_rows(ticker, full_raw)
+                if full_fresh.empty:
+                    quarantined += 1
+                    logger.warning(
+                        "ingest_daily: %s adjustment detected (ratio=%s) but the full "
+                        "re-fetch came back empty; quarantined instead of healing",
+                        ticker, verdict.get("ratio"),
+                    )
+                    continue
+                frames.append(full_fresh)
+                healed += 1
+                covered += 1
+                continue
+
+            # kind == "none": routine incremental upsert.
+            frames.append(fresh)
+            covered += 1
+        except Exception as e:
+            logger.warning("ingest_daily: %s failed this run (%s)", ticker, e)
+            continue
+
+    if frames:
+        ms.write_bars(pd.concat(frames, ignore_index=True))
+
+    holes_after = len(ms.holes(tickers, as_of=now_date)) if tickers else 0
+    holes_filled = max(0, holes_before - holes_after)
+
+    try:
+        throttled = get_throttle_stats().get("throttle", 0) - throttle_start
+    except Exception as e:
+        logger.warning("ingest_daily: could not read final throttle stats (%s)", e)
+        throttled = 0
+
+    log = {
+        "requested": requested,
+        "covered": covered,
+        "healed": healed,
+        "quarantined": quarantined,
+        "holes_filled": holes_filled,
+        "elapsed_s": round(time.monotonic() - t0, 3),
+        "throttled": throttled,
+    }
+    logger.info("ingest_daily: %s", log)
+    return log
+
+
+if __name__ == "__main__":
+    result = ingest()
+    print(result)
