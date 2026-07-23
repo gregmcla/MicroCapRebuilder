@@ -181,3 +181,64 @@ def test_closed_trades_since_zero_and_missing(tmp_path, monkeypatch):
     assert sc == {"n": 0, "wins": 0, "losses": 0, "avg_pnl_pct": 0.0, "total_pnl": 0.0}
     # Garbage timestamp → None
     assert closed_trades_since("p1", "not-a-date") is None
+
+
+# ─── track_record: a desk must never be told borrowed lessons are its own ────
+#
+# maxfork (0 trades, ever) refused to deploy $1M citing "my own hard-won
+# lesson" and "my proven edge (PANW/ATEN)". PANW/ATEN are max's trades — 9 in
+# max's ledger, 0 in maxfork's, which has no transactions.csv at all. The
+# journal was seeded at birth with the parent's tail ("Wisdom inherited from
+# max"), and the prompt introduced it as "your own notes ... written by you,
+# for you", so one rewrite later it had become "## Lessons (about ME)".
+#
+# Lessons come from CLOSES. A desk with zero closes has no evidence of its own,
+# whether or not it is a fork.
+
+def test_track_record_zero_for_a_desk_with_no_ledger(tmp_path, monkeypatch):
+    import recent_trades
+    monkeypatch.setattr(recent_trades, "_data_dir", lambda: tmp_path)
+    (tmp_path / "portfolios" / "maxfork").mkdir(parents=True)
+    tr = recent_trades.track_record("maxfork")
+    assert tr["closes"] == 0
+    assert tr["trades"] == 0
+    assert tr["has_own_evidence"] is False
+
+
+def test_track_record_counts_closes_and_trades(tmp_path, monkeypatch):
+    import recent_trades
+    monkeypatch.setattr(recent_trades, "_data_dir", lambda: tmp_path)
+    d = tmp_path / "portfolios" / "veteran"
+    d.mkdir(parents=True)
+    (d / "transactions.csv").write_text(
+        "ticker,action,shares,price\nAAA,BUY,10,1\nAAA,SELL,10,2\nBBB,BUY,5,3\n")
+    (d / "post_mortems.csv").write_text("ticker,close_date\nAAA,2026-07-01\n")
+    tr = recent_trades.track_record("veteran")
+    assert tr["trades"] == 3
+    assert tr["closes"] == 1
+    assert tr["has_own_evidence"] is True
+
+
+def test_track_record_buys_but_no_closes_still_has_no_evidence(tmp_path, monkeypatch):
+    """consensus-lag: 6 buys, 0 closes. Bought, but has learned nothing yet."""
+    import recent_trades
+    monkeypatch.setattr(recent_trades, "_data_dir", lambda: tmp_path)
+    d = tmp_path / "portfolios" / "consensus-lag"
+    d.mkdir(parents=True)
+    (d / "transactions.csv").write_text(
+        "ticker,action,shares,price\n" + "".join(f"T{i},BUY,1,1\n" for i in range(6)))
+    tr = recent_trades.track_record("consensus-lag")
+    assert tr["trades"] == 6
+    assert tr["closes"] == 0
+    assert tr["has_own_evidence"] is False
+
+
+def test_track_record_never_raises_on_corrupt_ledger(tmp_path, monkeypatch):
+    """Feeds the allocation prompt — must degrade, never break a run."""
+    import recent_trades
+    monkeypatch.setattr(recent_trades, "_data_dir", lambda: tmp_path)
+    d = tmp_path / "portfolios" / "broken"
+    d.mkdir(parents=True)
+    (d / "post_mortems.csv").write_text("\x00\x01 not,a,csv\n\"unclosed")
+    tr = recent_trades.track_record("broken")
+    assert tr["has_own_evidence"] is False

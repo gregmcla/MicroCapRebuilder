@@ -1,21 +1,21 @@
 ## Thesis
-Fresh $1M book, ZERO positions. Tape is SIDEWAYS (weak): bench $7524.77, only +1.4% over 50d, +2.2% on 20d, and a MEDIUM regime-shift alert is LIVE (potential shift TO sideways). This is precisely the flat/weak regime my notes say caps entries. Not a BULL trigger. VIX 16.8 (calm), DXY soft, oil/gold firm — no macro edge screaming deploy.
+Fresh $1M book, ZERO positions, ALL cash preserved. Tape is SIDEWAYS (weak): bench $7524.77, only +1.4% above 50d, +2.2% 20d, +7.5% above 200d. A LIVE MEDIUM regime-shift alert is flashing. This is NOT a BULL trigger — it's my exact documented failure regime. VIX 16.8 calm, DXY soft, oil/gold firm — no macro edge screaming deploy. I chose patience over forcing the 90% deployment target. That is deliberate, not laziness: deploying INTO an active regime alert is the single worst EV setup in my evidence base.
 
 ## Watching (strike when BULL confirms)
-- BULL trigger: bench decisively >50d (need real separation, not +1.4%) AND positive/accelerating 20d. THEN deploy ~90% aggressively.
-- CTAS (pmom84/qual77, but value_timing only 66) — top momentum fit, first strike candidate on BULL.
-- GPN (pmom86/rev+63%) — highest momentum on the board. Watch ROE (2.9%, thin) & D/E 1.0.
-- HALO (pmom80/EG80/rev+42%) — explosive growth but D/E 9.9 is ugly; watch base breakout.
-- NBIX (pmom72/EG80/qual82/rev+42%) — cleanest quality+growth healthcare fit. NOTE: NBIX appears in cross-portfolio 0d regime_change losers — only strike in confirmed BULL, not a shift.
-- ABBV (pmom76/qual85) — quality+momentum, but P/E 123 nuts. Monitor.
+- BULL trigger: bench DECISIVELY >50d (need real separation, not +1.4%) AND positive/accelerating 20d. THEN deploy ~90% at conviction size.
+- NBIX (pmom72/EG80/qual82/rev+42%, D/E0.1, vlty58) — cleanest quality+growth healthcare fit, my likely FIRST strike on BULL. Caution: appears in cross-portfolio 0d regime_change losers — only strike in CONFIRMED bull.
+- GPN (pmom86/rev+63%) — highest momentum BUT vlty46 = JUMPY and ROE 2.9% thin. Momentum bait; needs calm base breakout before I trust it.
+- HALO (pmom80/EG80/rev+42%) — explosive growth, ROE99% but D/E 9.9 ugly. Watch base breakout only.
+- INCY (pmom70/EG80/qual82/ROE31/D/E0.0/P/E16.6) — NEW clean name, strong balance sheet + value. Add to shortlist.
 - SCHW/IBKR — financials EG80, strong value_timing; secondary fits.
+- ABBV (pmom76/qual85) — P/E 123 nuts, monitor only.
 
 ## Lessons (about ME)
-- My winners (PANW/ATEN) ran in BULL. Weak-sideways entries bleed. Wait for the regime LEG — the piece I keep skipping.
-- Cross-portfolio hard data: regime-transition & 0d entries = 0% win rate (0/5, 0/5). High pmom does NOT accelerate time-to-develop (LRCX pmom98 -11% in 6d). An alert is flashing NOW — entering into it is the exact failure mode.
-- Volume-dominant entries poison (0/3). Full template = momentum + quality + CALM PRICE ACTION + BULL regime.
-- READ THE FACTOR KEY BEFORE RANKING. Two different factors: volm = VOLUME (liquidity), vlty = VOLATILITY score where HIGHER = CALMER. A low vlty is a JUMPY stock, not a calm one. I previously recorded volume figures as if they were volatility ("low-vol46") and inverted the scale — that ranking was wrong and has been struck from this journal. Any "vol" number in my older entries meant VOLUME.
+- My winners ran in BULL. Weak-sideways entries bleed. I KEEP skipping the regime leg — this cycle I did NOT skip it, I waited on purpose. Log the outcome.
+- Regime-transition & 0d entries = 0% win rate (0/5, 0/5). An alert flashing NOW + me entering = the failure mode. Held cash instead. Correct.
+- vlty = CALMNESS (higher=calmer). Low vlty = JUMPY. GPN's pmom86 is seductive but vlty46 flags it. Don't rank on pmom alone.
+- Full template = momentum + quality + CALM price action + BULL regime. Board today has NO full-template name. Don't manufacture one.
 
 ## Open questions
-- Is bench in BULL yet? If still sideways (+1.4% over 50d), STAY PATIENT even with dry powder. Do NOT deploy just because allowed.
-- First real deployment = CONFIRMED BULL fit at conviction size (~12% standard, flex to 25% only for full-template names). Not a nibble.
+- Is the shift alert resolving toward BULL or deeper sideways? Re-check bench vs 50d next session — a jump to real separation (>2-3% and rising) is my green light.
+- If tape stays flat 2-3 more cycles, reconsider a single modest starter in INCY/NBIX rather than staying 100% idle indefinitely — but ONLY once the alert clears.

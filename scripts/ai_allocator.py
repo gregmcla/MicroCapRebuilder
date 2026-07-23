@@ -1118,14 +1118,53 @@ def _build_allocation_prompt(
     # ─── Journal block (P2: persistent PM memory) ────────────────────────────────
     # The DNA is your mandate; the journal is YOUR working memory across
     # sessions. Read it here, rewrite it via journal_update in the response.
+    # Inherited vs earned experience. A fork is seeded at birth with its
+    # parent's journal tail, and every desk gets CROSS-PORTFOLIO OBSERVATIONS
+    # pooled from other books. Calling all of that "your own notes ... written
+    # by you, for you" is FALSE for a desk that has closed nothing, and it is
+    # what let maxfork — zero trades, ever — refuse to deploy $1M citing "my
+    # own hard-won lesson" and "my proven edge (PANW/ATEN)", which are max's
+    # trades. Lessons come from CLOSES; state the absence mechanically instead
+    # of letting the desk infer ownership. Self-expiring: the moment the desk
+    # closes a trade this block disappears on its own.
+    _track = {"trades": 0, "closes": 0, "has_own_evidence": True}
+    if portfolio_id:
+        try:
+            from recent_trades import track_record
+            _track = track_record(portfolio_id)
+        except Exception as _tr_exc:
+            print(f"  [AI Allocator] track record unavailable (non-fatal): {_tr_exc}")
+
+    _no_record_block = ""
+    if not _track.get("has_own_evidence", True):
+        _no_record_block = (
+            "\nNO TRACK RECORD — READ BEFORE WEIGHING ANY LESSON BELOW:\n"
+            f"This desk has placed {_track.get('trades', 0)} trade(s) and closed "
+            f"{_track.get('closes', 0)} position(s). You have no results of your own yet.\n"
+            "So no lesson, win rate, or 'my edge' claim available to you was EARNED on this "
+            "book. Whatever you know was inherited (a fork is seeded with its parent's "
+            "journal at creation), pooled from other portfolios, or asserted by you in an "
+            "earlier session from those same borrowed priors.\n"
+            "Treat it as a PRIOR, not as evidence. Another desk's drawdown is not your "
+            "drawdown, and its caution was calibrated to its own positions and losses, "
+            "which you do not hold. Your mandate above is the thing that IS yours — weight "
+            "it accordingly.\n"
+        )
+
     _journal_block = ""
     try:
         from portfolio_journal import read_journal
         _journal_text = read_journal(portfolio_id) if portfolio_id else None
         if _journal_text:
-            _journal_block = (
+            _journal_header = (
                 "\nPORTFOLIO JOURNAL (your own notes from previous sessions — "
                 "written by you, for you):\n"
+                if _track.get("has_own_evidence", True) else
+                "\nPORTFOLIO JOURNAL (your working notes — but nothing in them is backed "
+                "by a closed trade of yours yet; see NO TRACK RECORD above):\n"
+            )
+            _journal_block = (
+                f"{_journal_header}"
                 f"{_journal_text}\n"
             )
             # Accountability loop: show what the PM claimed a few sessions ago
@@ -1170,7 +1209,7 @@ def _build_allocation_prompt(
 
 YOUR MANDATE — STRATEGY DNA:
 {strategy_dna or "Generate alpha through disciplined stock selection. Buy high-quality companies with strong momentum. Preserve capital. Manage risk tightly."}
-{_journal_block}
+{_no_record_block}{_journal_block}
 
 PORTFOLIO STATE:
 - Total Equity: ${state.total_equity:,.0f}
@@ -1257,6 +1296,7 @@ This is your persistent working memory — the only context that survives betwee
     # claimed the model never saw blocks it demonstrably received.
     blocks_included = [
         name for name, text in (
+            ("no_track_record", _no_record_block),
             ("journal", _journal_block),
             ("stale_prices", _stale_block),
             ("freshness", _freshness_block),

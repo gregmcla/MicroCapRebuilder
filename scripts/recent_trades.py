@@ -216,3 +216,35 @@ def format_clustered_history_block(trades: List[Dict[str, Any]]) -> str:
         "What kinds of entries have actually paid off — and which haven't.\n\n"
     )
     return header + "".join(lines)
+
+
+def track_record(portfolio_id: str) -> Dict[str, Any]:
+    """How much experience this desk actually has of its OWN.
+
+    Lessons come from CLOSES — an open position has taught nothing yet. A desk
+    with zero closes holds only inherited belief: a fork is seeded at birth with
+    its parent's journal tail, and every desk receives CROSS-PORTFOLIO
+    OBSERVATIONS pooled from other books. Without this the allocation prompt
+    introduces that text as "your own notes ... written by you, for you", and
+    one journal rewrite later the desk is citing another desk's trades as
+    "my proven edge" (maxfork/max, 2026-07-22).
+
+    Returns {"trades", "closes", "has_own_evidence"}. Feeds the prompt, so it
+    must never raise.
+    """
+    pdir = _data_dir() / "portfolios" / portfolio_id
+    trades = 0
+    closes = 0
+    try:
+        tx = pdir / "transactions.csv"
+        if tx.exists():
+            trades = len(pd.read_csv(tx, dtype=str))
+    except Exception as e:
+        print(f"  [recent_trades] transactions read failed (non-fatal): {e}")
+    try:
+        pm = pdir / "post_mortems.csv"
+        if pm.exists():
+            closes = len(pd.read_csv(pm, dtype=str))
+    except Exception as e:
+        print(f"  [recent_trades] post_mortems read failed (non-fatal): {e}")
+    return {"trades": trades, "closes": closes, "has_own_evidence": closes > 0}

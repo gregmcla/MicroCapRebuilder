@@ -780,3 +780,72 @@ def test_compact_line_does_not_abbreviate_volume_as_vol():
     assert "vol=" not in line, f"ambiguous 'vol=' still in candidate line: {line}"
     assert "volm=46" in line, f"volume not rendered unambiguously: {line}"
     assert "vlty=59" in line, f"volatility not rendered: {line}"
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# Inherited-vs-earned experience (maxfork incident 2026-07-22)
+# ═══════════════════════════════════════════════════════════════════════════════
+#
+# maxfork has NO transactions.csv — zero trades, ever. It refused to deploy $1M
+# citing "my own hard-won lesson" and "my proven edge (PANW/ATEN)". Those are
+# max's trades. birth() seeds a fork's journal with the parent's tail, and the
+# prompt then introduced it as "your own notes ... written by you, for you" —
+# so the next rewrite turned "Wisdom inherited from max" into "Lessons (about
+# ME)" and the provenance was gone for good.
+#
+# The fix corrects a false statement rather than curating the desk's memory.
+
+def _prompt_for_desk(pid: str, monkeypatch, closes: int, trades: int) -> str:
+    from unittest.mock import patch
+    from ai_allocator import _build_allocation_prompt
+    from market_regime import MarketRegime
+    import recent_trades
+
+    monkeypatch.setattr(recent_trades, "track_record",
+                        lambda p: {"trades": trades, "closes": closes,
+                                   "has_own_evidence": closes > 0})
+    state = SimpleNamespace(
+        positions=pd.DataFrame(columns=["ticker","shares","avg_cost_basis","current_price",
+                                        "market_value","unrealized_pnl_pct","stop_loss",
+                                        "take_profit","entry_date"]),
+        transactions=pd.DataFrame(), cash=1_000_000.0, total_equity=1_000_000.0,
+        num_positions=0, regime=MarketRegime.SIDEWAYS,
+        config={"max_positions": 10, "default_stop_loss_pct": 8.0},
+        portfolio_id=pid, regime_analysis=None,
+    )
+    with patch("ai_allocator.get_macro_context", return_value=""), \
+         patch("portfolio_journal.read_journal", return_value="## Lessons (about ME)\nMy winners (PANW/ATEN) ran in BULL."):
+        prompt, blocks = _build_allocation_prompt(
+            state=state, layer1_sells=[], scored_candidates=[], sector_map={},
+            regime=MarketRegime.SIDEWAYS, warning_severity="NORMAL",
+            strategy_dna="GO! size with conviction", available_cash=1_000_000.0,
+            info_cache={}, full_watchlist=False, regime_analysis=None,
+            prompt_extras=None, portfolio_id=pid, mode="full",
+        )
+    return prompt
+
+
+def test_zero_close_desk_is_told_it_has_no_track_record(monkeypatch):
+    p = _prompt_for_desk("maxfork", monkeypatch, closes=0, trades=0)
+    assert "NO TRACK RECORD" in p
+    assert "0 position" in p or "closed 0" in p
+    # the lessons must be named as someone else's
+    assert "inherited" in p.lower()
+
+
+def test_zero_close_desk_journal_is_not_called_its_own_notes(monkeypatch):
+    """The false claim that created the problem must not be made."""
+    p = _prompt_for_desk("maxfork", monkeypatch, closes=0, trades=0)
+    assert "written by you, for you" not in p
+
+
+def test_desk_with_buys_but_no_closes_still_flagged(monkeypatch):
+    """consensus-lag: bought, but closed nothing — has learned nothing yet."""
+    p = _prompt_for_desk("consensus-lag", monkeypatch, closes=0, trades=6)
+    assert "NO TRACK RECORD" in p
+
+
+def test_experienced_desk_keeps_ownership_language_and_no_disclaimer(monkeypatch):
+    p = _prompt_for_desk("max", monkeypatch, closes=303, trades=549)
+    assert "NO TRACK RECORD" not in p
+    assert "written by you, for you" in p

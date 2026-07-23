@@ -66,7 +66,13 @@ def test_journal_written_then_fed_back_next_session(
     run_unified_analysis(dry_run=True, portfolio_id=sp.portfolio_id)
     p2 = _last_prompt(mock_anthropic)
     assert "Watching HIPO" in p2, "previous session's journal missing from prompt — amnesia not fixed"
-    assert "written by you, for you" in p2
+    # This fixture has closed nothing, so the journal is introduced as working
+    # notes NOT yet backed by its own results, and the NO TRACK RECORD block
+    # fires. The "written by you, for you" framing is reserved for desks with
+    # real closes — claiming it here is what let maxfork adopt max's trades as
+    # "my proven edge" (2026-07-22).
+    assert "your working notes" in p2
+    assert "NO TRACK RECORD" in p2
 
     # And v2 replaced v1, with history keeping both
     assert "v2" in journal_file.read_text()
