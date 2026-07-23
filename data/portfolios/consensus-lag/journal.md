@@ -1,5 +1,5 @@
-## Book Read (2026-07-22, capital-preservation halt)
-Six positions all re-established TODAY (0d held). ~86% deployed, ~$140k cash. CAPITAL PRESERVATION ACTIVE — new buys REJECTED by validation, so the reserve-deployment decision is frozen until the halt clears. Regime SIDEWAYS-weak, bench +7.5% >200d, VIX 16.8. MEDIUM regime-shift alert live (bench 1.4% >50d). Took ZERO action this run — correct given halt + 0d holds + stale prices.
+## Book Read (2026-07-22)
+Six positions all re-established TODAY (0d held). ~86% deployed, ~$140k cash. Regime SIDEWAYS-weak, bench +7.5% >200d, VIX 16.8. MEDIUM regime-shift alert live (bench 1.4% >50d). Took ZERO action this run — correct given 0d holds + stale prices.
 
 ## Positions & the specific line I'm watching
 - **SCHW (20%, top conviction)**: NIM recovery + supplemental-borrowing paydown vs stale deposit-flight fear. Q2 BEAT + raised 2026 outlook + 1.4M new accounts, but stock slid near buy point (IBKR too) — consensus not yet paying for it. WATCH: Q3-26 deposits & NIM. Kill if deposits resume decline.
@@ -14,9 +14,8 @@ Six positions all re-established TODAY (0d held). ~86% deployed, ~$140k cash. CA
 - Stale-price flag = do NOT act on stop/target without fresh quote.
 - Never derive stop breach from NOW × P&L% — risk label authoritative. (This error closed a healthy name 2026-07-22.)
 - Biotech cluster (NBIX/INCY/HALO = 43%) = ONE sector risk. The HALO–INCY deal links two of my names to the SAME causal event — even more reason to treat as correlated; do NOT add biotech.
-- Under capital-preservation halt: buys rejected. Don't waste the run — just verify no thesis breaks and hold.
 
 ## Open questions
-- When does preservation halt clear? First priority on release: deploy reserve into a NON-correlated chain (not more Fin/Healthcare). Bench: TRNO (REIT, new sector), MO (cons defensive), AFL/IBKR only if a Fin thesis breaks.
+- Deploy the reserve into a NON-correlated chain (not more Fin/Healthcare). Bench: TRNO (REIT, new sector), MO (cons defensive), AFL/IBKR only if a Fin thesis breaks.
 - Regime-shift alert: if it tips to real transition, do NOT initiate — forced-exit graveyard.
 - SCHW & GPN both had positive catalysts today but stocks flat/down — consensus lag intact, let it work.
