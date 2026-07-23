@@ -158,3 +158,46 @@ def test_date_dtype_mismatch_still_detects_split():
     r = ca.detect_adjustment(stored, fresh)
     assert r["kind"] == "adjustment"
     assert abs(r["ratio"] - 0.1) < 1e-6
+
+
+# --- Phase 3.3 re-review: NaT phantom-join hardening --------------------
+
+def test_unparseable_dates_do_not_phantom_join():
+    # One real overlapping bar (a genuine 10x uniform shift) plus, on each
+    # side, a row whose date is a garbage string that fails to parse.
+    # `pd.to_datetime(..., errors="coerce")` maps both distinct garbage
+    # strings to NaT -- pre-fix, pandas' inner merge treats NaT == NaT and
+    # joins the two garbage rows into a PHANTOM second overlap bar (here
+    # engineered to also land on ratio 0.1), which would wrongly promote
+    # what should be a single-bar-guarded "error" into a 2-bar-confirmed
+    # "adjustment". Post-fix, the unparseable rows are dropped before the
+    # merge, so exactly one real bar survives and the single-bar guard
+    # must fire.
+    good_date = pd.bdate_range("2026-06-01", periods=1)[0]
+    stored = pd.DataFrame({
+        "date": [good_date, "not-a-real-date"],
+        "close": [100.0, 50.0],
+    })
+    fresh = pd.DataFrame({
+        "date": [good_date, "also-garbage-but-different"],
+        "close": [10.0, 5.0],  # same 0.1 ratio the phantom pairing would produce
+    })
+    r = ca.detect_adjustment(stored, fresh)
+    assert r["kind"] == "error"
+    assert r["ratio"] is None
+
+
+def test_iso_string_dates_detect_split():
+    # stored side: datetime64 dates (as persisted in the bar store).
+    # fresh side: the SAME calendar dates as ISO strings ("2026-06-01",
+    # ...) -- a distinct real-world shape from the python `date`-object
+    # case above (e.g. a JSON/CSV round-trip). Closes the test gap the
+    # Phase 3.3 re-review noted: the code already handles this via
+    # pd.to_datetime, this just guards it explicitly.
+    dates = pd.bdate_range("2026-06-01", periods=4)
+    iso_strings = [d.strftime("%Y-%m-%d") for d in dates]
+    stored = pd.DataFrame({"date": dates, "close": [100.0, 102.0, 101.0, 103.0]})
+    fresh = pd.DataFrame({"date": iso_strings, "close": [10.0, 10.2, 10.1, 10.3]})  # uniform /10
+    r = ca.detect_adjustment(stored, fresh)
+    assert r["kind"] == "adjustment"
+    assert abs(r["ratio"] - 0.1) < 1e-6

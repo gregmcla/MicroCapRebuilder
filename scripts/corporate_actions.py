@@ -107,6 +107,17 @@ def _overlap_ratios(stored: pd.DataFrame, fresh: pd.DataFrame) -> list:
         "close": fresh["close"],
     })
 
+    # `errors="coerce"` maps any unparseable date string to NaT. Left in
+    # place, an inner merge on `date` joins NaT to NaT as if they were an
+    # equal key -- two rows on opposite sides that both failed to parse
+    # (for whatever, likely unrelated, reason) would pair into the overlap
+    # as a phantom bar. That phantom ratio can manufacture a bogus "second
+    # agreeing bar" and defeat the len(ratios) >= 2 single-bar guard above.
+    # Drop unparseable dates before dedup/merge so only real calendar dates
+    # can ever join.
+    stored_key = stored_key.dropna(subset=["date"])
+    fresh_key = fresh_key.dropna(subset=["date"])
+
     # A duplicate date on either side would cartesian-join into the
     # overlap and double-count that date's ratio in the spread/median --
     # keep at most one row per date on each side before merging.
