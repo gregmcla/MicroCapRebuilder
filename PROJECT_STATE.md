@@ -199,10 +199,22 @@ program; provider migration deliberately LAST. Suite 664 → **753 green**.
 **Deferred:** dashboard health banner (data seam ready at /fleet-health);
 `min_healthy_universe` default 150 mis-flags small desks (quiet-strength 89).
 
-**Next:** Phase 2 (transport correctness — consume the throttle signal, circuit
-breaker, right-size chunks, gate the 1y fallback on throttle==0), then Phase 3
-(local bar store + nightly ingest), Phase 4 (universe/turnover economics),
-Phase 5 (provider migration — gated on shadow, spend is Greg's call).
+**Phase 2 — transport correctness (`72804a46`), the amplification loop is dead:**
+- The 1y fallback is gated on `throttle == 0`. Low coverage from throttling no
+  longer triggers a whole-universe refetch (the exact move that turned the
+  07-23 scan into a 10-min spiral). Throttled → report reduced coverage.
+- Circuit breaker in `_prewarm_cache`: after 3 consecutive throttled chunks
+  (empty frame or a real 429 via the yf_throttle counter) the prewarm STOPS;
+  partial data is cached first. Exponential backoff (5→10→20…cap 60s).
+- Chunk size 200 → 50 (`YF_CHUNK_SIZE`) — a 200-chunk under the 60s timeout was
+  a coin flip since yf.download is 1 request/ticker over an 8-thread pool.
+- All thresholds env-overridable. Suite 757 green.
+
+**Next:** Phase 3 (local Parquet bar store + nightly single-writer ingest →
+scans read-only, ~2-6s, 100% coverage; corporate-action detect/heal is the
+entry price), Phase 4 (universe/turnover economics — the top-20%-by-turnover
+finding), Phase 5 (provider migration — gated on 10-session shadow; the $58/mo
+spend and any live-desk change are Greg's call).
 
 ### Cron: NOT paused, and shouldn't be (2026-07-23)
 
