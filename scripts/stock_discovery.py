@@ -16,6 +16,7 @@ Usage:
 """
 
 import json
+import os
 import pickle
 import threading
 import time
@@ -45,6 +46,24 @@ warnings.filterwarnings("ignore", category=FutureWarning)
 # stays quiet. Consuming the counters (gating the 1y fallback, a breaker) is Phase 2.
 from yf_throttle import install_throttle_monitor
 install_throttle_monitor()
+
+# ─── Transport correctness (Phase 2) ───────────────────────────────────────────
+# Bound the throttle-amplification loop. Smaller chunks fail fast under the 60s
+# download timeout (a 200-chunk was a coin flip); a circuit breaker stops the
+# prewarm after N consecutive throttled chunks instead of hammering a provider
+# that is refusing us; backoff is exponential, not a flat 5s. All env-overridable.
+PREWARM_CHUNK_SIZE = int(os.environ.get("YF_CHUNK_SIZE", "50"))
+CIRCUIT_BREAK_AFTER = int(os.environ.get("YF_CIRCUIT_BREAK_AFTER", "3"))
+BACKOFF_BASE_S = int(os.environ.get("YF_BACKOFF_BASE_S", "5"))
+BACKOFF_CAP_S = int(os.environ.get("YF_BACKOFF_CAP_S", "60"))
+
+
+def _backoff_seconds(consecutive_throttled: int) -> float:
+    """Exponential backoff (capped) for consecutive throttled chunks. Backing
+    OFF — not fetching more — is the correct response to being rate-limited."""
+    if consecutive_throttled <= 0:
+        return 0.0
+    return float(min(BACKOFF_CAP_S, BACKOFF_BASE_S * (2 ** (consecutive_throttled - 1))))
 
 # ─── Paths ────────────────────────────────────────────────────────────────────
 SCRIPT_DIR = Path(__file__).parent
@@ -1003,45 +1022,58 @@ class StockDiscovery:
     def _prewarm_cache(
         self,
         tickers: List[str],
-        chunk_size: int = 200,
+        chunk_size: int = None,
         periods: tuple = ("1y", "3mo"),
     ) -> None:
-        """Batch-download price data in chunks to avoid rate limits.
+        """Batch-download price data in chunks, with a circuit breaker.
 
         periods: which yfinance periods to fetch. Score-all only needs "3mo";
         the full ("1y", "3mo") set is kept for the legacy scan path.
+
+        Transport correctness (Phase 2): each chunk that comes back empty or
+        provokes a real 429 (via the yf_throttle counter) counts as throttled;
+        backoff grows exponentially, and after CIRCUIT_BREAK_AFTER consecutive
+        throttled chunks the prewarm STOPS and reports reduced coverage rather
+        than continuing to hammer a provider that is refusing us. Whatever data
+        did come back is always cached first, even on a partially-throttled chunk.
         """
-        import time
+        from yf_throttle import get_throttle_stats
+        chunk_size = chunk_size or PREWARM_CHUNK_SIZE
 
         for period in periods:
             uncached = [t for t in tickers if f"{t}_{period}" not in self._price_cache]
             if not uncached:
                 continue
 
-            # Split into chunks to avoid Yahoo rate limiting on large batches
             chunks = [uncached[i:i + chunk_size] for i in range(0, len(uncached), chunk_size)]
             print(f"  Batch downloading {len(uncached)} tickers ({period}) in {len(chunks)} chunk(s)...")
 
-            # Only pause between chunks AFTER one comes back empty/throttled — an
-            # unconditional sleep taxes every healthy scan for no reason.
-            prev_throttled = False
+            consecutive_throttled = 0
             for chunk_idx, chunk in enumerate(chunks):
-                if prev_throttled:
-                    time.sleep(5)  # back off only when the previous chunk looked rate-limited
+                if consecutive_throttled >= CIRCUIT_BREAK_AFTER:
+                    print(f"  Circuit breaker OPEN after {consecutive_throttled} throttled "
+                          f"chunk(s) — stopping {period} prewarm at {chunk_idx}/{len(chunks)}; "
+                          f"reporting reduced coverage instead of amplifying the throttle")
+                    break
+
+                backoff = _backoff_seconds(consecutive_throttled)
+                if backoff:
+                    time.sleep(backoff)
+
+                _thr_before = get_throttle_stats().get("throttle", 0)
+                raw = None
                 try:
                     raw = cached_download(
                         chunk, period=period, progress=False, auto_adjust=True, group_by="ticker"
                     )
-                    if raw.empty:
-                        prev_throttled = True
-                        continue
-                    prev_throttled = False
+                except Exception as e:
+                    print(f"  Chunk {chunk_idx+1} failed ({period}): {e}")
+
+                # Cache whatever came back, even on a partially-throttled chunk.
+                if raw is not None and not raw.empty:
                     for ticker in chunk:
                         try:
-                            if len(chunk) == 1:
-                                df = raw.copy()
-                            else:
-                                df = raw[ticker].copy()
+                            df = raw.copy() if len(chunk) == 1 else raw[ticker].copy()
                             if df.empty:
                                 continue
                             if isinstance(df.columns, pd.MultiIndex):
@@ -1054,9 +1086,14 @@ class StockDiscovery:
                                 self._price_cache[f"{ticker}_{period}"] = df
                         except Exception as e:
                             print(f"Warning: failed to cache price data for {ticker}: {e}")
-                except Exception as e:
-                    prev_throttled = True
-                    print(f"  Chunk {chunk_idx+1} failed ({period}): {e}")
+
+                # Throttle status drives backoff + the breaker: empty frame, or a
+                # real 429 logged during this chunk.
+                _thr_after = get_throttle_stats().get("throttle", 0)
+                if raw is None or raw.empty or _thr_after > _thr_before:
+                    consecutive_throttled += 1
+                else:
+                    consecutive_throttled = 0
 
     def _prewarm_info_cache(self, tickers: List[str], max_workers: int = 8) -> None:
         """Fetch stock info for tickers in parallel, with per-ticker timeout."""
@@ -1129,13 +1166,26 @@ class StockDiscovery:
         # (score_stock uses 3mo; near_52wk_high is 0.0 here), so skip the 1y pull
         # — it was pure waste and stole the rate budget the 3mo batch needs.
         t0 = time.time()
+        from yf_throttle import get_throttle_stats, reset_throttle_stats
+        reset_throttle_stats()
         self._prewarm_cache(self.scan_universe, periods=("3mo",))
-        # Safety net: if the 3mo batch was largely throttled, fall back to 1y so
-        # the price/volume filter still has data (1y is a valid superset for it).
         cov = sum(1 for t in self.scan_universe if f"{t}_3mo" in self._price_cache)
+        # THE amplification fix (Phase 2). Low coverage has two causes with
+        # opposite remedies: genuine data gaps (a 1y pull may help) vs Yahoo
+        # throttling us (a 1y pull re-requests the WHOLE universe at the worst
+        # possible moment — this is what turned the 2026-07-23 scan into a
+        # 10-minute death spiral). Only fall back to 1y when we were NOT throttled.
+        _thr = get_throttle_stats().get("throttle", 0)
         if cov < len(self.scan_universe) * 0.5:
-            print(f"  3mo prewarm covered only {cov}/{len(self.scan_universe)} — adding 1y fallback")
-            self._prewarm_cache(self.scan_universe, periods=("1y",))
+            if _thr > 0:
+                print(f"  3mo prewarm covered {cov}/{len(self.scan_universe)} but hit "
+                      f"{_thr} throttle event(s) — NOT adding a 1y fallback (refetching the "
+                      f"whole universe while rate-limited amplifies the throttle). "
+                      f"Reporting reduced coverage.")
+            else:
+                print(f"  3mo prewarm covered only {cov}/{len(self.scan_universe)}, no "
+                      f"throttling detected — adding 1y fallback")
+                self._prewarm_cache(self.scan_universe, periods=("1y",))
         print(f"  Price pre-warm done in {time.time() - t0:.1f}s")
         covered = sum(
             1 for t in self.scan_universe
