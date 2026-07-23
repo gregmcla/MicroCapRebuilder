@@ -50,9 +50,14 @@ from typing import Dict, List, Optional, Sequence, Set
 # Score keys as written by ScoreStore (scripts/score_store.py).
 FACTORS = ("momentum", "quality", "earnings", "volume", "volatility", "value_timing")
 
-# `candidate_gates` config uses the scorer's public factor name; ScoreStore
-# writes the short one. This is the only naming mismatch in the system.
-GATE_FACTOR_ALIASES = {"price_momentum": "momentum"}
+# Two namespaces for the same six factors. `candidate_gates` config and a
+# candidate's `factor_scores` use the scorer's public names
+# (`unified_analysis.py:183-190, 647-654`); ScoreStore writes the short ones
+# (`score_store.py`). Two of the six differ — map them in exactly one place.
+GATE_FACTOR_ALIASES = {
+    "price_momentum": "momentum",
+    "earnings_growth": "earnings",
+}
 
 HORIZONS = (5, 10)
 BENCHMARK = "SPY"
