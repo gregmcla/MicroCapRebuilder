@@ -5,6 +5,131 @@
 
 ---
 
+## 2026-07-23 — PHASE 3 SHIPPED: local Parquet bar store (branch `phase3-bar-store`, Tasks 0–10)
+
+Ten tasks, one branch, **846 green** (838 baseline + 8 new — full breakdown below).
+Full plan: `docs/superpowers/plans/2026-07-23-local-bar-store.md` (build plan, commit `444d9cbe`).
+Not yet merged to `main` and **not yet cron-installed** — see "Open" below.
+
+**What shipped:**
+- `scripts/market_store.py` — a local Parquet bar store (`data/market_store/bars/year=YYYY/part-0.parquet`,
+  hive-partitioned, zstd). API: `write_bars(df)` (atomic replace, upsert-last-wins on
+  `(ticker,date)`), `read_bars(tickers, start, end, columns)`, `read_bars_dict(tickers,
+  lookback_sessions)` (per-ticker WIDE frames, see basis contract below), `coverage()`,
+  `holes(tickers, as_of)`, `sessions()` (data-derived trading calendar — no external
+  calendar dependency), `staleness()`.
+- `scripts/corporate_actions.py` — `detect_adjustment(stored, fresh)` classifies the
+  overlap between yesterday's stored bars and today's freshly-fetched bars as
+  `"adjustment"` (uniform multiplicative shift across ≥2 overlap bars, material —
+  real split/dividend re-basing), `"error"` (a lone bad tick — quarantine, never
+  rescale on unconfirmed evidence), or `"none"`. `adj_basis_id()` fingerprints a
+  ticker's adjustment basis (cumulative split factor + latest ex-div date) so a run
+  can prove the basis hasn't silently drifted.
+- `scripts/ingest_daily.py` — the nightly single writer. Cold ticker → full `2y` fetch;
+  warm ticker → incremental fetch anchored before its last stored date (guarantees
+  overlap regardless of how stale the store is); `"adjustment"` → re-fetch the
+  ticker's ENTIRE stored history (`period="max"`) and let it overwrite everything —
+  a partial re-fetch would leave old-basis rows permanently stranded; `"error"` or a
+  confirmed-zero-overlap gap → quarantine (skip this ticker this run, never blind-
+  append a new-basis fetch onto old-basis history). Also runs `fundamentals_slice()`:
+  an amortized `.info` refresh (`ceil(universe/30)` tickers/day, oldest-`as_of`-first),
+  replacing the old scan-time shuffled-500-cap refresh that left ~83% of names stale.
+  `fleet_universe()` unions every ACTIVE desk's scan universe + held tickers — the
+  store never ingests a name the fleet doesn't actually need.
+- `scripts/yf_session.py` — `cached_download(..., allow_store=True)`: **opt-in**
+  single-ticker read-through to the store for the scan's 3mo/6mo/1y/2y windows.
+  Default `False`. `MCR_STORE_READTHROUGH=0` is an instant global kill switch.
+- `scripts/stock_discovery.py` — `_load_universe_from_store()`: a warm store lets
+  `_score_all_universe` skip the network prewarm entirely (bulk `read_bars_dict` load,
+  0 network calls, CPU-bound scan). Falls back to the existing network prewarm when
+  the store is cold/stale/empty, OR (Task 10 fix) when it's warm GLOBALLY but covers
+  less than `store_coverage_floor` (default 50%, `discovery.store_coverage_floor`
+  override) of THIS desk's universe — a globally-warm store thin on one desk's names
+  no longer silently starves that desk's `_price_cache`.
+- `scripts/backfill_store.py` — resumable, throttle-aware one-time 2y history backfill
+  (checkpoints progress every N tickers, not one final write).
+- `cron/ingest.sh` — nightly singleton wrapper (own lock dir, distinct from scan.sh's).
+  **Crontab line documented, NOT installed** (Greg's call):
+  `0 17 * * 1-5 /Users/gregmclaughlin/MicroCapRebuilder/cron/ingest.sh` (17:00 ET
+  weekdays — after the close settles, before scan.sh's 06:30 pre-market run).
+
+**The store's role — read-only cache for the SCAN, never the live path.** The store
+exists to make discovery scans cheap (~seconds, 0 network) and correct (corp-action-
+healed) — it is not, and must never become, an input to any live decision. `risk_layer`,
+`market_regime`, `execute_approved_actions`, benchmark refresh, and macro_context all
+call `cached_download` WITHOUT `allow_store=True` and always will — see the CLAUDE.md
+load-bearing rule added this session.
+
+**The `close`/`adj_close` basis contract (the one bug class this store exists to avoid).**
+Stored `close` = split-adjusted, dividend-UNADJUSTED; `adj_close` = split+dividend
+adjusted (yfinance's `Adj Close`). `read_bars_dict()` returns Open/High/Low scaled by
+the per-row `adj_close/close` ratio and `Close = adj_close` — reproducing exactly what
+`auto_adjust=True` (every scan consumer's basis) would have returned for the same bars.
+Get this wrong and a reverse split reads as a momentum breakout on the exact universe
+(sub-$5 microcaps) where reverse splits are common.
+
+**Task 10 (this session) — the verification pass**, `tests/integration/test_store_scan.py` (8 new tests):
+- **Score-neutrality (PRIMARY acceptance test) — PASSED within 1e-6.** Built raw bars
+  (store basis) for 6 synthetic tickers incl. 2 dividend-paying cases (adj_close != close),
+  wrote them through the real `write_bars`/`read_bars_dict` round trip, and separately
+  built the auto_adjust=True-equivalent frame directly off the same raw bars. Every one
+  of the 6 `StockScore` fields (all 6 factors + composite + price + ATR) matched exactly
+  (0.0 divergence, well inside 1e-6) for every ticker — the Parquet round-trip and the
+  dividend-basis scaling are both lossless through to the scorer's output.
+- **Zero-network + latency.** `yf.download` and `stock_discovery.cached_download` both
+  patched to RAISE; a 300-ticker warm-store load via `_load_universe_from_store()`
+  populated `_price_cache` for all 300 and raised nothing. Measured: **~0.07s** wall-clock
+  for 300 tickers (no threshold assertion — reported, not gated).
+- **Degraded mode.** Store cold + network patched to raise: `_score_all_universe` did not
+  crash (0 survivors, empty candidate list), `.scan_health.json` recorded `bars_covered: 0`
+  honestly, and `scan_health.finish()` actually tripped the G1 coverage gate
+  (`degraded: true`, reason names "coverage ... below absolute floor").
+- **D1 — per-desk coverage floor (shipped this session, `stock_discovery.py` only file
+  touched among Phase-3 modules).** A store covering only 10% of a 30-ticker desk
+  universe now returns `None` (falls through to the network prewarm) instead of
+  silently returning a thin partial hit; a companion test re-confirms 100%-coverage
+  behavior is unchanged.
+- **D2 — bars_covered regression.** A full store-warm real `_score_all_universe` run
+  (40 tickers, 0 network) reflects `bars_covered == 40` in `.scan_health.json` end-to-end
+  — this figure has a documented history of silent bugs (the 2026-07-23 max incident:
+  24% coverage read `degraded:false`).
+- **D3 — fundamentals info-cache regressions.** `fundamentals_slice()` merges into the
+  existing on-disk cache (50 unrelated seeded entries survive a refresh of 2 unrelated
+  tickers, byte-for-byte); a cross-reader round-trip proves its write is in the EXACT
+  schema `StockDiscovery._load_disk_info_cache()` expects.
+- **Incident during development (self-caught, disclosed in full in `task-10-report.md`):**
+  an early, incompletely-isolated test run wrote an empty dict over the real
+  ~30 MB production `data/yf_cache/stock_info_cache.pkl` (StockDiscovery's disk `.info`
+  cache path is a class attribute fixed at import time, NOT MCR_DATA_DIR-aware —
+  `market_store`/`scan_health`/`ingest_daily` all are). Recovered ~4,952 tickers from a
+  stale (2026-04-12) worktree copy — fresher data from mid-April to today is
+  unrecoverable (gitignored, no version history, per the standing "no version history on
+  runtime data" risk). The test file's autouse fixture now patches
+  `StockDiscovery._INFO_DISK_CACHE_DIR/_FILE` and `score_store.DEFAULT_DATA_DIR`
+  (also not MCR_DATA_DIR-aware — its constructor mkdir's a real portfolio dir before
+  any patched method runs) to an isolated tmp_path for every test in the file, verified
+  by a before/after `data/` diff across the whole integration suite (empty) and a
+  before/after checksum of the real cache file (unchanged).
+
+**Verification: full suite `.venv/bin/python -m pytest tests/ scripts/tests/` → 846 passed,
+0 failed (838 baseline + 8). `scripts/verify_system.py` → 9/10 desks all-green;
+`maxfork` `ledger_reconciles: FAIL` is known pre-existing noise (0-trade incubating desk),
+not a regression.**
+
+**Open / Greg's call:**
+- Branch `phase3-bar-store` is not yet merged to `main`.
+- The ingest cron line is documented but NOT installed — the store stays empty/cold
+  in production until either the cron line is added or `python3 scripts/ingest_daily.py`
+  / `scripts/backfill_store.py` is run manually.
+- `_STORE_MIN_BARS=40` in `yf_session.py` is period-agnostic (a 2y request needs only
+  40 stored rows to short-circuit network, far short of the 504 a 2y window implies) —
+  fine for today's 3mo/6mo scan callers, flagged for whoever wires a long-window
+  consumer through the read-through next.
+- Negative caching for delisted tickers (needs the restored 429/404 signal first) was
+  deliberately scoped OUT of Phase 3 (see the Task 10 brief's self-review).
+
+---
+
 ## 2026-07-23 — WHY MAX FELL OFF ITS PEAK: momentum inverted, and a gate we added made it worse
 
 Greg: *"it feels like MAX was killing it up until a month ago… now it's only
@@ -210,9 +335,9 @@ program; provider migration deliberately LAST. Suite 664 → **753 green**.
   a coin flip since yf.download is 1 request/ticker over an 8-thread pool.
 - All thresholds env-overridable. Suite 757 green.
 
-**Next:** Phase 3 (local Parquet bar store + nightly single-writer ingest →
-scans read-only, ~2-6s, 100% coverage; corporate-action detect/heal is the
-entry price), Phase 4 (universe/turnover economics — the top-20%-by-turnover
+**Next:** ~~Phase 3~~ **SHIPPED 2026-07-23** on branch `phase3-bar-store` (see the
+dated section at the top of this file) — not yet merged to `main`, cron not yet
+installed. Phase 4 (universe/turnover economics — the top-20%-by-turnover
 finding), Phase 5 (provider migration — gated on 10-session shadow; the $58/mo
 spend and any live-desk change are Greg's call).
 

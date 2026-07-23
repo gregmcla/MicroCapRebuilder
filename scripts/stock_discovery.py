@@ -57,6 +57,15 @@ CIRCUIT_BREAK_AFTER = int(os.environ.get("YF_CIRCUIT_BREAK_AFTER", "3"))
 BACKOFF_BASE_S = int(os.environ.get("YF_BACKOFF_BASE_S", "5"))
 BACKOFF_CAP_S = int(os.environ.get("YF_BACKOFF_CAP_S", "60"))
 
+# Phase 3.10: a store that's warm GLOBALLY (fresh newest session) can still be
+# useless for THIS desk if the desk's universe is mostly names the store never
+# ingested (e.g. a desk whose universe rotated onto names outside fleet_universe(),
+# or a store that's only been running a few nights). Without a floor, that thin
+# coverage silently skips the network prewarm entirely, leaving _price_cache thin
+# for the rest of the scan (see _load_universe_from_store below). Per-desk
+# override: config["discovery"]["store_coverage_floor"].
+_STORE_UNIVERSE_COVERAGE_FLOOR = 0.5
+
 
 def _backoff_seconds(consecutive_throttled: int) -> float:
     """Exponential backoff (capped) for consecutive throttled chunks. Backing
@@ -1112,11 +1121,15 @@ class StockDiscovery:
 
         Returns the number of tickers actually populated into `_price_cache`
         (as `f"{ticker}_3mo"`, the same cache-key shape `_prewarm_cache`
-        uses) when the store was warm enough to use — this can legitimately
-        be 0 if the store is warm globally but happens to cover none of
-        `tickers`. Returns None when the store is cold/stale/empty/
-        unreadable, telling the caller to fall back to the ordinary network
-        prewarm.
+        uses) when the store was warm enough to use AND cleared this desk's
+        own coverage floor. Returns None — telling the caller to fall back to
+        the ordinary network prewarm — when the store is cold/stale/empty/
+        unreadable, OR when it's warm globally but covers less than
+        `store_coverage_floor` (default `_STORE_UNIVERSE_COVERAGE_FLOOR`,
+        config override `discovery.store_coverage_floor`) of THIS desk's
+        `tickers` (Phase 3.10: a globally-warm store thin on this desk's own
+        universe must not silently starve `_price_cache` — it must fall
+        through to the network instead).
 
         Never raises: any problem reaching or reading the store (missing
         module, corrupt parquet, whatever) degrades to "cold" — a store
@@ -1133,6 +1146,13 @@ class StockDiscovery:
             if not _store_warm:
                 return None
             frames = read_bars_dict(tickers, lookback_sessions=63)
+            floor = (self.discovery_config or {}).get(
+                "store_coverage_floor", _STORE_UNIVERSE_COVERAGE_FLOOR)
+            if tickers and (len(frames) / len(tickers)) < floor:
+                print(f"  Store warm but covers only {len(frames)}/{len(tickers)} "
+                      f"({len(frames) / len(tickers):.0%}) of this desk's universe "
+                      f"— below the {floor:.0%} floor, falling through to network prewarm")
+                return None
             for t, frame in frames.items():
                 self._price_cache[f"{t}_3mo"] = frame
             print(f"  Store warm ({_st['age_sessions']} sessions behind): loaded "
