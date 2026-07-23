@@ -106,6 +106,31 @@ def test_coverage_reports_span_and_age(tmp_path, monkeypatch):
     c = ms.coverage(["AAA"])
     assert int(c.iloc[0]["n_bars"]) == 40
 
+def test_coverage_reports_nonzero_last_date_age_sessions(tmp_path, monkeypatch):
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    full = pd.concat([_bars(f"T{i:02d}", 30) for i in range(20)], ignore_index=True)
+    ms.write_bars(full)
+    # AAA is missing its last 3 sessions relative to the store's newest session
+    # (same scenario as test_holes_finds_a_missing_session, where the answer is 3).
+    partial = _bars("AAA", 27)
+    ms.write_bars(partial)
+    c = ms.coverage(["AAA"])
+    assert int(c.iloc[0]["last_date_age_sessions"]) == 3
+
+def test_coverage_empty_tickers_returns_empty_not_full_scan(tmp_path, monkeypatch):
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    ms.write_bars(_bars("AAA", 10))
+    c = ms.coverage([])
+    assert c.empty
+    assert list(c.columns) == ["ticker", "first_date", "last_date", "n_bars", "last_date_age_sessions"]
+
+def test_holes_empty_tickers_returns_empty_not_full_scan(tmp_path, monkeypatch):
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    ms.write_bars(_bars("AAA", 10))
+    h = ms.holes([], as_of=dt.date(2026, 1, 15))
+    assert h.empty
+    assert list(h.columns) == ["ticker", "date"]
+
 def test_staleness_empty_store_returns_none(tmp_path, monkeypatch):
     monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
     st = ms.staleness()
@@ -122,3 +147,19 @@ def test_staleness_reflects_newest_session_age(tmp_path, monkeypatch):
     st = ms.staleness()
     assert st["last_session"] == idx[-1].date()
     assert st["age_sessions"] == 0
+
+def test_staleness_reflects_nonzero_age_when_behind(tmp_path, monkeypatch):
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    today = dt.date.today()
+    # Store's newest session is several business days behind today (not today) —
+    # hits the nonzero branch of staleness()'s age computation.
+    last_session = pd.bdate_range(end=today, periods=8)[0].date()
+    idx = pd.bdate_range(end=last_session, periods=5)
+    df = pd.concat([_bars_from(f"T{i:02d}", idx[0].date(), 5) for i in range(20)], ignore_index=True)
+    ms.write_bars(df)
+    st = ms.staleness()
+    assert st["last_session"] == last_session
+    # Same business-day approximation the implementation uses.
+    expected_age = len(pd.bdate_range(last_session, today)) - 1
+    assert expected_age > 0
+    assert st["age_sessions"] == expected_age

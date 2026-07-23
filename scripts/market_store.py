@@ -162,8 +162,15 @@ def coverage(tickers=None) -> pd.DataFrame:
     """One row per ticker: its bar span, bar count, and how many known
     sessions behind the calendar's newest session its last bar is. Tickers
     are drawn from the store (all of them if `tickers` is None); a requested
-    ticker with zero bars in the store contributes no row."""
+    ticker with zero bars in the store contributes no row. An explicit empty
+    `tickers` list returns an empty frame rather than scanning the whole
+    store — `read_bars([])` would otherwise be indistinguishable from
+    `read_bars(None)` (full scan)."""
     out_cols = ["ticker", "first_date", "last_date", "n_bars", "last_date_age_sessions"]
+    if tickers is not None:
+        tickers = list(tickers)
+        if not tickers:
+            return pd.DataFrame(columns=out_cols)
     df = read_bars(tickers=tickers, columns=["ticker", "date"])
     if df.empty:
         return pd.DataFrame(columns=out_cols)
@@ -187,9 +194,21 @@ def holes(tickers, as_of) -> pd.DataFrame:
     from the store. A ticker with no bars at all in the store has no known
     span to check holes within, so it contributes no rows (nothing to
     backfill against; the caller decides whether an entirely-missing ticker
-    is itself a problem)."""
+    is itself a problem).
+
+    Callers MUST scope `tickers` to currently-active names. This module has
+    no delisting concept, so a delisted ticker shows ever-growing holes
+    against any later `as_of` — the nightly ingest must pass only active
+    universe tickers, never every historical ticker.
+
+    An explicit empty `tickers` list returns an empty frame rather than
+    scanning the whole store — `read_bars([])` would otherwise be
+    indistinguishable from `read_bars(None)` (full scan)."""
+    out_cols = ["ticker", "date"]
     as_of = pd.Timestamp(as_of).date()
     tickers = list(tickers)  # materialize once — a generator would exhaust on the read below
+    if not tickers:
+        return pd.DataFrame(columns=out_cols)
     sess = [d for d in sessions() if d <= as_of]
     df = read_bars(tickers=tickers, columns=["ticker", "date"])
     rows = []
@@ -204,7 +223,7 @@ def holes(tickers, as_of) -> pd.DataFrame:
             for d in sess:
                 if d >= first_date and d not in observed:
                     rows.append({"ticker": tkr, "date": d})
-    return pd.DataFrame(rows, columns=["ticker", "date"])
+    return pd.DataFrame(rows, columns=out_cols)
 
 def staleness() -> dict:
     """How many sessions behind today's real-world date the store's newest
