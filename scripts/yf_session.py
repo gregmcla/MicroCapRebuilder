@@ -38,6 +38,19 @@ from logging_setup import get_logger as _get_diag_logger
 
 _diag = _get_diag_logger(__name__)
 
+# Store read-through (Phase 3.6): serves single-ticker scan windows from the
+# local Parquet bar store so scans never hit the network. _STORE_MIN_BARS is
+# a floor beneath which a thin store must not be trusted to stand in for a
+# real fetch (60-day momentum window needs headroom). MCR_STORE_READTHROUGH
+# is an instant-rollback kill switch — set to "0" to force network for
+# everything, unchanged from pre-Phase-3 behavior.
+_STORE_MIN_BARS = 40
+
+
+def _store_readthrough_enabled() -> bool:
+    return os.environ.get("MCR_STORE_READTHROUGH", "1") != "0"
+
+
 _CACHE_DIR = Path(__file__).parent.parent / "data" / "yf_cache"
 # Optional global override for tests / manual cache stretching. When set, it
 # takes precedence over the tiered intraday/overnight values; leave unset for
@@ -121,6 +134,23 @@ def cached_download(
     Returns:
         DataFrame of OHLCV data (may be empty on error)
     """
+    # Store read-through (Phase 3): serve the scan's scoring windows from the
+    # local bar store so scans never hit the network. Single-ticker only; 5d
+    # and the live/execute path always fall through unchanged. Import
+    # SCAN_PERIODS from market_store (never mirror it locally) so the scan-set
+    # definition can't drift between the two modules.
+    if isinstance(tickers, str) and _store_readthrough_enabled():
+        try:
+            from market_store import SCAN_PERIODS, read_bars_dict, period_to_sessions
+            if period in SCAN_PERIODS:
+                need = period_to_sessions(period)
+                d = read_bars_dict([tickers], lookback_sessions=need)
+                got = d.get(tickers)
+                if got is not None and len(got) >= min(need, _STORE_MIN_BARS):
+                    return got
+        except Exception as e:
+            _diag.warning("store read-through miss for %s (%s): %s", tickers, period, e)
+
     _CACHE_DIR.mkdir(parents=True, exist_ok=True)
 
     # Build a stable cache key
