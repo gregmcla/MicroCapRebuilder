@@ -16,6 +16,7 @@ Usage:
 """
 
 import json
+import math
 import threading
 import time
 from dataclasses import dataclass, field, replace
@@ -62,6 +63,9 @@ _price_cache: dict = {}  # portfolio_id -> (fetch_time, prices, failures, prev_c
 _PRICE_CACHE_TTL = 60    # seconds
 
 from cache_layer import get_logger as _cl_get_logger
+# Guarded OHLCV path — carries the mismatched-ticker check that raw
+# yf.download lacks (see fetch_benchmark_value).
+from yf_session import cached_download
 _regime_log = _cl_get_logger("regime")
 _price_log = _cl_get_logger("position_prices")
 
@@ -696,17 +700,99 @@ def update_stale_tracker(price_failures: list, successful_tickers: list, portfol
 
 # ─── Benchmark ──────────────────────────────────────────────────────────────
 
-def fetch_benchmark_value(config: dict) -> Optional[float]:
-    """Fetch benchmark value for comparison."""
-    for symbol in [config.get("benchmark_symbol", "^RUT"), config.get("fallback_benchmark", "IWM")]:
-        try:
-            df = yf.download(symbol, period="1d", progress=False, auto_adjust=True)
-            if not df.empty:
-                close_col = flatten_yf_close(df)
-                return round(float(close_col.iloc[-1]), 2)
-        except Exception as e:
-            _diag.warning("benchmark fetch failed for %s: %s", symbol, e)
-            continue
+# An index level below this is not an index — it is a stock price that leaked
+# into the benchmark column. Every benchmark in use (^GSPC ~7400, ^RUT ~2900,
+# ^MID ~3750) is far above it; every corrupt value observed (32.74, 179.28,
+# 247.64, 263.70) is far below.
+_MIN_PLAUSIBLE_INDEX_LEVEL = 1000.0
+
+# Widest one-session move an index can plausibly make. Black Monday 1987 was
+# -20.5%; anything past this is bad data, not a market event.
+_MAX_PLAUSIBLE_DAILY_MOVE = 0.25
+
+
+def fetch_benchmark_value(config: dict, last_good: Optional[float] = None) -> Optional[float]:
+    """Today's level of the desk's configured benchmark index, or None.
+
+    Returns None rather than a substitute. Two failure modes made this column
+    unusable on every desk (21-50% of rows corrupt, found 2026-07-23):
+
+    1. It called `yf.download` directly, bypassing `cached_download`'s
+       mismatched-ticker guard. yfinance hands back a previously-downloaded
+       frame often enough that POSITION PRICES were written into the benchmark
+       column — exact matches on max included HCI@179.28, UNF@263.94, TS@53.80.
+    2. It silently fell back to `fallback_benchmark`, an ETF an order of
+       magnitude below the index (^GSPC 7407 vs SPY 738), and wrote it into the
+       same unlabelled numeric column. There is no way to read that series
+       correctly afterwards.
+
+    So: the primary symbol only, through the guarded path, sanity-banded. A
+    blank cell is honest and chartable; a wrong number is neither. The fallback
+    ETF is still used by `market_regime` for regime detection, where a
+    same-shape proxy is fine — it is only unusable as a *level* in this series.
+
+    Args:
+        config: desk config; reads `benchmark_symbol`.
+        last_good: most recent trusted level for this symbol, when known.
+    """
+    symbol = config.get("benchmark_symbol", "^RUT")
+    try:
+        df = cached_download(symbol, period="5d", interval="1d", progress=False)
+    except Exception as e:
+        _diag.warning("benchmark fetch failed for %s: %s", symbol, e)
+        return None
+
+    if df is None or getattr(df, "empty", True):
+        _diag.warning("benchmark fetch returned no rows for %s", symbol)
+        return None
+
+    try:
+        value = round(float(flatten_yf_close(df).iloc[-1]), 2)
+    except (IndexError, TypeError, ValueError) as e:
+        _diag.warning("benchmark frame unreadable for %s: %s", symbol, e)
+        return None
+
+    # NaN must be rejected explicitly: every NaN comparison below is False, so
+    # it would sail through both guards — and `save_snapshot` writes on
+    # truthiness, where NaN is TRUE. That is how blank/garbage cells got in.
+    if math.isnan(value):
+        _diag.warning("benchmark %s returned NaN, discarding", symbol)
+        return None
+
+    if value < _MIN_PLAUSIBLE_INDEX_LEVEL:
+        _diag.warning(
+            "benchmark %s came back at %.2f — below any index level, discarding "
+            "(this is the wrong-ticker class)", symbol, value
+        )
+        return None
+
+    if last_good and last_good > 0:
+        move = abs(value / last_good - 1.0)
+        if move > _MAX_PLAUSIBLE_DAILY_MOVE:
+            _diag.warning(
+                "benchmark %s moved %.1f%% vs last good %.2f -> %.2f, discarding "
+                "as bad data", symbol, 100 * move, last_good, value
+            )
+            return None
+
+    return value
+
+
+def last_good_benchmark(state) -> Optional[float]:
+    """The most recent plausible benchmark level already on file, if any."""
+    try:
+        snaps = state.snapshots
+        if snaps is None or snaps.empty or "benchmark_value" not in snaps.columns:
+            return None
+        for v in reversed(snaps["benchmark_value"].tolist()):
+            try:
+                f = float(v)
+            except (TypeError, ValueError):
+                continue
+            if f >= _MIN_PLAUSIBLE_INDEX_LEVEL:
+                return f
+    except Exception as e:
+        _diag.warning("last_good_benchmark failed: %s", e)
     return None
 
 
@@ -1025,9 +1111,12 @@ def save_snapshot(state: PortfolioState, benchmark_value: Optional[float] = None
     """
     today = date.today().isoformat()
 
-    # Fetch benchmark if not provided
+    # Fetch benchmark if not provided. Band it against the last trusted level
+    # on file so a wrong-ticker frame can never be appended to the series.
     if benchmark_value is None:
-        benchmark_value = fetch_benchmark_value(state.config)
+        benchmark_value = fetch_benchmark_value(
+            state.config, last_good=last_good_benchmark(state)
+        )
 
     # Calculate day's P&L from previous day's snapshot (skip today's row)
     day_pnl = 0.0
