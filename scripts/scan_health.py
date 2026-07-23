@@ -164,11 +164,14 @@ def heartbeat(portfolio_id: str, stage: str, now: Optional[datetime] = None, **f
 
 
 def finish(portfolio_id: str, config: Optional[dict] = None,
-           now: Optional[datetime] = None, **final_fields) -> dict:
+           now: Optional[datetime] = None, extra_reasons: Optional[list] = None,
+           **final_fields) -> dict:
     """Merge final counts, evaluate the gates, write the verdict, append history.
 
     final_fields typically: bars_covered, scored, survivors, candidates,
-    board_after, full_universe.
+    board_after, full_universe. extra_reasons folds in the legacy degradation
+    signals (discovery_error, fossil-guard, thin board) so nothing regresses —
+    any non-empty reason, gate or legacy, means degraded.
     """
     cfg = _contract_cfg(config)
     health = read(portfolio_id) or {"portfolio_id": portfolio_id}
@@ -194,6 +197,11 @@ def finish(portfolio_id: str, config: Optional[dict] = None,
 
     medians = trailing_medians(portfolio_id, n=cfg["history_window"])
     status, reasons = evaluate_gates(health, medians, cfg, elapsed=elapsed)
+    for r in (extra_reasons or []):
+        if r and r not in reasons:
+            reasons.append(r)
+    if reasons:
+        status = STATUS_DEGRADED
     health["status"] = status
     health["degraded"] = (status == STATUS_DEGRADED)
     health["reasons"] = reasons

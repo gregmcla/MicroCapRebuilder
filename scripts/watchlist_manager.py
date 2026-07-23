@@ -500,6 +500,21 @@ class WatchlistManager:
             "total_active": 0,
         }
 
+        # Scan Contract (Phase 1): open a start-of-scan health record so a
+        # hung or killed scan is a visible status:running with a deadline,
+        # instead of silence that /scan/status reads back as "idle". The
+        # discovery pass fills in the real universe + bars coverage; finish()
+        # (Step 9) rules on the gates.
+        _board_before = None
+        if run_discovery and self.portfolio_id:
+            try:
+                import scan_health
+                _board_before = len(self.get_active_tickers())
+                scan_health.begin(self.portfolio_id, universe_intended=0,
+                                  board_before=_board_before, config=self.config)
+            except Exception as _e:
+                print(f"[watchlist] scan-health begin failed (non-fatal): {_e}")
+
         # Step 1: Remove consistent losers (reads transaction history, unchanged)
         stats["poor_performers_removed"] = self.remove_poor_performers()
 
@@ -730,40 +745,38 @@ class WatchlistManager:
             except Exception as e:
                 print(f"[watchlist] Social enrichment failed (non-fatal): {e}")
 
-        # Scan health (verdict half): merge the rebuild outcome onto the counts
-        # the discovery pass wrote, and rule on degradation. A degraded scan
-        # forfeits the watchlist's freshness grace (data_freshness re-triggers).
+        # Scan Contract (Phase 1) — verdict. finish() merges the board_after
+        # onto the real coverage the discovery pass heartbeat-ed, rules on the
+        # gates (G1 coverage vs this desk's median, G3 board delta, G4 wall
+        # clock, G6 thread leak), and folds in the legacy signals below so
+        # nothing regresses. A degraded verdict forfeits the watchlist's
+        # freshness grace (data_freshness re-triggers).
         if run_discovery and self.portfolio_id:
             try:
-                import json as _json
-                from data_freshness import scan_health_path
-                hp = scan_health_path(self.portfolio_id)
-                health = {}
-                if hp.exists():
-                    try:
-                        health = _json.loads(hp.read_text())
-                    except Exception:
-                        health = {}
+                import scan_health
                 min_universe = int(
                     (self.config.get("discovery", {}) or {}).get("min_healthy_universe", 150))
-                reasons = []
+                legacy_reasons = []
                 if stats.get("discovery_error"):
-                    reasons.append(f"discovery error: {str(stats['discovery_error'])[:120]}")
+                    legacy_reasons.append(f"discovery error: {str(stats['discovery_error'])[:120]}")
                 if stats.get("degraded_scan"):
-                    reasons.append("degraded scan (few stocks discovered) — board preserved")
-                u = health.get("universe")
-                if isinstance(u, int) and u < min_universe:
-                    reasons.append(f"universe {u} < {min_universe}")
+                    legacy_reasons.append("degraded scan (few stocks discovered) — board preserved")
+                _cur = scan_health.read(self.portfolio_id) or {}
+                u = _cur.get("universe")
+                if isinstance(u, int) and 0 < u < min_universe:
+                    legacy_reasons.append(f"universe {u} < {min_universe}")
                 if int(stats.get("total_active") or 0) < 30:
-                    reasons.append(f"watchlist thin ({stats.get('total_active')})")
-                health.update({
-                    "watchlist_active": stats.get("total_active"),
-                    "degraded": bool(reasons),
-                    "reasons": reasons,
-                })
-                hp.write_text(_json.dumps(health))
-                if reasons:
-                    print(f"[watchlist] scan DEGRADED: {'; '.join(reasons)}")
+                    legacy_reasons.append(f"watchlist thin ({stats.get('total_active')})")
+
+                verdict = scan_health.finish(
+                    self.portfolio_id,
+                    config=self.config,
+                    extra_reasons=legacy_reasons,
+                    board_after=stats.get("total_active"),
+                    full_universe=bool(full_universe),
+                )
+                if verdict.get("degraded"):
+                    print(f"[watchlist] scan DEGRADED: {'; '.join(verdict.get('reasons') or [])}")
             except Exception as he:
                 print(f"[watchlist] scan health verdict failed (non-fatal): {he}")
 

@@ -1143,6 +1143,17 @@ class StockDiscovery:
         )
         emit_stage("scan_bars_ready", covered=covered,
                    universe=len(self.scan_universe), secs=round(time.time() - t0, 1))
+        # Scan Contract: record the REAL bars coverage + intended universe the
+        # gates need (this was computed, then discarded into emit_stage only —
+        # the number whose absence let a 24%-coverage scan read `degraded:false`).
+        if self.portfolio_id:
+            try:
+                import scan_health
+                scan_health.heartbeat(self.portfolio_id, "bars_ready",
+                                      universe=len(self.scan_universe),
+                                      bars_covered=covered)
+            except Exception as _he:
+                print(f"  [scan-health] bars heartbeat skipped: {_he}")
 
         # Phase 1b: Public.com live prices
         try:
@@ -1266,21 +1277,24 @@ class StockDiscovery:
         total_elapsed = time.time() - scan_start
         print(f"\nScore-all complete: {len(candidates)} candidates from {len(survivors)} scored "
               f"(in {total_elapsed:.1f}s)")
-        # Scan health (counts half): the scan reports what it actually saw so
-        # freshness checks can distinguish "fresh" from "fresh-looking failure".
+        # Scan Contract (counts half): heartbeat what the scan actually saw —
+        # survivors, candidates, and the real scored count — into the running
+        # health record. watchlist_manager.finish() reads these back and rules
+        # on the gates. (When a scan runs standalone, with no begin(), heartbeat
+        # is a safe no-op.)
         if self.portfolio_id:
             try:
-                from data_freshness import scan_health_path
-                hp = scan_health_path(self.portfolio_id)
-                hp.write_text(json.dumps({
-                    "at": datetime.now().isoformat(timespec="seconds"),
-                    "universe": len(self.scan_universe),
-                    "survivors": len(survivors),
-                    "candidates": len(candidates),
-                    "full_universe": bool(self.full_universe),
-                }))
+                import scan_health
+                scan_health.heartbeat(
+                    self.portfolio_id, "scored",
+                    universe=len(self.scan_universe),
+                    survivors=len(survivors),
+                    candidates=len(candidates),
+                    scored=len(all_scores_for_store),
+                    full_universe=bool(self.full_universe),
+                )
             except Exception as he:
-                print(f"  Scan health write failed (non-fatal): {he}")
+                print(f"  Scan health heartbeat failed (non-fatal): {he}")
 
         emit_stage("scan_scored", scored=len(survivors), candidates=len(candidates),
                    secs=round(total_elapsed, 1),
