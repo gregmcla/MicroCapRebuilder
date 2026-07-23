@@ -204,7 +204,9 @@ def cmd_approve(args) -> int:
         return 1
 
     try:
-        result = analysis_service.execute_slot(pid, mode=args.mode, selected_tickers=selected)
+        result = analysis_service.execute_slot(
+            pid, mode=args.mode, selected_tickers=selected,
+            allow_closed=bool(getattr(args, 'allow_closed', False)))
     except analysis_service.ExecuteConflict as e:
         print(f"✗ {e}")
         return 1
@@ -470,6 +472,9 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--mode", default="full", choices=["full", "buys_only", "sells_only"])
     ap.add_argument("--tickers", help="cherry-pick: comma-separated tickers to execute")
     ap.add_argument("--yes", action="store_true", help="skip confirmation prompt")
+    ap.add_argument("--allow-closed", dest="allow_closed", action="store_true",
+                    help="execute outside the regular session (books at the last "
+                         "traded close; Public.com skipped; fills marked OFF-SESSION)")
     ap.set_defaults(fn=cmd_approve)
 
     t = sub.add_parser("trade", help="manual buy/sell through the guarded money path")

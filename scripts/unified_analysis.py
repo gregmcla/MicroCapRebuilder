@@ -1407,19 +1407,45 @@ def execute_approved_actions(
     # vs a $167.85 session high; $16M of notional booked off-session). If the
     # market is not OPEN we refuse to execute unless the caller explicitly
     # overrides. This is a correctness invariant, not a strategy choice.
-    if actions_to_execute and not allow_closed:
+    # Per-desk opt-in: `execution.allow_closed_market` permits off-session
+    # fills. Greg executes manually, often after the close, and there is no
+    # real broker — the recorded price IS the simulated fill. The invariant
+    # that survives is the one that mattered: a fill must be booked at a price
+    # that ACTUALLY TRADED. Off-session that is yfinance's last close, and
+    # Public.com is skipped entirely (see below) because it serves weeks-old
+    # quotes on a closed market. The APPF incident was a zero-volume PRE-MARKET
+    # quote ($175.00 vs a $167.85 session high) — not a last close.
+    _market_status = "OPEN"
+    _off_session = False
+    if actions_to_execute:
+        try:
+            from data_files import load_config as _mg_load
+            _mg_cfg = _mg_load(portfolio_id) or {}
+        except Exception:
+            _mg_cfg = {}
+        _cfg_allows_closed = bool(
+            (_mg_cfg.get("execution") or {}).get("allow_closed_market", False))
         try:
             from data_freshness import market_status
-            _status = market_status()
+            _market_status = market_status()
         except Exception as _ms_exc:
-            _status = "CLOSED"  # fail closed: can't confirm open → don't fill
+            _market_status = "CLOSED"  # fail closed: can't confirm open → don't fill
             print(f"  [execute] market_status check failed, failing closed: {_ms_exc}")
-        if _status != "OPEN":
+        _off_session = _market_status != "OPEN"
+        if _off_session and (allow_closed or _cfg_allows_closed):
+            print(f"  🌙 Market is {_market_status} — executing off-session by "
+                  f"{'caller override' if allow_closed else 'desk policy'}. "
+                  f"Fills use the last traded close (Public.com skipped); "
+                  f"transactions are marked OFF-SESSION.")
+    if actions_to_execute and not allow_closed:
+        _status = _market_status
+        if _status != "OPEN" and not _cfg_allows_closed:
             msg = (
                 f"Execution BLOCKED: market is {_status}, not OPEN. Fills would be "
                 f"booked at a non-traded price (last close / zero-volume quote). "
-                f"Re-run during the regular session (9:30–16:00 ET), or pass "
-                f"allow_closed=True to override deliberately."
+                f"Re-run during the regular session (9:30–16:00 ET), or enable "
+                f"execution.allow_closed_market on this desk, or pass allow_closed "
+                f"(API body / `mcr approve --allow-closed`) to override for one run."
             )
             print(f"  ⛔ {msg}")
             return {"executed": 0, "blocked": True, "market_status": _status, "message": msg}
@@ -1472,9 +1498,18 @@ def execute_approved_actions(
         # when Public.com is available. Public.com has had stale-price incidents
         # (e.g., 2026-04-23 INTC quoted at $80 when real price was $67), and
         # trusting a single source with no sanity baseline risked bad fills.
+        # Public.com is SKIPPED off-session. On a closed market it serves
+        # weeks-old quotes (2026-07-05: 27 positions across 6 books corrupted,
+        # ATLC -42%, GNRC at May prices). That skip previously existed only in
+        # portfolio_state.py:117 — the DISPLAY path — while execute called
+        # fetch_live_quotes unguarded and was protected only by the blanket
+        # market block. Now that off-session fills are permitted, the guard has
+        # to exist here too, or opening the gate re-opens that incident.
         pub_prices: dict = {}
-        if public_api_configured():
+        if public_api_configured() and not _off_session:
             pub_prices, _ = fetch_live_quotes(all_tickers)
+        elif _off_session:
+            print("  🌙 Public.com skipped (market not OPEN) — yfinance last close only")
         yf_prices, _, prev_closes, _ = fetch_prices_batch(all_tickers)
 
         # Build live_prices: prefer Public.com when it agrees with yfinance,
@@ -1735,12 +1770,17 @@ def execute_approved_actions(
                 "total_value": round(shares * _booked_price, 2),
                 "stop_loss": round(stop_loss, 2) if action.action_type == "BUY" else "",
                 "take_profit": round(take_profit, 2) if action.action_type == "BUY" else "",
-                "reason": "SIGNAL" if action.action_type == "BUY" else (
+                # OFF-SESSION marker: this fill was booked at the last traded
+                # close, not against a live print. Recorded so P&L attribution
+                # and the shadow bench can separate in-session fills from
+                # off-session ones later — the audit could only find the $16M
+                # of off-hours notional by re-deriving it from timestamps.
+                "reason": ("SIGNAL" if action.action_type == "BUY" else (
                     "STOP_LOSS" if "STOP LOSS" in action.reason else
                     "TAKE_PROFIT" if "TAKE PROFIT" in action.reason else
                     "STOP_LOSS" if "QUALITY DEGRADATION" in action.reason else
                     "MANUAL" if "MANUAL" in action.reason else "INTELLIGENCE"
-                ),
+                )) + (f" [OFF-SESSION {_market_status}]" if _off_session else ""),
                 "regime_at_entry": action.regime if action.action_type == "BUY" else "",
                 "composite_score": action.quant_score if action.action_type == "BUY" else "",
                 "factor_scores": json.dumps(action.factor_scores) if action.action_type == "BUY" else "",

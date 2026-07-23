@@ -303,5 +303,8 @@
     "ai_rationale": null
   },
   "ai_driven": true,
-  "strategy_dna": "Thesis: Buy unloved, cash-flowing micro-caps that insiders are aggressively buying into despite analyst silence and short interest. The edge is exploiting the research desert below institutional minimums\u2014clinical biotech companies post-Phase 2 with non-dilutive SBIR funding, semiconductor fabs with 28nm+ tech facing margin compression but real cash generation, and energy infrastructure with 10-15 year contracts that the ESG crowd has abandoned. Patient capital in illiquid markets where sentiment extremes create 3-5x asymmetric returns."
+  "strategy_dna": "Thesis: Buy unloved, cash-flowing micro-caps that insiders are aggressively buying into despite analyst silence and short interest. The edge is exploiting the research desert below institutional minimums\u2014clinical biotech companies post-Phase 2 with non-dilutive SBIR funding, semiconductor fabs with 28nm+ tech facing margin compression but real cash generation, and energy infrastructure with 10-15 year contracts that the ESG crowd has abandoned. Patient capital in illiquid markets where sentiment extremes create 3-5x asymmetric returns.",
+  "execution": {
+    "allow_closed_market": true
+  }
 }

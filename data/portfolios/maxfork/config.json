@@ -310,5 +310,8 @@
     "lineage": "max",
     "interview_model": "claude-opus-4-8"
   },
-  "status": "incubating"
+  "status": "incubating",
+  "execution": {
+    "allow_closed_market": true
+  }
 }

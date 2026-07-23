@@ -256,6 +256,7 @@ def execute_slot(
     mode: str = "full",
     selected_tickers: Optional[list] = None,
     serializer=None,
+    allow_closed: bool = False,
 ) -> dict:
     """Execute the pending analysis slot through the shared guarded path.
 
@@ -328,6 +329,7 @@ def execute_slot(
             last_analysis,
             portfolio_id=portfolio_id,
             user_rejected_proposals=user_rejected_proposals,
+            allow_closed=allow_closed,
         )
         executing_file.unlink(missing_ok=True)
         return serializer(result)

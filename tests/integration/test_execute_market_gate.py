@@ -186,3 +186,105 @@ def test_fresh_buy_persists_nonzero_composite(seed_portfolio, mock_yfinance, moc
     cs = float(row["composite_score"])
     assert cs > 0, f"fresh BUY recorded composite_score={cs} (the dead-deterioration regression)"
     assert abs(cs - 72.5) < 0.01
+
+
+# ─── Off-session execution as a deliberate policy (2026-07-22) ───────────────
+#
+# The gate was correct about the danger but unusable in practice: `allow_closed`
+# was defined at unified_analysis.py:1374 and passed by NOTHING — not the API
+# route, not analysis_service.execute_slot, not `mcr approve`, not the dashboard
+# — while the error message told the operator to "pass allow_closed=True". A
+# lock with no key. Greg executes manually, often after the close, and there is
+# no real broker: the recorded price IS the simulated fill.
+#
+# Policy now: off-session execution is allowed per-desk, but the fill must still
+# be a price that ACTUALLY TRADED. Off-session that means yfinance's last close
+# — and Public.com must be skipped entirely, because it serves weeks-old quotes
+# on a closed market (2026-07-05: 27 positions corrupted across 6 books, ATLC
+# -42%, GNRC at May prices). That skip existed only in portfolio_state.py:117,
+# the DISPLAY path; execute called fetch_live_quotes with no such guard and was
+# protected only by the blanket block.
+
+def test_config_allows_off_session_execution(seed_portfolio, mock_yfinance,
+                                             mock_public_com):
+    mock_yfinance.prices = {"AAPL": 175.0}
+    mock_public_com.prices = {"AAPL": 175.0}
+    sp = seed_portfolio(starting_capital=100_000.0, config_overrides={
+        "ai_driven": True, "execution": {"allow_closed_market": True}})
+    analysis = _analysis([_proposed_buy("AAPL", 10, 150.0, 138.0, 180.0)])
+
+    import data_freshness
+    from unified_analysis import execute_approved_actions
+    with patch.object(data_freshness, "market_status", lambda *a, **k: "CLOSED"):
+        result = execute_approved_actions(analysis, portfolio_id=sp.portfolio_id)
+    assert not result.get("blocked"), "config opt-in did not permit off-session execute"
+    assert result["executed"] == 1
+
+
+def test_config_false_still_blocks(seed_portfolio, mock_yfinance, mock_public_com):
+    """The protection must remain available to any desk that wants it."""
+    mock_yfinance.prices = {"AAPL": 175.0}
+    mock_public_com.prices = {"AAPL": 175.0}
+    sp = seed_portfolio(starting_capital=100_000.0, config_overrides={
+        "ai_driven": True, "execution": {"allow_closed_market": False}})
+    analysis = _analysis([_proposed_buy("AAPL", 10, 150.0, 138.0, 180.0)])
+
+    import data_freshness
+    from unified_analysis import execute_approved_actions
+    with patch.object(data_freshness, "market_status", lambda *a, **k: "CLOSED"):
+        result = execute_approved_actions(analysis, portfolio_id=sp.portfolio_id)
+    assert result.get("blocked") is True
+
+
+def test_public_com_is_skipped_off_session(seed_portfolio, mock_yfinance,
+                                           mock_public_com):
+    """Off-session the fill must come from yfinance's last close, never Public.
+
+    Public is given a stale price only 1% from yfinance — inside the 2%
+    cross-source band, so it WOULD be preferred if it were consulted at all.
+    """
+    mock_yfinance.prices = {"AAPL": 100.00}
+    mock_yfinance.prev_closes = {"AAPL": 100.00}
+    mock_public_com.prices = {"AAPL": 101.00}
+    sp = seed_portfolio(starting_capital=100_000.0, config_overrides={
+        "ai_driven": True, "execution": {"allow_closed_market": True}})
+    analysis = _analysis([_proposed_buy("AAPL", 10, 99.0, 90.0, 120.0)])
+
+    import data_freshness
+    from unified_analysis import execute_approved_actions
+    with patch.object(data_freshness, "market_status", lambda *a, **k: "CLOSED"):
+        execute_approved_actions(analysis, portfolio_id=sp.portfolio_id)
+    assert _read_fill_price(sp, "AAPL") == 100.00, "off-session fill used Public.com"
+
+
+def test_off_session_fill_is_marked_in_the_ledger(seed_portfolio, mock_yfinance,
+                                                  mock_public_com):
+    """The books must say a fill was booked outside the session."""
+    mock_yfinance.prices = {"AAPL": 175.0}
+    mock_public_com.prices = {"AAPL": 175.0}
+    sp = seed_portfolio(starting_capital=100_000.0, config_overrides={
+        "ai_driven": True, "execution": {"allow_closed_market": True}})
+    analysis = _analysis([_proposed_buy("AAPL", 10, 150.0, 138.0, 180.0)])
+
+    import data_freshness
+    from unified_analysis import execute_approved_actions
+    with patch.object(data_freshness, "market_status", lambda *a, **k: "CLOSED"):
+        execute_approved_actions(analysis, portfolio_id=sp.portfolio_id)
+    df = pd.read_csv(sp.transactions_path())
+    reason = str(df[df["ticker"] == "AAPL"].iloc[-1]["reason"])
+    assert "OFF-SESSION" in reason.upper(), f"fill not marked off-session: {reason!r}"
+
+
+def test_in_session_fill_is_not_marked(seed_portfolio, mock_yfinance, mock_public_com):
+    mock_yfinance.prices = {"AAPL": 175.0}
+    mock_public_com.prices = {"AAPL": 175.0}
+    sp = seed_portfolio(starting_capital=100_000.0, config_overrides={"ai_driven": True})
+    analysis = _analysis([_proposed_buy("AAPL", 10, 150.0, 138.0, 180.0)])
+
+    import data_freshness
+    from unified_analysis import execute_approved_actions
+    with patch.object(data_freshness, "market_status", lambda *a, **k: "OPEN"):
+        execute_approved_actions(analysis, portfolio_id=sp.portfolio_id)
+    df = pd.read_csv(sp.transactions_path())
+    reason = str(df[df["ticker"] == "AAPL"].iloc[-1]["reason"])
+    assert "OFF-SESSION" not in reason.upper()

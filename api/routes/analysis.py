@@ -17,6 +17,10 @@ import analysis_service
 
 class ExecuteRequest(BaseModel):
     selected_tickers: Optional[list[str]] = None
+    # Off-session override. Desks can also opt in permanently via
+    # config execution.allow_closed_market; this is the per-call escape hatch
+    # the error message always advertised but nothing could actually pass.
+    allow_closed: bool = False
 
 
 router = APIRouter(prefix="/api/{portfolio_id}")
@@ -93,9 +97,11 @@ def execute(
     """Execute approved actions from the last analysis run for the given mode."""
     mode = _validate_mode(mode)
     selected = body.selected_tickers if body else None
+    allow_closed = bool(body.allow_closed) if body else False
     try:
         return analysis_service.execute_slot(
-            portfolio_id, mode=mode, selected_tickers=selected
+            portfolio_id, mode=mode, selected_tickers=selected,
+            allow_closed=allow_closed,
         )
     except analysis_service.NoAnalysisToExecute as e:
         raise HTTPException(status_code=400, detail=str(e))

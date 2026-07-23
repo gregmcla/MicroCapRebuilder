@@ -336,5 +336,8 @@
   "ai_driven": true,
   "strategy_dna": "US companies that directly benefit from federal infrastructure spending \u2014 roads, bridges, water systems, broadband, grid modernization. Focus on companies with growing government contract backlogs. Not the big primes (Lockheed, Raytheon) \u2014 the small/mid-cap subcontractors and materials suppliers that actually build things.",
   "incubating": false,
-  "status": "retired"
+  "status": "retired",
+  "execution": {
+    "allow_closed_market": true
+  }
 }

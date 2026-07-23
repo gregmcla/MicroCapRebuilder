@@ -287,5 +287,8 @@
     "price_momentum": 70,
     "volume": 40,
     "min_survivors": 10
+  },
+  "execution": {
+    "allow_closed_market": true
   }
 }

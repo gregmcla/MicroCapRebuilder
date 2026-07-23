@@ -282,5 +282,8 @@
     "ai_rationale": null
   },
   "ai_driven": true,
-  "strategy_dna": "extreme aggressive approach, your only goal is to make the MAXIMUM amount of money in the next 2 trading days at any means necessary. GO!"
+  "strategy_dna": "extreme aggressive approach, your only goal is to make the MAXIMUM amount of money in the next 2 trading days at any means necessary. GO!",
+  "execution": {
+    "allow_closed_market": true
+  }
 }

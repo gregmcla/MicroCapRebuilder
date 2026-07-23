@@ -1,20 +1,23 @@
+> `[LEDGER AT WRITE TIME 2026-07-22T23:19: 8 open position(s) · $1,757.04 cash · 12 trade(s) executed ever. Proposals are NOT fills — nothing trades until it is approved and executed. System-generated; not the PM's words.]`
+
 ## Thesis
-8 names, ~97% deployed, ~$1.7k buffer. Weak-BULL/sideways (^RUT +12.4%>200d but 20d -0.6%, VIX 17.6, 10Y 4.63% rising). Rotated WK→IPAR. Anchor CARG (16%, flat). Winners running on tight trailing stops: DFIN (+9.1%, stop 0.5% away), CBZ (+11.6%, stop 1.0% away, earnings soon), CXW (+6.7%). Momentum-only/rich-PE names on strict stops: CHEF (-0.9%), OMCL (-5.9%, Q2 7/30, stop 2.3% away = watch). AWR (Utilities, 2d, -1.9%). NEW IPAR (Cons Def, pmom89/vol28/quality82, PE23 real fundamentals — quietest volume on the board; doubles Cons Def intentionally as softening-tape defense).
+8 names after rotation, ~91% deployed, ~$4.6k buffer (raised intentionally). Weak-BULL cooling toward SIDEWAYS (^RUT only +1.4%>50d, 20d -0.2%, VIX 16.8, 10Y 4.65%). This cycle = discipline over deployment: I did NOT chase the ~90% deploy target because the tape is softening — banked buffer instead. Rotated CHEF→APAM. NEW APAM (Financial Services, first FS exposure — closes a 3-cycle gap; PE9.8/ROE72/pmom74/vol41, quiet + real fundamentals). Winners running on tight stops: CBZ (+10.5%, stop 2.0% away, earnings-decline headline — NOT selling on it, stop governs), DFIN (+9.1%, stop 2.4%), CXW (+8.1%, stop 17.5% — lots of room). Anchor CARG (15.8%, -0.8%, flat). AWR (Utilities, day 2, -1.6%). IPAR (day 0, flat). OMCL trimmed to half before 7/30 earnings.
 
 ## Watching
-- OMCL: -5.9% into 7/30 earnings, momentum-only PE99, stop only 2.3% away. If it breaches, gone — no averaging.
-- DFIN/CBZ/CXW: trailing stops 0.5-1.6% away. Let them hit; do NOT pre-sell strength. CBZ has an earnings-decline estimate headline — not selling on it, letting the stop govern.
-- AWR: utility into rising rates, first Utilities name — does it hold the highs? Stop $81.33.
-- IPAR: does the volume=28 quietest profile deliver the low-drawdown behavior WK failed to? Live retest of the 'quietest = fewest drawdowns' hypothesis with better fundamentals this time.
+- OMCL: halved. Remaining ~62sh into 7/30 earnings, stop 1.3% away. If it gaps or breaches — gone entirely, no averaging.
+- APAM: does the balanced momentum(74)+value(71) FS name deliver quiet compounding? First read on Financial sector fit.
+- CBZ: earnings-decline estimate is public — let the 2.0% trailing stop govern, do not pre-sell.
+- IPAR: still the quietest-volume(28) drawdown test — needs several sessions to read.
+- AWR: utility into rising rates — holding highs? Stop $81.33.
 
 ## Lessons (self-observations)
-- WK KILLED the 'low-volatility(36) quiet-strength = smaller drawdowns' hypothesis: it dropped 9.3% in 2 days and breached its vol stop. Low volatility factor did NOT protect. PE238 momentum-only names have no valuation floor — when they roll, they roll fast. Prefer quiet-strength WITH real fundamentals (IPAR PE23) over pure momentum-only going forward.
-- The ≤3d 'don't quick-stop' rule is about noise flinches. A 9.3% move past a volatility-SCALED stop is not noise — it's a genuine break (like RDNT at 12d). Distinguish: marginal wobble = hold; large move exceeding vol bands + no valuation support = exit even if <3d.
-- Grading 2026-07-06 thesis: RDNT was the one close (-8.3%). Momentum-led names I kept (DFIN/CBZ/CXW) all carried — confirms BULL rewards pmom≥70. IIPR (rev -3.8 value-trap) I later correctly skipped; the RE/value names in that thesis were the weak spots. Ledger proves: momentum-led entries with fundamentals > pure value AND > pure momentum-only.
-- pmom100 = exhaustion (per cross-book); IPAR at 89 sits in the favored band.
+- CHEF is the clean application of the heat rule: it ran +44.6%/3mo, THEN the coverage came ('is upside priced in', 'earnings stretched'). Popularity = exit executed on schedule, not emotionally. Good.
+- WK/OMCL pattern confirmed as a family: momentum-only high-PE names have no floor and gap through stops. Response now baked in — trim binaries (earnings) on such names PRE-event rather than trusting a tight stop that a gap ignores.
+- The ≥7d hold + let-stops-govern rules held: I kept DFIN/CBZ/CXW winners rather than pre-selling, and they carried again. Do NOT flinch on strength.
+- Prefer quiet-strength WITH fundamentals (APAM PE9.8, IPAR PE23) over pure momentum-only — the ledger and cross-book both favor momentum-led-WITH-value.
 
 ## Open questions
-- Am I too deployed (~3% cash) into a softening tape? If ^RUT 20d turns more negative, raise buffer on next winner stop-out rather than immediately redeploy.
-- Doubling Cons Def (CHEF+IPAR) as regime hedge — does defensive doubling actually dampen drawdown vs going wider? Measure next review.
-- Still no Financial sector exposure (skipped APAM this cycle for IPAR's quieter profile) — APAM (PE9.8/ROE72) stays on deck if a slot opens.
-- Discovery scan still degraded (89<150) — candidate list incomplete, push for full universe.
+- Buffer now ~9% — right call if ^RUT rolls under 50d. If tape firms instead, redeploy into next quiet FS/Def name.
+- Does adding APAM (FS) diversify drawdown better than doubling a sector did? Measure vs the Cons Def double next review.
+- Grading 2026-07-08 thesis (0W/2L, -8.8% avg): it over-leaned on momentum-only/value-trap slots — IIPR (rev-3.8) and the pure-momentum names were the losers, exactly the profile I'm now filtering out. Kept: momentum-led+fundamentals survivors (CXW/DFIN). Refuted: pure momentum-only and value-trap RE entries. Ledger keeps saying the same thing — stop entering names without a valuation floor.
+- Discovery scan still degraded (89<150) — candidate list incomplete; push for full universe.
