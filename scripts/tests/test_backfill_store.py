@@ -172,23 +172,80 @@ def test_plan_backfill_reports_budget_and_never_calls_fetch(tmp_path, monkeypatc
 
 # ─── Circuit breaker: repeated throttling stops the run early ──────────────
 
-def test_circuit_breaker_stops_after_consecutive_failures(tmp_path, monkeypatch):
+def test_empty_non_throttled_responses_do_not_trip_breaker(tmp_path, monkeypatch):
+    """A ticker whose fetch returns empty with NO rise in yf_throttle's real
+    "throttle" counter (delisted / thin-name miss -- the "missing" bucket)
+    must be treated as a normal per-ticker miss, never counted toward the
+    breaker. Regression for a bug where ANY empty response, throttled or
+    not, tripped the breaker: a one-time sweep over a microcap-heavy
+    universe would false-trip on three genuinely-thin/delisted names Yahoo
+    never rate-limited. Contrast with
+    `test_real_throttle_signal_trips_circuit_breaker` below."""
     monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
-    monkeypatch.setattr(bf, "CIRCUIT_BREAK_AFTER", 2)
 
-    universe = [f"T{i:02d}" for i in range(5)]
-
+    universe = ["AAA", "BBB", "CCC"]
     calls = []
     def fetch(t, **k):
         calls.append(t)
-        return pd.DataFrame()   # every attempt "throttled" (empty response)
+        return pd.DataFrame()   # empty, but the real throttle counter never moves
+
+    summary = bf.backfill(tickers=universe, fetch=fetch)
+
+    assert summary["throttled_stop"] is False
+    assert len(calls) == 3                 # all three attempted -- breaker never opened
+    assert summary["failed"] == 3
+    assert summary["backfilled"] == 0
+
+
+def test_real_throttle_signal_trips_circuit_breaker(tmp_path, monkeypatch):
+    """Three consecutive REAL throttle-classified signals (yf_throttle's
+    "throttle" counter actually rising, e.g. a genuine 429) DO trip the
+    breaker -- unlike a genuinely empty/no-data response with no throttle
+    signal (see `test_empty_non_throttled_responses_do_not_trip_breaker`)."""
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+
+    counter = {"n": 0}
+    def fake_get_throttle_stats():
+        counter["n"] += 1
+        return {"throttle": counter["n"]}
+    monkeypatch.setattr(bf, "get_throttle_stats", fake_get_throttle_stats)
+
+    universe = ["AAA", "BBB", "CCC", "DDD", "EEE"]
+    calls = []
+    def fetch(t, **k):
+        calls.append(t)
+        return pd.DataFrame()   # no data AND a real throttle signal every time
 
     summary = bf.backfill(tickers=universe, fetch=fetch)
 
     assert summary["throttled_stop"] is True
-    assert len(calls) == 2                 # stopped after 2 consecutive bad attempts
-    assert summary["failed"] == 2
+    assert len(calls) == 3                 # stopped after 3 consecutive real-throttle signals
+    assert summary["failed"] == 3
     assert summary["backfilled"] == 0
+
+
+def test_data_kept_despite_coinciding_throttle_signal(tmp_path, monkeypatch):
+    """A ticker whose fetch DID return real rows must have those rows kept
+    even though a throttle-classified record fired during the same call --
+    mirrors `stock_discovery._prewarm_cache`'s policy of caching whatever
+    came back first, then applying the throttle/backoff decision separately.
+    Previously this branch's `continue` discarded the valid frame."""
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+
+    counter = {"n": 0}
+    def fake_get_throttle_stats():
+        counter["n"] += 1
+        return {"throttle": counter["n"]}   # rises on every check -> "throttled" every time
+    monkeypatch.setattr(bf, "get_throttle_stats", fake_get_throttle_stats)
+
+    def fetch(t, **k):
+        return _yf_frame(10)   # real data despite the coinciding throttle signal
+
+    summary = bf.backfill(tickers=["AAA"], fetch=fetch)
+
+    assert summary["backfilled"] == 1
+    assert summary["failed"] == 0
+    assert len(ms.read_bars(tickers=["AAA"])) == 10
 
 
 def test_circuit_breaker_resets_on_success(tmp_path, monkeypatch):
@@ -268,3 +325,74 @@ def test_backfill_with_no_tickers_needed_is_a_noop(tmp_path, monkeypatch):
         "requested": 1, "already_covered": 1,
         "backfilled": 0, "failed": 0, "throttled_stop": False,
     }
+
+
+# ─── CLI wiring: flags actually reach plan_backfill()/backfill() ───────────
+
+def test_cli_dry_run_wires_flags_to_plan_backfill(tmp_path, monkeypatch):
+    """`main(["--dry-run", "--limit", "3"])` must pass the parsed --limit
+    (and --period/--portfolio defaults) through to `plan_backfill()` by name
+    -- catches a dest-name typo or a dropped flag that a happy-path
+    integration test wouldn't."""
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+
+    captured = {}
+    def fake_plan_backfill(**kwargs):
+        captured.update(kwargs)
+        return {"requested": 0, "already_covered": 0, "need_backfill": 0,
+                 "to_fetch": [], "estimated_request_budget": 0}
+    monkeypatch.setattr(bf, "plan_backfill", fake_plan_backfill)
+
+    result = bf.main(["--dry-run", "--limit", "3"])
+
+    assert captured == {"portfolio": None, "period": "2y", "limit": 3}
+    assert result == {
+        "requested": 0, "already_covered": 0,
+        "backfilled": 0, "failed": 0, "throttled_stop": False,
+    }
+
+
+def test_cli_wires_portfolio_and_period_to_backfill(tmp_path, monkeypatch):
+    """A real (non-dry-run) invocation with --portfolio/--period/--limit must
+    pass all three through to `backfill()` by name."""
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+
+    captured = {}
+    def fake_backfill(**kwargs):
+        captured.update(kwargs)
+        return {"requested": 0, "already_covered": 0,
+                 "backfilled": 0, "failed": 0, "throttled_stop": False}
+    monkeypatch.setattr(bf, "backfill", fake_backfill)
+
+    result = bf.main(["--portfolio", "max", "--period", "5y", "--limit", "7"])
+
+    assert captured == {"portfolio": "max", "period": "5y", "limit": 7}
+    assert result["failed"] == 0
+
+
+# ─── period="max" is deliberately NEVER pre-covered ─────────────────────────
+
+def test_max_period_is_never_treated_as_pre_covered(tmp_path, monkeypatch):
+    """`period="max"` has no fixed expected session count (`_EXTRA_SESSIONS`
+    deliberately has no "max" entry), so a ticker must always be treated as
+    needing backfill regardless of how many bars are already stored --
+    locking in the design choice so a future refactor can't silently turn
+    "max always refetches" into "max gets skipped by the coverage
+    threshold"."""
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    _seed_store("AAA", 5000)   # deep coverage under any bounded period
+
+    plan = bf.plan_backfill(tickers=["AAA"], period="max")
+    assert plan["already_covered"] == 0
+    assert plan["need_backfill"] == 1
+    assert plan["to_fetch"] == ["AAA"]
+
+    calls = []
+    def fetch(t, **k):
+        calls.append(t)
+        return _yf_frame(10)
+
+    summary = bf.backfill(tickers=["AAA"], period="max", fetch=fetch)
+    assert calls == ["AAA"]
+    assert summary["already_covered"] == 0
+    assert summary["backfilled"] == 1

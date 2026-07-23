@@ -22,13 +22,22 @@ process and rerunning the same command only re-fetches tickers that never
 finished, never the ones already landed.
 
 Throttle handling mirrors `stock_discovery._prewarm_cache`'s per-chunk
-discipline, applied per-ticker here: each attempt's outcome (empty response,
-raised exception, or a real throttle-classified log record during the call)
-counts as "throttled" and grows a consecutive counter; a clean response resets
-it. Backoff (`_backoff_seconds`) is applied BEFORE each attempt, scaled by the
-current consecutive count, and once the count reaches `CIRCUIT_BREAK_AFTER`
-the run stops issuing new fetches entirely and reports `throttled_stop: True`
-rather than continuing to grind against a provider that is refusing us.
+discipline, applied per-ticker here, but deliberately does NOT copy that
+function's conflation of "empty response" with "throttled" (see
+`yf_throttle.py`'s "throttle" vs "missing" buckets): only a REAL
+throttle-classified log record during the call (`yf_throttle.get_throttle_
+stats()`'s "throttle" counter rising -- 429 / "too many requests") grows the
+`consecutive_throttled` counter. A response that's merely empty with no such
+signal (delisted / thin ticker -- the "missing" bucket) is a normal
+per-ticker miss: it counts toward `failed`, never toward the breaker. A
+clean, non-throttled response with real data resets the counter to 0.
+Whatever data a fetch DID return is always kept, even when it coincided with
+a throttle signal -- mirrors `_prewarm_cache`'s "cache first, decide
+backoff/breaker second" policy. Backoff (`_backoff_seconds`) is applied
+BEFORE each attempt, scaled by the current consecutive count, and once the
+count reaches `CIRCUIT_BREAK_AFTER` the run stops issuing new fetches
+entirely and reports `throttled_stop: True` rather than continuing to grind
+against a provider that is refusing us.
 
 Per-ticker isolation: one ticker's fetch/convert failure is caught, logged,
 and counted — it never aborts the run.
@@ -44,17 +53,29 @@ the main entry point — tests always inject a mock, never touching the
 network. `--dry-run` never calls `fetch` and only reads `market_store.
 coverage()` (pure local storage, no network) for its own accounting.
 
-Caveat (found while verifying this script): when no explicit `tickers=`/
-`--portfolio` is given, universe resolution falls through to `ingest_daily.
-fleet_universe()` -> `get_todays_scan_universe()`, which has its OWN network
-side effects (ETF-holdings/screener refresh) completely independent of bar
-fetching -- the exact same cost the nightly ingest cron already pays every
-run today. So `--dry-run` against the whole fleet is not literally
-zero-network end-to-end; it IS zero bar-fetch calls (the expensive,
-thousands-of-tickers part this script owns), and is exactly zero-network when
-called with an explicit `tickers=` list (as every test in this suite does).
-Changing that shared universe-resolution behavior is out of scope here (see
-this repo's ban on modifying `ingest_daily.py`/`stock_discovery.py`).
+Caveat, CORRECTED after review (an earlier draft of this docstring wrongly
+claimed `--portfolio` avoided this): universe RESOLUTION is not network-free
+whenever an explicit `tickers=` list isn't given -- true for BOTH the
+whole-fleet path AND `--portfolio`. `ingest_daily.fleet_universe()` and
+`_resolve_universe()`'s `--portfolio` branch both call `universe_provider.
+get_todays_scan_universe()`, which builds a fresh `UniverseProvider` and
+unconditionally calls `_load_etf_holdings()` -> `etf_holdings_provider.
+fetch_holdings()`. That call only skips the network when ITS OWN TTL cache
+happens to be fresh -- never merely because `--portfolio` was passed instead
+of resolving the whole fleet. This is the exact same cost the nightly ingest
+cron already pays every run today (it also defaults `tickers=None`); it is
+NOT new exposure introduced by this script. Changing that shared
+universe-resolution behavior is out of scope here (see this repo's ban on
+modifying `ingest_daily.py`/`stock_discovery.py`/`universe_provider.py`/
+`etf_holdings_provider.py`).
+
+What IS true unconditionally, regardless of how the universe was resolved:
+this script's OWN work -- the expensive, thousands-of-tickers bar-fetch loop
+-- makes ZERO network calls under `--dry-run`. The ONLY call that is
+genuinely zero-network end to end, including universe resolution, is passing
+an explicit `tickers=` list (as every test in this suite does) or
+`plan_backfill`/`backfill` with `tickers=` set directly -- `--portfolio` does
+NOT make that guarantee.
 """
 import argparse
 import logging
@@ -124,9 +145,16 @@ def _needs_backfill(ticker: str, coverage_by_ticker: dict, expected_sessions) ->
 def _resolve_universe(portfolio: str = None) -> list:
     """Tickers to consider: one desk's today's-scan-universe + held tickers
     when `portfolio` is given, else the whole fleet's union
-    (`ingest_daily.fleet_universe()`). Never touches the network — both
-    `get_todays_scan_universe` and `fleet_universe` are local/config reads
-    (mirrors the same assumption `ingest_daily.ingest()` already relies on)."""
+    (`ingest_daily.fleet_universe()`).
+
+    NOT network-free in either branch: `get_todays_scan_universe()` builds a
+    fresh `UniverseProvider`, which unconditionally calls `_load_etf_
+    holdings()` -> `etf_holdings_provider.fetch_holdings()` -- that only
+    skips the network when its own TTL cache is fresh, never simply because
+    `portfolio` was passed here instead of falling through to `fleet_
+    universe()`. See the module docstring caveat. Only an explicit
+    `tickers=` list (bypassing this function entirely) is genuinely
+    zero-network."""
     if portfolio:
         names = set()
         try:
@@ -149,10 +177,12 @@ def plan_backfill(tickers: list = None, portfolio: str = None,
     """Compute the backfill plan without fetching anything. Its OWN work is
     only `market_store.coverage()` (pure local storage, no network) — this is
     what makes `--dry-run` a zero BAR-FETCH operation regardless of universe
-    size. (When `tickers` is None, resolving the universe via `_resolve_
-    universe()`/`fleet_universe()` can still touch the network through its
-    own unrelated ETF-holdings refresh — see the module docstring caveat.
-    Pass `tickers=` explicitly for a truly zero-network call.)
+    size. (When `tickers` is None -- whether resolving the whole fleet OR a
+    single `--portfolio` -- universe resolution via `_resolve_universe()`/
+    `fleet_universe()` can still touch the network through its own unrelated
+    ETF-holdings refresh; see the module docstring caveat. Passing
+    `--portfolio` does NOT avoid this. Pass `tickers=` explicitly for a truly
+    zero-network call.)
 
     Returns: {requested, already_covered, need_backfill, to_fetch,
     estimated_request_budget} — `to_fetch` is the (possibly `limit`-bounded)
@@ -254,18 +284,40 @@ def backfill(tickers: list = None, portfolio: str = None, period: str = _DEFAULT
             fresh = pd.DataFrame()
         thr_after = _safe_throttle_count(default=thr_before)
 
-        # Same "bad outcome" test _prewarm_cache uses per chunk: empty
-        # response OR a real throttle-classified log record during the call.
-        was_bad = raw is None or fresh.empty or thr_after > thr_before
-        if was_bad:
-            consecutive_throttled += 1
+        # `_safe_throttle_count()` reads ONLY yf_throttle's "throttle" bucket
+        # (429 / "too many requests"), never its "missing" bucket (delisted /
+        # "no price data"). That separation is the whole point here: a
+        # genuinely-empty response with NO rise in the throttle counter is a
+        # thin/delisted ticker, not Yahoo rate-limiting us, and must not count
+        # toward the breaker -- on a one-time 2y sweep over a microcap-heavy
+        # universe, three consecutive thin names would otherwise false-trip
+        # it. A real throttle signal DOES count, whether or not this
+        # particular ticker still returned usable rows.
+        was_throttled = thr_after > thr_before
+        has_data = not fresh.empty
+
+        if has_data:
+            # Cache whatever came back FIRST, mirroring _prewarm_cache's
+            # policy -- a ticker that succeeded despite a coinciding throttle
+            # record still has real rows worth keeping. Discarding them here
+            # would waste a successful fetch just because Yahoo also grumbled
+            # during the same call.
+            frames.append(fresh)
+            summary["backfilled"] += 1
+        else:
             summary["failed"] += 1
             logger.warning("backfill_store: empty/failed fetch for %s, skipping this run", ticker)
-            continue
 
-        consecutive_throttled = 0
-        frames.append(fresh)
-        summary["backfilled"] += 1
+        if was_throttled:
+            consecutive_throttled += 1
+        elif has_data:
+            # A clean, non-throttled success resets the streak.
+            consecutive_throttled = 0
+        # else: empty response with NO throttle signal (yf_throttle's
+        # "missing" bucket) -- a normal per-ticker miss. It neither grows nor
+        # resets the consecutive-throttle streak: it carries no information
+        # about Yahoo's rate-limit state either way, and shouldn't be able to
+        # mask an in-progress real throttle streak by quietly resetting it.
 
         if len(frames) >= _WRITE_BATCH_SIZE:
             ms.write_bars(pd.concat(frames, ignore_index=True))
@@ -282,14 +334,20 @@ def _parse_args(argv=None):
         description="One-time, resumable backfill of the local bar store."
     )
     p.add_argument("--dry-run", action="store_true",
-                    help="Report the plan only; never calls the bar-fetch function "
-                         "(see module docstring for the universe-resolution caveat).")
+                    help="Report the plan only; never calls the bar-fetch function (zero "
+                         "network for the thousands-of-tickers fetch loop this script owns). "
+                         "NOT zero-network end-to-end, though: resolving the universe (whole "
+                         "fleet OR --portfolio) can still hit the network via its own "
+                         "ETF-holdings refresh -- see the module docstring caveat. Only an "
+                         "explicit tickers= list is genuinely zero-network.")
     p.add_argument("--limit", type=int, default=None,
                     help="Bound how many not-yet-covered tickers to backfill this run.")
     p.add_argument("--period", default=_DEFAULT_PERIOD,
                     help='yfinance period for the backfill fetch (default "2y").')
     p.add_argument("--portfolio", default=None,
-                    help="Backfill just one desk's universe instead of the fleet union.")
+                    help="Backfill just one desk's universe instead of the fleet union. Does "
+                         "NOT make universe resolution network-free -- it can still hit the "
+                         "network via its own ETF-holdings refresh (see module docstring).")
     return p.parse_args(argv)
 
 
