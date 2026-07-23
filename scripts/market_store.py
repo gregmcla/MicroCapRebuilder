@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Local Parquet bar store. Pure storage — never touches the network."""
+import bisect
+import datetime as dt
 import logging
 import os
 from contextlib import contextmanager
@@ -136,3 +138,85 @@ def read_bars_dict(tickers, lookback_sessions: int) -> dict:
         }, index=pd.DatetimeIndex(pd.to_datetime(g["date"])))
         out[str(tkr)] = w
     return out
+
+_TOP_N_FOR_CALENDAR = 500
+_CALENDAR_COVERAGE_THRESHOLD = 0.6
+
+def sessions() -> list:
+    """Trading dates derived from the data itself (no external market
+    calendar). A date counts as a session when at least 60% of the 500
+    most-covered tickers (by total bar count) have a bar for it — this
+    keeps a handful of sparse/late-starting tickers from splitting the
+    calendar. Returns dates sorted ascending; [] for an empty store."""
+    df = read_bars(columns=["ticker", "date"])
+    if df.empty:
+        return []
+    counts = df.groupby("ticker").size().sort_values(ascending=False)
+    top = counts.head(_TOP_N_FOR_CALENDAR).index
+    subset = df[df["ticker"].isin(top)]
+    threshold = _CALENDAR_COVERAGE_THRESHOLD * len(top)
+    per_date = subset.groupby("date")["ticker"].nunique()
+    return sorted(d for d, n in per_date.items() if n >= threshold)
+
+def coverage(tickers=None) -> pd.DataFrame:
+    """One row per ticker: its bar span, bar count, and how many known
+    sessions behind the calendar's newest session its last bar is. Tickers
+    are drawn from the store (all of them if `tickers` is None); a requested
+    ticker with zero bars in the store contributes no row."""
+    out_cols = ["ticker", "first_date", "last_date", "n_bars", "last_date_age_sessions"]
+    df = read_bars(tickers=tickers, columns=["ticker", "date"])
+    if df.empty:
+        return pd.DataFrame(columns=out_cols)
+    sess = sessions()
+    rows = []
+    for tkr, g in df.groupby("ticker"):
+        last_date = g["date"].max()
+        age = len(sess) - bisect.bisect_right(sess, last_date)
+        rows.append({
+            "ticker": tkr,
+            "first_date": g["date"].min(),
+            "last_date": last_date,
+            "n_bars": len(g),
+            "last_date_age_sessions": age,
+        })
+    return pd.DataFrame(rows, columns=out_cols)
+
+def holes(tickers, as_of) -> pd.DataFrame:
+    """(ticker, date) pairs that are expected — a session on or before
+    `as_of`, on or after the ticker's own first observed bar — but absent
+    from the store. A ticker with no bars at all in the store has no known
+    span to check holes within, so it contributes no rows (nothing to
+    backfill against; the caller decides whether an entirely-missing ticker
+    is itself a problem)."""
+    as_of = pd.Timestamp(as_of).date()
+    sess = [d for d in sessions() if d <= as_of]
+    df = read_bars(tickers=list(tickers), columns=["ticker", "date"])
+    rows = []
+    if not df.empty:
+        first_dates = df.groupby("ticker")["date"].min()
+        observed_by_ticker = {tkr: set(g["date"]) for tkr, g in df.groupby("ticker")}
+        for tkr in tickers:
+            if tkr not in observed_by_ticker:
+                continue
+            first_date = first_dates[tkr]
+            observed = observed_by_ticker[tkr]
+            for d in sess:
+                if d >= first_date and d not in observed:
+                    rows.append({"ticker": tkr, "date": d})
+    return pd.DataFrame(rows, columns=["ticker", "date"])
+
+def staleness() -> dict:
+    """How many sessions behind today's real-world date the store's newest
+    bar is. There's no external trading calendar here, so the gap between
+    the newest known session and today is approximated with business days
+    (Mon-Fri) — close enough to flag "we're behind" without a holiday
+    calendar dependency. Empty store -> last_session is None, age 0."""
+    sess = sessions()
+    if not sess:
+        return {"last_session": None, "age_sessions": 0}
+    last_session = sess[-1]
+    today = dt.date.today()
+    if last_session >= today:
+        return {"last_session": last_session, "age_sessions": 0}
+    age = len(pd.bdate_range(last_session, today)) - 1
+    return {"last_session": last_session, "age_sessions": int(age)}

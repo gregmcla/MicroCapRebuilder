@@ -82,3 +82,43 @@ def test_read_bars_dict_multiple_tickers(tmp_path, monkeypatch):
     # No cross-contamination: each ticker's frame reflects only its own prices.
     assert abs(d["AAA"]["Close"].iloc[-1] - 10.0*0.99) < 1e-9
     assert abs(d["BBB"]["Close"].iloc[-1] - 200.0*0.99) < 1e-9
+
+def test_sessions_are_derived_from_data(tmp_path, monkeypatch):
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    ms.write_bars(pd.concat([_bars(f"T{i:02d}", 30) for i in range(20)], ignore_index=True))
+    s = ms.sessions()
+    assert len(s) == 30 and s == sorted(s)
+
+def test_holes_finds_a_missing_session(tmp_path, monkeypatch):
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    full = pd.concat([_bars(f"T{i:02d}", 30) for i in range(20)], ignore_index=True)
+    ms.write_bars(full)
+    # AAA is missing its last 3 sessions.
+    partial = _bars("AAA", 27)
+    ms.write_bars(partial)
+    import datetime as dt
+    h = ms.holes(["AAA"], as_of=ms.sessions()[-1])
+    assert len(h) == 3 and set(h["ticker"]) == {"AAA"}
+
+def test_coverage_reports_span_and_age(tmp_path, monkeypatch):
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    ms.write_bars(_bars("AAA", 40))
+    c = ms.coverage(["AAA"])
+    assert int(c.iloc[0]["n_bars"]) == 40
+
+def test_staleness_empty_store_returns_none(tmp_path, monkeypatch):
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    st = ms.staleness()
+    assert st == {"last_session": None, "age_sessions": 0}
+
+def test_staleness_reflects_newest_session_age(tmp_path, monkeypatch):
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    import datetime as dt
+    today = dt.date.today()
+    # 5 business-day session calendar ending today.
+    idx = pd.bdate_range(end=today, periods=5)
+    df = pd.concat([_bars_from(f"T{i:02d}", idx[0].date(), 5) for i in range(20)], ignore_index=True)
+    ms.write_bars(df)
+    st = ms.staleness()
+    assert st["last_session"] == idx[-1].date()
+    assert st["age_sessions"] == 0
