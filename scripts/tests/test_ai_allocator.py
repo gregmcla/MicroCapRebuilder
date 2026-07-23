@@ -701,3 +701,82 @@ def test_build_prompt_blocks_manifest_matches_prompt_content(tmp_path, monkeypat
     assert ("macro" in blocks) == ("MACRO CONTEXT" in prompt)
     # macro was patched to "" — it must NOT be reported as included
     assert "macro" not in blocks
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# Factor legend — the volatility/volume misread (live incident 2026-07-22)
+# ═══════════════════════════════════════════════════════════════════════════════
+#
+# maxfork built its entire selection template on "momentum + quality + LOW
+# volatility" and then got the factor backwards twice over:
+#
+#   "ABBV at vol27 is described as ultra-low-vol, while GPN sits at vol46...
+#    So lower volatility factor means calmer, more stable price action,
+#    which is what I want."
+#
+# 1. `vol=` in the compact candidate line is VOLUME, not volatility. Volatility
+#    was `vlty=`. The abbreviation reads as the wrong factor.
+# 2. Direction is inverted. stock_scorer.score_volatility does
+#    `score = 100 - (volatility * 20)` — HIGHER score = CALMER stock. The PM
+#    assumed higher = more volatile, so it systematically picked the MOST
+#    volatile names while believing it picked the calmest.
+#
+# Nothing in the prompt stated either fact. Same class as the "N shares @ $X"
+# entry-price misread: an unlabeled number read with the wrong meaning.
+
+def _candidate_prompt(full_watchlist: bool) -> str:
+    from unittest.mock import patch
+    from ai_allocator import _build_allocation_prompt
+    from market_regime import MarketRegime
+
+    state = SimpleNamespace(
+        positions=pd.DataFrame(columns=["ticker", "shares", "avg_cost_basis",
+                                        "current_price", "market_value",
+                                        "unrealized_pnl_pct", "stop_loss",
+                                        "take_profit", "entry_date"]),
+        transactions=pd.DataFrame(),
+        cash=100_000.0, total_equity=100_000.0, num_positions=0,
+        regime=MarketRegime.SIDEWAYS,
+        config={"max_positions": 10, "default_stop_loss_pct": 8.0},
+        portfolio_id="_test_prompt", regime_analysis=None,
+    )
+    candidates = [{
+        "ticker": "GPN", "composite_score": 71.4, "current_price": 78.97,
+        "data_completeness": 6,
+        "factor_scores": {"price_momentum": 86.4, "earnings_growth": 70.0,
+                          "quality": 67.0, "volume": 46.0,
+                          "volatility": 59.0, "value_timing": 66.0},
+    }]
+    with patch("ai_allocator.get_macro_context", return_value=""):
+        prompt, _ = _build_allocation_prompt(
+            state=state, layer1_sells=[], scored_candidates=candidates,
+            sector_map={"GPN": "Industrials"}, regime=MarketRegime.SIDEWAYS,
+            warning_severity="NORMAL", strategy_dna="Test strategy",
+            available_cash=100_000.0, info_cache={},
+            full_watchlist=full_watchlist, regime_analysis=None,
+            prompt_extras=None, portfolio_id="_test_prompt", mode="full",
+        )
+    return prompt
+
+
+@pytest.mark.parametrize("full_watchlist", [True, False])
+def test_factor_legend_states_volatility_direction(full_watchlist):
+    """The prompt must say a HIGHER volatility score means CALMER."""
+    prompt = _candidate_prompt(full_watchlist).lower()
+    assert "calm" in prompt, "no statement that higher volatility score = calmer"
+    assert "higher" in prompt
+
+
+@pytest.mark.parametrize("full_watchlist", [True, False])
+def test_factor_legend_present(full_watchlist):
+    prompt = _candidate_prompt(full_watchlist)
+    assert "FACTOR KEY" in prompt
+
+
+def test_compact_line_does_not_abbreviate_volume_as_vol():
+    """`vol=` reads as volatility. Volume must not claim that abbreviation."""
+    prompt = _candidate_prompt(full_watchlist=True)
+    line = next(ln for ln in prompt.splitlines() if ln.strip().startswith("GPN |"))
+    assert "vol=" not in line, f"ambiguous 'vol=' still in candidate line: {line}"
+    assert "volm=46" in line, f"volume not rendered unambiguously: {line}"
+    assert "vlty=59" in line, f"volatility not rendered: {line}"

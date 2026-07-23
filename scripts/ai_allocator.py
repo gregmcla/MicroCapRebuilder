@@ -796,7 +796,10 @@ def _build_allocation_prompt(
             vol = factors.get("volume", 50)
             vlty = factors.get("volatility", 50)
             data_comp = c.get("data_completeness", 6)
-            factor_part = f"pm={pm:.0f} vt={vt:.0f} vol={vol:.0f} vlty={vlty:.0f} data={data_comp}/6"
+            # `volm`, not `vol` — `vol` reads as volatility and was misread as
+            # exactly that (2026-07-22). Volume and volatility are different
+            # factors and must not share a prefix in the same line.
+            factor_part = f"pm={pm:.0f} vt={vt:.0f} volm={vol:.0f} vlty={vlty:.0f} data={data_comp}/6"
 
             fund_part = ""
             if info_cache:
@@ -824,7 +827,9 @@ def _build_allocation_prompt(
                         c.get("ticker"), e
                     )
 
-        header = f"ALL {len(candidates_to_show)} WATCHLIST CANDIDATES (sorted highest to lowest quant score — advisory data; you may pick any):"
+        header = (f"ALL {len(candidates_to_show)} WATCHLIST CANDIDATES "
+                  f"(sorted highest to lowest quant score — advisory data; you may pick any):"
+                  f"\n{_FACTOR_KEY_COMPACT}")
 
     else:
         # Detailed mode: top 50, multi-line per stock (original behavior)
@@ -877,7 +882,9 @@ def _build_allocation_prompt(
                         c.get("ticker"), e
                     )
 
-        header = f"WATCHLIST CANDIDATES (top {len(candidates_to_show)} by quant score — advisory data for your reasoning, sorted highest to lowest):"
+        header = (f"WATCHLIST CANDIDATES (top {len(candidates_to_show)} by quant score "
+                  f"— advisory data for your reasoning, sorted highest to lowest):"
+                  f"\n{_FACTOR_KEY_FULL}")
 
     # Gate transparency: when candidate_gates pre-filtered the board, the PM
     # is told what was removed and why — a filtered board must never look
@@ -1654,6 +1661,38 @@ def _convert_to_reviewed_actions(
         ))
 
     return result
+
+
+# ─── Factor legend ────────────────────────────────────────────────────────────
+#
+# Every factor is a 0-100 SCORE where higher is better — including volatility,
+# which is the one whose NAME implies the opposite. `stock_scorer` computes
+# `score = 100 - (volatility * 20)`, so a high volatility score means a CALM
+# stock. Nothing in the prompt said so, and on 2026-07-22 a desk built its
+# entire selection template on "low volatility", read the scale backwards, and
+# systematically picked the MOST volatile names believing they were the
+# calmest. It compounded a second confusion: `vol=` in the compact line was
+# VOLUME, and was read as volatility.
+#
+# Same lesson as the "N shares @ $X" entry-price misread — label what a number
+# IS and state its direction; don't leave the model to infer either.
+
+_VLTY_RULE = ("vlty is a CALMNESS score: HIGHER = CALMER / less volatile. "
+              "A LOW vlty means a JUMPY stock. Do not read it as 'more volatile'.")
+
+_FACTOR_KEY_COMPACT = (
+    "  FACTOR KEY — all 0-100, HIGHER IS ALWAYS BETTER:\n"
+    "    pm=price momentum · vt=value timing · volm=VOLUME (higher=more liquid) "
+    "· vlty=VOLATILITY score\n"
+    f"    {_VLTY_RULE}\n"
+    "    volm and vlty are DIFFERENT factors — volm is liquidity, vlty is calmness."
+)
+
+_FACTOR_KEY_FULL = (
+    "  FACTOR KEY — all 0-100, HIGHER IS ALWAYS BETTER "
+    "(price_momentum, earnings_growth, quality, volume, volatility, value_timing).\n"
+    f"    {_VLTY_RULE}"
+)
 
 
 # ─── JSON Parsing ─────────────────────────────────────────────────────────────
