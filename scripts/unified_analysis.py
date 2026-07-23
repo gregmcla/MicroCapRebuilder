@@ -217,7 +217,18 @@ def _run_ai_driven_analysis(
             # candidates block header — the board is never silently filtered.
             try:
                 from candidate_gates import apply_candidate_gates
-                scored_candidates, _gate_note = apply_candidate_gates(scored_candidates, config)
+                # A floor on a factor that has stopped predicting is a bet
+                # against the desk. Let the gates see the measured verdicts;
+                # a missing report leaves every gate armed (fail-open to ARMED).
+                _eff = None
+                try:
+                    from factor_efficacy import load_efficacy
+                    _eff = load_efficacy(state.portfolio_id)
+                except Exception as e:
+                    logging.warning("factor_efficacy load failed (gates stay armed): %s", e)
+                scored_candidates, _gate_note = apply_candidate_gates(
+                    scored_candidates, config, efficacy=_eff
+                )
                 if _gate_note:
                     print(f"  {_gate_note}")
             except Exception as e:
