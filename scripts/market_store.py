@@ -1,11 +1,22 @@
 #!/usr/bin/env python3
 """Local Parquet bar store. Pure storage — never touches the network."""
+import logging
 import os
+from contextlib import contextmanager
 from pathlib import Path
 import pandas as pd
 import pyarrow as pa
 import pyarrow.dataset as ds
 import pyarrow.parquet as pq
+
+try:
+    import fcntl
+    _HAS_FCNTL = True
+except ImportError:
+    fcntl = None
+    _HAS_FCNTL = False
+
+logger = logging.getLogger(__name__)
 
 SCAN_PERIODS = frozenset({"3mo", "6mo", "1y", "2y"})
 _SESSIONS = {"3mo": 63, "6mo": 126, "1y": 252, "2y": 504}
@@ -21,6 +32,47 @@ def store_dir() -> Path:
 def _bars_dir() -> Path:
     return store_dir() / "bars"
 
+def _write_lock_path() -> Path:
+    return _bars_dir() / ".write.lock"
+
+@contextmanager
+def _write_lock():
+    """Advisory exclusive lock serializing the read-merge-write-replace
+    critical section across concurrent writers (nightly ingest + manual
+    backfill can overlap). Degrades gracefully — a write must never fail
+    because locking isn't available or couldn't be acquired."""
+    if not _HAS_FCNTL:
+        logger.warning("market_store: fcntl unavailable on this platform, "
+                        "proceeding without write lock")
+        yield
+        return
+    lock_path = _write_lock_path()
+    try:
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
+        lock_file = open(lock_path, "a+")
+    except OSError as e:
+        logger.warning("market_store: could not open write lock file %s (%s), "
+                        "proceeding without lock", lock_path, e)
+        yield
+        return
+    try:
+        try:
+            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+        except OSError as e:
+            logger.warning("market_store: could not acquire write lock (%s), "
+                            "proceeding without lock", e)
+            yield
+            return
+        try:
+            yield
+        finally:
+            try:
+                fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+            except OSError as e:
+                logger.warning("market_store: failed to release write lock (%s)", e)
+    finally:
+        lock_file.close()
+
 def period_to_sessions(period: str) -> int:
     return _SESSIONS.get(period, 63)
 
@@ -35,18 +87,19 @@ def write_bars(df: pd.DataFrame) -> dict:
         pdir = _bars_dir() / f"year={year}"
         pdir.mkdir(parents=True, exist_ok=True)
         target = pdir / "part-0.parquet"
-        combined = chunk[_COLS]
-        if target.exists():
-            prior = pd.read_parquet(target)
-            combined = pd.concat([prior, chunk[_COLS]], ignore_index=True)
-        combined = (combined.sort_values("ingested_at")
-                    .drop_duplicates(["ticker", "date"], keep="last")
-                    .sort_values(["ticker", "date"]))
-        tmp = pdir / "part-0.parquet.tmp"
-        pq.write_table(pa.Table.from_pandas(combined[_COLS], preserve_index=False),
-                       tmp, compression="zstd", compression_level=3,
-                       use_dictionary=["ticker"])
-        os.replace(tmp, target)
+        with _write_lock():
+            combined = chunk[_COLS]
+            if target.exists():
+                prior = pd.read_parquet(target)
+                combined = pd.concat([prior, chunk[_COLS]], ignore_index=True)
+            combined = (combined.sort_values("ingested_at", kind="stable")
+                        .drop_duplicates(["ticker", "date"], keep="last")
+                        .sort_values(["ticker", "date"]))
+            tmp = pdir / "part-0.parquet.tmp"
+            pq.write_table(pa.Table.from_pandas(combined[_COLS], preserve_index=False),
+                           tmp, compression="zstd", compression_level=3,
+                           use_dictionary=["ticker"])
+            os.replace(tmp, target)
         parts.append(int(year))
     return {"rows": len(df), "tickers": df["ticker"].nunique(), "partitions": parts}
 

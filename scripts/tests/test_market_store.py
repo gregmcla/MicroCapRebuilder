@@ -44,3 +44,41 @@ def test_predicate_pushdown_filters_by_ticker_and_date(tmp_path, monkeypatch):
     ms.write_bars(pd.concat([_bars("AAA", 20), _bars("BBB", 20)], ignore_index=True))
     out = ms.read_bars(tickers=["BBB"], start=dt.date(2026, 1, 15))
     assert set(out["ticker"]) == {"BBB"} and out["date"].min() >= dt.date(2026, 1, 15)
+
+def _bars_from(ticker, start, n, start_close=100.0):
+    idx = pd.bdate_range(start, periods=n)
+    return pd.DataFrame({
+        "ticker": ticker, "date": [d.date() for d in idx],
+        "open": start_close, "high": start_close+1, "low": start_close-1,
+        "close": start_close, "adj_close": start_close*0.99,
+        "volume": 1_000_000, "dividend": 0.0, "split_factor": 1.0,
+        "source": "yf", "ingested_at": pd.Timestamp("2026-07-23T17:00:00"),
+    })
+
+def test_write_spans_multiple_year_partitions(tmp_path, monkeypatch):
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    df = _bars_from("AAA", "2025-12-26", 10)  # crosses the 2025->2026 year boundary
+    assert set(pd.to_datetime(df["date"]).dt.year) == {2025, 2026}
+    res = ms.write_bars(df)
+    assert set(res["partitions"]) == {2025, 2026}
+    bars_dir = tmp_path / "market_store" / "bars"
+    assert (bars_dir / "year=2025").exists()
+    assert (bars_dir / "year=2026").exists()
+    out = ms.read_bars(tickers=["AAA"])
+    assert len(out) == len(df)
+    assert set(out["date"]) == set(df["date"])
+
+def test_read_bars_dict_multiple_tickers(tmp_path, monkeypatch):
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    ms.write_bars(pd.concat([
+        _bars("AAA", 20, start_close=10.0),
+        _bars("BBB", 20, start_close=200.0),
+    ], ignore_index=True))
+    d = ms.read_bars_dict(["AAA", "BBB"], lookback_sessions=20)
+    assert set(d.keys()) == {"AAA", "BBB"}
+    for tkr in ("AAA", "BBB"):
+        assert list(d[tkr].columns) == ["Open", "High", "Low", "Close", "Volume"]
+        assert len(d[tkr]) == 20
+    # No cross-contamination: each ticker's frame reflects only its own prices.
+    assert abs(d["AAA"]["Close"].iloc[-1] - 10.0*0.99) < 1e-9
+    assert abs(d["BBB"]["Close"].iloc[-1] - 200.0*0.99) < 1e-9
