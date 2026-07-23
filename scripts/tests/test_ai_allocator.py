@@ -95,6 +95,44 @@ class TestParseJson:
         result = _parse_json(raw)
         assert result["sells"] == []
 
+    # ── trailing content after a complete object (live incident 2026-07-22) ──
+    #
+    # maxfork's analyze produced a full ~$690K allocation, then this parser
+    # threw "Extra data: line 55 column 1 (char 3322)" and the whole plan was
+    # discarded to mechanical_fallback — which, on a desk with no positions,
+    # surfaced to the operator as a bare "0 proposed". Indistinguishable from
+    # the PM deciding not to trade.
+    #
+    # Cause: the JSON-boundary trim ran ONLY when the response did not already
+    # start with "{". Prose→JSON→prose was handled; JSON→anything was fatal.
+
+    def test_trailing_prose_after_json_object(self):
+        raw = '{"allocation_plan": [], "sells": []}\n\nNote: sized to conviction.'
+        assert _parse_json(raw)["allocation_plan"] == []
+
+    def test_trailing_second_object_after_json(self):
+        raw = '{"allocation_plan": [{"ticker": "GPN"}], "sells": []}\n{"note": "extra"}'
+        result = _parse_json(raw)
+        assert result["allocation_plan"][0]["ticker"] == "GPN"
+
+    def test_trailing_content_with_nested_braces_keeps_full_object(self):
+        """rfind('}') would have over-trimmed; the first complete value wins."""
+        raw = ('{"allocation_plan": [{"ticker": "NBIX", "shares": 742}], '
+               '"portfolio_thesis": "deploy"}\nTrailing note with a } brace.')
+        result = _parse_json(raw)
+        assert result["allocation_plan"][0]["shares"] == 742
+        assert result["portfolio_thesis"] == "deploy"
+
+    def test_preamble_and_trailing_content_together(self):
+        raw = ('Here is the plan:\n{"allocation_plan": [], "sells": []}\n'
+               'Let me know if you want changes.')
+        assert _parse_json(raw)["sells"] == []
+
+    def test_still_raises_when_there_is_no_valid_object(self):
+        """Tolerating trailing data must not turn corrupt input into silence."""
+        with pytest.raises((ValueError, Exception)):
+            _parse_json('{"allocation_plan": [{"ticker": "AAPL" BROKEN')
+
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # _validate_allocation — buys

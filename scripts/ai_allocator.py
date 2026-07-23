@@ -468,13 +468,19 @@ def _alert_ai_bypass(portfolio_id, reason: str, n_mech_sells: int, trace=None) -
         print(f"  [AI Allocator] alert delivery failed: {alert_exc}")
     if trace is not None:
         try:
-            from decision_trace import BaseStep as _BStep
+            # A registered step type, NOT a bare BaseStep. BaseStep is absent
+            # from STEP_REGISTRY, so adding one made the whole trace fail to
+            # serialize — recording the fallback was what destroyed the record
+            # of the run that fell back (maxfork, 2026-07-22).
+            from decision_trace import AiAllocatorFallbackStep as _FBStep
             from datetime import datetime as _dt
-            trace.add_step(_BStep(
+            trace.add_step(_FBStep(
                 step_name="ai_allocator_fallback",
                 started_at=_dt.now().isoformat(),
                 duration_ms=0,
                 error=f"{reason} (mechanical_sells={n_mech_sells})",
+                reason=reason,
+                mechanical_sells=n_mech_sells,
             ))
         except Exception as trace_exc:
             print(f"  [AI Allocator] fallback trace failed: {trace_exc}")
@@ -1666,21 +1672,33 @@ def _parse_json(response_text: str) -> dict:
 
     clean = clean.strip()
 
-    # Find JSON boundaries if not at start
+    # Seek to the first '{'. Anything before it is preamble.
     if not clean.startswith("{"):
         start = clean.find("{")
-        end = clean.rfind("}") + 1
-        if start >= 0 and end > start:
-            clean = clean[start:end]
-        else:
+        if start < 0:
             raise ValueError(f"No JSON object found in AI response: {clean[:200]}")
+        clean = clean[start:]
 
+    # Decode the FIRST complete object and ignore whatever trails it.
+    #
+    # 2026-07-22 incident: maxfork produced a full ~$690K allocation, the model
+    # appended a line after the closing brace, and json.loads raised
+    # "Extra data: line 55 column 1 (char 3322)". The plan was discarded to
+    # mechanical_fallback and surfaced to the operator as a bare "0 proposed" —
+    # indistinguishable from the PM choosing not to trade. The old code only
+    # trimmed boundaries when the text did NOT start with '{', so
+    # prose→JSON→prose parsed while JSON→anything was fatal.
+    #
+    # raw_decode stops at the end of the first value, so it is also safe
+    # against a trailing '}' inside prose, which a rfind('}') slice would
+    # have swallowed into the object.
+    decoder = json.JSONDecoder()
     try:
-        return json.loads(clean)
+        return decoder.raw_decode(clean)[0]
     except json.JSONDecodeError as e:
         # Attempt to fix trailing commas (common LLM artifact)
         fixed = re.sub(r",(\s*[}\]])", r"\1", clean)
         try:
-            return json.loads(fixed)
+            return decoder.raw_decode(fixed)[0]
         except json.JSONDecodeError:
             raise ValueError(f"Could not parse JSON from AI response: {str(e)[:100]}")

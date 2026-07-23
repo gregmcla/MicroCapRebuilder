@@ -24,7 +24,7 @@ import fcntl
 import json
 import time
 import uuid
-from dataclasses import dataclass, field, asdict
+from dataclasses import dataclass, field, asdict, fields
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
@@ -106,6 +106,20 @@ class AiAllocatorValidateStep(BaseStep):
 
 
 @dataclass(kw_only=True)
+class AiAllocatorFallbackStep(BaseStep):
+    """The AI path was bypassed and the run fell back to mechanical sells.
+
+    A first-class step because this is the single most important thing a trace
+    can record: the desk did NOT trade on Claude's plan. `reason` carries the
+    exception or condition; `mechanical_sells` is how many Layer-1 sells were
+    executed in its place (0 on a desk with no positions, which is how this
+    surfaces to the operator as a bare "0 proposed").
+    """
+    reason: str = ""
+    mechanical_sells: int = 0
+
+
+@dataclass(kw_only=True)
 class ResultAssembleStep(BaseStep):
     mode_filter: str
     approved_count: int
@@ -132,6 +146,7 @@ STEP_REGISTRY: dict[str, type[BaseStep]] = {
     "ai_allocator_call": AiAllocatorCallStep,
     "ai_allocator_parse": AiAllocatorParseStep,
     "ai_allocator_validate": AiAllocatorValidateStep,
+    "ai_allocator_fallback": AiAllocatorFallbackStep,
     "result_assemble": ResultAssembleStep,
     "execute": ExecuteStep,
 }
@@ -139,9 +154,25 @@ STEP_REGISTRY: dict[str, type[BaseStep]] = {
 # Reverse lookup: class → discriminator key
 _CLASS_TO_KEY = {cls: key for key, cls in STEP_REGISTRY.items()}
 
+UNKNOWN_STEP_KEY = "unknown_step"
+
 
 def _step_type_key(step: BaseStep) -> str:
-    return _CLASS_TO_KEY[type(step)]
+    """Discriminator for a step, degrading rather than raising.
+
+    This used to be a bare `_CLASS_TO_KEY[type(step)]`. `_alert_ai_bypass`
+    recorded the AI fallback with a raw `BaseStep` (not in the registry), so
+    serialization raised KeyError and `save_trace` failed — meaning the act of
+    recording a fallback destroyed the whole trace, and the forensic record
+    vanished on exactly the runs that had already gone wrong (maxfork,
+    2026-07-22). A trace is evidence; never lose all of it over one step.
+    """
+    key = _CLASS_TO_KEY.get(type(step))
+    if key:
+        return key
+    name = type(step).__name__
+    print(f"[trace] unregistered step class {name} — recording as {UNKNOWN_STEP_KEY}")
+    return UNKNOWN_STEP_KEY
 
 
 # ─── Trace container ─────────────────────────────────────────────────────────
@@ -323,7 +354,13 @@ def load_trace(portfolio_id: str, trace_id: str) -> DecisionTrace:
 def _step_from_dict(d: dict) -> BaseStep:
     d = dict(d)  # shallow copy so caller's data isn't mutated
     step_type = d.pop("step_type")
-    cls = STEP_REGISTRY[step_type]
+    # Symmetric with _step_type_key: an unrecognized step_type (a trace written
+    # by a newer build, or the legacy "unknown_step") must not make the whole
+    # trace unreadable. Degrade to the base fields and keep the record.
+    cls = STEP_REGISTRY.get(step_type)
+    if cls is None:
+        known = {f.name for f in fields(BaseStep)}
+        return BaseStep(**{k: v for k, v in d.items() if k in known})
     return cls(**d)
 
 

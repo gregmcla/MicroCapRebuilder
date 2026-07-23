@@ -48,7 +48,8 @@ def test_all_step_types_registered():
     expected = {
         "regime_detection", "layer1_risk", "watchlist_scoring",
         "ai_allocator_prompt", "ai_allocator_call", "ai_allocator_parse",
-        "ai_allocator_validate", "result_assemble", "execute",
+        "ai_allocator_validate", "ai_allocator_fallback",
+        "result_assemble", "execute",
     }
     assert set(STEP_REGISTRY.keys()) == expected
 
@@ -245,3 +246,67 @@ def test_missing_index_file_returns_empty():
     assert list_recent(_TEST_PID) == []
     assert list_by_ticker(_TEST_PID, "NVDA") == []
     assert find_trace_id_by_proposal(_TEST_PID, "anything") is None
+
+
+# ─── AI-bypass fallback must not destroy the trace (incident 2026-07-22) ─────
+#
+# `_alert_ai_bypass` recorded the fallback with a BARE BaseStep — the abstract
+# parent, which is not in STEP_REGISTRY. `_step_type_key` did a bare dict
+# lookup, so serialization raised KeyError(BaseStep) and save_trace failed.
+#
+# Net effect: recording a fallback is what made the trace unsaveable, so the
+# forensic record was destroyed on exactly the runs that failed. maxfork's
+# 20:06 run lost its trace this way while its healthy runs kept theirs.
+
+def test_fallback_step_is_registered():
+    """The AI-bypass fallback needs a real registered step type."""
+    from decision_trace import AiAllocatorFallbackStep
+    assert STEP_REGISTRY.get("ai_allocator_fallback") is AiAllocatorFallbackStep
+
+
+def test_trace_with_fallback_step_saves_and_reloads(tmp_path, monkeypatch):
+    from decision_trace import (
+        AiAllocatorFallbackStep, new_trace, save_trace, load_trace,
+    )
+    monkeypatch.setattr("decision_trace._decisions_dir", lambda pid: tmp_path)
+    trace = new_trace(portfolio_id="maxfork", portfolio_name="MAX Fork",
+                      mode="full", branch="ai_driven", config={})
+    trace.add_step(AiAllocatorFallbackStep(
+        step_name="ai_allocator_fallback",
+        started_at="2026-07-22T20:06:00",
+        duration_ms=0,
+        error="ValueError: Could not parse JSON from AI response",
+        reason="parse failure",
+        mechanical_sells=0,
+    ))
+    save_trace(trace)
+    reloaded = load_trace("maxfork", trace.trace_id)
+    assert reloaded.steps[0].reason == "parse failure"
+    assert reloaded.steps[0].mechanical_sells == 0
+
+
+def test_unknown_step_class_degrades_instead_of_killing_the_trace():
+    """A trace must NEVER be lost because one step class is unrecognized.
+
+    Losing the whole record over an unregistered step is the wrong failure
+    mode — it only ever bites on runs that already went wrong.
+    """
+    from dataclasses import dataclass
+    from decision_trace import BaseStep, _step_type_key
+
+    @dataclass(kw_only=True)
+    class _RogueStep(BaseStep):
+        pass
+
+    key = _step_type_key(_RogueStep(step_name="rogue", started_at="x", duration_ms=0))
+    assert isinstance(key, str) and key, "must yield a usable discriminator, not raise"
+
+
+def test_unknown_step_type_on_read_degrades():
+    """Symmetric: an unknown step_type in a stored trace must not explode."""
+    from decision_trace import _step_from_dict
+    step = _step_from_dict({
+        "step_type": "some_future_step",
+        "step_name": "future", "started_at": "x", "duration_ms": 1, "error": None,
+    })
+    assert step.step_name == "future"
