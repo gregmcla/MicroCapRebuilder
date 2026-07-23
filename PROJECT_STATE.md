@@ -88,6 +88,41 @@ Suite **698 green** (664 + 34). `verify_system.py` green on 9/10 desks (maxfork
 sample); volatility (calmness) **PREDICTIVE on every desk with data**.
 quiet-strength / consensus-lag / maxfork have too little history → UNKNOWN.
 
+### benchmark_value was never the benchmark — FIXED + history repaired
+
+`fetch_benchmark_value` called raw `yf.download`, bypassing `cached_download`'s
+mismatched-ticker guard. yfinance returns a previously-downloaded frame often
+enough that **position prices were written into the benchmark column** — exact
+matches on max: HCI@179.28, UNF@263.94, TS@53.80, KOP@43.09, CMPR@97.62. It also
+silently fell back to `fallback_benchmark`, an ETF an order of magnitude below
+the index (^GSPC 7407 vs SPY 738), into the same unlabelled numeric column.
+
+**21–50% of rows were corrupt on EVERY desk** (164 cells total). Every
+"vs benchmark" figure was computed on a series mixing index levels, ETF levels
+and random stock prices.
+
+**Forward fix** (`portfolio_state.py`): primary symbol only, through
+`cached_download`, with a plausibility floor + a move band against the last
+trusted level on file. Failure writes a blank cell — blank is honest and
+chartable, a wrong number is neither. `market_regime` still uses the fallback
+ETF, where a same-shape proxy is fine; it is only unusable as a *level* here.
+
+**Repair** (`scripts/repair_benchmark_history.py`, backs up before writing —
+these files are gitignored with no version history). **Two bugs in my own first
+pass, both now tested:** (a) a scale floor alone misses another INDEX at similar
+magnitude (^RUT 2931 in a ^GSPC series, ^GSPC 7483 in ^MID) — the real test
+compares each cell to the configured symbol's actual close for that date; (b)
+**NaN defeats every threshold** — `nan < 1000` is False and NaN is *truthy*, so
+blank cells passed both guards and `save_snapshot` would have written them. That
+is the documented CLAUDE.md footgun, and it bit here.
+
+Verified independently: **0 corrupt cells remain**, max day-over-day move ≤3.5%
+on every desk. MAX on a real benchmark: **+14.46% vs ^GSPC +9.16%** since
+inception; **−11.03% vs −1.29%** since the 06-30 peak. Suite **716 green**.
+
+Note: `/api/portfolios/overview` exposes no benchmark fields at all — the
+comparison lives in the chart/digest/dashboard paths.
+
 ### Open / Greg's call
 
 - **MAX's DNA is untouched.** The edge was real; the factor it rides is out of
