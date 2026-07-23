@@ -5,6 +5,106 @@
 
 ---
 
+## 2026-07-23 — WHY MAX FELL OFF ITS PEAK: momentum inverted, and a gate we added made it worse
+
+Greg: *"it feels like MAX was killing it up until a month ago… now it's only
+picking losers and is afraid to make buys."* Both halves are true, and the
+cause is not what we assumed. Plan: `docs/superpowers/plans/2026-07-23-factor-inversion-detection.md`
+
+**The date.** MAX peaked **2026-06-30 at $6,431,940**; it is now $5,721,579
+(**−11.0%**) while the S&P fell 1.4%. But the *decisions* broke earlier — bucketing
+closed trades by BUY date, the break is the **week of 2026-06-22**: 42% win rate
+over 278 trades before, **10% over 21 trades after** (−$418K).
+
+**It is fleet-wide, not MAX.** Every desk broke the same week — ACH 65%→0%,
+max2 61%→25%, max 42%→10%, unloved 41%→23%, gov-infra 47%→33%. That rules out
+any per-desk DNA/config/journal explanation.
+
+**Most of it is a real factor regime change, NOT our code.** MTUM went +36.6%
+(03-10..06-19) to −9.0% (06-22..07-23). Controlling for it, per-trade alpha over
+each trade's exact holding window went **+0.5% → −2.3% vs MTUM** fleet-wide;
+much of that residual is these desks holding concentrated *small-cap* momentum,
+which fell far harder than large-cap MTUM. **The June "smarter" work (scan
+overhaul, Decision Trace, Opus 4.8, reasoning) did not cause this** — the
+scorer's bar window did not change (`period="3mo"` before and after 75961417),
+and the break predates most of those commits.
+
+**What WAS ours.** Momentum has inverted, measurably: on max's own scored
+universe the top price_momentum decile returned **−5.5% alpha at 10d** vs −2.1%
+for the bottom, IC −0.075. And nothing in the system could see it —
+`regime_weights` are dead code, `min_score_threshold` only stamps the trace, and
+FACTOR INTELLIGENCE ranked factors by a statistic monotone in their average
+score. Worse, on **2026-07-10 we added `candidate_gates: price_momentum ≥ 70`
+to max** (and only max) to fix the CEF-chaff problem — hard-wiring the desk into
+the failing factor at the worst possible moment.
+
+Measured (max's universe, 06-23..07-23, top-20 by composite, 10d alpha vs SPY):
+
+| rule | alpha | win | median survivors |
+|---|---|---|---|
+| no gates | −0.53% | 47% | 176 |
+| volume≥40 | −0.76% | 45% | 132 |
+| price_momentum≥70 | −1.14% | 43% | 58 |
+| **LIVE (both)** | **−1.49%** | **40%** | **37** |
+| composite≥60 | −0.53% | 47% | 73 |
+
+Gate survivors fell from 32–40% of the board in late June to **5.6–12.8%** in
+late July. **The "afraid to buy" was mechanical, not judgement.**
+
+**The bitter irony:** the Bayesian learner figured this out on its own
+(price_momentum 0.232→0.171, value_timing 0.153→0.234) — but gates filter on
+raw factor scores *before* composite ranking, so learned weights could not route
+around them. **The system learned the right lesson and was structurally
+prevented from acting on it.**
+
+### Shipped
+
+- **`scripts/factor_efficacy.py`** — measures each factor's realized IC against
+  **benchmark-relative** forward returns (raw returns make every factor look
+  inverted in a down tape). Cached/batched bars only, chunked like the scan
+  prewarm. Merge-forward + coverage recorded, so a throttled run reads DEGRADED
+  instead of confident. `INVERTED` needs a negative IC **and** decile
+  confirmation **and** ≥150 obs — a verdict can disarm a live gate.
+- **`candidate_gates`** takes an optional efficacy report and **suspends** the
+  floor on any INVERTED factor, saying so in the note the PM reads. Only that
+  factor drops; `composite_min` and the fail-open floor stay. Absent/None/
+  malformed efficacy leaves every gate **armed**.
+- **Allocator prompt** gained a `FACTOR EFFICACY` block (registered in
+  `blocks_included`), labelled as a property of the tape, not the desk's skill.
+- **Surfaces:** `mcr factors [--refresh]`, `GET /api/{id}/factor-efficacy`.
+- **max's config:** `price_momentum:70` + `volume:40` → **`composite_min: 60`**
+  — selection-neutral (identical alpha/win to no gates) but still trims the
+  board 176→73, preserving the gate's original anti-chaff purpose without
+  betting on a factor. Removed rather than left to auto-suspend, because an
+  UNKNOWN verdict leaves gates ARMED — a stale report would silently re-arm it.
+
+**Verified end-to-end on the 07-23 board (733 scored):** old gates → 48
+candidates; old gates + efficacy auto-suspend → 220; new live config → **165**.
+Suite **698 green** (664 + 34). `verify_system.py` green on 9/10 desks (maxfork
+`ledger_reconciles FAIL` is the known 0-trade false positive). API restarted.
+
+**Fleet verdicts at first run:** momentum INVERTED on max (−0.075), ACH
+(−0.033), unloved (−0.181, plus volume −0.103); max2 NEUTRAL (−0.024, degraded
+sample); volatility (calmness) **PREDICTIVE on every desk with data**.
+quiet-strength / consensus-lag / maxfork have too little history → UNKNOWN.
+
+### Open / Greg's call
+
+- **MAX's DNA is untouched.** The edge was real; the factor it rides is out of
+  season. Whether to wait it out or adapt the mandate is a strategy decision.
+- **Re-arming momentum gating** when momentum recovers is now safe to try — the
+  suspension machinery exists — but is deliberately not done.
+- **Other desks have no gates**, so their efficacy reports are informational
+  only. Whether unloved should gate on its INVERTED volume factor is unanswered.
+- **`benchmark_value` in `daily_snapshots.csv` is corrupted** in ~15 of 87 rows
+  for max (07-23 wrote `32.74` against a real ^GSPC ~7391). The dashboard's
+  vs-benchmark number is therefore unreliable — the instrument you would use to
+  notice this class of problem is itself broken. Tracked as Phase 11.7.
+- Efficacy is recomputed **only on demand** (`--refresh`). It should run nightly
+  in `cron/update.sh` after the scan, when bars are warm — not wired yet.
+
+---
+
 ## REMEDIATION IN PROGRESS 2026-07-22 → plan `REMEDIATION_PLAN_2026_07_22.md`
 
 Executing the full-system-audit remediation. ~30 fix commits this session,
