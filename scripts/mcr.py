@@ -444,6 +444,52 @@ def cmd_bench(args) -> int:
     return 0
 
 
+def cmd_factors(args) -> int:
+    """Which factors still predict? Measured IC vs forward benchmark-relative
+    returns. INVERTED means high scorers on that factor underperformed low ones,
+    and any candidate gate on it is suspended until it recovers."""
+    import json as _json
+    from pathlib import Path as _Path
+    from factor_efficacy import compute_efficacy, load_efficacy
+
+    if args.portfolio:
+        ids = [args.portfolio]
+    else:
+        reg_file = _Path(__file__).parent.parent / "data" / "portfolios.json"
+        try:
+            reg = _json.loads(reg_file.read_text()).get("portfolios", {})
+        except (OSError, _json.JSONDecodeError) as e:
+            print(f"[factors] registry unreadable: {e}")
+            return 1
+        ids = [pid for pid, meta in reg.items() if meta.get("active")]
+
+    for pid in ids:
+        print(f"\n═══ {pid} ═══")
+        rep = compute_efficacy(pid, lookback_days=args.days) if args.refresh else load_efficacy(pid)
+        if not rep:
+            print("  no report yet — run with --refresh")
+            continue
+        cov = ""
+        if rep.get("tickers_requested"):
+            cov = f", {rep.get('tickers_priced', 0)}/{rep['tickers_requested']} tickers priced"
+        flags = []
+        if rep.get("stale"):
+            flags.append("STALE")
+        if rep.get("degraded"):
+            flags.append("DEGRADED")
+        print(f"  {rep.get('n_observations', 0):,} obs over {rep.get('lookback_days')}d "
+              f"vs {rep.get('benchmark')}{cov}"
+              + (f"  [{', '.join(flags)}]" if flags else ""))
+        for name, f in sorted(rep.get("factors", {}).items(),
+                              key=lambda kv: -(kv[1].get("ic_mean") if kv[1].get("ic_mean") is not None else -9)):
+            ic = f.get("ic_mean")
+            ic_s = f"{ic:+.3f}" if ic is not None else "  n/a"
+            top, bot = f.get("top_decile_alpha"), f.get("bottom_decile_alpha")
+            spread = f"  top {top:+.1f}% / bottom {bot:+.1f}%" if top is not None and bot is not None else ""
+            print(f"  {name:<15} IC {ic_s}  {f.get('verdict', '?'):<11}{spread}")
+    return 0
+
+
 # ── parser ────────────────────────────────────────────────────────────────────
 
 
@@ -501,6 +547,12 @@ def build_parser() -> argparse.ArgumentParser:
     sb.add_argument("--portfolio", help="one desk (default: all active)")
     sb.add_argument("--days", type=int, default=30)
     sb.set_defaults(fn=cmd_bench)
+
+    fx = sub.add_parser("factors", help="measured factor efficacy: which factors still predict")
+    fx.add_argument("--portfolio", help="one desk (default: all active)")
+    fx.add_argument("--days", type=int, default=45)
+    fx.add_argument("--refresh", action="store_true", help="recompute instead of reading the last report")
+    fx.set_defaults(fn=cmd_factors)
 
     b = sub.add_parser("backup", help="snapshot the book files now")
     b.add_argument("--portfolio")
