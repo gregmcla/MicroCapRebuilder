@@ -156,6 +156,54 @@ direction was visibly obeyed on the next run.
 
 Suite **728 green**. API restarted.
 
+### SCAN REMEDIATION — Phase 0 + Phase 1 shipped (2026-07-23)
+
+From the expert-team audit (`scratchpad` a1–a19 + 5 expert briefs). Sequenced
+program; provider migration deliberately LAST. Suite 664 → **753 green**.
+
+**Phase 0 — stop the scan killing itself (4 hotfixes, `16ead6f9`):**
+- `api_watchdog.sh` no longer assassinates a busy scan. Root cause of the
+  2026-07-23 dead scan: `/api/health` is sync, missed the 5s deadline under a
+  heavy scan, and the watchdog `pkill`'d uvicorn at 12:45:01. Now: 15s deadline;
+  a GONE process restarts immediately, a LIVE-but-slow one is spared for 3
+  consecutive checks (~45 min). Today's 10-min scan would have survived.
+- Restored the throttle signal (`scripts/yf_throttle.py`) — the yfinance logger
+  was silenced to CRITICAL, the only channel carrying 429/delisted. Now
+  classified into counters and swallowed. (Consuming them = Phase 2.)
+- Bounded the download leak (`_DOWNLOAD_LOCK` in yf_session) — caps MCR to one
+  download's worth of Yahoo load at a time. (Full transport rewrite = Phase 2.)
+- Atomic info-cache write — a kill -9 mid-write no longer truncates the 33MB
+  fundamentals pickle.
+
+**Phase 1 — the Scan Contract (`scripts/scan_health.py`, `a0ecc37e`/`b29c55d9`/`459e49ad`):**
+- Single-writer `.scan_health.json` + append-only `.scan_health_history.jsonl`.
+  Written at START (status:running + deadline + pid + board_before) so a
+  hung/killed scan is a visible unfinished record — the `/scan/status` "idle"
+  fallback no longer reads a dead scan as fine.
+- Carries the REAL bars coverage the scan computed and used to DISCARD (the
+  number whose absence let a 24%-coverage scan report `degraded:false`).
+- Gates G1 coverage (abs floor 0.30 + relative-to-this-desk's-median, the
+  primary signal), G2 scored, G3 board-delta, G4 wall-clock budget, G6
+  thread-leak; G5 `is_stalled` liveness. Calibrated to MCR's chronic ~50%
+  throttled reality — this morning's 24%/495→220 reads DEGRADED, a normal
+  54%/431→397 reads HEALTHY. Trailing medians use HEALTHY history only.
+- **Board preserved on partial coverage:** the fossil guard now trips on G1
+  (not just the old <10% heuristic), so a throttled scan keeps the prior board
+  instead of dropping names it never fetched. This is the fix for the 495→220
+  collapse.
+- Operator surfaces: `mcr doctor` (fleet health, non-zero exit on any
+  degraded/stalled desk) and `GET /api/system/fleet-health`. Verified live on
+  quiet-strength: record went running → degraded, real coverage recorded,
+  history appended.
+
+**Deferred:** dashboard health banner (data seam ready at /fleet-health);
+`min_healthy_universe` default 150 mis-flags small desks (quiet-strength 89).
+
+**Next:** Phase 2 (transport correctness — consume the throttle signal, circuit
+breaker, right-size chunks, gate the 1y fallback on throttle==0), then Phase 3
+(local bar store + nightly ingest), Phase 4 (universe/turnover economics),
+Phase 5 (provider migration — gated on shadow, spend is Greg's call).
+
 ### Cron: NOT paused, and shouldn't be (2026-07-23)
 
 Greg asked whether cron should be paused since he doesn't use it. **No** — cron
