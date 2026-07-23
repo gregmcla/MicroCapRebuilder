@@ -1072,6 +1072,19 @@ def _build_allocation_prompt(
                 + "\n".join(_f_lines) + "\n"
             )
 
+    # FACTOR EFFICACY (2026-07-23). The weights above say what this desk has
+    # LEARNED; they cannot say whether a factor still works at all. Momentum
+    # inverted the week of 06-22 and every desk kept buying it. This block is
+    # the measurement: each factor's correlation with SUBSEQUENT benchmark-
+    # relative returns over the trailing window. It describes the tape.
+    _efficacy_block = ""
+    if portfolio_id:
+        try:
+            from factor_efficacy import format_efficacy_block, load_efficacy
+            _efficacy_block = format_efficacy_block(load_efficacy(portfolio_id))
+        except Exception as e:
+            print(f"  [AI Allocator] Factor efficacy load failed (non-fatal): {e}")
+
     _trade_history_block = ""
     if portfolio_id:
         try:
@@ -1245,7 +1258,7 @@ PORTFOLIO STATE:
 {positions_block}
 
 {sector_block}
-{_stale_block}{_freshness_block}{_perf_block}{_alerts_block}{_factor_block}{_trade_history_block}{_clustered_history_block}{_observations_block}{regime_block}
+{_stale_block}{_freshness_block}{_perf_block}{_alerts_block}{_factor_block}{_efficacy_block}{_trade_history_block}{_clustered_history_block}{_observations_block}{regime_block}
 {macro_block}
 {l1_block}
 {recently_sold_block}
@@ -1330,6 +1343,7 @@ This is your persistent working memory — the only context that survives betwee
             ("performance", _perf_block),
             ("alerts", _alerts_block),
             ("factor_intelligence", _factor_block),
+            ("factor_efficacy", _efficacy_block),
             ("recent_trades", _trade_history_block),
             ("clustered_history", _clustered_history_block),
             ("observations", _observations_block),
