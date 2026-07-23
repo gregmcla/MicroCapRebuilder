@@ -141,6 +141,70 @@ skipped. gov-infra (previous `paused`) was stamped correctly.
 
 ---
 
+## SESSION 2026-07-22 (evening) — 19 commits, suite 563→**664 green**
+
+Started as "retire the desks with no edge", became a chain of *declared-but-
+unreachable* defects. Every one was found by running the thing and reading the
+output, not by reading code. Full detail per section below.
+
+**Fleet:** gov-infra + manualbuy RETIRED. Aggregates now follow status
+(behavior-neutral — see the correction; there was no leak). consensus-lag +
+maxfork configs/journals now git-tracked.
+
+**Live-money bugs fixed (in order found):**
+1. **Capital preservation was portfolio-blind** — judged the DEFAULT desk (max,
+   −11.6%) and applied it fleet-wide. **No desk could buy.** Also tightened every
+   desk's trailing stops (trigger ×0.8, distance ×0.7). Fixed per-desk, then the
+   rule was DISABLED fleet-wide at Greg's call. Measured stop damage: ~$121, i.e.
+   noise — my "three winners half-sold" claim was overstated and is corrected.
+2. **`_parse_json` discarded a valid $690K plan** over a trailing line after the
+   JSON (`Extra data: line 55`). Surfaced to the operator as a bare "0 proposed",
+   indistinguishable from the PM declining. Now `raw_decode`.
+3. **Recording an AI-bypass destroyed the trace** — `_alert_ai_bypass` added a bare
+   `BaseStep`, absent from `STEP_REGISTRY`, so `save_trace` raised. The forensic
+   record died on exactly the runs that failed. Registered step + both directions
+   degrade instead of raising.
+4. **`vol=` was VOLUME, `vlty=` was volatility**, and the volatility scale is
+   inverted (higher = calmer). The PM built a "low volatility" template and picked
+   the MOST volatile names. Now `volm=` + an explicit FACTOR KEY.
+5. **A fork inherits its parent's situational conclusions.** maxfork (0 trades ever)
+   refused to deploy $1M citing "my proven edge (PANW/ATEN)" — max's trades. Born
+   holding max's mid-drawdown thinking ("Drawdown −11.1%", "formalize a
+   reserve-heavy until BULL rule") and executing it on a book with no drawdown.
+   Fixed with a mechanical NO TRACK RECORD block keyed on closed trades.
+6. **The journal asserted executions that never happened.** Written at
+   `ai_allocator.py:320` right after parse — before validation, approval or
+   execution — so maxfork journaled "EXECUTED … Deployed ~90% ($899k)" with zero
+   trades, read it back, and re-proposed BIGGER (75%→90%). Now every write carries
+   an unspoofable ledger stamp; incubating desks are told they cannot fill.
+7. **Off-session execution was impossible.** `allow_closed` was declared and passed
+   by NOTHING while the error message told you to pass it. Now desk policy
+   (`execution.allow_closed_market`, on for all 10) + wired through API/CLI, with
+   Public.com skipped off-session and fills marked `[OFF-SESSION]`.
+
+**Two claims of mine that were WRONG and are corrected in place:** the aggregate
+"leak" (never existed — `/overview` was always `active_only=True`) and the
+preservation stop damage (~$121, not three ruined winners). Greg caught the first.
+
+**Design decision (Greg):** desks are SEPARATE ENTITIES. Aggregate *reporting*
+across them, yes; cross-desk *decision coupling*, no. Two desks landing on the
+same name is confirmation, not concentration error. My "household risk" framing
+was wrong and is withdrawn.
+
+**Process note to my successor:** I twice put a thumb on the scale while removing
+someone else's — the NO TRACK RECORD block first ended with "weight [your mandate]
+accordingly" and the next run visibly obeyed it (63%→70% deployment on no new
+evidence). Removing a false claim is the job; arguing for a direction is not.
+
+**Open / not done:** maxfork's queued 8-name $899K batch was built on the phantom
+journal — re-run before promoting rather than executing it. maxfork is still
+incubating (409-gated). unloved retire deferred (holds 15 positions; `retire()`
+does NOT liquidate). Fork *weight* inheritance untouched — maxfork selects on
+max's learned `value_timing: 0.238`, giving a value-tilted book on a momentum
+mandate.
+
+---
+
 ## CAPITAL PRESERVATION — was halting the WHOLE FLEET; fixed + disabled (`69c683ef`)
 
 Greg ran analyze on `maxfork` and its journal said *"Fresh $1M book, ZERO
