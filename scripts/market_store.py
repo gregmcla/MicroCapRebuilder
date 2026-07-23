@@ -189,8 +189,9 @@ def holes(tickers, as_of) -> pd.DataFrame:
     backfill against; the caller decides whether an entirely-missing ticker
     is itself a problem)."""
     as_of = pd.Timestamp(as_of).date()
+    tickers = list(tickers)  # materialize once — a generator would exhaust on the read below
     sess = [d for d in sessions() if d <= as_of]
-    df = read_bars(tickers=list(tickers), columns=["ticker", "date"])
+    df = read_bars(tickers=tickers, columns=["ticker", "date"])
     rows = []
     if not df.empty:
         first_dates = df.groupby("ticker")["date"].min()
