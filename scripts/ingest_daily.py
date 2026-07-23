@@ -6,15 +6,25 @@ Wires the store (market_store.py) and the corporate-action detector
 
 Per active ticker, in order:
   1. Fetch. A ticker with zero bars in the store gets a full `2y` history
-     fetch (cold). A ticker the store already has bars for gets a small
-     incremental `1mo` fetch — enough daily bars to comfortably cover the
-     `_OVERLAP_BARS` most recent stored sessions, so the freshly-fetched
-     closes can be compared against what's already on disk.
-  2. Classify. `detect_adjustment()` compares the last `_OVERLAP_BARS`
-     stored bars against the matching dates in the fresh fetch:
+     fetch (cold). A ticker the store already has bars for gets an
+     incremental fetch ANCHORED a few sessions before its own last stored
+     date (not a fixed lookback window) — this guarantees the fresh fetch
+     overlaps the stored tail no matter how stale the store is, so the
+     freshly-fetched closes can always be compared against what's already
+     on disk.
+  2. Classify. If the anchored fetch still shares no date with the last
+     `_OVERLAP_BARS` stored bars (a data-source gap, e.g. a delisting), the
+     ticker is QUARANTINED this run rather than trusting an ambiguous
+     "none" — with zero overlap, `detect_adjustment()` cannot distinguish
+     "confirmed no drift" from "couldn't check", and blindly upserting the
+     fresh rows would silently append a new-basis frame onto old-basis
+     stored history. Otherwise `detect_adjustment()` compares the two:
        - "adjustment": a real split/dividend re-basing. HEAL — re-fetch the
-         ticker's full `2y` history (now on the new basis) and let it
-         overwrite (upsert-last-wins) every date it covers.
+         ticker's ENTIRE stored history (a superset of any fixed window;
+         the store never prunes, so its span can already exceed a fixed
+         `2y`) and let it overwrite (upsert-last-wins) every date it
+         covers — a partial re-fetch would leave older stored rows
+         permanently stranded on the old basis.
        - "error": a lone bad tick, not a real corporate action. QUARANTINE —
          skip this ticker entirely this run. Never rescale stored history on
          unconfirmed evidence (see corporate_actions.py's module docstring
@@ -55,9 +65,26 @@ _STORE_COLUMNS = [
     "volume", "dividend", "split_factor", "source", "ingested_at",
 ]
 
-_INCREMENTAL_PERIOD = "1mo"   # warm ticker: small window, just enough to overlap
-_FULL_PERIOD = "2y"           # cold ticker, or healing a confirmed adjustment
+_FULL_PERIOD = "2y"           # cold ticker only (nothing stored to anchor against)
+_HEAL_PERIOD = "max"          # heal re-fetch: MUST cover the entire stored span.
+                               # The store never prunes (market_store.write_bars
+                               # only upserts, never deletes), so in steady state
+                               # a ticker's span can already exceed any fixed
+                               # window like "2y" -- "max" is a guaranteed
+                               # superset of every date ever fetched into it, so
+                               # no old-basis row can survive the heal.
 _OVERLAP_BARS = 5             # trailing stored bars compared against the fresh fetch
+_INCREMENTAL_OVERLAP_BUFFER_DAYS = 10   # calendar-day cushion before a warm
+                               # ticker's last stored date. The incremental
+                               # fetch is anchored at (last_stored_date - this
+                               # buffer), not a fixed lookback like "1mo" --
+                               # anchoring guarantees the fresh fetch overlaps
+                               # the stored tail regardless of how stale the
+                               # store is (a cron outage/deploy gap exceeding a
+                               # fixed window would otherwise return zero
+                               # overlap, and the "none" verdict that follows
+                               # would be indistinguishable from a genuine
+                               # no-op -- see the explicit overlap check below).
 
 # Soft circuit breaker: if Yahoo has thrown this many throttle-classified
 # errors (yf_throttle) since this run started, stop issuing new fetches and
@@ -222,20 +249,52 @@ def ingest(tickers: list = None, now_date=None, fetch=None) -> dict:
 
             stored = existing_by_ticker.get(ticker)
             is_cold = stored is None or stored.empty
-            period = _FULL_PERIOD if is_cold else _INCREMENTAL_PERIOD
 
-            raw = fetch(ticker, period=period, auto_adjust=False, actions=True)
+            if is_cold:
+                raw = fetch(ticker, period=_FULL_PERIOD, auto_adjust=False, actions=True)
+                fresh = _yf_to_store_rows(ticker, raw)
+                if fresh.empty:
+                    logger.warning("ingest_daily: empty fetch for %s, skipping this run", ticker)
+                    continue
+                frames.append(fresh)
+                covered += 1
+                continue
+
+            # Warm ticker: anchor the incremental fetch a few sessions before
+            # the last stored date -- not a fixed lookback window -- so the
+            # fresh fetch is GUARANTEED to overlap the stored tail no matter
+            # how stale the store is.
+            stored_sorted = stored.sort_values("date")
+            last_stored_date = stored_sorted["date"].iloc[-1]
+            incremental_start = pd.Timestamp(last_stored_date) - pd.Timedelta(
+                days=_INCREMENTAL_OVERLAP_BUFFER_DAYS
+            )
+            raw = fetch(ticker, start=incremental_start, auto_adjust=False, actions=True)
             fresh = _yf_to_store_rows(ticker, raw)
             if fresh.empty:
                 logger.warning("ingest_daily: empty fetch for %s, skipping this run", ticker)
                 continue
 
-            if is_cold:
-                frames.append(fresh)
-                covered += 1
+            overlap_tail = stored_sorted.tail(_OVERLAP_BARS)[["date", "close"]]
+            stored_tail_dates = set(pd.to_datetime(overlap_tail["date"]).dt.normalize())
+            fresh_dates = set(pd.to_datetime(fresh["date"]).dt.normalize())
+            if not (stored_tail_dates & fresh_dates):
+                # The anchored fetch still didn't land on a shared date (e.g.
+                # a data-source gap around a delisting/relisting). Never trust
+                # detect_adjustment()'s "none" here -- with zero overlap it
+                # cannot tell "confirmed no drift" from "couldn't check" --
+                # so skip this ticker's new rows this run instead of risking
+                # a blind new-basis append onto old-basis stored history.
+                quarantined += 1
+                logger.warning(
+                    "ingest_daily: %s stale gap -- no overlapping date with the "
+                    "stored tail even after anchoring the fetch at the last "
+                    "stored date (%s); skipping this run instead of a blind "
+                    "new-basis append",
+                    ticker, last_stored_date,
+                )
                 continue
 
-            overlap_tail = stored.sort_values("date").tail(_OVERLAP_BARS)[["date", "close"]]
             verdict = detect_adjustment(overlap_tail, fresh[["date", "close"]])
             kind = verdict["kind"]
 
@@ -245,7 +304,13 @@ def ingest(tickers: list = None, now_date=None, fetch=None) -> dict:
                 continue
 
             if kind == "adjustment":
-                full_raw = fetch(ticker, period=_FULL_PERIOD, auto_adjust=False, actions=True)
+                # Heal must cover the ENTIRE stored span, not a fixed
+                # lookback -- the store never prunes, so it can already span
+                # more than any fixed window, and a partial re-fetch would
+                # leave old-basis rows outside that window permanently
+                # stranded (a mixed-basis series -- the exact corruption
+                # this subsystem exists to prevent).
+                full_raw = fetch(ticker, period=_HEAL_PERIOD, auto_adjust=False, actions=True)
                 full_fresh = _yf_to_store_rows(ticker, full_raw)
                 if full_fresh.empty:
                     quarantined += 1
