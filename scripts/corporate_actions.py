@@ -49,10 +49,13 @@ UNIFORM_SPREAD_THRESHOLD = 1.001
 ADJUSTMENT_MATERIALITY_THRESHOLD = 0.005
 
 # When overlap bars do NOT agree, this gates whether the disagreement is
-# worth flagging as "error" at all. Without this gate, a single 1-cent
-# rounding difference on a sub-$1 microcap close can push max(r)/min(r)
-# just over UNIFORM_SPREAD_THRESHOLD with no real anomaly present. We only
-# call it "error" if some bar's ratio is materially (>0.5%) off from 1.
+# worth flagging as "error" at all. The gate bites $2-$10 closes: a 1-cent
+# re-fetch correction there is a 0.1%-0.5% move, below this threshold, and
+# cannot be a corporate action -- its max momentum impact is bounded below
+# the factor's noise floor, so it is not worth quarantining. (It does NOT
+# suppress sub-$1 microcaps: a 1-cent move on a $1 close is ~1%, already
+# above this gate.) We only call it "error" if some bar's ratio is
+# materially (>0.5%) off from 1.
 ERROR_MATERIALITY_THRESHOLD = 0.005
 
 
@@ -89,9 +92,30 @@ def _overlap_ratios(stored: pd.DataFrame, fresh: pd.DataFrame) -> list:
     if "close" not in stored.columns or "close" not in fresh.columns:
         return []
 
+    # Normalize both sides' join key to the same canonical type before
+    # merging. Stored bars are persisted as datetime64; freshly-fetched
+    # bars can arrive as python `date` objects or ISO strings depending on
+    # the caller (a common yfinance/CSV round-trip). An exact-dtype merge
+    # on mismatched date types silently yields zero overlap rows -> "none",
+    # indistinguishable from "no shift", and a REAL split passes undetected.
+    stored_key = pd.DataFrame({
+        "date": pd.to_datetime(stored["date"], errors="coerce").dt.normalize(),
+        "close": stored["close"],
+    })
+    fresh_key = pd.DataFrame({
+        "date": pd.to_datetime(fresh["date"], errors="coerce").dt.normalize(),
+        "close": fresh["close"],
+    })
+
+    # A duplicate date on either side would cartesian-join into the
+    # overlap and double-count that date's ratio in the spread/median --
+    # keep at most one row per date on each side before merging.
+    stored_key = stored_key.drop_duplicates(subset="date")
+    fresh_key = fresh_key.drop_duplicates(subset="date")
+
     merged = pd.merge(
-        stored[["date", "close"]],
-        fresh[["date", "close"]],
+        stored_key,
+        fresh_key,
         on="date",
         how="inner",
         suffixes=("_stored", "_fresh"),
@@ -138,8 +162,36 @@ def detect_adjustment(stored: pd.DataFrame, fresh: pd.DataFrame) -> dict:
     median_r = float(r.median())
     uniform = spread < UNIFORM_SPREAD_THRESHOLD
 
+    material = abs(median_r - 1.0) > ADJUSTMENT_MATERIALITY_THRESHOLD
+
     if uniform:
-        if abs(median_r - 1.0) > ADJUSTMENT_MATERIALITY_THRESHOLD:
+        if len(ratios) < 2:
+            # A single valid overlap bar cannot distinguish a real uniform
+            # split from one bad tick that happens to sit at ratio r --
+            # with exactly one ratio, spread == 1.0 by construction, so
+            # "uniform" is trivially true and tells us nothing. Two
+            # independent bars agreeing is defensible evidence of a real
+            # action; one bar is not. Never heal off a single bar.
+            if material:
+                # This also catches the legitimate case of a real split on
+                # a cent-rounded sub-$1 stock where only one overlap bar
+                # survives NaN-guarding: failing safe to "error"
+                # (quarantine) instead of blindly healing is acceptable --
+                # the next ingest cycle gets more overlap bars to confirm.
+                return {
+                    "kind": "error",
+                    "ratio": None,
+                    "detail": (
+                        f"only {len(ratios)} valid overlap bar(s) at ratio {median_r:.6f}; "
+                        "cannot confirm uniformity from a single bar -- quarantine, don't heal"
+                    ),
+                }
+            return {
+                "kind": "none",
+                "ratio": None,
+                "detail": f"only {len(ratios)} valid overlap bar(s), immaterial ratio {median_r:.6f}",
+            }
+        if material:
             return {
                 "kind": "adjustment",
                 "ratio": median_r,

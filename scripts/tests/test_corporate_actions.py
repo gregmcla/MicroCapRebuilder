@@ -116,3 +116,45 @@ def test_adj_basis_id_does_not_crash_on_missing_columns():
     # no split_factor / dividend columns at all -- should not raise
     result = ca.adj_basis_id(bars)
     assert isinstance(result, str) and len(result) > 0
+
+
+# --- Phase 3.3 review fixes --------------------------------------------
+
+def test_single_overlap_bar_is_not_adjustment():
+    # Exactly one overlapping date: spread == 1.0 trivially, so a naive
+    # "uniform" check would call this a clean adjustment off one bar. One
+    # bar cannot distinguish a real uniform split from a single bad tick.
+    dates = pd.bdate_range("2026-06-01", periods=1)
+    stored = _overlap(dates, [100.0])
+    fresh = _overlap(dates, [1000.0])  # 10x shift, only one overlap bar
+    r = ca.detect_adjustment(stored, fresh)
+    assert r["kind"] == "error"
+    assert r["ratio"] is None
+
+
+def test_nan_guarding_down_to_single_bar_is_not_adjustment():
+    # 5-bar overlap window; NaN-guarding drops four of the five stored
+    # closes, leaving exactly ONE valid bar sitting on a 10x shift. This
+    # must not be classified as an adjustment even though it would have
+    # been correctly detected as one with more surviving bars.
+    dates = pd.bdate_range("2026-06-01", periods=5)
+    stored = _overlap(
+        dates, [float("nan"), float("nan"), float("nan"), float("nan"), 100.0]
+    )
+    fresh = _overlap(dates, [50.0, 60.0, 70.0, 80.0, 1000.0])
+    r = ca.detect_adjustment(stored, fresh)
+    assert r["kind"] != "adjustment"
+
+
+def test_date_dtype_mismatch_still_detects_split():
+    # stored side: datetime64 dates (as persisted in the bar store).
+    # fresh side: the SAME calendar dates as python `date` objects (a
+    # common yfinance/CSV round-trip type) -- an exact-dtype merge would
+    # silently yield zero overlap rows and let this real split through
+    # undetected as "none".
+    dates = pd.bdate_range("2026-06-01", periods=4)
+    stored = pd.DataFrame({"date": dates, "close": [100.0, 102.0, 101.0, 103.0]})
+    fresh = pd.DataFrame({"date": dates.date, "close": [10.0, 10.2, 10.1, 10.3]})  # uniform /10
+    r = ca.detect_adjustment(stored, fresh)
+    assert r["kind"] == "adjustment"
+    assert abs(r["ratio"] - 0.1) < 1e-6
