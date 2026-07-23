@@ -36,10 +36,15 @@ from cache_layer import TTL
 
 warnings.filterwarnings("ignore", category=FutureWarning)
 
-# yfinance logs 401/429 errors at ERROR level via its internal logger, but we
-# already surface failures via our own "Warning: info fetch failed" messages.
-# Suppress yfinance logger to avoid duplicate/bare error lines in API output.
-logging.getLogger("yfinance").setLevel(logging.CRITICAL)
+# yfinance logs 401/429/404 at ERROR via its internal logger — the ONLY channel
+# that carries Yahoo's rate-limit and delisting signals (yf.download never raises
+# them). Silencing it to CRITICAL (the old behavior) left cached_download unable
+# to tell "throttled, back off" from "delisted" from "empty", so a throttled scan
+# could only respond by fetching MORE. Install a handler that classifies those
+# records into counters and swallows them — the signal is captured, the stdout
+# stays quiet. Consuming the counters (gating the 1y fallback, a breaker) is Phase 2.
+from yf_throttle import install_throttle_monitor
+install_throttle_monitor()
 
 # ─── Paths ────────────────────────────────────────────────────────────────────
 SCRIPT_DIR = Path(__file__).parent
@@ -333,11 +338,23 @@ class StockDiscovery:
 
     @classmethod
     def _save_disk_info_cache(cls) -> None:
-        """Persist the disk info cache to disk."""
+        """Persist the disk info cache atomically.
+
+        Write to a temp file in the same directory, then os-replace it over the
+        target. A crash or kill -9 mid-write (e.g. a watchdog pkill during a
+        scan) leaves the previous 33 MB file byte-identical instead of
+        truncating it to nothing — which would drop all ~5,500 fundamentals and
+        trigger a re-scrape storm on the next scan.
+        """
         try:
             cls._INFO_DISK_CACHE_DIR.mkdir(parents=True, exist_ok=True)
-            with open(cls._INFO_DISK_CACHE_FILE, "wb") as f:
-                pickle.dump(cls._disk_info_cache, f)
+            tmp = cls._INFO_DISK_CACHE_FILE.with_suffix(".pkl.tmp")
+            try:
+                with open(tmp, "wb") as f:
+                    pickle.dump(cls._disk_info_cache, f)
+                tmp.replace(cls._INFO_DISK_CACHE_FILE)  # atomic on same filesystem
+            finally:
+                tmp.unlink(missing_ok=True)  # no-op after a successful replace
         except Exception as e:
             print(f"Warning: failed to save disk info cache: {e}")
 

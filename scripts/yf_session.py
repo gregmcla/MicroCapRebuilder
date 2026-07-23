@@ -49,6 +49,17 @@ _TTL_OVERRIDE: int | None = (
 )
 _locks: dict[str, threading.Lock] = {}
 _locks_lock = threading.Lock()
+
+# Process-wide serialization of the actual yf.download call (2026-07-23 scan
+# audit). Per-key locks (_locks) only serialize identical requests; distinct
+# tickers/chunks download concurrently, so a scan + an API request + an analyze
+# can stampede Yahoo at once, and yfinance's result state (shared._DFS) is a
+# module global that overlapping downloads corrupt. Holding this across the
+# download bounds MCR to one download's worth of Yahoo load at a time — the
+# single highest-value, lowest-risk brake on the amplification loop. It does NOT
+# cancel an abandoned/timed-out orchestrator thread (impossible in CPython); the
+# full transport rewrite is Phase 2.
+_DOWNLOAD_LOCK = threading.Lock()
 _log = get_logger("yf_bars")
 
 
@@ -168,12 +179,16 @@ def cached_download(
             except Exception as e:
                 _diag.warning("yf.download failed for %s: %s", tickers, e)
 
-        t = threading.Thread(target=_do_download, daemon=True)
-        t.start()
-        t.join(timeout=_DOWNLOAD_TIMEOUT)
-        if t.is_alive():
-            ticker_label = tickers if isinstance(tickers, str) else f"{len(tickers)} tickers"
-            _diag.warning("yf.download timed out after %ss for %s", _DOWNLOAD_TIMEOUT, ticker_label)
+        # Serialize the network call process-wide (see _DOWNLOAD_LOCK). Held
+        # across the timeout join so a slow/throttled download applies
+        # backpressure to the next miss instead of letting it stampede.
+        with _DOWNLOAD_LOCK:
+            t = threading.Thread(target=_do_download, daemon=True)
+            t.start()
+            t.join(timeout=_DOWNLOAD_TIMEOUT)
+            if t.is_alive():
+                ticker_label = tickers if isinstance(tickers, str) else f"{len(tickers)} tickers"
+                _diag.warning("yf.download timed out after %ss for %s", _DOWNLOAD_TIMEOUT, ticker_label)
         df = result[0]
 
         # Persist non-empty results — but only if the response actually matches the request.

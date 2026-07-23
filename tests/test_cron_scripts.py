@@ -94,3 +94,24 @@ def test_watchdog_exits_cleanly_when_api_healthy():
     assert log_size_after == log_size_before, (
         "Watchdog wrote to log when API was healthy — it may have restarted the API"
     )
+
+
+def test_watchdog_spares_a_live_but_busy_api():
+    """Regression guard for the 2026-07-23 incident: the watchdog killed a
+    healthy-but-busy API mid-scan. It must now (a) distinguish a gone process
+    from a slow one and (b) require consecutive failures before restarting a
+    live-but-unhealthy API — never kill on the first missed health check."""
+    watchdog = (CRON_DIR / "api_watchdog.sh")
+    if not watchdog.exists():
+        import pytest
+        pytest.skip("api_watchdog.sh not present")
+    body = watchdog.read_text()
+    # Process-liveness gate: a gone process restarts now, a live one is judged
+    # on strikes.
+    assert "pgrep -f \"uvicorn api.main:app\"" in body
+    # Consecutive-failure guard exists and is not a single strike.
+    assert "STRIKE_LIMIT" in body
+    assert "NOT killing" in body or "not killing" in body.lower()
+    # The old unconditional first-failure kill must be gone: every pkill of the
+    # API is now gated behind the RESTART decision.
+    assert "if [ \"$RESTART\" -eq 1 ]" in body
