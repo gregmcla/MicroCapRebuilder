@@ -49,6 +49,7 @@ unioned with every book's currently-held tickers, so a name is never dropped
 from ingestion just because discovery rotated off it while it's still owned.
 """
 import datetime as dt
+import json
 import logging
 import math
 import os
@@ -540,6 +541,42 @@ def ingest(tickers: list = None, now_date=None, fetch=None, fetch_info=None) -> 
     return log
 
 
+def _ingest_log_path() -> Path:
+    """The `data/market_store/meta/ingest_log.jsonl` sidecar (one JSON line
+    per run), resolved the same MCR_DATA_DIR-aware way market_store.py's
+    `store_dir()` does -- NOT re-imported from there, so this stays a pure
+    path computation with no import-time coupling to market_store's own
+    module-level state."""
+    data_dir = Path(os.environ.get("MCR_DATA_DIR") or (Path(__file__).parent.parent / "data"))
+    return data_dir / "market_store" / "meta" / "ingest_log.jsonl"
+
+
+def _append_ingest_log(record: dict, now=None) -> None:
+    """Append one JSON line (the `ingest()` return dict plus a timestamp) to
+    the ingest log sidecar. Best-effort and non-fatal: this runs after the
+    ingest itself has already completed successfully, so a logging failure
+    (e.g. a read-only filesystem) must never turn a completed run into a
+    reported crash -- mirrors `_save_info_cache`'s own non-fatal handling."""
+    try:
+        if now is None:
+            now = dt.datetime.now()
+        path = _ingest_log_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        line = json.dumps({"ts": now.isoformat(), **record})
+        with open(path, "a") as f:
+            f.write(line + "\n")
+    except Exception as e:
+        logger.warning("ingest_daily: failed to append ingest_log (%s)", e)
+
+
 if __name__ == "__main__":
-    result = ingest()
-    print(result)
+    logging.basicConfig(level=logging.INFO)
+    # ingest() isolates every per-ticker failure internally (see its
+    # docstring) and always returns a result dict on a normal run -- an
+    # exception escaping here means the ingest itself could not run (broken
+    # store, import error, etc.), which SHOULD propagate as a non-zero exit;
+    # a merely degraded run (high `quarantined`, low `covered`) is reported
+    # in the JSON line below, never a process failure.
+    _result = ingest()
+    _append_ingest_log(_result)
+    print(_result)

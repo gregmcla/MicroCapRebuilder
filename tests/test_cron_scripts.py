@@ -5,7 +5,7 @@ import stat
 from pathlib import Path
 
 CRON_DIR = Path(__file__).parent.parent / "cron"
-SCRIPTS = ["scan.sh", "execute.sh", "update.sh", "api_watchdog.sh"]
+SCRIPTS = ["scan.sh", "execute.sh", "update.sh", "api_watchdog.sh", "ingest.sh"]
 
 
 def test_cron_dir_exists():
@@ -14,7 +14,7 @@ def test_cron_dir_exists():
 
 
 def test_all_scripts_exist():
-    """All four scripts must be present."""
+    """All scripts in SCRIPTS must be present."""
     for name in SCRIPTS:
         path = CRON_DIR / name
         assert path.exists(), f"Missing script: {path}"
@@ -115,3 +115,28 @@ def test_watchdog_spares_a_live_but_busy_api():
     # The old unconditional first-failure kill must be gone: every pkill of the
     # API is now gated behind the RESTART decision.
     assert "if [ \"$RESTART\" -eq 1 ]" in body
+
+
+def test_ingest_and_scan_use_distinct_lock_dirs():
+    """Regression guard: ingest.sh's overlap lock must be its own path, never
+    scan.sh's. If a future edit made them share a lock, the two cron jobs
+    would silently no-op each other any time their schedules overlap (e.g. a
+    late-running ingest still holding the lock at the next scan)."""
+    ingest = CRON_DIR / "ingest.sh"
+    scan = CRON_DIR / "scan.sh"
+    if not ingest.exists() or not scan.exists():
+        import pytest
+        pytest.skip("ingest.sh or scan.sh not present")
+
+    ingest_body = ingest.read_text()
+    scan_body = scan.read_text()
+
+    assert "/tmp/mcr_ingest.lock" in ingest_body, (
+        "ingest.sh must declare its own distinct lock path"
+    )
+    assert "/tmp/mcr_scan.lock" in scan_body, (
+        "scan.sh's lock path changed out from under this regression guard"
+    )
+    # The two scripts must not reference each other's lock path anywhere.
+    assert "/tmp/mcr_scan.lock" not in ingest_body
+    assert "/tmp/mcr_ingest.lock" not in scan_body
