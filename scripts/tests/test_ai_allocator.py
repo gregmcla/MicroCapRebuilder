@@ -849,3 +849,26 @@ def test_experienced_desk_keeps_ownership_language_and_no_disclaimer(monkeypatch
     p = _prompt_for_desk("max", monkeypatch, closes=303, trades=549)
     assert "NO TRACK RECORD" not in p
     assert "written by you, for you" in p
+
+
+def test_no_track_record_block_does_not_argue_for_a_direction(monkeypatch):
+    """The block retracts a false claim; it must not lobby for deployment.
+
+    An earlier wording closed with "Your mandate above is the thing that IS
+    yours — weight it accordingly", and maxfork's next run obeyed it in plain
+    sight: "The preamble is basically calling out my caution, so maybe I should
+    be thinking bigger here — closer to 70% deployment", raising deployment
+    63%→70% on no new evidence about any candidate. Replacing inherited caution
+    with prompt-induced aggression is the same defect pointed the other way.
+    """
+    p = _prompt_for_desk("maxfork", monkeypatch, closes=0, trades=0)
+    i = p.find("NO TRACK RECORD")
+    block = p[i:p.find("PORTFOLIO JOURNAL", i)]
+    assert "NO TRACK RECORD" in block
+    # states the facts
+    assert "no results of your own" in block
+    assert "PRIOR, not as evidence" in block
+    # ...and stops short of telling it what to do about them
+    for lobbying in ("weight it accordingly", "deploy", "aggressive", "idle cash",
+                     "misalignment", "bigger"):
+        assert lobbying not in block.lower(), f"block lobbies for a direction: {lobbying!r}"

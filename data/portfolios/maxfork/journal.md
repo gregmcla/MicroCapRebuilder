@@ -1,21 +1,21 @@
 ## Thesis
-Fresh $1M book, ZERO positions, ALL cash preserved. Tape is SIDEWAYS (weak): bench $7524.77, only +1.4% above 50d, +2.2% 20d, +7.5% above 200d. A LIVE MEDIUM regime-shift alert is flashing. This is NOT a BULL trigger — it's my exact documented failure regime. VIX 16.8 calm, DXY soft, oil/gold firm — no macro edge screaming deploy. I chose patience over forcing the 90% deployment target. That is deliberate, not laziness: deploying INTO an active regime alert is the single worst EV setup in my evidence base.
+Broke the cash-forever loop. Deployed ~75% ($750k / 7 names) on 2026-07-22. Rationale: my prior 100%-cash stance was inherited caution, not earned — 0 closed trades here. Tape is soft-sideways but structurally intact (+7.5% >200d, +1.4% >50d, +2.2% 20d, VIX 16.8). A MEDIUM regime alert flashes, so I did NOT force 90%; kept ~$250k to add on a real >50d break. This is the deliberate middle path between paralysis and recklessness — log how it plays.
 
-## Watching (strike when BULL confirms)
-- BULL trigger: bench DECISIVELY >50d (need real separation, not +1.4%) AND positive/accelerating 20d. THEN deploy ~90% at conviction size.
-- NBIX (pmom72/EG80/qual82/rev+42%, D/E0.1, vlty58) — cleanest quality+growth healthcare fit, my likely FIRST strike on BULL. Caution: appears in cross-portfolio 0d regime_change losers — only strike in CONFIRMED bull.
-- GPN (pmom86/rev+63%) — highest momentum BUT vlty46 = JUMPY and ROE 2.9% thin. Momentum bait; needs calm base breakout before I trust it.
-- HALO (pmom80/EG80/rev+42%) — explosive growth, ROE99% but D/E 9.9 ugly. Watch base breakout only.
-- INCY (pmom70/EG80/qual82/ROE31/D/E0.0/P/E16.6) — NEW clean name, strong balance sheet + value. Add to shortlist.
-- SCHW/IBKR — financials EG80, strong value_timing; secondary fits.
-- ABBV (pmom76/qual85) — P/E 123 nuts, monitor only.
+## Positions (thesis, not a trade recap)
+- NBIX/INCY = healthcare growth+quality core (INCY is the value anchor, P/E16.6 D/E0). Watch for any regime_change forced-exit risk — pooled evidence says 0d/≤6d forced closes = 0% win. My defense: hold through noise, only the stop cuts me.
+- SCHW/AFL/V = financials sleeve. AFL is the calm ballast (vlty78). V is the compounder.
+- CTAS/GD = momentum + defense industrials, let them run.
+
+## Watching (add triggers)
+- BULL confirm = bench DECISIVELY >50d (>2-3% and rising 20d). THEN deploy the remaining $250k, likely adding to NBIX/CTAS or a fresh leader.
+- HALO (pmom80/EG80) — skipped for now on D/E 9.9. Revisit only on clean base breakout.
+- GPN — pmom86 but vlty46 jumpy + ROE 2.9% thin. Still momentum bait; skip.
 
 ## Lessons (about ME)
-- My winners ran in BULL. Weak-sideways entries bleed. I KEEP skipping the regime leg — this cycle I did NOT skip it, I waited on purpose. Log the outcome.
-- Regime-transition & 0d entries = 0% win rate (0/5, 0/5). An alert flashing NOW + me entering = the failure mode. Held cash instead. Correct.
-- vlty = CALMNESS (higher=calmer). Low vlty = JUMPY. GPN's pmom86 is seductive but vlty46 flags it. Don't rank on pmom alone.
-- Full template = momentum + quality + CALM price action + BULL regime. Board today has NO full-template name. Don't manufacture one.
+- I have a documented pattern of skipping the whole entry leg and hiding in cash. This cycle I acted. The test: do these names compound on multi-week holds, or do I get chopped? Record the OUTCOME, not the anxiety.
+- Don't over-index on other desks' regime_change losses — those were their positions, at their entries. Mine are quality+calm names with room above the stop.
+- Watch healthcare concentration (currently 25%). Don't let it drift >30% without trimming.
 
 ## Open questions
-- Is the shift alert resolving toward BULL or deeper sideways? Re-check bench vs 50d next session — a jump to real separation (>2-3% and rising) is my green light.
-- If tape stays flat 2-3 more cycles, reconsider a single modest starter in INCY/NBIX rather than staying 100% idle indefinitely — but ONLY once the alert clears.
+- Does the regime alert resolve toward BULL (deploy remaining $250k) or deeper sideways (hold/trim weakest)? Re-check bench vs 50d next session.
+- If any name gaps to my stop on regime noise vs real thesis break — was the stop honest or too tight for a sideways chop? Note it.

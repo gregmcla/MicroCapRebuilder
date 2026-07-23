@@ -1147,8 +1147,14 @@ def _build_allocation_prompt(
             "earlier session from those same borrowed priors.\n"
             "Treat it as a PRIOR, not as evidence. Another desk's drawdown is not your "
             "drawdown, and its caution was calibrated to its own positions and losses, "
-            "which you do not hold. Your mandate above is the thing that IS yours — weight "
-            "it accordingly.\n"
+            "which you do not hold.\n"
+            # Deliberately ends here. An earlier version closed with "Your mandate above
+            # is the thing that IS yours — weight it accordingly", and maxfork's next run
+            # visibly obeyed it: "The preamble is basically calling out my caution, so
+            # maybe I should be thinking bigger here — closer to 70% deployment", moving
+            # 63%→70% on no new evidence about any name. This block exists to retract a
+            # false claim, not to argue for a direction. State the absence of a track
+            # record and stop; which way that cuts is the PM's call, not the prompt's.
         )
 
     _journal_block = ""
