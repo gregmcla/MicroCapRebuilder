@@ -30,6 +30,61 @@ def test_read_bars_dict_shape_matches_scorer(tmp_path, monkeypatch):
     assert len(df) == 63                         # last 63 sessions
     assert abs(df["Close"].iloc[-1] - 50.0*0.99) < 1e-9   # Close == adj_close
 
+def _bars_with_dividend(ticker, n, close=100.0, adj_close=99.0, high=110.0, low=90.0):
+    """Bars where adj_close != close (a dividend-paying ticker) — the
+    factor f = adj_close/close != 1.0, so a fix regression would show up
+    as unscaled Open/High/Low."""
+    idx = pd.bdate_range("2026-01-02", periods=n)
+    return pd.DataFrame({
+        "ticker": ticker, "date": [d.date() for d in idx],
+        "open": close, "high": high, "low": low,
+        "close": close, "adj_close": adj_close,
+        "volume": 1_000_000, "dividend": 0.0, "split_factor": 1.0,
+        "source": "yf", "ingested_at": pd.Timestamp("2026-07-23T17:00:00"),
+    })
+
+def test_read_bars_dict_returns_fully_adjusted_ohlc(tmp_path, monkeypatch):
+    """close=100, adj_close=99 -> factor 0.99; Open/High/Low must scale by
+    the same factor as Close so the frame reproduces auto_adjust=True."""
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    ms.write_bars(_bars_with_dividend("AAA", 5, close=100.0, adj_close=99.0,
+                                       high=110.0, low=90.0))
+    d = ms.read_bars_dict(["AAA"], lookback_sessions=5)
+    df = d["AAA"]
+    assert (abs(df["Close"] - 99.0) < 1e-9).all()
+    assert (abs(df["Open"] - 99.0) < 1e-9).all()
+    assert (abs(df["High"] - 108.9) < 1e-9).all()
+    assert (abs(df["Low"] - 89.1) < 1e-9).all()
+    assert (df["Volume"] == 1_000_000).all()
+
+def test_read_bars_dict_no_dividend_leaves_ohlc_unchanged(tmp_path, monkeypatch):
+    """adj_close == close -> factor 1.0 -> O/H/L come back equal to the
+    stored raw values; proves the fix is a no-op for non-dividend tickers."""
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    ms.write_bars(_bars_with_dividend("AAA", 5, close=100.0, adj_close=100.0,
+                                       high=110.0, low=90.0))
+    d = ms.read_bars_dict(["AAA"], lookback_sessions=5)
+    df = d["AAA"]
+    assert (abs(df["Open"] - 100.0) < 1e-9).all()
+    assert (abs(df["High"] - 110.0) < 1e-9).all()
+    assert (abs(df["Low"] - 90.0) < 1e-9).all()
+    assert (abs(df["Close"] - 100.0) < 1e-9).all()
+
+def test_read_bars_dict_guards_zero_close(tmp_path, monkeypatch):
+    """A row with close == 0 must never produce inf/NaN in O/H/L — the
+    adjustment factor falls back to 1.0 for that row instead of dividing
+    by zero."""
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    ms.write_bars(_bars_with_dividend("AAA", 3, close=0.0, adj_close=0.0,
+                                       high=1.0, low=0.0))
+    d = ms.read_bars_dict(["AAA"], lookback_sessions=3)
+    df = d["AAA"]
+    import numpy as np
+    assert np.isfinite(df["Open"].to_numpy()).all()
+    assert np.isfinite(df["High"].to_numpy()).all()
+    assert np.isfinite(df["Low"].to_numpy()).all()
+    assert np.isfinite(df["Close"].to_numpy()).all()
+
 def test_upsert_is_last_write_wins(tmp_path, monkeypatch):
     monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
     ms.write_bars(_bars("AAA", 5, start_close=10.0))

@@ -6,6 +6,7 @@ import logging
 import os
 from contextlib import contextmanager
 from pathlib import Path
+import numpy as np
 import pandas as pd
 import pyarrow as pa
 import pyarrow.dataset as ds
@@ -124,6 +125,13 @@ def read_bars(tickers=None, start=None, end=None, columns=None) -> pd.DataFrame:
     return out.drop(columns=drop) if drop else out
 
 def read_bars_dict(tickers, lookback_sessions: int) -> dict:
+    """Returns FULLY-adjusted OHLC per ticker — Open/High/Low are scaled by
+    the per-row dividend-adjustment factor (adj_close / close) so the frame
+    reproduces yfinance's `auto_adjust=True` basis (every scan consumer's
+    basis today). Close is `adj_close` unchanged; Volume is unchanged (the
+    store is already inverse-split-adjusted, and yfinance never dividend-
+    adjusts volume). Where `close` is 0/NaN/non-finite the factor is forced
+    to 1.0 so a bad row can never inject inf/NaN into O/H/L."""
     raw = read_bars(tickers=tickers)
     out = {}
     if raw.empty:
@@ -131,9 +139,16 @@ def read_bars_dict(tickers, lookback_sessions: int) -> dict:
     raw = raw.sort_values("date")
     for tkr, g in raw.groupby("ticker"):
         g = g.tail(lookback_sessions)
+        close = g["close"].to_numpy(dtype=float)
+        adj_close = g["adj_close"].to_numpy(dtype=float)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            factor = adj_close / close
+        factor = np.where(np.isfinite(factor), factor, 1.0)
         w = pd.DataFrame({
-            "Open": g["open"].values, "High": g["high"].values,
-            "Low": g["low"].values, "Close": g["adj_close"].values,
+            "Open": g["open"].to_numpy(dtype=float) * factor,
+            "High": g["high"].to_numpy(dtype=float) * factor,
+            "Low": g["low"].to_numpy(dtype=float) * factor,
+            "Close": adj_close,
             "Volume": g["volume"].values,
         }, index=pd.DatetimeIndex(pd.to_datetime(g["date"])))
         out[str(tkr)] = w
