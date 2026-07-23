@@ -347,6 +347,53 @@ def cmd_status(args) -> int:
 # ── verify / backup ───────────────────────────────────────────────────────────
 
 
+def cmd_doctor(args) -> int:
+    """Fleet scan-health at a glance. Exits non-zero if any desk is degraded,
+    stalled, or aborted — safe to alias into a shell prompt. This is the
+    operator surface for the Scan Contract: the number the dashboard used to
+    hide (real coverage) and the verdict the health file used to lie about."""
+    import scan_health
+    from datetime import datetime as _dt
+    print(f"\nMCR doctor — {_dt.now():%Y-%m-%d %H:%M}")
+    print(f"{'desk':<30} {'status':<9} {'cover':>6} {'board':>6} {'age':>6}  reasons")
+    print("-" * 88)
+    bad = 0
+    for pid in _resolve_targets(args):
+        h = scan_health.read(pid)
+        if not h:
+            print(f"{pid:<30} {'no-scan':<9} {'—':>6} {'—':>6} {'—':>6}")
+            continue
+        # Pre-contract records have no `status` key — derive from the legacy
+        # degraded flag (they self-heal to the full schema on the next scan).
+        status = h.get("status") or ("degraded" if h.get("degraded") else "healthy")
+        stalled = scan_health.is_stalled(h)
+        reasons = list(h.get("reasons") or [])
+        if stalled:
+            status = "STALLED"
+            reasons = [stalled] + reasons
+        cov = h.get("bars_coverage_pct")
+        cov_s = f"{cov * 100:.0f}%" if isinstance(cov, (int, float)) else "—"
+        board = h.get("watchlist_active") or h.get("board_after")
+        board_s = str(board) if board is not None else "—"
+        stamp = h.get("finished_at") or h.get("started_at")
+        age_s = "—"
+        try:
+            age_h = (_dt.now() - _dt.fromisoformat(str(stamp))).total_seconds() / 3600
+            age_s = f"{age_h:.1f}h"
+        except (ValueError, TypeError):
+            pass
+        if status in ("degraded", "STALLED", "aborted") or h.get("degraded"):
+            bad += 1
+        print(f"{pid:<30} {status:<9} {cov_s:>6} {board_s:>6} {age_s:>6}  "
+              f"{'; '.join(reasons)[:80]}")
+    print()
+    if bad:
+        print(f"[!] {bad} desk(s) degraded / stalled / aborted.")
+        return 1
+    print("[ok] all desks healthy.")
+    return 0
+
+
 def cmd_verify(args) -> int:
     from verify_ledger import verify_portfolio
     problems_total = []
@@ -542,6 +589,10 @@ def build_parser() -> argparse.ArgumentParser:
     v = sub.add_parser("verify", help="ledger↔positions reconciliation")
     v.add_argument("--portfolio")
     v.set_defaults(fn=cmd_verify)
+
+    dr = sub.add_parser("doctor", help="fleet scan-health; non-zero exit if any desk degraded/stalled")
+    dr.add_argument("--portfolio", help="one desk (default: all active)")
+    dr.set_defaults(fn=cmd_doctor)
 
     sb = sub.add_parser("bench", help="shadow bench: grade menus, PM picks, unbought board vs SPY")
     sb.add_argument("--portfolio", help="one desk (default: all active)")

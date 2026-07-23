@@ -55,6 +55,54 @@ def pipeline_health():
     return {"portfolios": results, "anomalies": anomalies}
 
 
+@router.get("/fleet-health")
+def fleet_health():
+    """Per-desk Scan Contract health for the dashboard banner.
+
+    The operator does not read Telegram, so a degraded scan needs a surface they
+    actually see. Reports each active desk's last scan status, REAL bars
+    coverage, board size, and any gate reasons — plus a running scan that has
+    gone silent (stalled), which the /scan/status 'idle' fallback used to hide.
+    """
+    import scan_health
+    from portfolio_registry import list_portfolios
+
+    desks = []
+    for meta in list_portfolios(active_only=True):
+        pid = getattr(meta, "portfolio_id", None) or getattr(meta, "id", None) or str(meta)
+        h = scan_health.read(pid) or {}
+        stalled = scan_health.is_stalled(h) if h else False
+        # Pre-contract records have no `status`; derive from the legacy degraded
+        # flag. Genuinely never-scanned desks (no file) read "no-scan".
+        if not h:
+            status = "no-scan"
+        else:
+            status = h.get("status") or ("degraded" if h.get("degraded") else "healthy")
+        reasons = list(h.get("reasons") or [])
+        if stalled:
+            status = "stalled"
+            reasons = [stalled] + reasons
+        degraded = bool(h.get("degraded")) or bool(stalled) or status == "aborted"
+        desks.append({
+            "portfolio_id": pid,
+            "status": status,
+            "degraded": degraded,
+            "coverage_pct": h.get("bars_coverage_pct"),
+            "bars_covered": h.get("bars_covered"),
+            "universe": h.get("universe"),
+            "board": h.get("watchlist_active") or h.get("board_after"),
+            "reasons": reasons,
+            "started_at": h.get("started_at"),
+            "finished_at": h.get("finished_at"),
+        })
+    degraded_desks = [d for d in desks if d["degraded"]]
+    return {
+        "desks": desks,
+        "degraded_count": len(degraded_desks),
+        "all_healthy": len(degraded_desks) == 0,
+    }
+
+
 @router.get("/logs")
 def get_system_logs():
     """Return last 30 days of pipeline activity, newest first."""

@@ -281,6 +281,31 @@ def evaluate_gates(health: dict, medians: dict, cfg: dict, elapsed: float):
     return (STATUS_DEGRADED if reasons else STATUS_HEALTHY), reasons
 
 
+def coverage_degraded(portfolio_id: str, config: Optional[dict] = None):
+    """Reason string if the CURRENT scan's bars coverage fails G1, else False.
+
+    Read after the discovery pass and BEFORE the destructive rebuild, so the
+    board can be preserved on a partial-coverage scan — the failure mode the
+    legacy 10% fossil-guard heuristic is blind to (2026-07-23: max 24% coverage,
+    board 495->220, degraded:false). Same G1 logic as evaluate_gates: absolute
+    floor OR far below this desk's trailing-median coverage.
+    """
+    cfg = _contract_cfg(config)
+    h = read(portfolio_id) or {}
+    universe = h.get("universe") or 0
+    cov = h.get("bars_covered")
+    if universe <= 0 or cov is None:
+        return False
+    cov_pct = cov / universe
+    if cov_pct < cfg["coverage_abs_floor"]:
+        return (f"coverage {cov_pct:.0%} below absolute floor "
+                f"{cfg['coverage_abs_floor']:.0%} ({cov}/{universe})")
+    med = trailing_medians(portfolio_id, cfg["history_window"]).get("coverage_pct")
+    if med and cov_pct < cfg["coverage_rel_factor"] * med:
+        return (f"coverage {cov_pct:.0%} far below this desk's median {med:.0%}")
+    return False
+
+
 def is_stalled(health: Optional[dict], now: Optional[datetime] = None,
                gap_seconds: int = 120):
     """True/reason if a running scan has been silent past the gap. G5 liveness —

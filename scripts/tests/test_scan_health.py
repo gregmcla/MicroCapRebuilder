@@ -172,6 +172,35 @@ def test_is_stalled_detects_a_silent_running_scan():
     assert not sh.is_stalled(health, now=now, gap_seconds=120)
 
 
+def test_coverage_degraded_preserves_board_on_partial_scan(tmp_path, monkeypatch):
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    # Build 3 healthy-history scans at ~54% so a median exists.
+    for cov in (1600, 1620, 1640):
+        sh.begin("max", universe_intended=3000, board_before=400, config={})
+        sh.finish("max", bars_covered=cov, scored=cov, survivors=cov,
+                  candidates=cov, board_after=400, config={})
+    # Now a running scan at 24% coverage — must be judged degraded (board preserved).
+    sh.begin("max", universe_intended=3000, board_before=400, config={})
+    sh.heartbeat("max", "bars_ready", universe=3000, bars_covered=733)
+    reason = sh.coverage_degraded("max", config={})
+    assert reason and "coverage" in reason, reason
+
+    # A 54% scan against the same median is NOT degraded.
+    sh.begin("max", universe_intended=3000, board_before=400, config={})
+    sh.heartbeat("max", "bars_ready", universe=3000, bars_covered=1643)
+    assert sh.coverage_degraded("max", config={}) is False
+
+
+def test_coverage_degraded_absolute_floor_no_history(tmp_path, monkeypatch):
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    sh.begin("new", universe_intended=1000, board_before=None, config={})
+    sh.heartbeat("new", "bars_ready", universe=1000, bars_covered=200)  # 20% < 30% floor
+    assert sh.coverage_degraded("new", config={})
+    sh.begin("new2", universe_intended=1000, board_before=None, config={})
+    sh.heartbeat("new2", "bars_ready", universe=1000, bars_covered=500)  # 50% > floor, no history
+    assert sh.coverage_degraded("new2", config={}) is False
+
+
 def test_aborted_scan_is_visible(tmp_path, monkeypatch):
     """A begin() with no finish() (killed scan) leaves status=running, which
     read+is_stalled surfaces as a problem instead of reverting to 'idle'."""

@@ -586,6 +586,25 @@ class WatchlistManager:
                     print(f"  Fossil guard SKIPPED: scan discovered {_scanned_n} of a "
                           f"{_pool_size}-name pool (<10% coverage) — degraded scan, "
                           f"keeping the prior board intact")
+                # Scan Contract (Phase 1c): the 10% heuristic above is blind to
+                # PARTIAL coverage — the failure mode MCR actually has. This
+                # morning max scanned 24% of its universe, the heuristic passed,
+                # and the fossil guard dropped 275 "missing" names it had simply
+                # failed to fetch (495 -> 220). Extend the guard to G1: if bars
+                # coverage is degraded vs this desk's own median, preserve the
+                # board rather than pruning names a throttled scan never saw.
+                if not _degraded_scan and self.portfolio_id:
+                    try:
+                        import scan_health
+                        _cov_reason = scan_health.coverage_degraded(
+                            self.portfolio_id, self.config)
+                        if _cov_reason:
+                            _degraded_scan = True
+                            stats["degraded_scan"] = True
+                            print(f"  Fossil guard SKIPPED (coverage gate): "
+                                  f"{_cov_reason} — keeping the prior board intact")
+                    except Exception as _ce:
+                        print(f"  [scan-health] coverage gate skipped: {_ce}")
                 if discovered_stocks and not stats.get("discovery_error") and not _degraded_scan:
                     scanned = {s.ticker for s in discovered_stocks}
                     fossils = [t for t in candidate_tickers_with_meta
