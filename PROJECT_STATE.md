@@ -123,6 +123,51 @@ inception; **−11.03% vs −1.29%** since the 06-30 peak. Suite **716 green**.
 Note: `/api/portfolios/overview` exposes no benchmark fields at all — the
 comparison lives in the chart/digest/dashboard paths.
 
+### OPERATOR VETOES now reach the model (`scripts/veto_feedback.py`)
+
+A claim was put to me that unchecked proposals are invisible to the model.
+**Verified true, and worse than stated.** Across all 163 traces: 18 vetoes,
+**15 of them the same SPCX sell**, on max / gov-infra / manualbuy, 06-23 →
+07-10. max re-proposed it **eight times** — eight Opus calls re-asking one
+question the operator had already answered, with the operator's reasoning never
+entering the conversation. SPCX went $153 (first veto) → $120.55 (max's actual
+07-20 exit); on 4,188 shares that window is ~$137K, or ~$211K anchored at the
+06-30 veto. gov-infra adds $20–36K. So the "~$175K" figure is the right order of
+magnitude — it just depends entirely on which veto you anchor to.
+
+Two parts of that claim did NOT hold up, and are corrected here:
+- **The journal part is outdated.** "It writes the sale into its journal as
+  completed either way" was fixed 2026-07-22 (`4d06a530`) — every journal write
+  now carries a system-generated ledger stamp ("Proposals are NOT fills").
+  This is therefore *not* the root cause of the phantom-execution class.
+- **"A dozen lines" understated it.** The audit record discarded
+  `shares`/`price`/`action_type` (kept only the ticker), so all 18 records read
+  $0 notional and the cost was unquantifiable. That had to be fixed first.
+- **The Telegram framing is wrong.** Greg never approves via Telegram; these
+  vetoes came through the dashboard/CLI cherry-pick path
+  (`analysis_service.py:304`, `selected_tickers`). Removing Telegram would not
+  have closed this gap.
+
+The block **states facts and stops** — a veto is the operator's call on the
+operator's book, not an error and not a standing prohibition. It asks only that
+a repeat proposal say what has CHANGED. Tests assert it contains no
+"do not propose"/"you should" language, because the last block that argued for a
+direction was visibly obeyed on the next run.
+
+Suite **728 green**. API restarted.
+
+### Cron: NOT paused, and shouldn't be (2026-07-23)
+
+Greg asked whether cron should be paused since he doesn't use it. **No** — cron
+runs no analyze and no execute. `analyze.sh` and `execute.sh` are both absent
+from crontab. What is scheduled is the data layer his MANUAL workflow depends on:
+`scan.sh` 06:30 + 09:35 (watchlist refresh), `update.sh` 09:32 + 12:00 + 16:15
+(`mcr fetch --books-only` → live prices **and the daily_snapshots row**, plus
+shadow_bench), `api_watchdog.sh` every 15min. Pausing it would freeze the equity
+curve and benchmark comparison, leave stale watchlists (forcing a slow inline
+self-heal scan on every manual analyze), and stop the heartbeat. The only piece
+tied to unused Telegram is `api_watchdog.sh` respawning `telegram_bot.py`.
+
 ### Open / Greg's call
 
 - **MAX's DNA is untouched.** The edge was real; the factor it rides is out of
