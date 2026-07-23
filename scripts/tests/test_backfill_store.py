@@ -211,6 +211,35 @@ def test_circuit_breaker_resets_on_success(tmp_path, monkeypatch):
     assert summary["failed"] == 1
 
 
+# ─── Progress is checkpointed, not held until one final write ──────────────
+
+def test_progress_is_flushed_periodically_not_only_at_the_end(tmp_path, monkeypatch):
+    """A crash mid-run must only cost the batch in flight, not the whole run.
+    Proven here by spying on `ms.write_bars` and asserting it fires more than
+    once for a run whose successful-ticker count exceeds the batch size."""
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(bf, "_WRITE_BATCH_SIZE", 2)
+
+    write_calls = []
+    real_write_bars = ms.write_bars
+    def spy_write_bars(df):
+        write_calls.append(len(df))
+        return real_write_bars(df)
+    monkeypatch.setattr(bf.ms, "write_bars", spy_write_bars)
+
+    universe = [f"T{i:02d}" for i in range(5)]
+    fetch = lambda t, **k: _yf_frame(10)
+
+    summary = bf.backfill(tickers=universe, fetch=fetch)
+
+    assert summary["backfilled"] == 5
+    assert len(write_calls) == 3          # flush at 2, flush at 2, final remainder of 1
+    assert write_calls == [20, 20, 10]    # 2 tickers*10 rows, 2*10, then 1*10
+    # and the data really is durable, not just "returned"
+    for t in universe:
+        assert len(ms.read_bars(tickers=[t])) == 10
+
+
 # ─── --portfolio scopes to one desk's universe ──────────────────────────────
 
 def test_portfolio_scoping_unions_scan_and_held(tmp_path, monkeypatch):

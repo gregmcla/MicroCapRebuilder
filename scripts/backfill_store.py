@@ -33,6 +33,12 @@ rather than continuing to grind against a provider that is refusing us.
 Per-ticker isolation: one ticker's fetch/convert failure is caught, logged,
 and counted — it never aborts the run.
 
+Progress is checkpointed: `market_store.write_bars()` is called every
+`_WRITE_BATCH_SIZE` successful tickers (plus once more for any remainder),
+not only at the very end — a backfill can run thousands of tickers over many
+minutes, and a single final write would mean a kill/crash partway through
+loses the ENTIRE run's progress instead of just the batch in flight.
+
 `fetch` is injectable (default `yf_session.cached_download`) on `backfill()`,
 the main entry point — tests always inject a mock, never touching the
 network. `--dry-run` never calls `fetch` and only reads `market_store.
@@ -72,6 +78,16 @@ install_throttle_monitor()
 logger = logging.getLogger(__name__)
 
 _DEFAULT_PERIOD = "2y"
+
+# Flush accumulated frames to the store every this-many successful tickers,
+# rather than once at the very end. `ingest_daily.ingest()`'s single-write-
+# per-run pattern is safe there because its per-run universe is small (one
+# night's fleet); a backfill can run thousands of tickers over many minutes
+# under backoff, and holding everything in memory for one final write would
+# mean a crash/kill 90% through the run loses ALL of that run's progress —
+# defeating the point of resumability. Periodic checkpointing bounds the loss
+# to at most one batch.
+_WRITE_BATCH_SIZE = 200
 
 # A ticker with stored bar count >= this fraction of the period's expected
 # session count is considered "already covered" and skipped this run.
@@ -250,6 +266,10 @@ def backfill(tickers: list = None, portfolio: str = None, period: str = _DEFAULT
         consecutive_throttled = 0
         frames.append(fresh)
         summary["backfilled"] += 1
+
+        if len(frames) >= _WRITE_BATCH_SIZE:
+            ms.write_bars(pd.concat(frames, ignore_index=True))
+            frames = []
 
     if frames:
         ms.write_bars(pd.concat(frames, ignore_index=True))
