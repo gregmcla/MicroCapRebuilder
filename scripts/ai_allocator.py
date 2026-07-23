@@ -1085,6 +1085,25 @@ def _build_allocation_prompt(
         except Exception as e:
             print(f"  [AI Allocator] Factor efficacy load failed (non-fatal): {e}")
 
+    # OPERATOR VETOES (2026-07-23). Proposals the operator unchecked before
+    # EXECUTE were recorded in the trace and shown in the UI, but never reached
+    # the model — so max re-proposed the identical SPCX sell eight times over
+    # three weeks, never learning it had been declined. States facts only.
+    _veto_block = ""
+    if portfolio_id:
+        try:
+            from veto_feedback import veto_block_for
+            # state.positions is a DataFrame, not a list of objects — iterating
+            # it yields COLUMN NAMES, which would have silently produced an
+            # empty held-set inside this try/except.
+            _pos_df = state.positions
+            _held = set()
+            if _pos_df is not None and not _pos_df.empty and "ticker" in _pos_df.columns:
+                _held = {str(t).upper() for t in _pos_df["ticker"].tolist() if t}
+            _veto_block = veto_block_for(portfolio_id, held_tickers=_held)
+        except Exception as e:
+            print(f"  [AI Allocator] Veto feedback load failed (non-fatal): {e}")
+
     _trade_history_block = ""
     if portfolio_id:
         try:
@@ -1258,7 +1277,7 @@ PORTFOLIO STATE:
 {positions_block}
 
 {sector_block}
-{_stale_block}{_freshness_block}{_perf_block}{_alerts_block}{_factor_block}{_efficacy_block}{_trade_history_block}{_clustered_history_block}{_observations_block}{regime_block}
+{_stale_block}{_freshness_block}{_perf_block}{_alerts_block}{_factor_block}{_efficacy_block}{_veto_block}{_trade_history_block}{_clustered_history_block}{_observations_block}{regime_block}
 {macro_block}
 {l1_block}
 {recently_sold_block}
@@ -1344,6 +1363,7 @@ This is your persistent working memory — the only context that survives betwee
             ("alerts", _alerts_block),
             ("factor_intelligence", _factor_block),
             ("factor_efficacy", _efficacy_block),
+            ("operator_vetoes", _veto_block),
             ("recent_trades", _trade_history_block),
             ("clustered_history", _clustered_history_block),
             ("observations", _observations_block),

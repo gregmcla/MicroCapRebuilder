@@ -1486,6 +1486,14 @@ def execute_approved_actions(
             "proposal_id": rej.get("proposal_id"),
             "dropped_at": "user_unchecked",
             "decision_bucket": rej.get("decision_bucket"),
+            # Size was being discarded here (fixed 2026-07-23). analysis_service
+            # captures shares/price/action_type from the original proposal, but
+            # this record kept only the ticker — so all 18 live veto records read
+            # $0 notional and what the operator declined could not be quantified,
+            # in the trace, the lineage UI, or the veto feedback block.
+            "action_type": rej.get("action_type"),
+            "shares": rej.get("shares"),
+            "price": rej.get("price"),
         })
     if user_rejected_proposals:
         print(f"  ❎  {len(user_rejected_proposals)} user-unchecked proposal(s) recorded as audit drops")
