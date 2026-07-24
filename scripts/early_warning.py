@@ -102,7 +102,16 @@ class EarlyWarningSystem:
         warnings = []
 
         try:
-            regime_analysis = get_regime_analysis()
+            # Judge the regime on THIS desk's benchmark, not the fleet default.
+            # A no-argument call falls through to the global default (^RUT), which
+            # printed the Russell's 50d relationship into an S&P desk's prompt
+            # (2026-07-24: "0.4% above" while ^GSPC was 0.85% BELOW). The desk's
+            # config already carries the right symbol — pass it.
+            _cfg = getattr(self.state, "config", None) or {}
+            regime_analysis = get_regime_analysis(
+                benchmark_symbol=_cfg.get("benchmark_symbol"),
+                fallback_benchmark=_cfg.get("fallback_benchmark"),
+            )
 
             # Check if price is near 50-day SMA (potential crossover)
             if regime_analysis.current_price > 0 and regime_analysis.sma_50 > 0:
