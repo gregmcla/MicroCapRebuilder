@@ -142,6 +142,120 @@ def test_heal_replaces_full_history_past_2y(tmp_path, monkeypatch):
     assert after["date"].min() == before["date"].min()   # full pre-2y span still present
 
 
+def test_heal_with_short_refetch_quarantines_not_heals(tmp_path, monkeypatch):
+    """C1 fix: the heal path's guard on `full_fresh.empty` alone is not
+    enough — a period="max" response can come back NON-EMPTY but SHORT
+    (starting after the stored minimum date, e.g. a data source that caps
+    history depth). Upserting that would rebase only the dates it covers and
+    leave every OLDER stored row permanently stranded on the pre-split
+    basis — the exact mixed-basis corruption this subsystem exists to
+    prevent. Must quarantine instead of healing, and the store must be left
+    byte-for-byte unchanged (no row rewritten, no mixed basis)."""
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+
+    # Seed a store spanning MORE than 2 years, entirely on the OLD basis.
+    full_span = pd.bdate_range("2023-06-01", "2026-06-10")
+    seed = pd.DataFrame({
+        "Open": 80.0, "High": 81.0, "Low": 79.0, "Close": 80.0,
+        "Adj Close": 79.5, "Volume": 1_000_000,
+        "Dividends": 0.0, "Stock Splits": 0.0,
+    }, index=full_span)
+    ing.ingest(tickers=["AAA"], now_date=dt.date(2026, 6, 10), fetch=lambda t, **k: seed)
+
+    before = ms.read_bars(tickers=["AAA"]).sort_values("date").reset_index(drop=True)
+    assert before["date"].min() == full_span[0].date()   # sanity: full span stored
+
+    # Next run: a uniform 10:1 split shows up on the incremental fetch, but
+    # the "max"-period heal re-fetch comes back TRUNCATED — non-empty, but
+    # starting well after the stored minimum date (simulates a data source
+    # that caps history depth even for period="max").
+    def fetch(t, **k):
+        if "period" not in k:
+            # incremental, warm-ticker fetch: small recent window, new basis
+            idx = full_span[-8:]
+            df = pd.DataFrame({
+                "Open": 8.0, "High": 8.1, "Low": 7.9, "Close": 8.0,
+                "Adj Close": 7.95, "Volume": 1_000_000,
+                "Dividends": 0.0, "Stock Splits": 0.0,
+            }, index=idx)
+            df.loc[idx[-1], "Stock Splits"] = 10.0
+            return df
+        # heal re-fetch ("max"): SHORT — only the trailing ~30 sessions,
+        # nowhere close to the stored minimum date (2023-06-01).
+        idx = full_span[-30:]
+        return pd.DataFrame({
+            "Open": 8.0, "High": 8.1, "Low": 7.9, "Close": 8.0,
+            "Adj Close": 7.95, "Volume": 1_000_000,
+            "Dividends": 0.0, "Stock Splits": 0.0,
+        }, index=idx)
+
+    log = ing.ingest(tickers=["AAA"], now_date=dt.date(2026, 6, 11), fetch=fetch)
+
+    assert log["quarantined"] == 1
+    assert log["healed"] == 0
+    assert log["covered"] == 0
+
+    after = ms.read_bars(tickers=["AAA"]).sort_values("date").reset_index(drop=True)
+    pd.testing.assert_frame_equal(before, after)   # no row rewritten — no mixed basis
+
+
+def test_incremental_fetch_passes_period_none_for_stale_ticker(tmp_path, monkeypatch):
+    """C2 fix: the incremental (warm-ticker) fetch must pass period=None
+    EXPLICITLY. cached_download()/yf.download() default period="1y", and
+    yfinance 0.2.65 (verified against the installed source) computes
+    `end = start + period_td` whenever BOTH `period` and `start` are set and
+    `end` is None — so an unset (defaulted) period would silently turn a
+    >1y-stale ticker's incremental fetch into a window with a hard end date
+    in the PAST: no recent bars come back, detect_adjustment sees no drift,
+    and the same dead window is re-requested every run forever. Assert
+    directly on the kwargs the injected fetch receives — `period` must be
+    present AND None (not merely absent, which would silently re-introduce
+    the bug via cached_download's own default), and `start` must anchor near
+    the stale stored tail, not "now"."""
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+
+    # Seed a ticker whose last stored bar is > 1 year stale relative to the
+    # next run's now_date (a long quarantine streak / rotated-out-then-back
+    # ticker — exactly the case C2 describes).
+    stale_last = pd.bdate_range(end="2025-01-15", periods=1)[0]
+    seed_idx = pd.bdate_range(end=stale_last, periods=8)
+    seed = pd.DataFrame({
+        "Open": 50.0, "High": 51.0, "Low": 49.0, "Close": 50.0,
+        "Adj Close": 49.5, "Volume": 1_000_000,
+        "Dividends": 0.0, "Stock Splits": 0.0,
+    }, index=seed_idx)
+    ing.ingest(tickers=["AAA"], now_date=dt.date(2025, 1, 15), fetch=lambda t, **k: seed)
+
+    now_date = dt.date(2026, 6, 11)   # ~1.4 years after the last stored bar
+    captured_kwargs = []
+
+    def fetch(t, **k):
+        captured_kwargs.append(k)
+        start = pd.Timestamp(k.get("start", now_date))
+        idx = pd.bdate_range(start.normalize(), now_date)
+        return pd.DataFrame({
+            "Open": 50.0, "High": 51.0, "Low": 49.0, "Close": 50.0,
+            "Adj Close": 49.5, "Volume": 1_000_000,
+            "Dividends": 0.0, "Stock Splits": 0.0,
+        }, index=idx)
+
+    ing.ingest(tickers=["AAA"], now_date=now_date, fetch=fetch)
+
+    assert len(captured_kwargs) == 1
+    kw = captured_kwargs[0]
+    assert "period" in kw and kw["period"] is None, (
+        "incremental fetch must pass period=None explicitly — an absent "
+        "period kwarg silently re-defaults to cached_download's period='1y' "
+        "and reintroduces the stuck-window bug"
+    )
+    assert "start" in kw
+    requested_start = pd.Timestamp(kw["start"])
+    # Anchored a few sessions before the STORED tail (~2025-01-15), not at
+    # "now" (2026-06-11) and not at now - 1y either.
+    assert requested_start < pd.Timestamp(stale_last)
+    assert requested_start < pd.Timestamp(now_date) - pd.Timedelta(days=300)
+
+
 def test_stale_gap_does_not_blind_append_new_basis(tmp_path, monkeypatch):
     """A cron outage/deploy gap that exceeds the incremental fetch window must
     not silently defeat split detection. Ticker AAA: the gap since the last

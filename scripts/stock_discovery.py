@@ -1134,8 +1134,19 @@ class StockDiscovery:
         Never raises: any problem reaching or reading the store (missing
         module, corrupt parquet, whatever) degrades to "cold" — a store
         problem must never break a scan.
+
+        `MCR_STORE_READTHROUGH=0` is the documented instant-rollback kill
+        switch (CLAUDE.md/PROJECT_STATE.md). `yf_session.cached_download`
+        already checks it, but that's a path NO production caller reaches —
+        this method is the ONLY path that actually feeds the scan, so the
+        switch is checked here too (reusing `yf_session._store_readthrough_
+        enabled()` rather than re-reading the env var, so the two checks can
+        never drift apart).
         """
         try:
+            from yf_session import _store_readthrough_enabled
+            if not _store_readthrough_enabled():
+                return None
             from market_store import staleness as _store_staleness, read_bars_dict
             _st = _store_staleness()
             _store_warm = (

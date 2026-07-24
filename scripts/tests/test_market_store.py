@@ -138,6 +138,60 @@ def test_read_bars_dict_multiple_tickers(tmp_path, monkeypatch):
     assert abs(d["AAA"]["Close"].iloc[-1] - 10.0*0.99) < 1e-9
     assert abs(d["BBB"]["Close"].iloc[-1] - 200.0*0.99) < 1e-9
 
+def test_read_bars_dict_pushes_down_start_date(tmp_path, monkeypatch):
+    """C3 fix: read_bars_dict must not materialize the WHOLE stored history
+    just to tail() it — it pushes a start-date predicate into read_bars() so
+    only a generous window around the needed lookback is ever read. Seed far
+    more history than the lookback and assert (a) the returned frame still
+    has exactly lookback_sessions rows with the correct (most recent)
+    values, unchanged from the pre-fix full-materialize behavior, and (b)
+    the main (all-column) read_bars() call received a non-None start."""
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    ms.write_bars(_bars("AAA", 800, start_close=42.0))   # far more than any real lookback
+
+    captured_starts = []
+    real_read_bars = ms.read_bars
+
+    def spy_read_bars(*args, **kwargs):
+        if kwargs.get("columns") is None:   # the main (all-column) read, not the metadata probe
+            captured_starts.append(kwargs.get("start"))
+        return real_read_bars(*args, **kwargs)
+
+    monkeypatch.setattr(ms, "read_bars", spy_read_bars)
+
+    d = ms.read_bars_dict(["AAA"], lookback_sessions=63)
+    df = d["AAA"]
+
+    assert len(df) == 63                                  # exactly the lookback, not all 800
+    assert abs(df["Close"].iloc[-1] - 42.0 * 0.99) < 1e-9  # most-recent row still correct
+    assert captured_starts and captured_starts[0] is not None, (
+        "read_bars_dict must push a start= predicate into the main read_bars() call"
+    )
+
+
+def test_read_bars_dict_no_truncation_across_uneven_staleness(tmp_path, monkeypatch):
+    """The pushdown anchors on the EARLIEST per-ticker last date in the
+    batch, not the latest — so a stale ticker sharing a request with a
+    fresher one must not get its own tail truncated."""
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    # AAA: fresh, 100 bars starting 2026-01-02. BBB: same length but starts
+    # (and ends) 40 sessions EARLIER — i.e. staler than AAA within the batch.
+    fresh = _bars("AAA", 100, start_close=10.0)
+    stale_idx = pd.bdate_range("2025-10-01", periods=100)
+    stale = pd.DataFrame({
+        "ticker": "BBB", "date": [d.date() for d in stale_idx],
+        "open": 20.0, "high": 21.0, "low": 19.0,
+        "close": 20.0, "adj_close": 20.0 * 0.99,
+        "volume": 1_000_000, "dividend": 0.0, "split_factor": 1.0,
+        "source": "yf", "ingested_at": pd.Timestamp("2026-07-23T17:00:00"),
+    })
+    ms.write_bars(pd.concat([fresh, stale], ignore_index=True))
+
+    d = ms.read_bars_dict(["AAA", "BBB"], lookback_sessions=63)
+    assert len(d["AAA"]) == 63
+    assert len(d["BBB"]) == 63, "the staler ticker's own tail must not be truncated"
+
+
 def test_sessions_are_derived_from_data(tmp_path, monkeypatch):
     monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
     ms.write_bars(pd.concat([_bars(f"T{i:02d}", 30) for i in range(20)], ignore_index=True))

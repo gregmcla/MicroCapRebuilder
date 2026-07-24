@@ -28,7 +28,10 @@ Per active ticker, in order:
          the store never prunes, so its span can already exceed a fixed
          `2y`) and let it overwrite (upsert-last-wins) every date it
          covers — a partial re-fetch would leave older stored rows
-         permanently stranded on the old basis.
+         permanently stranded on the old basis. The re-fetch's *coverage* is
+         verified, not just its emptiness — a non-empty but SHORT response
+         (starting after the stored minimum date) is quarantined instead of
+         healed, for the same mixed-basis reason.
        - "error": a lone bad tick, not a real corporate action. QUARANTINE —
          skip this ticker entirely this run. Never rescale stored history on
          unconfirmed evidence (see corporate_actions.py's module docstring
@@ -452,7 +455,19 @@ def ingest(tickers: list = None, now_date=None, fetch=None, fetch_info=None) -> 
             incremental_start = pd.Timestamp(last_stored_date) - pd.Timedelta(
                 days=_INCREMENTAL_OVERLAP_BUFFER_DAYS
             )
-            raw = fetch(ticker, start=incremental_start, auto_adjust=False, actions=True)
+            # period=None is NOT optional here. cached_download()/yf.download()
+            # default period="1y", and yfinance 0.2.65 (verified against the
+            # installed source, yfinance/scrapers/history.py) computes
+            # end = start + period_td whenever BOTH period and start are set
+            # and end is None -- so an unset period would silently turn this
+            # into a [last_stored-10d, last_stored+1y] window with a hard end
+            # date. For any ticker more than ~1y stale that window ends in the
+            # PAST: the fetch returns no recent bars, detect_adjustment sees
+            # no drift, and the same dead window gets re-requested forever --
+            # the ticker never catches up. period=None forces yfinance's
+            # `period is None` branch, which honors [start, now).
+            raw = fetch(ticker, start=incremental_start, period=None,
+                        auto_adjust=False, actions=True)
             fresh = _yf_to_store_rows(ticker, raw)
             if fresh.empty:
                 logger.warning("ingest_daily: empty fetch for %s, skipping this run", ticker)
@@ -501,6 +516,26 @@ def ingest(tickers: list = None, now_date=None, fetch=None, fetch_info=None) -> 
                         "ingest_daily: %s adjustment detected (ratio=%s) but the full "
                         "re-fetch came back empty; quarantined instead of healing",
                         ticker, verdict.get("ratio"),
+                    )
+                    continue
+                # The empty-frame guard above is NOT enough: a "max"-period
+                # response can come back non-empty but SHORT (e.g. a data
+                # source that caps history depth) and still pass it. Upserting
+                # that would rebase only the dates it covers and leave every
+                # stored row older than its start permanently stranded on the
+                # PRE-split basis -- a silent, permanent mixed-basis series
+                # (the exact corruption this subsystem exists to prevent).
+                # Verify the response actually reaches back to (or past) the
+                # stored minimum date before trusting it to heal.
+                if full_fresh["date"].min() > stored_sorted["date"].min():
+                    quarantined += 1
+                    logger.warning(
+                        "ingest_daily: %s adjustment detected (ratio=%s) but the full "
+                        "re-fetch only reaches back to %s, short of the stored minimum "
+                        "%s -- quarantined instead of healing (a short re-fetch would "
+                        "strand older rows on the old basis)",
+                        ticker, verdict.get("ratio"),
+                        full_fresh["date"].min(), stored_sorted["date"].min(),
                     )
                     continue
                 frames.append(full_fresh)

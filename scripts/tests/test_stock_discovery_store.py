@@ -121,6 +121,36 @@ def test_stale_store_falls_back_to_network(tmp_path, monkeypatch):
     assert sd._price_cache == {}
 
 
+def test_kill_switch_disables_store_load(tmp_path, monkeypatch):
+    """C4 fix: MCR_STORE_READTHROUGH=0 is the documented instant-rollback
+    kill switch (CLAUDE.md/PROJECT_STATE.md). `yf_session.cached_download`
+    already checked it, but that path is dead for the scan — this method
+    (`_load_universe_from_store`) is the ONLY path that actually feeds it.
+    A WARM, fully-covering store must still report None (not a store hit)
+    when the switch is off, and the caller must actually run the network
+    prewarm rather than silently using the store."""
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("MCR_STORE_READTHROUGH", "0")
+    _seed_warm(["AAA", "BBB"])
+
+    sd = _make_discovery()
+    loaded = sd._load_universe_from_store(["AAA", "BBB"])
+
+    assert loaded is None, "kill switch must force None even though the store is warm"
+    assert sd._price_cache == {}
+
+    # Wiring-level: _score_all_universe must fall through to the network
+    # prewarm, not silently use the store.
+    sd2 = _make_discovery()
+    sd2.scan_universe = ["AAA", "BBB"]
+    with patch.object(sd2, "_prewarm_cache") as mock_prewarm, \
+         patch("yf_session.sweep_stale_cache", lambda *a, **k: 0), \
+         patch("public_quotes.is_configured", lambda: False):
+        from stock_discovery import StockDiscovery
+        StockDiscovery._score_all_universe(sd2)
+    mock_prewarm.assert_called()
+
+
 def _run_score_all_safely(sd, monkeypatch):
     """Run the real _score_all_universe with only the genuinely-external
     subsystems neutralized: `sweep_stale_cache` operates on a hardcoded real

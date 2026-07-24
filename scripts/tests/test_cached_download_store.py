@@ -147,6 +147,29 @@ def test_multi_ticker_never_uses_store(tmp_path, monkeypatch):
     assert called["n"] == 1
 
 
+def test_cached_download_handles_period_none_in_cache_key(tmp_path, monkeypatch):
+    """C2 companion: ingest_daily's incremental (warm-ticker) fetch now
+    passes period=None explicitly so yfinance honors [start, now) instead of
+    [start, start+1y] (see scripts/tests/test_ingest_daily.py). cached_download
+    builds its cache key by string-interpolating `period` — this must not
+    raise for period=None, and a repeat call with the same args must still
+    hit the cache rather than re-downloading."""
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(yfs, "_CACHE_DIR", tmp_path / "yf_cache")
+    called = {"n": 0}
+
+    def net(*a, **k):
+        called["n"] += 1
+        return pd.DataFrame({"Close": [1.0, 2.0]})
+
+    with patch.object(yfs.yf, "download", net):
+        df1 = yfs.cached_download("AAA", period=None, start=dt.date(2026, 1, 1))
+        df2 = yfs.cached_download("AAA", period=None, start=dt.date(2026, 1, 1))
+
+    assert called["n"] == 1          # second call served from cache, not re-downloaded
+    assert not df1.empty and not df2.empty
+
+
 def test_real_consumer_shape_from_store(tmp_path, monkeypatch):
     """The store-served frame must be genuinely usable, not just column-shaped:
     exact OHLCV columns, an ascending DatetimeIndex, and a real stock_scorer

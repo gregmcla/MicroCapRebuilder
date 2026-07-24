@@ -124,6 +124,9 @@ def read_bars(tickers=None, start=None, end=None, columns=None) -> pd.DataFrame:
     drop = [c for c in ("year",) if c in out.columns]
     return out.drop(columns=drop) if drop else out
 
+_LOOKBACK_CALENDAR_MULTIPLIER = 1.6   # trading-day -> calendar-day headroom
+_LOOKBACK_CALENDAR_PAD_DAYS = 10      # flat extra pad for holidays/gaps
+
 def read_bars_dict(tickers, lookback_sessions: int) -> dict:
     """Returns FULLY-adjusted OHLC per ticker — Open/High/Low are scaled by
     the per-row dividend-adjustment factor (adj_close / close) so the frame
@@ -131,8 +134,35 @@ def read_bars_dict(tickers, lookback_sessions: int) -> dict:
     basis today). Close is `adj_close` unchanged; Volume is unchanged (the
     store is already inverse-split-adjusted, and yfinance never dividend-
     adjusts volume). Where `close` is 0/NaN/non-finite the factor is forced
-    to 1.0 so a bad row can never inject inf/NaN into O/H/L."""
-    raw = read_bars(tickers=tickers)
+    to 1.0 so a bad row can never inject inf/NaN into O/H/L.
+
+    Read pushdown: this used to call `read_bars(tickers=tickers)` with no
+    date predicate at all — pulling every stored row (all 12 columns) for
+    every requested ticker into pandas just to `tail(lookback_sessions)` it
+    (measured: 1500 tickers x 504 rows -> 524MB peak RSS, on an 8GB Mac where
+    the API is already documented as getting OOM-killed during scans). A
+    lightweight ticker+date-only probe first finds, for EACH requested
+    ticker, its own last stored date; the EARLIEST of those per-ticker last
+    dates anchors a generous calendar-day window (not "today" — the store's
+    data need not reach real-world "today", e.g. in tests or a stale/
+    quarantined ticker, and anchoring on wall-clock time would silently
+    truncate a ticker whose stored span predates it) that is pushed into the
+    real `read_bars(..., start=...)` call before the tail slice. Using the
+    EARLIEST per-ticker last date (not the latest, and not a global/whole-
+    store value) guarantees no single requested ticker's own tail gets
+    truncated even when other tickers in the same batch are fresher. Must
+    stay generous, not tight: under-covering here would silently return
+    FEWER than lookback_sessions rows for a ticker that has them — a
+    correctness bug, not just a perf regression."""
+    if not tickers:
+        return {}
+    meta = read_bars(tickers=tickers, columns=["ticker", "date"])
+    if meta.empty:
+        return {}
+    worst_last_date = pd.Timestamp(meta.groupby("ticker")["date"].max().min())
+    calendar_days_back = int(lookback_sessions * _LOOKBACK_CALENDAR_MULTIPLIER) + _LOOKBACK_CALENDAR_PAD_DAYS
+    start = (worst_last_date - pd.Timedelta(days=calendar_days_back)).date()
+    raw = read_bars(tickers=tickers, start=start)
     out = {}
     if raw.empty:
         return out
