@@ -5,6 +5,20 @@
 
 ---
 
+## 2026-07-24 — Opus 5 fleet-wide + MAX journal doom-loop pruned
+
+- **All 7 active desks switched to Claude Opus 5** (`ai_model: "claude-opus-5"` in each config; resolves at `ai_allocator.py:196`). Inactive desks (gov-infra, manualbuy, max-b) stay on 4.8. Started as a 3-desk A/B (maxfork/ach/consensus-lag) then went fleet-wide at Greg's call ("we already know it's not the model"). Reversible per-desk by removing the key. **No 4.8 baseline left among active desks** — the fleet is unmeasured vs 4.8.
+- **MAX journal doom-loop pruned.** MAX had self-authored a blanket *"no buys until the S&P reclaims its 50-day"* rule and promoted it to "the single most reliable edge," overriding the factor signals and keeping ~$4.1M idle. Tested against **680 fleet closed trades**: buys below the 50-day had an **identical win rate (42%/42%)** and **+2.3% avg** — the rule was over-fit to a small recent streak of forced *momentum* buys, not real alpha. Retired via an operator note + de-looped journal; MAX then proposed **5 factor-qualified calm/value buys** (~$2.4M: PEN/AIZ/GWW/EPRT/CCK), keeping ~$1.7M reserve. Backup: `/tmp/max_journal_predeloop_*.md`.
+- **early_warning regime-shift alert fix** (committed `e72bd915`): was judging the alert on the fleet-default ^RUT instead of the desk's benchmark — same portfolio-blind-singleton class as the capital-preservation halt. AST guard added (`scripts/tests/test_early_warning_benchmark.py`).
+- **MAX DNA** restored to OG spirit (committed `df5ec59f`); **maxfork** reversed 7 accidental promoted-then-executed trades back to $1M birth state.
+- **Model tiering confirmed:** everything you watch during analyze (plan/thesis/buys/sells + the journal rewrite) is the allocator = Opus (now 5). Sonnet 4.6 only does background work off the live path (reflection/observations, screener refinement, digests, one-time birth strategy_generator).
+
+**Open / watch:**
+- Opus-5 fleet has no active control desk — if you want a clean read later, park one desk on 4.8.
+- Watch whether MAX re-derives the no-buy rule on its next journal rewrite. If it does, the re-seed is structural (observations/prompt), not the journal — chase that.
+
+---
+
 ## 2026-07-23 — PHASE 3 SHIPPED: local Parquet bar store (branch `phase3-bar-store`, Tasks 0–10)
 
 Ten tasks, one branch, **846 green** (838 baseline + 8 new — full breakdown below).

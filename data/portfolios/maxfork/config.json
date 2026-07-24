@@ -297,7 +297,7 @@
   "enforce_max_positions": true,
   "schema_version": 2,
   "created_at": "2026-07-22T17:05:11",
-  "incubating": true,
+  "incubating": false,
   "birth": {
     "mandate_original": "extreme aggressive approach, your only goal is to make the MAXIMUM amount of money. Hunt explosive momentum and strike HARD when a real setup appears \u2014 size with conviction. Let winners COMPOUND: your proven edge pays on multi-week holds, not 2-day flips. Cut losers fast, give winners room to run. GO!",
     "reasoning": {
@@ -310,7 +310,8 @@
     "lineage": "max",
     "interview_model": "claude-opus-4-8"
   },
-  "status": "incubating",
+  "ai_model": "claude-opus-5",
+  "status": "active",
   "execution": {
     "allow_closed_market": true
   }
