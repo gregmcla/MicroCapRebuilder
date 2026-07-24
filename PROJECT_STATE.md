@@ -341,6 +341,37 @@ installed. Phase 4 (universe/turnover economics — the top-20%-by-turnover
 finding), Phase 5 (provider migration — gated on 10-session shadow; the $58/mo
 spend and any live-desk change are Greg's call).
 
+### PHASE 3 (local bar store) — BUILT, REVIEWED, **NOT MERGED** (branch `phase3-bar-store`)
+
+21 commits, suite **852 green**, integration 120. Final whole-branch review: **MERGE APPROVED**
+(after 4 blockers fixed). Score neutrality **0.0 divergence at 1e-6**. `main` untouched.
+
+**Merging is inert.** Store is empty, `cron/ingest.sh` is NOT in crontab, and no production
+caller passes `allow_store` — so on merge the system behaves bit-identically to today
+(network path), verified end-to-end by the reviewer.
+
+**⚠️ SEEDING ORDER MATTERS — do NOT install the cron line first.** `ingest_daily.ingest()`
+has no write checkpointing (unlike `backfill_store.py`'s 200-ticker batches), so a
+cron-first cold start holds the whole fleet's 2y history in memory before a single
+terminal `write_bars`, and night one would be 3,000 cold fetches overlapping the 06:30 scan.
+Correct order:
+1. `python3 scripts/backfill_store.py --dry-run` — size the request budget
+2. `python3 scripts/backfill_store.py --limit N` — seed in bounded batches until `coverage()` is good
+3. confirm a warm scan reports `bars_covered ≈ universe` in `.scan_health.json`
+4. only THEN add `0 17 * * 1-5 /Users/gregmclaughlin/MicroCapRebuilder/cron/ingest.sh`
+
+Rollback at any time: `MCR_STORE_READTHROUGH=0` (now honored on the live scan path too).
+
+**INCIDENT (2026-07-23, Phase 3.10 dev):** a test with incomplete isolation overwrote the real
+30MB `data/yf_cache/stock_info_cache.pkl` with an empty dict. Recovered 4,952 tickers from an
+April copy; all are >30d stale so they refetch naturally — public data, cache-only, **no
+permanent loss, books verified intact** (verify_system 9/10, maxfork known noise). Root cause:
+`StockDiscovery._INFO_DISK_CACHE_DIR/_FILE` (class attrs, import-time) and
+`score_store.DEFAULT_DATA_DIR` are NOT `MCR_DATA_DIR`-aware. Fixed structurally via autouse
+conftest fixtures in `tests/` and `scripts/tests/`. **Open follow-up:** a session-scoped guard
+that fails the run on any `data/` delta — the fixture blocks the *known* seams, nothing yet
+detects a *new* one, which is exactly how this happened.
+
 ### Cron: NOT paused, and shouldn't be (2026-07-23)
 
 Greg asked whether cron should be paused since he doesn't use it. **No** — cron
