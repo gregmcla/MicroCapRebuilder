@@ -31,6 +31,8 @@ data/telegram/
 data/yf_cache/
 data/social_cache/
 data/sector_mapping.json
+# Local Parquet bar store (scripts/market_store.py) — binary data files, never commit
+data/market_store/
 # Per-portfolio runtime artifacts: write locks, manual-fix backup dirs, and .bak files
 data/portfolios/*/.write.lock
 data/portfolios/*/.analyzing.lock

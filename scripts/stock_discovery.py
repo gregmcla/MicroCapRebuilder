@@ -57,6 +57,15 @@ CIRCUIT_BREAK_AFTER = int(os.environ.get("YF_CIRCUIT_BREAK_AFTER", "3"))
 BACKOFF_BASE_S = int(os.environ.get("YF_BACKOFF_BASE_S", "5"))
 BACKOFF_CAP_S = int(os.environ.get("YF_BACKOFF_CAP_S", "60"))
 
+# Phase 3.10: a store that's warm GLOBALLY (fresh newest session) can still be
+# useless for THIS desk if the desk's universe is mostly names the store never
+# ingested (e.g. a desk whose universe rotated onto names outside fleet_universe(),
+# or a store that's only been running a few nights). Without a floor, that thin
+# coverage silently skips the network prewarm entirely, leaving _price_cache thin
+# for the rest of the scan (see _load_universe_from_store below). Per-desk
+# override: config["discovery"]["store_coverage_floor"].
+_STORE_UNIVERSE_COVERAGE_FLOOR = 0.5
+
 
 def _backoff_seconds(consecutive_throttled: int) -> float:
     """Exponential backoff (capped) for consecutive throttled chunks. Backing
@@ -1095,6 +1104,75 @@ class StockDiscovery:
                 else:
                     consecutive_throttled = 0
 
+    def _load_universe_from_store(self, tickers: List[str]) -> Optional[int]:
+        """Phase 3.7: bulk-load the scan's 3mo bars straight from the local
+        Parquet store (`market_store.read_bars_dict`) when the store is warm
+        — this is the scan-only seam, deliberately NOT routed through
+        `cached_download`/`_prewarm_cache`/`_fetch_price_data`. Those helpers
+        are shared with `risk_layer.py`'s live sell-signal scoring (via
+        `StockScorer`), so they must never gain store awareness — that would
+        leak the local store into live risk decisions. A direct bulk read
+        here sidesteps that risk entirely.
+
+        "Warm" requires BOTH a non-empty store (`last_session is not None`)
+        AND a newest session within 1 session of today — an empty store's
+        `age_sessions` is 0 too (see `market_store.staleness`), so checking
+        `age_sessions` alone would misclassify "no data at all" as warm.
+
+        Returns the number of tickers actually populated into `_price_cache`
+        (as `f"{ticker}_3mo"`, the same cache-key shape `_prewarm_cache`
+        uses) when the store was warm enough to use AND cleared this desk's
+        own coverage floor. Returns None — telling the caller to fall back to
+        the ordinary network prewarm — when the store is cold/stale/empty/
+        unreadable, OR when it's warm globally but covers less than
+        `store_coverage_floor` (default `_STORE_UNIVERSE_COVERAGE_FLOOR`,
+        config override `discovery.store_coverage_floor`) of THIS desk's
+        `tickers` (Phase 3.10: a globally-warm store thin on this desk's own
+        universe must not silently starve `_price_cache` — it must fall
+        through to the network instead).
+
+        Never raises: any problem reaching or reading the store (missing
+        module, corrupt parquet, whatever) degrades to "cold" — a store
+        problem must never break a scan.
+
+        `MCR_STORE_READTHROUGH=0` is the documented instant-rollback kill
+        switch (CLAUDE.md/PROJECT_STATE.md). `yf_session.cached_download`
+        already checks it, but that's a path NO production caller reaches —
+        this method is the ONLY path that actually feeds the scan, so the
+        switch is checked here too (reusing `yf_session._store_readthrough_
+        enabled()` rather than re-reading the env var, so the two checks can
+        never drift apart).
+        """
+        try:
+            from yf_session import _store_readthrough_enabled
+            if not _store_readthrough_enabled():
+                return None
+            from market_store import staleness as _store_staleness, read_bars_dict
+            _st = _store_staleness()
+            _store_warm = (
+                _st.get("last_session") is not None
+                and _st.get("age_sessions") is not None
+                and _st["age_sessions"] <= 1
+            )
+            if not _store_warm:
+                return None
+            frames = read_bars_dict(tickers, lookback_sessions=63)
+            floor = (self.discovery_config or {}).get(
+                "store_coverage_floor", _STORE_UNIVERSE_COVERAGE_FLOOR)
+            if tickers and (len(frames) / len(tickers)) < floor:
+                print(f"  Store warm but covers only {len(frames)}/{len(tickers)} "
+                      f"({len(frames) / len(tickers):.0%}) of this desk's universe "
+                      f"— below the {floor:.0%} floor, falling through to network prewarm")
+                return None
+            for t, frame in frames.items():
+                self._price_cache[f"{t}_3mo"] = frame
+            print(f"  Store warm ({_st['age_sessions']} sessions behind): loaded "
+                  f"{len(frames)}/{len(tickers)} tickers from the local store (0 network)")
+            return len(frames)
+        except Exception as e:
+            print(f"  Store load skipped, falling back to network ({e})")
+            return None
+
     def _prewarm_info_cache(self, tickers: List[str], max_workers: int = 8) -> None:
         """Fetch stock info for tickers in parallel, with per-ticker timeout."""
         # Cap to avoid drowning in .info calls — shuffle first so we don't bias toward
@@ -1165,27 +1243,34 @@ class StockDiscovery:
         # Phase 1: Batch download price data. Score-all only consumes 3mo bars
         # (score_stock uses 3mo; near_52wk_high is 0.0 here), so skip the 1y pull
         # — it was pure waste and stole the rate budget the 3mo batch needs.
+        #
+        # Phase 3.7: prefer the local bar store. A warm store makes the scan
+        # CPU-bound and independent of Yahoo entirely; only fall back to the
+        # network prewarm (and its Phase-2 throttle-gated 1y fallback) when
+        # the store can't cover today (cold/stale/empty/unreadable).
         t0 = time.time()
         from yf_throttle import get_throttle_stats, reset_throttle_stats
-        reset_throttle_stats()
-        self._prewarm_cache(self.scan_universe, periods=("3mo",))
-        cov = sum(1 for t in self.scan_universe if f"{t}_3mo" in self._price_cache)
-        # THE amplification fix (Phase 2). Low coverage has two causes with
-        # opposite remedies: genuine data gaps (a 1y pull may help) vs Yahoo
-        # throttling us (a 1y pull re-requests the WHOLE universe at the worst
-        # possible moment — this is what turned the 2026-07-23 scan into a
-        # 10-minute death spiral). Only fall back to 1y when we were NOT throttled.
-        _thr = get_throttle_stats().get("throttle", 0)
-        if cov < len(self.scan_universe) * 0.5:
-            if _thr > 0:
-                print(f"  3mo prewarm covered {cov}/{len(self.scan_universe)} but hit "
-                      f"{_thr} throttle event(s) — NOT adding a 1y fallback (refetching the "
-                      f"whole universe while rate-limited amplifies the throttle). "
-                      f"Reporting reduced coverage.")
-            else:
-                print(f"  3mo prewarm covered only {cov}/{len(self.scan_universe)}, no "
-                      f"throttling detected — adding 1y fallback")
-                self._prewarm_cache(self.scan_universe, periods=("1y",))
+        _store_loaded = self._load_universe_from_store(self.scan_universe)
+        if _store_loaded is None:
+            reset_throttle_stats()
+            self._prewarm_cache(self.scan_universe, periods=("3mo",))
+            cov = sum(1 for t in self.scan_universe if f"{t}_3mo" in self._price_cache)
+            # THE amplification fix (Phase 2). Low coverage has two causes with
+            # opposite remedies: genuine data gaps (a 1y pull may help) vs Yahoo
+            # throttling us (a 1y pull re-requests the WHOLE universe at the worst
+            # possible moment — this is what turned the 2026-07-23 scan into a
+            # 10-minute death spiral). Only fall back to 1y when we were NOT throttled.
+            _thr = get_throttle_stats().get("throttle", 0)
+            if cov < len(self.scan_universe) * 0.5:
+                if _thr > 0:
+                    print(f"  3mo prewarm covered {cov}/{len(self.scan_universe)} but hit "
+                          f"{_thr} throttle event(s) — NOT adding a 1y fallback (refetching the "
+                          f"whole universe while rate-limited amplifies the throttle). "
+                          f"Reporting reduced coverage.")
+                else:
+                    print(f"  3mo prewarm covered only {cov}/{len(self.scan_universe)}, no "
+                          f"throttling detected — adding 1y fallback")
+                    self._prewarm_cache(self.scan_universe, periods=("1y",))
         print(f"  Price pre-warm done in {time.time() - t0:.1f}s")
         covered = sum(
             1 for t in self.scan_universe

@@ -20,6 +20,8 @@ Usage:
     from yf_session import cached_download
     df = cached_download("AAPL", period="1y", progress=False)
     df = cached_download(["AAPL", "MSFT"], period="3mo", progress=False)
+    # Scan-only opt-in to the local bar store (never for live/execute paths):
+    df = cached_download("AAPL", period="3mo", allow_store=True, progress=False)
 """
 
 import hashlib
@@ -37,6 +39,26 @@ from cache_layer import TTL, bars_ttl, get_logger
 from logging_setup import get_logger as _get_diag_logger
 
 _diag = _get_diag_logger(__name__)
+
+# Store read-through (Phase 3.6, opt-in per 3.6 review): serves single-ticker
+# scan windows from the local Parquet bar store so scans never hit the
+# network — but ONLY for callers that explicitly pass allow_store=True to
+# cached_download(). Default is False, so every existing caller (risk_layer's
+# Layer-1 liquidity/momentum-fade sell checks, market_regime, execute path,
+# benchmark refresh, macro_context, and every scan/scorer call site until they
+# opt in) is structurally unaffected and keeps going to network/disk-cache.
+# This is what enforces the Phase-3 invariant "the store MUST NEVER serve the
+# execute/live path" — the live paths simply never pass the flag.
+# _STORE_MIN_BARS is a floor beneath which a thin store must not be trusted to
+# stand in for a real fetch (60-day momentum window needs headroom). MCR_STORE_
+# READTHROUGH is an instant-rollback kill switch — set to "0" to force network
+# for everything, unchanged from pre-Phase-3 behavior.
+_STORE_MIN_BARS = 40
+
+
+def _store_readthrough_enabled() -> bool:
+    return os.environ.get("MCR_STORE_READTHROUGH", "1") != "0"
+
 
 _CACHE_DIR = Path(__file__).parent.parent / "data" / "yf_cache"
 # Optional global override for tests / manual cache stretching. When set, it
@@ -108,6 +130,8 @@ def _get_lock(key: str) -> threading.Lock:
 def cached_download(
     tickers: Union[str, list],
     period: str = "1y",
+    *,
+    allow_store: bool = False,
     **kwargs,
 ) -> pd.DataFrame:
     """
@@ -116,11 +140,38 @@ def cached_download(
     Args:
         tickers: Single ticker string or list of tickers
         period:  yfinance period string ("1y", "3mo", etc.)
+        allow_store: Opt-in to the local bar-store read-through (Phase 3.6).
+            Default False — network/disk-cache path only. Callers on the live
+            decision path (risk_layer sell-signal checks, market_regime,
+            execute, benchmark, macro) must NEVER pass this. Consumed here;
+            never forwarded to yf.download().
         **kwargs: Passed through to yf.download()
 
     Returns:
         DataFrame of OHLCV data (may be empty on error)
     """
+    # Store read-through (Phase 3.6, opt-in): serve the scan's scoring windows
+    # from the local bar store so scans never hit the network. Requires
+    # allow_store=True AND single-ticker; 5d and the live/execute path always
+    # fall through unchanged (they never pass allow_store). Import
+    # SCAN_PERIODS from market_store (never mirror it locally) so the scan-set
+    # definition can't drift between the two modules.
+    if allow_store and isinstance(tickers, str) and _store_readthrough_enabled():
+        try:
+            from market_store import SCAN_PERIODS, read_bars_dict, period_to_sessions
+            if period in SCAN_PERIODS:
+                need = period_to_sessions(period)
+                # NOTE: min(need, _STORE_MIN_BARS) is period-agnostic — a 2y
+                # request (need=504) is satisfied by as few as 40 rows, far
+                # short of the 504 the period implies. Fine for today's 3mo/6mo
+                # scan callers; revisit before a long-window consumer opts in.
+                d = read_bars_dict([tickers], lookback_sessions=need)
+                got = d.get(tickers)
+                if got is not None and len(got) >= min(need, _STORE_MIN_BARS):
+                    return got
+        except Exception as e:
+            _diag.warning("store read-through miss for %s (%s): %s", tickers, period, e)
+
     _CACHE_DIR.mkdir(parents=True, exist_ok=True)
 
     # Build a stable cache key
