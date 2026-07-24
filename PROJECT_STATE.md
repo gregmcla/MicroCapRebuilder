@@ -341,7 +341,28 @@ installed. Phase 4 (universe/turnover economics — the top-20%-by-turnover
 finding), Phase 5 (provider migration — gated on 10-session shadow; the $58/mo
 spend and any live-desk change are Greg's call).
 
-### PHASE 3 (local bar store) — BUILT, REVIEWED, **NOT MERGED** (branch `phase3-bar-store`)
+### PHASE 3 (local bar store) — **MERGED, SEEDED, AND LIVE** (2026-07-23 evening)
+
+**It is on.** Merged to main (`9ddaacb8`), store seeded, cron installed.
+
+- **Store:** 5,498 tickers x ~501 bars (2y), 42MB, `data/market_store/`. Backfill took 24 min,
+  5,413 seeded + 85 already covered, 104 failed (~1.9%, thin/delisted), **zero throttling**.
+- **Per-desk coverage:** max 99.1%, max2 99.0%, unloved 95.5%, quiet-strength 91% — all far
+  above the 50% floor, so scans now read the store.
+- **First live store-backed scan (max2):** 99.0% coverage (2,969/3,000), `status: healthy`,
+  2,012 survivors, 105s, and **zero network prewarm** ("loaded 2969/3000 from the local store").
+  Compare the same desk that morning: 54% coverage, 1,643 survivors, 238s.
+  NOTE: the plan's "2-6s scan" estimate was wrong — bars are free now, but scoring ~2,969
+  tickers plus `.info` fetches still costs ~105s. Real gain: 2.3x faster at 1.8x the coverage.
+- **Cron installed:** `0 17 * * 1-5 cron/ingest.sh` (17:00 ET weekdays, after close). Its FIRST
+  real run is 2026-07-24 17:00 — watch that log. Crontab backup at `/tmp/mcr_crontab.bak`.
+- **Kill switch:** `MCR_STORE_READTHROUGH=0` reverts every desk to the network path instantly.
+  Removing the cron line: `crontab -e`, delete the ingest.sh row.
+- **Open:** `ingest_daily.ingest()` has no batch checkpointing (unlike backfill's 200-ticker
+  batches) — the nightly run is incremental (~28k rows) so it's light, but a cold re-run would
+  not be. Watch the first cron run.
+
+### (superseded) Phase 3 pre-merge notes — branch `phase3-bar-store`
 
 21 commits, suite **852 green**, integration 120. Final whole-branch review: **MERGE APPROVED**
 (after 4 blockers fixed). Score neutrality **0.0 divergence at 1e-6**. `main` untouched.
