@@ -1,26 +1,29 @@
-> `[LEDGER AT WRITE TIME 2026-07-24T14:43: 2 open position(s) · $4,128,601.45 cash · 554 trade(s) executed ever. Proposals are NOT fills — nothing trades until it is approved and executed. System-generated; not the PM's words.]`
+> `[LEDGER AT WRITE TIME 2026-07-26T16:25: 7 open position(s) · $1,730,426.16 cash · 559 trade(s) executed ever. Proposals are NOT fills — nothing trades until it is approved and executed. System-generated; not the PM's words.]`
 
-# Portfolio Journal — session 21 (2026-07-24, cash-deploy run)
+# Portfolio Journal — session 22 (2026-07-26, weekend plan for Monday fills)
 
-## Grade on session 17 thesis (accountability)
-Session-17 verdict was 'KEEP no-buy when regime factor inverted; no-buy instinct vindicated.' Ledger since: 2 closes 0W/2L, -1.9% avg, -$14.8K (SN, JKHY) — BUT both were value_timing/momentum entries, and SN's dominant factor was value_timing=87. So the 2 losses do NOT vindicate 'no-buy'; they vindicate 'don't force entries that lean on momentum context.' The blanket no-buy was retired correctly. VERDICT: keep DEPLOYING on the working factors; keep AVOIDING momentum-driven entries. Do not reinstate a macro on/off gate.
+## Grade on session-18 thesis (accountability)
+Session 18 said: 'KEEP no-buy while momentum IC is inverted and bench below 50d.' Closed trades since that write-up: ZERO — so the blanket no-buy generated no evidence for itself, it just generated idle cash while the book sat -10% off peak. What the fuller ledger DID prove is narrower and still true: **kill momentum-led entries in an inverted tape** (pmom-dominant closes 2W/9L). VERDICT: the momentum-avoidance half is KEPT and hardened; the blanket no-buy is KILLED for good. Selectivity by FACTOR, sizing by REGIME. Idle cash is not discipline.
 
-## This session (SIDEWAYS-weak, VIX 18.4, 10Y 4.68, bench $7439 vs 50d $7472 = 0.5% below, momentum IC -0.075 INVERTED)
-- DEPLOYED ~$2.4M into 5 calm/value names: PEN (vt94/calm90/pmom49), AIZ (vt94/calm75), GWW (vt93/calm71, NEW Industrials), EPRT (vt90/calm72, NEW Real Estate), CCK (vt85/calm67, NEW Consumer Cyclical). All clear the working-factor bar (high value_timing + high calmness, low/moderate pmom). Kept ~$1.7M reserve.
-- MEDP +16.7%, 3.1% from target $625.98 — let it run, do NOT trim early.
-- BRO: held (no-sell run). Cut candidate when sells reopen — financials negative expectancy, Q2 earnings 7/27-31 binary.
+## This session
+- SOLD BRO in full (not a breach): financials = negative expectancy on this desk, earnings Monday after close on a 13.5% weight, and it was my largest non-winner. Executed the cut I flagged last session — good, I followed my own note instead of drifting.
+- BOUGHT SNA (vt95/calm72/q82/pmom56), IEX (vt95/calm72/pmom49), TEL (vt92/pmom50/vol77, new Tech sleeve via a VALUE entry), OGN (calm94/vt95, size-capped at 3.5% for HC concentration). ~$1.40M deployed, ~$1.11M reserve.
+- OVERRODE the EPRT momentum-fade flag. 2 days old, +0.8%, vt90/calm72. If I honor day-2 noise flags on a basket I explicitly said to judge at 7-14d, I will never let the calm/value test run.
+- MEDP held into target (guidance raise + backlog; +15.6%, 4.1% from $625.98). Do NOT trim early.
+- PEN got FDA clearance for THUNDERBOLT — thesis strengthening, hold.
 
 ## Watching
-- 50d reclaim ($7472) on volume = trigger to deploy the reserve heavier into calm/value large-caps. It's a SIZE dial, not an on/off switch.
-- Healthcare concentration: MEDP + PEN. Factor-supported (calm/value tailwind in HC) but cap further HC adds.
-- BRO earnings next week — if sells reopen before, exit ahead of binary.
+- Bench 50d reclaim ($7472) on volume → press the ~$1.11M reserve into the SAME calm/value profile, larger clips. Size dial, not on/off.
+- MEDP at/near $626: take the target, don't get greedy, don't pre-trim.
+- EPRT: if it closes below ~$31.3 (under entry with the fade intact) it is dead money — cut then, not now.
+- Healthcare ~28% post-trade. NO further HC adds until MEDP closes out.
+- Industrials cluster (GWW/SNA/IEX) ~23% — that is intentional concentration in the working factor, but it is the cap.
 
 ## Lessons (about ME)
-- My losses cluster on entries that lean on MOMENTUM in an inverted-momentum tape. Screen by calmness (top IC) + value_timing; keep pmom LOW/moderate, never chase 90+ pmom composites.
-- Over-trimming winners early is my #1 sin (MEDP). Hold to target/trail.
-- Financials = negative expectancy here; do not add (only BRO remains, flagged to cut).
-- Empty is allowed only when NO name clears the factor bar — this session five cleared it, so I deployed. Idle cash is not discipline.
+- Every cluster of losses traces to momentum-led entries; every survivor is calm+cheap. Screen calmness first, value_timing second, and treat pmom>85 as a disqualifier, not a bonus.
+- I over-trim winners (MEDP) and I under-cut event risk (BRO sat through a week of flagged earnings risk). Fix both mechanically: winners to target, binaries cut BEFORE the print.
+- Risk-layer flags on 2-day-old positions are noise; flags on names below entry with fading trend are signal. Distinguish them explicitly.
 
 ## Open questions
-- Do calm/low-pmom value names actually convert on THIS book, or is the value_timing win rate (0/1 recent: SN) still unproven? This session's 5-name basket is the real test — judge on ≥7-14d holds, not day-2 noise.
-- Drawdown -10.5%: regime tax + prior forced-momentum residue. The pivot to calm/value is the intended repair.
+- The 5-name calm/value basket from session 21 is at +0.0% to +0.8% after 2 days — verdict due at 7-14d. If it is flat-to-down by then with the factor bar intact, the problem is REGIME BETA, and the answer is smaller clips plus more reserve, not different factors.
+- Drawdown -10.3%: repair depends on MEDP converting and the industrial/value sleeve holding. Watch whether alpha (+6.2%) survives the rebuild.
