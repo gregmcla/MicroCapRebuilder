@@ -90,8 +90,8 @@
       "created": "2026-07-22T17:05:11",
       "starting_capital": 1000000.0,
       "active": true,
-      "exclude_from_aggregates": true,
-      "status": "incubating"
+      "exclude_from_aggregates": false,
+      "status": "active"
     }
   }
 }
