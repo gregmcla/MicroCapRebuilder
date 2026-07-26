@@ -1,6 +1,6 @@
 # CLAUDE.md — MicroCapRebuilder (GScott)
 
-Adaptive multi-portfolio trading system. Python backend (`scripts/`) + FastAPI (`api/`) + React/Vite dashboard (`dashboard/`). **LIVE mode** (`mode` key in config.json; `paper_trading.enabled` is a legacy field — ignore it). Global rules (session start/end, memory capture, planning, verify, git safety, creative/debugging guidelines) live in `~/.claude/CLAUDE.md` and are NOT repeated here. **Read `PROJECT_STATE.md` first.**
+Adaptive multi-portfolio trading system. Python backend (`scripts/`) + FastAPI (`api/`) + React/Vite dashboard (`dashboard/`). **LIVE mode** (`mode` key in config.json; `paper_trading.enabled` is a legacy field — ignore it). General working defaults live in `~/.claude/CLAUDE.md`; this file is authoritative for MicroCapRebuilder-specific safety, verification, and operational rules. **Read `PROJECT_STATE.md` first and update it after meaningful work.**
 
 ## Run it
 - **python3, not python.** API port **8001** (8000 conflicts with another project). Tests: run via `.venv/bin/python -m pytest` (deps live in `.venv`, not the system python3).
