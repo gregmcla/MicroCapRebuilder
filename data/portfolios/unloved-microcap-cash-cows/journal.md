@@ -1,42 +1,30 @@
-## ⚠ CORRECTION (added 2026-07-22, system audit — read before applying any lesson below)
-A bug tightened this desk's trailing stops: `capital_preservation` judged the DEFAULT portfolio (max)
-and applied its verdict fleet-wide, so while max sat >10% below its peak, THIS desk's trailing trigger
-went 10%→8% and its trail distance 6%→4.2%. Fixed; the rule is now disabled entirely.
-
-**Measured impact, so the record is accurate:** reconstructing both stop levels against the actual
-highs, AAT and CBZ breached the NORMAL stop too — those trims would have happened anyway. Only ADUS
-was exit-by-tightening, and it cost ~$319 to date. This did NOT materially change the book.
-
-**What is still wrong is the LESSON, not the trades.** "Peak winners tapping a stop by 0.1-0.5%"
-was partly a manufactured event, so do not treat a hairline breach as a validated signal — check the
-stop level itself before acting on a marginal tap.
+> `[LEDGER AT WRITE TIME 2026-07-24T10:01: 15 open position(s) · $555,647.60 cash · 238 trade(s) executed ever. Proposals are NOT fills — nothing trades until it is approved and executed. System-generated; not the PM's words.]`
 
 ## Thesis
-Weak BULL flirting SIDEWAYS (bench +11.6% vs 200d, 20d ~flat, regime-shift alert). Me +5.8% vs bench +17.6% (alpha -11.7%). Gate unchanged: pmom 84-97 + volume>=60 + cash-flowing + >=14d. This session: NOTHING qualified again — pmom-band names (ACRS 93/vol27, BAND 93/vol39, FTK 99/vol43, BJRI 100/vol54) all fail volume; high-volume names (DMLP vol90/pmom62, RPT vol98/pmom40) have dead momentum. 0 buys.
+Weak BULL bleeding to SIDEWAYS (bench 20d -1.6%, 0.4% above 50d, shift alert). Me +6.2% vs bench +15.7% (alpha -9.6%). CRITICAL tape update: measured factor efficacy now says CALMNESS/volatility is the only strong edge (IC +0.137), value_timing mildly + (+0.055), and momentum (-0.181) + volume (-0.103) are BOTH INVERTED. My pmom84-97+vol>=60 gate is now fighting the tape — do not force momentum entries into an inverted-momentum regime. Value_timing community banks held >=14d remain the intersection of ledger-edge AND tape-edge.
 
 ## This session's moves
-Six stops flagged. I did NOT blanket-dump. FULL exits on the truly broken: RIGL (round-tripper +14.5→+5.1), HRMY (spike-fade + negative revisions), ABUS (regime stop broken, -11%, litigation catalyst never fired). TRIMMED ~50% on AAT (+16.3%), CBZ (+20.8%), ADUS (+12.8%) — stops breached by only 0.1-0.5% AT THEIR HIGHS, not reversals; banked half, kept half. Cash → ~52%. **[See CORRECTION above: those three breaches were caused by bug-tightened stops. The three FULL exits were thesis-driven and stand on their own merits.]**
+- RVLV FULL EXIT: risk-layer stop breach ($24.51<=$24.52) on a FADED winner (rolled from ~$25.30, bearish 'overvalued' coverage). This is the IRWD reversed-winner profile = full sell, NOT a hairline tap at a high. Banked +6.8%.
+- HAFC BUY (~3%, 1000sh @32.22): my single pre-sanctioned community-bank exception firing to cut 52% idle cash. vt94/vol68 clears my vt>=85+vol>=50 bar; prior HAFC loss was mechanism (4d quick_stop), not entry. Commit >=14d.
+- Cash 52%->~51%. Held all core; FMBH beat (+12.5% EPS surprise), DCOM record rev + buyback resume both confirmed.
 
-## Accountability — grading 7/06 thesis ('selectivity + patience, hold cash')
-Ledger since: 9 closes 2W/7L, -4.4% avg. SAME verdict holds: patience was RIGHT (forced energy/vt deploys — NGS, LPG, INTT, SD, DMLP — all bled); the leak was still-taken vt/quality re-entries (IRWD, INVA, ORMP). Patience posture CONFIRMED again. vt/quality re-entry exceptions remain KILLED.
-
-## The real tension now
-Cash at ~52% and rising vs +17.6% bench is itself the dominant alpha drag. But my ledger says forced deployment loses more than idle cash. Resolution this session: trim (not dump) healthy peak winners so I stay invested in the BULL tape rather than converting leaders to dead cash. IRWD lesson applies to REVERSED winners only — AAT/CBZ/ADUS were at highs, so half-lock, not full exit.
+## Accountability — grading 7/06 thesis ('deploy ONLY momentum-led pmom84-97+vol>=60, hold cash')
+Ledger since: 11 closes 7W/4L, +4.0% avg, +$8,632. The PATIENCE/cash half was RIGHT and is CONFIRMED. But the momentum-gate half is now REFUTED by measured tape: momentum IC went to -0.181 (inverted). KEEP the patience posture; RETIRE the pmom-led gate as the deploy trigger — in this regime the sanctioned deploy is calm value_timing (esp. community banks), not momentum.
 
 ## Watching
-- CBZ (kept 445 sh): earnings-decline print flagged by Zacks — watch reaction, cut remainder on miss.
-- ADUS (kept 298 sh) & AAT (kept 950 sh): let the halves run to targets; re-trim on any real reversal.
-- DCOM (28d, 5.6% wt): Dime reports Thursday pre-market — biggest single position, watch closely.
-- RVLV (+9.8%): let run toward $31, stop $24.99.
-- TILE (-3.4%, 28d): stop $31.27, cut clean on break.
-- LXRX (14d, -2.4%): honor >=14d done; regime stop $2.07.
+- CBZ (445sh, +24.3%): earnings-decline print flagged; cut remainder on a miss/negative reaction. Not breached.
+- FMBH/DCOM: earnings CONFIRMED strong — let run to targets.
+- AAT (+16.1%), ADUS (+15.7%): halves running to target; re-trim only on REAL reversal (not a hairline stop tap — check the stop level first, per the 7/22 bug lesson).
+- HAFC: new; honor >=14d, stop $29.60.
+- TILE (-2.7%, stop $31.27), LXRX (regime stop $2.07): cut clean on break.
 
 ## Lessons about ME
-- Over-holding round-trippers is a real failure mode (IRWD). Over-cutting into idle cash is a real failure mode. **STRUCK: "trimming peak-winners at marginal preservation breaches threads both" — that conclusion was drawn from bug-tightened stops and is not evidence of anything. A winner at its high tapping a stop by 0.1% is noise, not a signal.**
-- Fully-REVERSED winner = full sell (IRWD). At-highs winner tapping a stop by a fraction of a percent = re-check the stop before acting on it.
-- vt/quality/energy re-entries = my most avoidable losses. STILL banned.
-- ORMP proved even a clean gate-pass dies in regime change — do NOT lower the bar to fight cash drag.
+- Faded winner tapping stop + bearish coverage = full exit (RVLV, IRWD). Winner AT its high tapping stop by <0.5% = noise, re-check the stop (7/22 bug lesson stands).
+- My deploy gate must track MEASURED tape efficacy, not a frozen rule. pmom-led was right in prior regime; it's inverted now.
+- vt/quality/energy re-entries and repeat-losers = STILL banned. Quality-dominant entries are 0/3 (-6.3% avg) — do not take.
+- Over-cutting into idle cash is a real failure mode; the disciplined answer is ONE calm-value add, not a spree.
 
 ## Open questions
-- If next 1-2 sessions STILL yield zero gate-passers, cash >50% becomes indefensible drag. Pre-commit: ONE modest community-bank vt add >=14d is the only sanctioned exception (obs: only consistent vt winners), and only if a name shows vt>=85 + volume>=50. Do NOT touch energy or repeat-losers.
-- Track whether the trimmed leaders + core financials offset drag over next 14d.
+- Did HAFC validate the 'calm value_timing = current-tape edge' thesis? Track vs the momentum names I skipped.
+- If cash STILL >50% next session with no vt>=85/vol>=50 community bank available, is a second calm-value name (high vlty score, vt>=88) sanctioned? Lean yes given drag, but ONLY calm+value, never momentum/energy/repeat-losers.
+- Watch whether regime confirms SIDEWAYS — if so, tighten selectivity further, not looser.

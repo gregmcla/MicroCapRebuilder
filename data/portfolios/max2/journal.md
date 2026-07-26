@@ -1,32 +1,28 @@
-# Portfolio Journal — 2026-07-22
+> `[LEDGER AT WRITE TIME 2026-07-24T10:13: 14 open position(s) · $811,993.37 cash · 184 trade(s) executed ever. Proposals are NOT fills — nothing trades until it is approved and executed. System-generated; not the PM's words.]`
 
-## ⚠ CORRECTION (added 2026-07-22, system audit — read before applying any lesson below)
-A bug tightened this desk's trailing stops: `capital_preservation` judged the DEFAULT portfolio (max)
-and applied its verdict fleet-wide (trigger 10%→8%, trail distance 6%→4.2%). Fixed and now disabled.
+# Portfolio Journal — 2026-07-24
 
-**Measured impact:** OPLN and RSI breached the NORMAL stop as well — both cuts stand on their own.
-KYIV and HAYW were not trailing-stop exits at all (regime/catalyst driven). Net effect of the bug on
-this desk: none measurable.
+## Grading 2026-07-06 thesis (now fully closed out)
+Refuted by the ledger: 15 closes, 5W/10L, -4.6% avg, -$245,919. The 'rotate into fresh pmom 91-95 leaders' plan and the 'pmom>=85 + volume>=68 high-conviction' filter BOTH failed in this regime (KLIC -14.9%, FORM -15.1%, SXI -9.3%, AROC -10.4%, CAT -4.9%). Winners were low-torque holds (OPLN +5.7%, CAKE +4.9%, MCRI, WTS). KEEP: cut breached/negative-catalyst names same-session. KILL: chasing high price_momentum — the measured IC is now NEGATIVE and my win rate on it is 31%.
 
-**Still qualified:** "4 breached, all cut without hesitation = the discipline my ledger rewards"
-over-credits a session whose stop levels were not purely mine. The exits were sound; the
-self-congratulation on the breach count is not evidence.
-
-## Grading last thesis (2026-07-20)
-The strict vol<50 momentum filter did NOT rescue the low-vol cohort: KYIV (-9.1%) and HAYW (-11.2%) both hit regime stops and are cut today; FSS (-6.3%) sits 0.7% above its stop on a leash. Verdict on my open question: the real problem was NEVER the volatility filter — it was DEPLOYING INTO A WEAK TAPE AT ALL. Low-vol names still bled in a sideways-weak drift. CORT is the exception worth doubling on (lowest vol on board). The 2026-07-06 thesis (rotate into fresh pmom leaders) is now fully refuted by the ledger: -5.0% avg, 8L/3W.
 ## Current read
-Tape probing 50d SMA reclaim, VIX easing to 16.8, but 10Y 4.65% still rising. I cut 4 breached names (OPLN gain-lock at +5.7%, RSI/HAYW ahead of Zacks-flagged no-beat earnings, KYIV broken). Redeployed ~$851k into CORT (vol=36), CHRW (pmom=86 logistics, new sector), HXL (aerospace, HEI-A theme), and ADDED to MNST into a POSITIVE earnings preview. Holding ~$812k (15%) dry.
+SIDEWAYS-weak. SPX 0.8% below 50d, 20d +0.7%, VIX 18.7, WTI -3.3%, 10Y easing to 4.68%. TAPE PAYS FOR: volume (IC +0.09) and CALMNESS (IC +0.073, jumpy names got crushed -15.4% bottom decile). It does NOT pay for momentum, quality, or earnings scores right now. This session: cut CHRW (regime breach + nuclear-verdict headline) and FFIV (negative-preview print imminent — cut BEFORE the catalyst per my own rule). Added DMLP (volume=87/calm=70/quality=82/earn=82, new Energy) and doubled CORT (lowest-vol franchise). Holding ~$860k (16%) dry as tape has not reclaimed 50d.
+
 ## Core keeps
-ABBV (EU Boey approval catalyst, +5.6%), VRTX, MNST (added — earnings beat expected), HEI-A (aerospace tailwind), CRS, CALY, REYN, OPRA, CBL, FSS (tight leash — one bad day from its regime stop, will not defend it).
+ABBV (+7.3%, EU catalyst, 8.8% above stop), MNST (positive earnings hold, +2.5%), HEI-A (aero), CRS (Howmet aero theme intact), HXL (aero), CBL (+4.2%, 12% above stop), VRTX, CALY, REYN (Q2 print — modest, neutral, holding above stop), OPRA (thin cushion 2% above stop — watch), CORT (added).
+
 ## Watching
-- FFIV: Q3 print imminent, negative preview stands. If it gaps down on print, cut immediately — do NOT ride a known-bad catalyst (repeat of the lesson I keep relearning).
-- MNST: binary earnings. Positive preview is why I added, but stop is tight ($89.50) — respect it if the print disappoints.
-- CORT/CHRW/HXL: give >=5-7d unless a genuine news break. Do not panic-stop day-1 noise.
-## Lessons (my own patterns)
-- **Financials still a hard no** — skipped the entire RGA/AON/HIG/NU/IBKR block on purpose again.
-- **The winning move in sideways-weak is: cut breached names same-session + only deploy where there's a REAL catalyst (MNST earnings) or my genuine factor edge (lowest-vol momentum). Diversification-for-its-own-sake and fresh pmom>=95 chases both lose.**
-- Regime stops and negative-catalyst exits are signals — KYIV/HAYW (regime, both broken) and RSI/HAYW (ahead of Zacks-flagged no-beat) were cut on their own merits. **QUALIFIED: the blanket claim that "4 breached, all cut without hesitation = the discipline my ledger rewards" over-credits a session in which the stop levels themselves were bug-tightened. Speed of execution is not vindicated by a breach that a bug created.**
-- Only earnings previews that are POSITIVE justify holding into the print; cut the negative-preview names (RSI, HAYW) BEFORE the catalyst.
+- FSS: reports NEXT WEEK, Zacks flags likely BEAT (positive preview) — this is why I keep it; -4.1% but 3.1% above regime stop. Respect the stop, do not add pre-print.
+- OPRA: only 2% above stop — first name to go if it wobbles.
+- REYN: Q2 print modest-growth expected; hold unless it gaps bad.
+- DMLP: energy, oil is soft (WTI -3.3%) — thesis is the factor edge not the commodity; give 5-7d unless news break.
+
+## Lessons (my patterns)
+- **Momentum chasing is a confirmed loser in this regime. Stop rewarding pmom>=90 entries in my head — the ledger and the IC both say no.** Buy volume + calmness instead.
+- **Financials still a hard no** — skipped the whole SCHW/AON/VCTR/BX block again on purpose despite many high scores.
+- Cut negative-preview names BEFORE the print (FFIV today). Only POSITIVE previews justify holding into a catalyst (MNST, FSS).
+- In weak tape, dry powder IS a position. Don't deploy just because cash is idle.
+
 ## Open questions
-- Is HC getting too heavy (ABBV+VRTX+CORT ~25%)? Watch overlap; CORT is a distinct franchise so I accept it for now.
-- Does the tape actually reclaim/hold the 50d? If it firms convincingly, deploy the $812k buffer; if it rejects, that cash is my defense.
+- Healthcare ~24% + CORT add. Overlap is real but CORT/ABBV/VRTX are distinct franchises; accept for now, don't add a 4th HC name.
+- Does SPX reclaim and HOLD the 50d ($7472)? If yes, release the $860k buffer into volume+calm names. If it rejects, that cash defends the -9% drawdown.
