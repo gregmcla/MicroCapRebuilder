@@ -313,6 +313,62 @@ def test_approaching_a_stop_is_not_a_breach_claim(text):
     assert _claims_stop_breach(text) is False
 
 
+@pytest.mark.parametrize("text", [
+    # Verbatim live rationales blocked 2026-07-22..26 across max / max2 /
+    # asymmetric-catalyst-hunters / quiet-strength. Every one DISCLAIMS a breach
+    # — the model was obeying "the risk-layer label is the only authority" — and
+    # the disclaimer itself tripped the guard. 11/11 blocks, 0 true positives.
+    "NOT a stop breach (NOW is 4.8% above the governing regime stop) — exiting on "
+    "thesis/event grounds exactly as my journal pre-planned.",
+    "Decisive de-risk, NOT a stop-breach claim (label says NOT BREACHED, 1.9% above "
+    "stop). Selling on broken-thesis grounds.",
+    "Completing the exit I already flagged (session 17/18) that never executed. NOT a "
+    "stop breach — NOW $66.19 sits 2.6% above stop. Selling on thesis grounds.",
+    "NOT a stop breach — grinding 0.4% above its $51.52 stop, dead money at day 17.",
+    # Full verbatim: disclaims TWICE, and the trailing "No stop-breach claim."
+    # is a second, differently-negated mention that must also not arm the guard.
+    "Dead-money laggard cull at day 19, -6.7% and sitting 0.3% above its stop (NOT a "
+    "stop breach — proactive exit). This is my legitimate laggard-cull pattern, not "
+    "churn: 19 days held with no thesis progress, consumer-cyclical name pinned at "
+    "the stop line in a softening, momentum-inverted tape. It will almost certainly "
+    "trigger mechanically next weak tick; taking it off proactively frees capital "
+    "and cuts position count back toward my 4-6 mandate. No stop-breach claim.",
+    "NOT a stop breach — PRSU is 1.6% above its $51.52 stop and I am not claiming "
+    "otherwise. This is a deliberate day-19 laggard cull.",
+    "NOT a stop breach — this is a negative-catalyst exit. Q3 print is imminent.",
+    "NOT a stop breach (stop 5.6% below). Selling on my core DNA rule: popularity "
+    "is the exit.",
+    "Trimming ~half (not a stop breach — stop 1.3% below). Momentum-only PE99 "
+    "heading into a binary 7/30 earnings print.",
+])
+def test_disclaimed_breach_is_not_a_breach_claim(text):
+    """A NEGATED mention ('NOT a stop breach') asserts the opposite of a breach.
+    Blocking on it punished the model for stating the guard's own precondition."""
+    assert _claims_stop_breach(text) is False
+
+
+@pytest.mark.parametrize("text", [
+    # A negation elsewhere in the rationale must NOT disarm a real breach claim.
+    "Thesis is not intact. Stop $161.58 broken, now $156.76.",
+    "No bounce, no catalyst, stop broken at $228.33.",
+    "Not trimming — full exit. Cleanly through my hard stop by ~3%.",
+])
+def test_unrelated_negation_does_not_disarm_the_guard(text):
+    assert _claims_stop_breach(text) is True
+
+
+@pytest.mark.parametrize("pos", [APPF, ETSY], ids=["APPF", "ETSY"])
+def test_disclaimed_breach_sell_executes_on_thesis_grounds(pos):
+    """End-to-end: the BRO sell blocked 5x over 4 days must survive validation."""
+    sells = _validate_sell(
+        pos,
+        "NOT a stop breach (NOW is 4.8% above the governing regime stop) — exiting "
+        "ahead of Monday Q2 earnings on a negative-expectancy sector.",
+    )
+    assert [s["ticker"] for s in sells] == [pos["ticker"]]
+    assert sells[0]["shares"] == pos["shares"]
+
+
 # ─── 6. The guard must not FAIL OPEN on a missing stop (audit E9) ─────────────
 
 def test_breach_claim_on_stopless_position_is_rejected():

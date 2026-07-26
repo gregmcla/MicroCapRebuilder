@@ -526,11 +526,41 @@ _STOP_CLAIM_RE = re.compile(
 )
 
 
+# A breach claim that is DENIED is not a claim. The prompt tells the PM the risk
+# layer is the only authority on breaches, so it says "NOT a stop breach" — and
+# that disclaimer used to trip the guard, blocking 11/11 live sells 2026-07-22..26
+# (BRO 5x over 4 days) with zero true positives. Only "not"/"never"/"n't" count,
+# and only immediately before the claim inside the SAME clause: "no bounce, stop
+# broken" and "Thesis is not intact. Stop $161.58 broken" must still block.
+_NEGATION_RE = re.compile(r"\b(?:not|never|n't)\b", re.IGNORECASE)
+# "not/never/n't" may sit a few words back inside the clause ("NOT a stop
+# breach"). Bare "no" only counts when it directly abuts the claim ("No
+# stop-breach claim") — otherwise "No bounce, stop broken" would disarm itself.
+_NEG_TAIL_RE = re.compile(
+    rf"(?:\b(?:not|never|n't)\b{_CLAUSE}{{0,12}}?|\bno\b[\s\-]*)[\s\-—,(]*$",
+    re.IGNORECASE,
+)
+
+
 def _claims_stop_breach(reasoning: str) -> bool:
-    """True if the sell rationale asserts a stop was hit/breached."""
+    """True if the sell rationale ASSERTS a stop was hit/breached.
+
+    A negated mention ("NOT a stop breach", "not a stop-breach claim") asserts
+    the opposite and does not arm the guard. One un-negated claim anywhere still
+    blocks — the guard stays fail-safe.
+    """
     if not reasoning:
         return False
-    return bool(_STOP_CLAIM_RE.search(str(reasoning)))
+    text = str(reasoning)
+    for m in _STOP_CLAIM_RE.finditer(text):
+        # Negation sitting inside the match ("stop (NOT a stop breach"), or
+        # directly before it ("NOT a " + "stop breach").
+        if _NEGATION_RE.search(m.group(0)):
+            continue
+        if _NEG_TAIL_RE.search(text[:m.start()]):
+            continue
+        return True  # an un-negated breach claim
+    return False
 
 
 def _build_allocation_prompt(
