@@ -348,7 +348,7 @@ def _run_ai_driven_analysis(
               tickers=[a.ticker for a in effective_layer1_sells][:6])
     except Exception:
         pass
-    reviewed_actions = run_ai_allocation(
+    _alloc = run_ai_allocation(
         state=state,
         layer1_sells=effective_layer1_sells,
         scored_candidates=scored_candidates,
@@ -363,8 +363,12 @@ def _run_ai_driven_analysis(
         trace=trace,
         effective_stops=effective_stops,
     )
-    import ai_allocator as _ai_alloc_mod
-    ai_mode = _ai_alloc_mod._last_ai_mode
+    # Explicit hand-off (contract 2). Was a module global, which is unsafe when
+    # the fleet analyzes several desks in one process.
+    reviewed_actions = _alloc.actions
+    ai_mode = _alloc.ai_mode
+    _journal_draft = _alloc.journal_draft
+    _claim_set = _alloc.claim_set
 
     # Split by decision (all will be APPROVE in AI-driven mode)
     approved = [r for r in reviewed_actions if r.decision == ReviewDecision.APPROVE]
@@ -422,6 +426,20 @@ def _run_ai_driven_analysis(
         "ai_mode": ai_mode,
         "mode": mode,
     }
+
+    # The pre-trade thesis rides the pending slot across the analyze -> execute
+    # process boundary. It is UNVERIFIED INTENT until reconciled; nothing here
+    # touches journal.md. Mode filtering above may drop actions from `approved`,
+    # but the claim set stays whole — reconciliation must still be able to say
+    # "you proposed this and it did not execute".
+    if _journal_draft or _claim_set:
+        result["pending_journal"] = {
+            "portfolio_id": state.portfolio_id,
+            "draft": _journal_draft,
+            "claim_set": _claim_set,
+            "created_at": datetime.now().isoformat(timespec="seconds"),
+            "committed": False,
+        }
 
     if trace is not None:
         from decision_trace import ResultAssembleStep as _RAStep, save_trace as _save_trace
@@ -740,7 +758,10 @@ def _run_layer1_risk(config: dict, state, regime, trace=None) -> tuple[list, dic
     proposed: list = []
     flagged_for_trace: list = []
     for sell_proposal in layer1_output["sell_proposals"]:
-        proposal_id = uuid.uuid4().hex[:8]
+        # Full uuid4 — proposal_id is the reconciliation key that ties a
+        # proposal to the transaction it produced; an 8-hex truncation is a
+        # needless collision surface on a money path.
+        proposal_id = uuid.uuid4().hex
         proposed.append(ProposedAction(
             action_type="SELL",
             ticker=sell_proposal.ticker,
@@ -1378,6 +1399,108 @@ def _open_gap_defer(ratio: float, ogg_cfg: dict, now_et=None) -> bool:
     return (open_min <= mins < open_min + window) and abs(ratio - 1.0) > gap
 
 
+def finalize_cycle_journal(analysis_result: dict, portfolio_id: str,
+                           *, transactions: list, drops: list,
+                           incubating: bool = False) -> bool:
+    """Reconcile this cycle's journal draft against what actually executed.
+
+    No-ops when the slot carries no `pending_journal` — manual `mcr trade` and
+    any pre-contract-2 slot (including the one currently parked on `max`) go
+    through here untouched.
+
+    Never raises: the ledger is already written by the time this runs, and no
+    journal problem may surface as an execution failure.
+    """
+    pending = (analysis_result or {}).get("pending_journal") or {}
+    if not pending or not portfolio_id:
+        return False
+    trace_id = str((analysis_result or {}).get("trace_id") or "").strip()
+    if not trace_id:
+        print("  [journal] cycle has no trace_id — cannot finalize idempotently")
+        return False
+
+    recovery = None
+    jf = pj = None
+    try:
+        import journal_finalizer as jf
+        import portfolio_journal as pj
+
+        if pj.already_committed(portfolio_id, trace_id):
+            return True
+
+        claim_set = list(pending.get("claim_set") or [])
+        reconciliation = jf.build_reconciliation(claim_set, transactions, drops)
+        outcome = jf.classify_outcome(claim_set, reconciliation,
+                                      incubating=incubating)
+        ledger = pj._ledger_facts(portfolio_id)  # post-trade, read after writes
+        draft = str(pending.get("draft") or "").strip()
+
+        # Build the recovery payload BEFORE attempting anything that can fail.
+        # Everything in it is already derived from the ledger, so it stays
+        # valid no matter how the attempt below goes wrong — including an
+        # exception raised from inside commit_journal.
+        recovery = {
+            "trace_id": trace_id,
+            "created_at": datetime.now().isoformat(timespec="seconds"),
+            "outcome": outcome,
+            "draft": draft,
+            "reconciliation": reconciliation,
+            "ledger": ledger,
+            "incubating": incubating,
+            "attempts": 1,
+            "last_error": "finalization failed at execute time",
+        }
+
+        if not draft:
+            # No prose to reconcile, but the cycle still happened — commit a
+            # machine-composed entry so the EXECUTION RECORD is on the books.
+            text = jf.compose_deterministic_journal(
+                pj.read_journal(portfolio_id) or "", reconciliation, outcome,
+                prior_is_legacy=pj.is_legacy_journal(portfolio_id))
+            ok = pj.commit_journal(portfolio_id, text, outcome,
+                                   trace_id=trace_id,
+                                   reconciliation=reconciliation,
+                                   incubating=incubating)
+        else:
+            ok = jf.finalize(
+                portfolio_id, trace_id=trace_id, draft=draft,
+                reconciliation=reconciliation, outcome=outcome, ledger=ledger,
+                incubating=incubating, config=jf._read_config(portfolio_id),
+            )
+        if ok:
+            return True
+        _persist_recovery(jf, portfolio_id, recovery)
+        return False
+    except Exception as e:
+        # An exception here used to lose the cycle silently: the journal kept
+        # its prior content (correct) but nothing recorded that a reconciled
+        # write-up was still owed, so the fills were never narrated and the
+        # PM's next prompt showed no UNRECONCILED CYCLES block.
+        print(f"  [journal] finalization error (non-fatal, trades unaffected): {e}")
+        if recovery is not None:
+            recovery["last_error"] = f"{type(e).__name__}: {str(e)[:200]}"
+            _persist_recovery(jf, portfolio_id, recovery)
+        else:
+            print("  [journal] ⚠️  could not build a recovery record — this "
+                  "cycle's write-up is lost (the ledger is unaffected)")
+        return False
+
+
+def _persist_recovery(jf, portfolio_id: str, recovery: dict) -> None:
+    """Write the recovery record, and say so loudly if even that fails."""
+    try:
+        if jf is None:
+            import journal_finalizer as jf  # noqa: F811
+        if jf.write_pending(portfolio_id, recovery):
+            print(f"  [journal] finalization deferred → "
+                  f"journal_pending/{recovery['trace_id']}.json "
+                  f"(trades are safe; journal keeps its prior content)")
+        else:
+            print("  [journal] ⚠️  recovery record could not be written")
+    except Exception as e:
+        print(f"  [journal] ⚠️  recovery record could not be written: {e}")
+
+
 def execute_approved_actions(
     analysis_result: dict,
     portfolio_id: str = None,
@@ -1408,6 +1531,11 @@ def execute_approved_actions(
 
     # No actions to execute AND no rejections to record → genuine no-op.
     if not actions_to_execute and not user_rejected_proposals:
+        # A cycle with nothing executable is already resolved, so its journal
+        # can be finalized (zero-fill). Idempotent on trace_id, so this is safe
+        # even when analysis_service already committed it at analyze time.
+        finalize_cycle_journal(analysis_result, portfolio_id,
+                               transactions=[], drops=[])
         return {"executed": 0, "message": "No actions to execute"}
 
     # ── Market-status gate (audit 0.1) ──────────────────────────────────────
@@ -1459,6 +1587,9 @@ def execute_approved_actions(
                 f"(API body / `mcr approve --allow-closed`) to override for one run."
             )
             print(f"  ⛔ {msg}")
+            # RETRYABLE_FAILURE: the analysis is untouched and will be retried,
+            # so the journal must NOT be finalized here. analysis_service
+            # restores the slot on this branch (it used to consume it).
             return {"executed": 0, "blocked": True, "market_status": _status, "message": msg}
 
     # Pre-trade snapshot (P0, 2026-07-05): the book CSVs are gitignored — this
@@ -2050,6 +2181,21 @@ def execute_approved_actions(
             )
         except Exception as _trace_err:
             print(f"  [Trace] Failed to attach execute step (non-fatal): {_trace_err}")
+
+    # ─── Journal finalization (contract 2) ───────────────────────────────────
+    # Runs AFTER and OUTSIDE the atomic book writes: trades are already durable
+    # in transactions.csv, and a journal failure must never roll one back. On
+    # failure the cycle's facts land in journal_pending/<trace_id>.json and
+    # journal.md keeps its prior content.
+    # OPERATOR_REJECTION: the human unchecked everything and nothing filled.
+    # That veto is recorded in the trace and stays there — it must not replace
+    # canonical working memory with a plan that never executed.
+    if user_rejected_proposals and not transactions:
+        print("  [journal] operator vetoed every action — journal left unchanged "
+              "(veto recorded in the decision trace)")
+    else:
+        finalize_cycle_journal(analysis_result, portfolio_id,
+                               transactions=transactions, drops=dropped_actions)
 
     return {
         "executed": len(transactions),

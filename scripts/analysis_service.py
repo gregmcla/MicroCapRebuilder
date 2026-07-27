@@ -159,6 +159,92 @@ def _write_slot(portfolio_id: str, mode: str, serialized: dict) -> None:
         raise
 
 
+def _is_incubating(portfolio_id: str) -> bool:
+    try:
+        cfg = PORTFOLIOS_DIR / portfolio_id / "config.json"
+        if cfg.exists():
+            return bool(json.loads(cfg.read_text()).get("incubating"))
+    except Exception:
+        pass
+    return False
+
+
+def _record_superseded_slot(portfolio_id: str, mode: str) -> None:
+    """Mark the outgoing slot's cycle as superseded before it is overwritten.
+
+    An abandoned cycle deliberately never reaches journal.md, so the decision
+    trace is the only place it survives. Recording the disposition is what
+    makes "abandoned" distinguishable from "still awaiting approval" after the
+    fact — otherwise the draft just vanishes when the next analyze lands.
+    """
+    try:
+        existing = pending_proposals(portfolio_id, mode)
+        if not existing:
+            return
+        trace_id = str(existing.get("trace_id") or "")
+        if not trace_id:
+            return
+        import portfolio_journal as pj
+        if pj.already_committed(portfolio_id, trace_id):
+            return  # resolved cycle (HOLD / rejected / incubating), not abandoned
+        from decision_trace import attach_disposition
+        if attach_disposition(
+            portfolio_id, trace_id, "superseded",
+            note=(f"replaced by a newer {mode} analysis before execution; "
+                  f"journal draft retained here and never committed"),
+        ):
+            print(f"  [journal] previous {mode} cycle {trace_id} superseded "
+                  f"(draft retained in the trace, journal untouched)")
+    except Exception as e:
+        print(f"  [journal] supersede bookkeeping skipped (non-fatal): {e}")
+
+
+def _retry_pending_finalizations(portfolio_id: str) -> None:
+    """Drain outstanding journal finalizations, oldest-first. Never fatal."""
+    try:
+        from journal_finalizer import finalize_pending
+        summary = finalize_pending(portfolio_id)
+        if summary.get("committed"):
+            print(f"  [journal] recovered {summary['committed']} pending "
+                  f"finalization(s)")
+        if summary.get("blocked"):
+            print(f"  [journal] finalization still blocked at "
+                  f"{summary['blocked']} — analysis continues; the PM will see "
+                  f"UNRECONCILED CYCLES instead")
+    except Exception as e:
+        print(f"  [journal] pending finalization retry skipped (non-fatal): {e}")
+
+
+def _commit_resolved_cycle(portfolio_id: str, serialized: dict) -> None:
+    """Finalize cycles that are already resolved at analyze time.
+
+    Two classes never reach execute and so would otherwise never be written up:
+
+      * INTENTIONAL_HOLD / VALIDATION_REJECTED — nothing executable came out of
+        the cycle, so there is no approval step to wait for. (The distinction
+        between them is made by the claim set, in journal_finalizer.)
+      * INCUBATING_RESEARCH — execution is structurally disabled for this desk,
+        so waiting for an execute that can never happen would mean it never
+        journals at all.
+
+    Idempotent on trace_id, so a later execute on the same slot is a no-op.
+    """
+    try:
+        pending = (serialized or {}).get("pending_journal") or {}
+        if not pending:
+            return
+        incubating = _is_incubating(portfolio_id)
+        executable = len(serialized.get("approved") or []) + \
+            len(serialized.get("modified") or [])
+        if executable and not incubating:
+            return  # a real execute is pending; finalize after it runs
+        from unified_analysis import finalize_cycle_journal
+        finalize_cycle_journal(serialized, portfolio_id, transactions=[],
+                               drops=[], incubating=incubating)
+    except Exception as e:
+        print(f"  [journal] resolved-cycle commit skipped (non-fatal): {e}")
+
+
 def analyze(
     portfolio_id: str,
     mode: str = "full",
@@ -211,10 +297,18 @@ def analyze(
                 emitter.stage("watchlist_fresh",
                               age_hours=None if _age is None else round(_age / 3600, 1))
 
+        # Recovery first: cycles that executed but whose write-up failed are
+        # retried before a new cycle can supersede them. Never blocks the
+        # analysis — a still-failing record surfaces in the prompt as
+        # UNRECONCILED CYCLES (ledger-derived, no model call).
+        _retry_pending_finalizations(portfolio_id)
+
         from unified_analysis import run_unified_analysis
         result = run_unified_analysis(dry_run=True, portfolio_id=portfolio_id, mode=mode)
         serialized = serializer(result)
+        _record_superseded_slot(portfolio_id, mode)
         _write_slot(portfolio_id, mode, serialized)
+        _commit_resolved_cycle(portfolio_id, serialized)
         _summary = serialized.get("summary") or {}
         # Debrief tickets: the actual executable actions (approved + modified),
         # straight from the serialized result — ticker, size, price, stops.
@@ -331,6 +425,18 @@ def execute_slot(
             user_rejected_proposals=user_rejected_proposals,
             allow_closed=allow_closed,
         )
+        # RETRYABLE_FAILURE: the market gate returns normally rather than
+        # raising, so the old unconditional unlink CONSUMED the analysis without
+        # executing anything — the operator had to re-run a full analyze to get
+        # a slot back. A blocked execute changes nothing, so the slot is
+        # restored and the pending journal draft rides along with it.
+        if result.get("blocked"):
+            try:
+                executing_file.rename(analysis_file)
+                print("  ↩️  Execution blocked — analysis slot restored for retry")
+            except OSError as restore_exc:
+                print(f"[execute] Could not restore slot after block: {restore_exc}")
+            return serializer(result)
         executing_file.unlink(missing_ok=True)
         return serializer(result)
     except Exception:

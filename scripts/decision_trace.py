@@ -98,6 +98,11 @@ class AiAllocatorParseStep(BaseStep):
     parsed_sells: list
     parsed_trims: list
     parse_error: Optional[str] = None
+    # The PM's pre-trade thesis, exactly as written, before validation or
+    # execution. This is where an unexecuted draft lives permanently: rejected,
+    # abandoned and superseded cycles keep their reasoning here and never reach
+    # journal.md. Contract 2, 2026-07-27.
+    journal_draft: Optional[str] = None
 
 
 @dataclass(kw_only=True)
@@ -424,6 +429,36 @@ def attach_execute_step(
         json.dump(data, f, indent=2, default=str)
     tmp_path.replace(path)
     return True
+
+
+def attach_disposition(portfolio_id: str, trace_id: str, disposition: str,
+                       note: str = "") -> bool:
+    """Record how a cycle ENDED when it never reached execution.
+
+    Contract 2 keeps unexecuted drafts out of journal.md, which leaves the
+    trace as the only place a superseded or abandoned cycle exists. Without
+    this, such a cycle is indistinguishable from one still awaiting approval.
+
+    Returns False if the trace file is missing. Non-fatal by design.
+    """
+    path = _decisions_dir(portfolio_id) / f"{trace_id}.json"
+    if not path.exists():
+        return False
+    try:
+        with path.open() as f:
+            data = json.load(f)
+        data["disposition"] = {
+            "state": disposition,
+            "note": note,
+            "recorded_at": datetime.now().isoformat(timespec="seconds"),
+        }
+        tmp_path = path.with_suffix(".json.tmp")
+        with tmp_path.open("w") as f:
+            json.dump(data, f, indent=2, default=str)
+        tmp_path.replace(path)
+        return True
+    except (OSError, json.JSONDecodeError):
+        return False
 
 
 def list_by_ticker(portfolio_id: str, ticker: str, limit: int = 50) -> list[dict]:

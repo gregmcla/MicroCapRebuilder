@@ -1,0 +1,652 @@
+"""
+Journal finalization (contract 2, 2026-07-27).
+
+The regression these pin: the allocator used to write journal.md at its PARSE
+step, so a draft saying "SOLD BRO in full" became permanent memory on a cycle
+where the sell was rejected and the book never changed — and that memory was
+read back into the next session's prompt as fact.
+
+Every test here is isolated to tmp_path; none touch a real desk.
+"""
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import journal_finalizer as jf  # noqa: E402
+import portfolio_journal as pj  # noqa: E402
+
+
+PID = "testdesk"
+
+
+@pytest.fixture
+def desk(tmp_path, monkeypatch):
+    """Isolate BOTH modules' data roots.
+
+    portfolio_journal resolves DATA_DIR at import time (a module constant), so
+    setting MCR_DATA_DIR alone is not enough — the same class of incomplete
+    isolation that once overwrote the real 30MB yf cache.
+    """
+    root = tmp_path / "data"
+    (root / "portfolios" / PID).mkdir(parents=True)
+    monkeypatch.setenv("MCR_DATA_DIR", str(root))
+    monkeypatch.setattr(pj, "DATA_DIR", root)
+    return root / "portfolios" / PID
+
+
+def _claim(pid, ticker, action="SELL", shares=10, price=100.0, status=None):
+    return {"proposal_id": pid, "ticker": ticker, "action_type": action,
+            "shares": shares, "price": price, "validation_status": status}
+
+
+def _txn(pid, ticker, action="SELL", shares=10, price=100.0):
+    return {"source_proposal_id": pid, "ticker": ticker, "action": action,
+            "shares": shares, "price": price, "transaction_id": "tx-" + pid}
+
+
+# ─── Reconciliation ───────────────────────────────────────────────────────────
+
+
+def test_reconciliation_matches_by_proposal_id_not_ticker():
+    """Duplicate tickers across actions are real — ticker is not a key."""
+    claims = [_claim("aaa", "APA", "SELL"), _claim("bbb", "APA", "BUY")]
+    txns = [_txn("bbb", "APA", "BUY")]
+    rec = jf.build_reconciliation(claims, txns)
+    assert [e["proposal_id"] for e in rec["executed"]] == ["bbb"]
+    assert [n["proposal_id"] for n in rec["not_executed"]] == ["aaa"]
+    assert rec["executed"][0]["action"] == "BUY"
+
+
+def test_reconciliation_keeps_validation_reason():
+    claims = [_claim("aaa", "BRO", status="dropped in validation (phantom breach)")]
+    rec = jf.build_reconciliation(claims, [])
+    assert "phantom breach" in rec["not_executed"][0]["reason"]
+
+
+def test_reconciliation_uses_actual_fill_not_proposed():
+    """Execute refetches live prices; the record must show what filled."""
+    claims = [_claim("aaa", "SNA", "BUY", shares=100, price=400.0)]
+    txns = [_txn("aaa", "SNA", "BUY", shares=90, price=404.12)]
+    rec = jf.build_reconciliation(claims, txns)
+    assert rec["executed"][0]["shares"] == 90
+    assert rec["executed"][0]["price"] == 404.12
+
+
+# ─── Outcome classification ───────────────────────────────────────────────────
+
+
+def test_hold_is_strictly_zero_proposals():
+    rec = jf.build_reconciliation([], [])
+    assert jf.classify_outcome([], rec) == pj.OUTCOME_INTENTIONAL_HOLD
+
+
+def test_validation_rejected_is_distinct_from_hold():
+    """Proposed-but-all-rejected must not read as 'chose not to act'."""
+    claims = [_claim("aaa", "BRO", status="dropped in validation")]
+    rec = jf.build_reconciliation(claims, [])
+    assert jf.classify_outcome(claims, rec) == pj.OUTCOME_VALIDATION_REJECTED
+
+
+def test_full_and_partial():
+    claims = [_claim("aaa", "X"), _claim("bbb", "Y")]
+    assert jf.classify_outcome(
+        claims, jf.build_reconciliation(claims, [_txn("aaa", "X"), _txn("bbb", "Y")])
+    ) == pj.OUTCOME_FULL
+    assert jf.classify_outcome(
+        claims, jf.build_reconciliation(claims, [_txn("aaa", "X")])
+    ) == pj.OUTCOME_PARTIAL
+
+
+def test_incubating_wins_over_every_other_class():
+    claims = [_claim("aaa", "X")]
+    rec = jf.build_reconciliation(claims, [_txn("aaa", "X")])
+    assert jf.classify_outcome(claims, rec, incubating=True) == \
+        pj.OUTCOME_INCUBATING_RESEARCH
+
+
+# ─── Prose truthfulness check ─────────────────────────────────────────────────
+
+_NOT_EXEC = [{"ticker": "BRO", "action": "SELL"}]
+
+
+def test_detects_the_live_phantom_claim():
+    """The exact sentence `max` committed on 2026-07-24 against 0 actions."""
+    text = "SOLD BRO in full: financials are negative expectancy on this desk."
+    assert jf.find_unsupported_execution_claims(text, _NOT_EXEC)
+
+
+@pytest.mark.parametrize("text", [
+    "I did not sell BRO this cycle.",
+    "BRO was NOT sold — the proposal was rejected in validation.",
+    "My prior sells of BRO never executed.",
+    "I proposed selling BRO; it did not execute.",
+    "I plan to sell BRO once the bench reclaims its 50d.",
+    "I intended to exit BRO but was unable to.",
+    "The BRO sell failed validation again.",
+    "Unless BRO breaks $60 I will not sell.",
+    "I wanted to trim BRO rather than exit it.",
+    "Holding BRO; no action taken.",
+])
+def test_never_fires_on_a_denial_or_intention(text):
+    """The stop-breach keyword guard matched 'NOT a stop breach' and produced
+    11/11 false-positive live blocks. This detector is negation-aware."""
+    assert jf.find_unsupported_execution_claims(text, _NOT_EXEC) == []
+
+
+def test_ignores_machine_blocks():
+    text = "> NOT EXECUTED · SELL 100 BRO · dropped in validation"
+    assert jf.find_unsupported_execution_claims(text, _NOT_EXEC) == []
+
+
+def test_silent_when_everything_executed():
+    text = "SOLD BRO in full."
+    assert jf.find_unsupported_execution_claims(text, []) == []
+
+
+def test_does_not_flag_an_unrelated_ticker():
+    text = "Bought SNA at a good entry."
+    assert jf.find_unsupported_execution_claims(text, _NOT_EXEC) == []
+
+
+# ─── Finalize: commit path ────────────────────────────────────────────────────
+
+
+def _fake_response(text):
+    class _B:
+        type = "text"
+
+        def __init__(self, t):
+            self.text = t
+
+    class _R:
+        def __init__(self, t):
+            self.content = [_B(t)]
+    return _R(text)
+
+
+def _mock_model(monkeypatch, *texts):
+    calls = []
+
+    def _call(prompt, model):
+        calls.append({"prompt": prompt, "model": model})
+        return texts[min(len(calls) - 1, len(texts) - 1)] if texts else None
+    monkeypatch.setattr(jf, "_call_model", _call)
+    return calls
+
+
+def test_finalized_hold_prose_does_not_claim_a_sale(desk, monkeypatch):
+    """The core assertion: what LANDS in journal.md must not say a trade
+    happened. Not 'the record contradicts it' — the prose itself."""
+    claims = [_claim("aaa", "BRO", status="dropped in validation")]
+    rec = jf.build_reconciliation(claims, [])
+    # The model tries to commit the phantom claim twice.
+    _mock_model(monkeypatch, "## Thesis\nSOLD BRO in full, freeing capital.")
+
+    assert jf.finalize(PID, trace_id="t1", draft="draft",
+                       reconciliation=rec,
+                       outcome=pj.OUTCOME_VALIDATION_REJECTED,
+                       ledger={"cash": 5.0, "positions": 1, "trades": 3})
+
+    committed = pj.read_journal(PID)
+    assert jf.find_unsupported_execution_claims(committed, rec["not_executed"]) == []
+    assert "SOLD BRO in full" not in committed
+    assert "NOT EXECUTED" in committed and "BRO" in committed
+
+
+def test_truthful_prose_is_kept_verbatim(desk, monkeypatch):
+    claims = [_claim("aaa", "SNA", "BUY")]
+    rec = jf.build_reconciliation(claims, [_txn("aaa", "SNA", "BUY")])
+    _mock_model(monkeypatch, "## Thesis\nBought SNA; thesis intact.")
+    assert jf.finalize(PID, trace_id="t1", draft="d", reconciliation=rec,
+                       outcome=pj.OUTCOME_FULL, ledger={})
+    assert "Bought SNA; thesis intact." in pj.read_journal(PID)
+
+
+def test_corrective_retry_then_accept(desk, monkeypatch):
+    claims = [_claim("aaa", "BRO", status="rejected")]
+    rec = jf.build_reconciliation(claims, [])
+    calls = _mock_model(
+        monkeypatch,
+        "## Thesis\nExited BRO cleanly.",                    # violates
+        "## Thesis\nI intended to exit BRO; it did not execute.",  # truthful
+    )
+    assert jf.finalize(PID, trace_id="t1", draft="d", reconciliation=rec,
+                       outcome=pj.OUTCOME_VALIDATION_REJECTED, ledger={})
+    assert len(calls) == 2
+    assert "CORRECTION REQUIRED" in calls[1]["prompt"]
+    assert "did not execute" in pj.read_journal(PID)
+
+
+def test_validation_rejected_prose_is_truthful(desk, monkeypatch):
+    claims = [_claim("aaa", "WK", "BUY", status="dropped in validation")]
+    rec = jf.build_reconciliation(claims, [])
+    _mock_model(monkeypatch, "## Thesis\nAdded WK to the book at a modest size.")
+    assert jf.finalize(PID, trace_id="t1", draft="d", reconciliation=rec,
+                       outcome=pj.OUTCOME_VALIDATION_REJECTED, ledger={})
+    assert jf.find_unsupported_execution_claims(
+        pj.read_journal(PID), rec["not_executed"]) == []
+
+
+def test_incubating_prose_is_truthful_and_marked(desk, monkeypatch):
+    claims = [_claim("aaa", "IEX", "BUY")]
+    rec = jf.build_reconciliation(claims, [])
+    _mock_model(monkeypatch, "## Thesis\nBought IEX to start the sleeve.")
+    assert jf.finalize(PID, trace_id="t1", draft="d", reconciliation=rec,
+                       outcome=pj.OUTCOME_INCUBATING_RESEARCH, ledger={},
+                       incubating=True)
+    text = pj.read_journal(PID)
+    assert "RESEARCH — EXECUTION DISABLED" in text
+    assert jf.find_unsupported_execution_claims(text, rec["not_executed"]) == []
+
+
+def test_no_client_defers_rather_than_committing_the_draft(desk, monkeypatch):
+    (desk / "journal.md").write_text("## Thesis\nprevious truth\n")
+    monkeypatch.setattr(jf, "_call_model", lambda p, m: None)
+    claims = [_claim("aaa", "BRO")]
+    rec = jf.build_reconciliation(claims, [])
+    assert jf.finalize(PID, trace_id="t1", draft="SOLD BRO", reconciliation=rec,
+                       outcome=pj.OUTCOME_VALIDATION_REJECTED, ledger={}) is False
+    assert pj.read_journal(PID) == "## Thesis\nprevious truth"
+
+
+def test_finalizer_uses_top_tier_model_policy(desk, monkeypatch):
+    calls = _mock_model(monkeypatch, "## Thesis\nfine")
+    rec = jf.build_reconciliation([], [])
+    jf.finalize(PID, trace_id="t1", draft="d", reconciliation=rec,
+                outcome=pj.OUTCOME_INTENTIONAL_HOLD, ledger={},
+                config={"ai_model": "claude-opus-5"})
+    assert calls[0]["model"] == "claude-opus-5"
+
+    calls2 = _mock_model(monkeypatch, "## Thesis\nfine")
+    jf.finalize(PID, trace_id="t2", draft="d", reconciliation=rec,
+                outcome=pj.OUTCOME_INTENTIONAL_HOLD, ledger={}, config={})
+    from schema import CLAUDE_MODEL
+    assert calls2[0]["model"] == CLAUDE_MODEL
+
+
+def test_legacy_prior_journal_is_labelled_unverified(desk, monkeypatch):
+    (desk / "journal.md").write_text("## Thesis\nSOLD BRO, kept $741K reserve.\n")
+    calls = _mock_model(monkeypatch, "## Thesis\nok")
+    jf.finalize(PID, trace_id="t1", draft="d",
+                reconciliation=jf.build_reconciliation([], []),
+                outcome=pj.OUTCOME_INTENTIONAL_HOLD, ledger={})
+    assert "UNVERIFIED INTENT" in calls[0]["prompt"]
+    assert "predates execution reconciliation" in calls[0]["prompt"]
+
+
+def test_reconciled_prior_journal_is_not_labelled_legacy(desk, monkeypatch):
+    _mock_model(monkeypatch, "## Thesis\nfirst")
+    jf.finalize(PID, trace_id="t1", draft="d",
+                reconciliation=jf.build_reconciliation([], []),
+                outcome=pj.OUTCOME_INTENTIONAL_HOLD, ledger={})
+    calls = _mock_model(monkeypatch, "## Thesis\nsecond")
+    jf.finalize(PID, trace_id="t2", draft="d",
+                reconciliation=jf.build_reconciliation([], []),
+                outcome=pj.OUTCOME_INTENTIONAL_HOLD, ledger={})
+    assert "predates execution reconciliation" not in calls[0]["prompt"]
+
+
+# ─── Pending records + recovery ───────────────────────────────────────────────
+
+
+def _pending(trace_id, created_at, attempts=0, ticker="X"):
+    claims = [_claim("p" + trace_id, ticker, "BUY")]
+    return {
+        "trace_id": trace_id,
+        "created_at": created_at,
+        "outcome": pj.OUTCOME_FULL,
+        "draft": f"draft for {trace_id}",
+        "reconciliation": jf.build_reconciliation(
+            claims, [_txn("p" + trace_id, ticker, "BUY")]),
+        "ledger": {},
+        "attempts": attempts,
+    }
+
+
+def test_two_failures_write_two_distinct_records(desk):
+    jf.write_pending(PID, _pending("t1", "2026-07-27T10:00:00"))
+    jf.write_pending(PID, _pending("t2", "2026-07-27T11:00:00"))
+    files = sorted(p.name for p in jf.pending_dir(PID).glob("*.json"))
+    assert files == ["t1.json", "t2.json"]
+    assert len(jf.list_pending(PID)) == 2
+
+
+def test_pending_listed_strictly_oldest_first(desk):
+    jf.write_pending(PID, _pending("t3", "2026-07-27T12:00:00"))
+    jf.write_pending(PID, _pending("t1", "2026-07-27T10:00:00"))
+    jf.write_pending(PID, _pending("t2", "2026-07-27T11:00:00"))
+    assert [r["trace_id"] for r in jf.list_pending(PID)] == ["t1", "t2", "t3"]
+
+
+def test_retry_commits_oldest_first(desk, monkeypatch):
+    jf.write_pending(PID, _pending("t1", "2026-07-27T10:00:00"))
+    jf.write_pending(PID, _pending("t2", "2026-07-27T11:00:00"))
+    _mock_model(monkeypatch, "## Thesis\nrecovered")
+    summary = jf.finalize_pending(PID)
+    assert summary["committed"] == 2
+    assert jf.list_pending(PID) == []
+
+
+def test_transient_failure_stops_the_chain_no_skip_ahead(desk, monkeypatch):
+    """A newer cycle must not commit from a base that skips an older one."""
+    jf.write_pending(PID, _pending("t1", "2026-07-27T10:00:00"))
+    jf.write_pending(PID, _pending("t2", "2026-07-27T11:00:00"))
+    monkeypatch.setattr(jf, "_call_model", lambda p, m: None)
+    summary = jf.finalize_pending(PID)
+    assert summary["blocked"] == "t1"
+    assert summary["committed"] == 0
+    assert not pj.already_committed(PID, "t2")
+    ids = [r["trace_id"] for r in jf.list_pending(PID)]
+    assert ids == ["t1", "t2"]
+    assert jf.list_pending(PID)[0]["attempts"] == 1
+
+
+def test_degraded_record_does_not_deadlock_newer_ones(desk, monkeypatch):
+    """The oldest record has exhausted its retries. Its narrative is abandoned,
+    its FACTS are folded into the next cycle's write-up, and the queue drains."""
+    jf.write_pending(PID, _pending("t1", "2026-07-27T10:00:00",
+                                   attempts=jf.MAX_ATTEMPTS, ticker="OLD"))
+    jf.write_pending(PID, _pending("t2", "2026-07-27T11:00:00", ticker="NEW"))
+    calls = _mock_model(monkeypatch, "## Thesis\nabsorbed both cycles")
+
+    summary = jf.finalize_pending(PID)
+
+    assert summary["committed"] == 1
+    assert jf.list_pending(PID) == []          # no deadlock
+    assert "EARLIER UNRECONCILED CYCLES" in calls[0]["prompt"]
+    assert "OLD" in calls[0]["prompt"]         # older facts preserved
+    archive = jf.pending_dir(PID) / "archive" / "t1.json"
+    assert json.loads(archive.read_text())["consolidated_into"] == "t2"
+
+
+def test_degraded_record_kept_when_absorbing_commit_fails(desk, monkeypatch):
+    """Nothing is discarded until the commit that absorbed it succeeds."""
+    jf.write_pending(PID, _pending("t1", "2026-07-27T10:00:00",
+                                   attempts=jf.MAX_ATTEMPTS))
+    jf.write_pending(PID, _pending("t2", "2026-07-27T11:00:00"))
+    monkeypatch.setattr(jf, "_call_model", lambda p, m: None)
+    jf.finalize_pending(PID)
+    assert {r["trace_id"] for r in jf.list_pending(PID)} == {"t1", "t2"}
+
+
+def test_all_degraded_stays_pending_and_surfaces(desk, monkeypatch):
+    jf.write_pending(PID, _pending("t1", "2026-07-27T10:00:00",
+                                   attempts=jf.MAX_ATTEMPTS, ticker="AAA"))
+    summary = jf.finalize_pending(PID)
+    assert summary["committed"] == 0
+    assert jf.list_pending(PID)
+    block = jf.render_unreconciled_block(PID)
+    assert "AAA" in block and "EXECUTED" in block
+
+
+def test_operator_consolidation_always_terminates(desk):
+    """The explicit escape hatch: no model call, absorbs everything."""
+    jf.write_pending(PID, _pending("t1", "2026-07-27T10:00:00",
+                                   attempts=jf.MAX_ATTEMPTS, ticker="AAA"))
+    jf.write_pending(PID, _pending("t2", "2026-07-27T11:00:00",
+                                   attempts=jf.MAX_ATTEMPTS, ticker="BBB"))
+    summary = jf.finalize_pending(PID, consolidate_only=True)
+    assert summary["committed"] == 1
+    assert jf.list_pending(PID) == []
+    text = pj.read_journal(PID)
+    assert "AAA" in text and "BBB" in text
+
+
+def test_already_committed_record_is_archived_not_rerun(desk, monkeypatch):
+    _mock_model(monkeypatch, "## Thesis\nx")
+    jf.finalize(PID, trace_id="t1", draft="d",
+                reconciliation=jf.build_reconciliation([], []),
+                outcome=pj.OUTCOME_INTENTIONAL_HOLD, ledger={})
+    jf.write_pending(PID, _pending("t1", "2026-07-27T10:00:00"))
+    monkeypatch.setattr(jf, "_call_model",
+                        lambda p, m: pytest.fail("should not re-run"))
+    summary = jf.finalize_pending(PID)
+    assert summary["committed"] == 0
+    assert jf.list_pending(PID) == []
+
+
+def test_unreconciled_block_needs_no_model_call(desk):
+    jf.write_pending(PID, _pending("t1", "2026-07-27T10:00:00", ticker="ZZZ"))
+    block = jf.render_unreconciled_block(PID)
+    assert "ZZZ" in block
+    assert "UNRECONCILED CYCLES" in block
+
+
+def test_pending_health_reports_degraded(desk):
+    jf.write_pending(PID, _pending("t1", "2026-07-27T10:00:00",
+                                   attempts=jf.MAX_ATTEMPTS))
+    jf.write_pending(PID, _pending("t2", "2026-07-27T11:00:00"))
+    h = jf.pending_health(PID)
+    assert h["pending"] == 2 and h["degraded"] == 1
+    assert h["oldest_created_at"] == "2026-07-27T10:00:00"
+
+
+# ─── Deterministic composition ────────────────────────────────────────────────
+
+
+def test_deterministic_journal_keeps_only_nontransactional_sections():
+    prior = (
+        "## Thesis\nQuality at a discount.\n\n"
+        "## Watching\n- CBZ trailing stop 6% away\n\n"
+        "## Cycle note (machine-composed)\nold note\n"
+    )
+    out = jf.compose_deterministic_journal(
+        prior, jf.build_reconciliation([], []), pj.OUTCOME_PARTIAL)
+    assert "Quality at a discount" in out
+    assert "CBZ trailing stop" in out
+    assert "old note" not in out
+
+
+# ─── Blocker regressions (independent review, 2026-07-27) ─────────────────────
+
+
+def test_execution_dropped_is_not_validation_rejected():
+    """A proposal that PASSED validation and was then dropped at fill time is a
+    different lesson from one validation refused. Collapsing them teaches the
+    desk its reasoning was rejected when the execution layer is what refused."""
+    survived = [_claim("aaa", "SNA", "BUY", status=None)]
+    rec = jf.build_reconciliation(survived, [])
+    assert jf.classify_outcome(survived, rec) == pj.OUTCOME_EXECUTION_DROPPED
+
+    refused = [_claim("bbb", "BRO", "SELL", status="dropped in validation")]
+    rec2 = jf.build_reconciliation(refused, [])
+    assert jf.classify_outcome(refused, rec2) == pj.OUTCOME_VALIDATION_REJECTED
+
+
+def test_mixed_rejection_prefers_execution_dropped():
+    """One survivor is enough — the desk needs to know the ledger refused it."""
+    claims = [_claim("aaa", "SNA", "BUY", status=None),
+              _claim("bbb", "BRO", "SELL", status="dropped in validation")]
+    rec = jf.build_reconciliation(claims, [])
+    assert jf.classify_outcome(claims, rec) == pj.OUTCOME_EXECUTION_DROPPED
+
+
+def test_deterministic_fallback_never_carries_legacy_prose(desk):
+    """BLOCKER: a pre-cutover journal asserting a phantom sale must not be
+    laundered forward by the no-model path, where nothing can catch it."""
+    legacy = "## Thesis\nSOLD BRO in full, freeing $780K of capital.\n"
+    out = jf.compose_deterministic_journal(
+        legacy, jf.build_reconciliation([], []), pj.OUTCOME_INTENTIONAL_HOLD,
+        prior_is_legacy=True)
+    assert "SOLD BRO in full" not in out
+    assert "$780K" not in out
+    assert "has NOT been carried forward" in out
+
+
+def test_reconciled_prose_is_still_carried_forward(desk):
+    """Only LEGACY prose is dropped — reconciled continuity must survive."""
+    prior = "## Thesis\nQuality at a discount.\n\n## Watching\n- CBZ stop 6% away\n"
+    out = jf.compose_deterministic_journal(
+        prior, jf.build_reconciliation([], []), pj.OUTCOME_INTENTIONAL_HOLD,
+        prior_is_legacy=False)
+    assert "Quality at a discount" in out
+    assert "CBZ stop 6% away" in out
+
+
+def test_finalize_drops_legacy_prose_on_the_no_model_path(desk, monkeypatch):
+    """End-to-end: legacy journal + finalizer returning a lie => machine-only."""
+    (desk / "journal.md").write_text("## Thesis\nSOLD BRO in full, kept $741K.\n")
+    claims = [_claim("aaa", "BRO", "SELL", status="rejected")]
+    rec = jf.build_reconciliation(claims, [])
+    # Both passes lie, forcing the deterministic fallback.
+    _mock_model(monkeypatch, "## Thesis\nSOLD BRO in full again.")
+    assert jf.finalize(PID, trace_id="t1", draft="d", reconciliation=rec,
+                       outcome=pj.OUTCOME_VALIDATION_REJECTED, ledger={})
+    text = pj.read_journal(PID)
+    assert "SOLD BRO in full" not in text
+    assert "$741K" not in text
+
+
+def test_consolidation_does_not_launder_legacy_prose(desk):
+    (desk / "journal.md").write_text("## Thesis\nSOLD BRO in full.\n")
+    jf.write_pending(PID, _pending("t1", "2026-07-27T10:00:00", ticker="AAA"))
+    jf.finalize_pending(PID, consolidate_only=True)
+    assert "SOLD BRO in full" not in pj.read_journal(PID)
+
+
+# ─── Concurrency: compare-and-swap ────────────────────────────────────────────
+
+
+def test_concurrent_modes_do_not_clobber_each_other(desk, monkeypatch):
+    """Analyze locks are per (portfolio, mode), so `full` and `buys` can
+    finalize at once. Without CAS the loser silently erases the winner."""
+    rec = jf.build_reconciliation([], [])
+    _mock_model(monkeypatch, "## Thesis\nmode A")
+    assert jf.finalize(PID, trace_id="tA", draft="a", reconciliation=rec,
+                       outcome=pj.OUTCOME_INTENTIONAL_HOLD, ledger={})
+    stale_digest = ""  # what a concurrent mode would have snapshotted (empty file)
+
+    with pytest.raises(pj.JournalConflict):
+        pj.commit_journal(PID, "## Thesis\nmode B clobber",
+                          pj.OUTCOME_INTENTIONAL_HOLD, trace_id="tB",
+                          reconciliation=rec, expected_digest=stale_digest)
+    assert "mode A" in pj.read_journal(PID)
+
+
+def test_cas_conflict_retries_against_the_newer_journal(desk, monkeypatch):
+    """The loser re-finalizes on top of the winner instead of deferring."""
+    rec = jf.build_reconciliation([], [])
+    _mock_model(monkeypatch, "## Thesis\nfirst cycle")
+    jf.finalize(PID, trace_id="tA", draft="a", reconciliation=rec,
+                outcome=pj.OUTCOME_INTENTIONAL_HOLD, ledger={})
+
+    real_commit = pj.commit_journal
+    state = {"n": 0}
+
+    def _flaky(*args, **kwargs):
+        state["n"] += 1
+        if state["n"] == 1:
+            raise pj.JournalConflict("simulated race")
+        return real_commit(*args, **kwargs)
+
+    monkeypatch.setattr(pj, "commit_journal", _flaky)
+    _mock_model(monkeypatch, "## Thesis\nsecond cycle")
+    assert jf.finalize(PID, trace_id="tB", draft="b", reconciliation=rec,
+                       outcome=pj.OUTCOME_INTENTIONAL_HOLD, ledger={})
+    assert state["n"] == 2
+    assert "second cycle" in pj.read_journal(PID)
+
+
+def test_persistent_conflict_defers_rather_than_clobbering(desk, monkeypatch):
+    rec = jf.build_reconciliation([], [])
+    monkeypatch.setattr(pj, "commit_journal",
+                        lambda *a, **k: (_ for _ in ()).throw(
+                            pj.JournalConflict("always")))
+    _mock_model(monkeypatch, "## Thesis\nx")
+    assert jf.finalize(PID, trace_id="t1", draft="d", reconciliation=rec,
+                       outcome=pj.OUTCOME_INTENTIONAL_HOLD, ledger={}) is False
+
+
+def test_journal_lock_is_released_after_commit(desk, monkeypatch):
+    _mock_model(monkeypatch, "## Thesis\nx")
+    jf.finalize(PID, trace_id="t1", draft="d",
+                reconciliation=jf.build_reconciliation([], []),
+                outcome=pj.OUTCOME_INTENTIONAL_HOLD, ledger={})
+    assert not (desk / ".journal.lock").exists()
+
+
+def test_stale_lock_is_reclaimed(desk, monkeypatch):
+    """A process that died mid-commit must not wedge the desk forever. The
+    commit is an atomic tmp+rename, so nothing is half-written."""
+    lock = desk / ".journal.lock"
+    lock.write_text("99999")
+    old = time.time() - (pj._LOCK_STALE_SECONDS + 10)
+    os.utime(lock, (old, old))
+    assert pj.commit_journal(PID, "## Thesis\nrecovered",
+                             pj.OUTCOME_INTENTIONAL_HOLD, trace_id="t1",
+                             reconciliation={"executed": [], "not_executed": []})
+    assert "recovered" in pj.read_journal(PID)
+
+
+# ─── Marker-backed contract + idempotency ─────────────────────────────────────
+
+
+def test_contract_survives_a_failed_history_append(desk, monkeypatch):
+    """History append is non-fatal by design, so it cannot be the sole source
+    of contract truth — otherwise a reconciled journal reads as legacy forever
+    and its prose gets treated as unverified."""
+    monkeypatch.setattr(pj, "_append_history",
+                        lambda *a, **k: (_ for _ in ()).throw(OSError("disk full")))
+    with pytest.raises(OSError):
+        pj.commit_journal(PID, "## Thesis\nx", pj.OUTCOME_FULL, trace_id="t1",
+                          reconciliation={"executed": [], "not_executed": []})
+    # journal.md was written before the append attempt
+    assert pj.journal_contract(PID) == pj.JOURNAL_CONTRACT
+    assert pj.is_legacy_journal(PID) is False
+
+
+def test_idempotency_survives_a_missing_history_entry(desk):
+    pj.commit_journal(PID, "## Thesis\nx", pj.OUTCOME_FULL, trace_id="t-abc",
+                      reconciliation={"executed": [], "not_executed": []})
+    (desk / "journal_history.jsonl").unlink()
+    assert pj.already_committed(PID, "t-abc") is True
+    assert pj.already_committed(PID, "t-other") is False
+
+
+def test_marker_carries_contract_and_trace(desk):
+    pj.commit_journal(PID, "## Thesis\nx", pj.OUTCOME_FULL, trace_id="t-xyz",
+                      reconciliation={"executed": [], "not_executed": []})
+    text = pj.read_journal(PID)
+    assert f"contract={pj.JOURNAL_CONTRACT}" in text
+    assert "trace=t-xyz" in text
+
+
+
+def test_two_threads_finalizing_concurrently_both_land(desk, monkeypatch):
+    """Real contention, not a simulated conflict: two modes finalizing at once
+    must serialize, and neither cycle may be erased."""
+    import threading
+
+    rec = jf.build_reconciliation([], [])
+
+    def _slow_call(prompt, model):
+        time.sleep(0.05)          # widen the read -> write window
+        return f"## Thesis\n{threading.current_thread().name} wrote this"
+    monkeypatch.setattr(jf, "_call_model", _slow_call)
+
+    results = {}
+
+    def _run(name):
+        results[name] = jf.finalize(
+            PID, trace_id=name, draft="d", reconciliation=rec,
+            outcome=pj.OUTCOME_INTENTIONAL_HOLD, ledger={})
+
+    threads = [threading.Thread(target=_run, args=(n,), name=n)
+               for n in ("full", "buys")]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=30)
+
+    assert all(results.values()), f"a cycle was lost: {results}"
+    # Both traces are recorded; the journal holds the later one and the
+    # earlier one survives in history rather than being silently overwritten.
+    assert pj.already_committed(PID, "full")
+    assert pj.already_committed(PID, "buys")
+    assert not (desk / ".journal.lock").exists()

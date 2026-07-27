@@ -1,0 +1,731 @@
+#!/usr/bin/env python3
+"""
+Journal finalization — turn a pre-trade draft into reconciled working memory.
+
+Contract 2 (2026-07-27). The allocator no longer writes journal.md at parse
+time; it hands off a DRAFT, which is unverified intent. This module is what
+converts that draft into a committed journal, and it only does so against
+facts:
+
+    prior journal  +  draft  +  reconciliation(proposal_id -> transaction)
+                   +  post-trade ledger        -> finalized journal
+
+Three independent safeguards, in decreasing order of trust:
+
+  1. The EXECUTION RECORD block (rendered in portfolio_journal) is derived
+     from transactions.csv and appended unconditionally. No keyword matching,
+     so no false-positive class.
+  2. The finalizer model rewrites the prose against the reconciliation.
+  3. `find_unsupported_execution_claims` mechanically checks the REWRITTEN
+     prose for affirmative execution claims about proposals that did not
+     execute. One corrective retry, then a deterministic machine-composed
+     journal rather than committing prose known to be false.
+
+Why (3) is safe where the 2026-07-2x stop-breach keyword guard was not: that
+guard sat on the LIVE SELL PATH and blocked real trades (11/11 false positives,
+all on denials like "NOT a stop breach"). This one runs post-execution, on
+narrative only. A false positive costs one retry and a less readable — but
+still truthful — journal. It can never block a trade or alter the ledger.
+
+Recovery: trades are durable in transactions.csv before this module runs. If
+finalization fails afterwards, the cycle's facts are written to
+journal_pending/<trace_id>.json and journal.md keeps its prior content.
+Retries are strictly oldest-first; see `finalize_pending`.
+"""
+import json
+import re
+from datetime import datetime
+from pathlib import Path
+from typing import Optional
+
+from schema import CLAUDE_MODEL
+import portfolio_journal as pj
+
+# Top-tier model policy. Journal finalization writes persistent state that
+# feeds later allocation decisions, so it resolves its model the same way the
+# allocator does (ai_allocator.py) — per-desk `ai_model` over schema's
+# CLAUDE_MODEL — rather than pinning a cheaper tier like reflection does.
+# Effort is deliberately NOT the desk's `ai_effort`: this is a bounded rewrite
+# with every fact supplied, not an allocation decision.
+FINALIZER_EFFORT = "medium"
+MAX_TOKENS = 8000
+TIMEOUT_SECONDS = 300.0
+
+# A pending record stops auto-retrying after this many failures and becomes
+# eligible for consolidation into a later cycle (see finalize_pending).
+MAX_ATTEMPTS = 3
+
+
+def _portfolio_dir(portfolio_id: str) -> Path:
+    """Resolved through portfolio_journal, NOT independently.
+
+    A pending record is part of the journal's storage and must always land
+    beside journal.md / journal_history.jsonl. Deriving it separately (e.g.
+    from MCR_DATA_DIR) silently split the two: portfolio_journal.DATA_DIR is a
+    module constant that is not env-aware, so under a test harness that sets
+    MCR_DATA_DIR the journal went to one root and its recovery records to
+    another. One source of truth avoids the whole class.
+    """
+    return pj.DATA_DIR / "portfolios" / portfolio_id
+
+
+def pending_dir(portfolio_id: str) -> Path:
+    return _portfolio_dir(portfolio_id) / "journal_pending"
+
+
+def _archive_dir(portfolio_id: str) -> Path:
+    return pending_dir(portfolio_id) / "archive"
+
+
+# ─── Reconciliation ───────────────────────────────────────────────────────────
+
+
+def build_reconciliation(claim_set: list, transactions: list,
+                         drops: Optional[list] = None) -> dict:
+    """Match the cycle's claim set against the transactions execute wrote.
+
+    Matching is by immutable `proposal_id`, assigned at parse time so that
+    validation-rejected proposals keep an identity too. Ticker is never used as
+    a key — duplicate tickers across actions are real.
+    """
+    claim_set = list(claim_set or [])
+    transactions = list(transactions or [])
+    drops = list(drops or [])
+
+    by_id: dict = {}
+    for tx in transactions:
+        pid = str(tx.get("source_proposal_id") or "").strip()
+        if pid:
+            by_id[pid] = tx
+
+    drop_reason: dict = {}
+    for d in drops:
+        pid = str(d.get("proposal_id") or "").strip()
+        if pid:
+            drop_reason[pid] = str(d.get("dropped_at") or d.get("reason") or "").strip()
+
+    executed, not_executed = [], []
+    for c in claim_set:
+        pid = str(c.get("proposal_id") or "").strip()
+        tx = by_id.get(pid) if pid else None
+        if tx:
+            executed.append({
+                "proposal_id": pid,
+                "ticker": c.get("ticker"),
+                "action": c.get("action_type"),
+                "shares": tx.get("shares"),
+                "price": tx.get("price"),
+                "transaction_id": tx.get("transaction_id"),
+            })
+        else:
+            reason = (c.get("validation_status")
+                      or drop_reason.get(pid)
+                      or "no transaction written")
+            not_executed.append({
+                "proposal_id": pid or None,
+                "ticker": c.get("ticker"),
+                "action": c.get("action_type"),
+                "shares": c.get("shares"),
+                "reason": reason,
+            })
+    return {"executed": executed, "not_executed": not_executed}
+
+
+def classify_outcome(claim_set: list, reconciliation: dict,
+                     incubating: bool = False) -> str:
+    """Outcome class for a RESOLVED cycle.
+
+    Callers decide whether a cycle is resolved at all — operator rejection,
+    abandonment and retryable failure never reach this function.
+    """
+    if incubating:
+        return pj.OUTCOME_INCUBATING_RESEARCH
+    if not claim_set:
+        # The model proposed nothing. Distinct from "proposed and all rejected".
+        return pj.OUTCOME_INTENTIONAL_HOLD
+    executed = list((reconciliation or {}).get("executed") or [])
+    if not executed:
+        # Zero fills, but WHY matters to the desk. A proposal carrying no
+        # validation_status survived validation and was dropped later (stale
+        # price, cash at fill time, share cap, micro-position floor). Telling
+        # the PM "validation rejected you" when the execution layer refused
+        # would teach it to distrust sound reasoning.
+        survived = [c for c in claim_set if not c.get("validation_status")]
+        return (pj.OUTCOME_EXECUTION_DROPPED if survived
+                else pj.OUTCOME_VALIDATION_REJECTED)
+    if len(executed) == len(claim_set):
+        return pj.OUTCOME_FULL
+    return pj.OUTCOME_PARTIAL
+
+
+# ─── Prose truthfulness check ─────────────────────────────────────────────────
+
+_EXEC_VERBS = (
+    r"sold|bought|purchased|exited|trimmed|added|acquired|closed(?:\s+out)?|"
+    r"rotated|deployed|executed|filled|liquidated|opened|entered|took"
+)
+# Any of these in the same sentence means the sentence is DENYING or QUALIFYING
+# the action, not asserting it. The stop-breach guard's fatal omission.
+_NEGATIONS = (
+    "not ", "n't", "never", "no ", "none", "zero", "rejected", "reject",
+    "unexecuted", "unfilled", "did not", "didn't", "failed", "fail",
+    "blocked", "phantom", "would have", "will ", "plan", "planned", "intend",
+    "intended", "propose", "proposed", "proposal", "pending", "unable",
+    "cannot", "can't", "couldn't", "attempt", "if ", "unless", "instead of",
+    "rather than", "plans to", "want to", "wanted to", "plan to", "hold",
+)
+
+_SENTENCE_SPLIT = re.compile(r"(?<=[.!?;])\s+|\n+")
+
+
+def find_unsupported_execution_claims(text: str, not_executed: list) -> list:
+    """Sentences asserting a fill for a proposal that did not execute.
+
+    Negation-aware by construction: a sentence carrying any denial marker is
+    never reported, so "prior sells never executed" and "this was NOT a stop
+    breach" do not fire. Returns the offending sentences (for the corrective
+    retry prompt), newest concern first.
+    """
+    if not text or not not_executed:
+        return []
+    tickers = {str(n.get("ticker") or "").strip().upper()
+               for n in not_executed if n.get("ticker")}
+    tickers.discard("")
+    if not tickers:
+        return []
+
+    hits = []
+    for raw in _SENTENCE_SPLIT.split(text):
+        sentence = raw.strip()
+        if not sentence:
+            continue
+        low = sentence.lower()
+        # Machine blocks are ground truth, not PM prose — never flag them.
+        if sentence.lstrip().startswith(">") or "MCR:" in sentence:
+            continue
+        if any(neg in low for neg in _NEGATIONS):
+            continue
+        if not re.search(rf"\b({_EXEC_VERBS})\b", low):
+            continue
+        for tk in tickers:
+            if re.search(rf"\b{re.escape(tk)}\b", sentence):
+                hits.append(sentence)
+                break
+    return hits
+
+
+# ─── Prompt ───────────────────────────────────────────────────────────────────
+
+
+def _ledger_block(ledger: dict) -> str:
+    return (
+        f"cash=${float(ledger.get('cash') or 0.0):,.2f} · "
+        f"open_positions={int(ledger.get('positions') or 0)} · "
+        f"total_trades_ever={int(ledger.get('trades') or 0)}"
+    )
+
+
+def _reconciliation_block(rec: dict) -> str:
+    lines = []
+    for e in (rec.get("executed") or []):
+        lines.append(
+            f"  EXECUTED    {e.get('action')} {e.get('shares')} {e.get('ticker')} "
+            f"@ ${e.get('price')} (proposal {e.get('proposal_id')})"
+        )
+    for n in (rec.get("not_executed") or []):
+        lines.append(
+            f"  NOT EXECUTED {n.get('action')} {n.get('shares')} {n.get('ticker')} "
+            f"— {n.get('reason')} (proposal {n.get('proposal_id')})"
+        )
+    return "\n".join(lines) or "  (no proposals this cycle)"
+
+
+def build_finalization_prompt(*, prior_journal: str, prior_is_legacy: bool,
+                              draft: str, reconciliation: dict, ledger: dict,
+                              outcome: str, incubating: bool,
+                              carried: Optional[list] = None,
+                              violations: Optional[list] = None) -> str:
+    legacy_note = ""
+    if prior_is_legacy:
+        legacy_note = (
+            "\n!! The PRIOR JOURNAL below predates execution reconciliation. It may "
+            "assert trades that never happened — on this book, 29 of 90 journal "
+            "versions had no fill within an hour of being written. Treat every "
+            "transactional statement in it (a sale, a purchase, a cash balance, a "
+            "position count, a reserve) as UNVERIFIED INTENT, never as fact. Do not "
+            "carry any such claim forward. Non-transactional content — thesis, "
+            "lessons, what you are watching and why — may carry forward as "
+            "narrative. All numbers come from the blocks below.\n"
+        )
+
+    carried_block = ""
+    if carried:
+        rows = []
+        for c in carried:
+            rows.append(f"  cycle {c.get('trace_id')} ({c.get('created_at')}):")
+            rows.append(_reconciliation_block(c.get("reconciliation") or {}))
+        carried_block = (
+            "\n## EARLIER UNRECONCILED CYCLES (fold these facts in — they never "
+            "got written up)\n" + "\n".join(rows) + "\n"
+        )
+
+    violation_block = ""
+    if violations:
+        quoted = "\n".join(f'  - "{v}"' for v in violations)
+        violation_block = (
+            "\n## CORRECTION REQUIRED\nYour previous draft asserted that these "
+            "actions occurred. They did NOT execute:\n" + quoted +
+            "\nRewrite so no unexecuted proposal is described as completed. You "
+            "may say what you intended and that it did not execute.\n"
+        )
+
+    research_note = ""
+    if incubating:
+        research_note = (
+            "\nThis desk is INCUBATING: analyze-only. Execution is structurally "
+            "disabled, so nothing you proposed could reach the market. Write this "
+            "up as research, not as trading.\n"
+        )
+
+    return f"""You are the portfolio manager for `{outcome}` cycle write-up.
+
+Rewrite your working journal so it describes ONLY what actually happened.
+
+## PRIOR JOURNAL (your last committed memory)
+{legacy_note}{prior_journal or "(none — this is your first journal)"}
+
+## YOUR PRE-TRADE DRAFT — UNVERIFIED INTENT
+This was written BEFORE validation, approval and execution. It describes what
+you MEANT to do. It is not evidence that anything happened.
+
+{draft}
+{carried_block}
+## WHAT THE LEDGER ACTUALLY DID THIS CYCLE
+{_reconciliation_block(reconciliation)}
+
+## POST-TRADE LEDGER (authoritative)
+{_ledger_block(ledger)}
+{research_note}{violation_block}
+## RULES
+- Past tense ONLY for actions in the EXECUTED list above.
+- An action in NOT EXECUTED did not happen. Never write it as completed. If it
+  matters, say plainly that you intended it and it did not execute, and why.
+- Every position, cash and reserve figure comes from the POST-TRADE LEDGER.
+  Do not compute balances from proceeds you did not receive.
+- Keep the parts of the prior journal that are still true: thesis, lessons,
+  what you are watching. Drop what the ledger contradicts.
+- Do not write any line starting with `>` or containing `MCR:` — those regions
+  are machine-generated and yours will be stripped.
+- Under {pj.MAX_JOURNAL_CHARS - 1500} characters. Markdown with `## Thesis`,
+  `## Watching`, `## Lessons`, `## Open questions`.
+
+Return ONLY the journal markdown."""
+
+
+# ─── Deterministic fallback ───────────────────────────────────────────────────
+
+
+def compose_deterministic_journal(prior_journal: str, reconciliation: dict,
+                                  outcome: str,
+                                  prior_is_legacy: bool = False) -> str:
+    """A truthful journal with no model call.
+
+    Used when the finalizer is unavailable or returns prose we can prove false.
+
+    `prior_is_legacy` is load-bearing, not cosmetic. A pre-cutover journal was
+    written BEFORE execution, so its prose may assert trades that never
+    happened — carrying `## Thesis\\nSOLD BRO in full` forward verbatim would
+    launder exactly the phantom claim this contract exists to kill, and would
+    do it with no model in the loop to catch it. When the prior is legacy we
+    carry NOTHING and emit a machine-only journal: less continuity, but every
+    sentence is true. Continuity resumes once the desk has one reconciled
+    journal to carry forward from.
+    """
+    n_exec = len((reconciliation or {}).get("executed") or [])
+    n_miss = len((reconciliation or {}).get("not_executed") or [])
+
+    if prior_is_legacy:
+        return "\n".join([
+            "## Cycle note (machine-composed)",
+            f"Narrative finalization was unavailable for this cycle "
+            f"(outcome {outcome}). {n_exec} proposal(s) executed, {n_miss} did "
+            f"not; the EXECUTION RECORD above is the authoritative account.",
+            "",
+            "The previous journal predates execution reconciliation, so its "
+            "prose could not be verified against the ledger and has NOT been "
+            "carried forward. Nothing above is inherited from it. Earlier "
+            "versions remain in journal_history.jsonl for reference; treat any "
+            "trade claim in them as unverified intent.",
+        ]).strip()
+
+    keep_heads = ("## thesis", "## watching", "## lessons", "## open questions")
+    kept, current = [], None
+    for line in (prior_journal or "").splitlines():
+        low = line.strip().lower()
+        if low.startswith("## "):
+            current = low if low in keep_heads else None
+            if current:
+                kept.append(line)
+            continue
+        if current:
+            kept.append(line)
+
+    header = [
+        "## Cycle note (machine-composed)",
+        f"Narrative finalization was unavailable for this cycle "
+        f"(outcome {outcome}). {n_exec} proposal(s) executed, {n_miss} did not; "
+        f"the EXECUTION RECORD above is the authoritative account. Sections "
+        f"below are carried forward from the previous (reconciled) journal and "
+        f"describe earlier cycles, not this one.",
+        "",
+    ]
+    return "\n".join(header + kept).strip() or "\n".join(header).strip()
+
+
+# ─── Model call ───────────────────────────────────────────────────────────────
+
+
+def _call_model(prompt: str, model: str) -> Optional[str]:
+    try:
+        from ai_review import get_ai_client
+        client = get_ai_client()
+    except Exception as e:
+        print(f"  [journal] no AI client for finalization: {e}")
+        return None
+    if client is None:
+        print("  [journal] no AI client for finalization")
+        return None
+    try:
+        response = client.messages.create(
+            model=model,
+            max_tokens=MAX_TOKENS,
+            messages=[{"role": "user", "content": prompt}],
+            thinking={"type": "adaptive", "display": "summarized"},
+            output_config={"effort": FINALIZER_EFFORT},
+            timeout=TIMEOUT_SECONDS,
+        )
+    except Exception as e:
+        print(f"  [journal] finalization call failed: {e}")
+        return None
+    try:
+        for block in (response.content or []):
+            if getattr(block, "type", None) == "text":
+                return block.text
+        if response.content:
+            return getattr(response.content[0], "text", "") or None
+    except Exception as e:
+        print(f"  [journal] could not read finalization response: {e}")
+    return None
+
+
+def _strip_fences(text: str) -> str:
+    t = (text or "").strip()
+    if t.startswith("```"):
+        t = re.sub(r"^```[a-zA-Z]*\s*", "", t)
+        t = re.sub(r"\s*```$", "", t)
+    return t.strip()
+
+
+# ─── Finalize one cycle ───────────────────────────────────────────────────────
+
+
+def finalize(portfolio_id: str, *, trace_id: str, draft: str,
+             reconciliation: dict, outcome: str, ledger: dict,
+             incubating: bool = False, config: Optional[dict] = None,
+             carried: Optional[list] = None) -> bool:
+    """Produce and commit the reconciled journal for one cycle.
+
+    Returns True when journal.md was committed (or already had been). False
+    means the caller should persist a pending record for retry — trades are
+    already durable, so this never rolls anything back.
+    """
+    if pj.already_committed(portfolio_id, trace_id):
+        return True
+
+    model = (config or {}).get("ai_model", CLAUDE_MODEL)
+    not_executed = list((reconciliation or {}).get("not_executed") or [])
+
+    # One CAS retry: if another mode commits between our read and our write,
+    # re-read the (now newer) prior journal and finalize against it rather than
+    # clobbering that cycle.
+    for cas_attempt in (1, 2):
+        # Snapshot the prior journal and its digest together, BEFORE the slow
+        # model call. The lock is taken only at commit time.
+        expected_digest = pj.journal_digest(portfolio_id)
+        prior_journal = pj.read_journal(portfolio_id) or ""
+        prior_is_legacy = pj.is_legacy_journal(portfolio_id)
+
+        text = None
+        violations: list = []
+        for attempt in (1, 2):
+            prompt = build_finalization_prompt(
+                prior_journal=prior_journal, prior_is_legacy=prior_is_legacy,
+                draft=draft, reconciliation=reconciliation, ledger=ledger,
+                outcome=outcome, incubating=incubating, carried=carried,
+                violations=violations or None,
+            )
+            raw = _call_model(prompt, model)
+            if raw is None:
+                return False
+            candidate = _strip_fences(raw)
+            if not candidate:
+                return False
+            violations = find_unsupported_execution_claims(candidate, not_executed)
+            if not violations:
+                text = candidate
+                break
+            print(f"  [journal] finalization attempt {attempt}: "
+                  f"{len(violations)} unsupported execution claim(s)")
+
+        if text is None:
+            # Two passes still asserted a fill that never happened. Committing
+            # that prose is exactly the failure this contract exists to prevent.
+            print("  [journal] falling back to deterministic composition")
+            text = compose_deterministic_journal(
+                prior_journal, reconciliation, outcome,
+                prior_is_legacy=prior_is_legacy)
+
+        try:
+            return pj.commit_journal(
+                portfolio_id, text, outcome,
+                trace_id=trace_id, reconciliation=reconciliation,
+                incubating=incubating, expected_digest=expected_digest,
+            )
+        except pj.JournalConflict as e:
+            if cas_attempt == 2:
+                print(f"  [journal] conflict persisted, deferring: {e}")
+                return False
+            print(f"  [journal] {e} — re-finalizing against the newer journal")
+    return False
+
+
+# ─── Pending records (per-trace, atomic) ──────────────────────────────────────
+
+
+def write_pending(portfolio_id: str, record: dict) -> Optional[Path]:
+    """Persist one cycle's facts for retry. One file per trace_id.
+
+    A single shared file would let a second failure clobber the first; each
+    trace owns its own path so concurrent failures across modes or desks
+    cannot collide.
+    """
+    trace_id = str(record.get("trace_id") or "").strip()
+    if not trace_id:
+        return None
+    d = pending_dir(portfolio_id)
+    try:
+        d.mkdir(parents=True, exist_ok=True)
+        p = d / f"{trace_id}.json"
+        tmp = p.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(record, indent=2, default=str))
+        tmp.replace(p)
+        return p
+    except OSError as e:
+        print(f"  [journal] could not persist pending record: {e}")
+        return None
+
+
+def list_pending(portfolio_id: str) -> list:
+    """Pending records, strictly oldest-first by created_at."""
+    d = pending_dir(portfolio_id)
+    if not d.exists():
+        return []
+    out = []
+    for f in d.glob("*.json"):
+        try:
+            rec = json.loads(f.read_text())
+        except (OSError, json.JSONDecodeError):
+            continue
+        rec["_path"] = str(f)
+        out.append(rec)
+    out.sort(key=lambda r: (str(r.get("created_at") or ""), str(r.get("trace_id") or "")))
+    return out
+
+
+def _archive(portfolio_id: str, rec: dict, **extra) -> None:
+    path = rec.get("_path")
+    try:
+        adir = _archive_dir(portfolio_id)
+        adir.mkdir(parents=True, exist_ok=True)
+        payload = {k: v for k, v in rec.items() if k != "_path"}
+        payload.update(extra)
+        payload["archived_at"] = datetime.now().isoformat(timespec="seconds")
+        (adir / f"{rec.get('trace_id')}.json").write_text(
+            json.dumps(payload, indent=2, default=str))
+        if path:
+            Path(path).unlink(missing_ok=True)
+    except OSError as e:
+        print(f"  [journal] archive failed for {rec.get('trace_id')}: {e}")
+
+
+def _is_degraded(rec: dict) -> bool:
+    try:
+        return int(rec.get("attempts") or 0) >= MAX_ATTEMPTS
+    except (TypeError, ValueError):
+        return False
+
+
+def finalize_pending(portfolio_id: str, consolidate_only: bool = False) -> dict:
+    """Retry outstanding finalizations, oldest-first.
+
+    Ordering rules — each finalization consumes the prior committed journal, so
+    committing a newer cycle while an older one is outstanding would write from
+    a stale base and skip a cycle:
+
+      * A record that has NOT exhausted its attempts and fails again STOPS the
+        chain. Newer records wait; nothing is skipped ahead of it.
+      * A record that HAS exhausted its attempts (degraded) is not allowed to
+        deadlock everything behind it. Its narrative is abandoned, but its
+        mechanical facts are CARRIED into the next record's finalization and
+        appear in that journal. It is archived only once the absorbing commit
+        succeeds, so nothing is lost if that also fails.
+      * If every outstanding record is degraded there is nothing to absorb them
+        yet; they stay pending and surface in the allocator prompt via
+        `render_unreconciled_block` until a later cycle folds them in, or an
+        operator runs `consolidate_only`.
+
+    `consolidate_only=True` is the explicit operator escape hatch: commit a
+    deterministic, machine-composed journal that absorbs every pending record
+    with no model call. Always terminates.
+    """
+    records = list_pending(portfolio_id)
+    if not records:
+        return {"pending": 0, "committed": 0, "carried": 0, "blocked": None}
+
+    incubating = _read_incubating(portfolio_id)
+    config = _read_config(portfolio_id)
+
+    if consolidate_only:
+        merged = _merge_reconciliations(records)
+        prior = pj.read_journal(portfolio_id) or ""
+        outcome = (pj.OUTCOME_PARTIAL if merged["executed"]
+                   else pj.OUTCOME_EXECUTION_DROPPED)
+        # Legacy prose is never laundered through the escape hatch either.
+        text = compose_deterministic_journal(
+            prior, merged, outcome,
+            prior_is_legacy=pj.is_legacy_journal(portfolio_id))
+        trace_id = str(records[-1].get("trace_id"))
+        ok = pj.commit_journal(
+            portfolio_id, text, outcome,
+            trace_id=trace_id, reconciliation=merged, incubating=incubating)
+        if ok:
+            for r in records:
+                _archive(portfolio_id, r, consolidated_into=trace_id,
+                         resolution="operator_consolidation")
+        return {"pending": len(records), "committed": 1 if ok else 0,
+                "carried": len(records) - 1 if ok else 0, "blocked": None}
+
+    carried: list = []
+    committed = 0
+    for rec in records:
+        trace_id = str(rec.get("trace_id") or "")
+
+        if pj.already_committed(portfolio_id, trace_id):
+            _archive(portfolio_id, rec, resolution="already_committed")
+            continue
+
+        if _is_degraded(rec):
+            # Abandon its narrative, keep its facts for the next live record.
+            carried.append(rec)
+            continue
+
+        ok = finalize(
+            portfolio_id,
+            trace_id=trace_id,
+            draft=str(rec.get("draft") or ""),
+            reconciliation=rec.get("reconciliation") or {},
+            outcome=str(rec.get("outcome") or pj.OUTCOME_PARTIAL),
+            ledger=rec.get("ledger") or {},
+            incubating=incubating,
+            config=config,
+            carried=[{k: v for k, v in c.items() if k != "_path"} for c in carried],
+        )
+        if ok:
+            committed += 1
+            for c in carried:
+                _archive(portfolio_id, c, consolidated_into=trace_id,
+                         resolution="consolidated")
+            carried = []
+            _archive(portfolio_id, rec, resolution="finalized")
+            continue
+
+        rec["attempts"] = int(rec.get("attempts") or 0) + 1
+        rec["last_error"] = "finalization failed"
+        rec["last_attempt_at"] = datetime.now().isoformat(timespec="seconds")
+        if rec["attempts"] >= MAX_ATTEMPTS:
+            rec["degraded"] = True
+        write_pending(portfolio_id, {k: v for k, v in rec.items() if k != "_path"})
+        return {"pending": len(records), "committed": committed,
+                "carried": len(carried), "blocked": trace_id}
+
+    return {"pending": len(records), "committed": committed,
+            "carried": len(carried), "blocked": None}
+
+
+def _merge_reconciliations(records: list) -> dict:
+    merged = {"executed": [], "not_executed": []}
+    for r in records:
+        rec = r.get("reconciliation") or {}
+        merged["executed"].extend(rec.get("executed") or [])
+        merged["not_executed"].extend(rec.get("not_executed") or [])
+    return merged
+
+
+def _read_incubating(portfolio_id: str) -> bool:
+    try:
+        cfg = _portfolio_dir(portfolio_id) / "config.json"
+        if cfg.exists():
+            return bool(json.loads(cfg.read_text()).get("incubating"))
+    except Exception:
+        pass
+    return False
+
+
+def _read_config(portfolio_id: str) -> dict:
+    try:
+        cfg = _portfolio_dir(portfolio_id) / "config.json"
+        if cfg.exists():
+            return json.loads(cfg.read_text())
+    except Exception:
+        pass
+    return {}
+
+
+def render_unreconciled_block(portfolio_id: str) -> Optional[str]:
+    """Machine-generated facts for cycles whose narrative never got written.
+
+    This is why a failed finalization never blocks trading: the PM still learns
+    exactly what filled and what did not, straight from transactions.csv, with
+    no model call involved. Only the prose is missing.
+    """
+    records = list_pending(portfolio_id)
+    if not records:
+        return None
+    lines = [
+        f"UNRECONCILED CYCLES: {len(records)} cycle(s) executed but were never "
+        f"written up. The facts below come from the ledger, not from a journal.",
+    ]
+    for rec in records:
+        rc = rec.get("reconciliation") or {}
+        lines.append(f"— cycle {rec.get('trace_id')} ({rec.get('created_at')}):")
+        for e in (rc.get("executed") or []):
+            lines.append(f"    EXECUTED {e.get('action')} {e.get('shares')} "
+                         f"{e.get('ticker')} @ ${e.get('price')}")
+        for n in (rc.get("not_executed") or []):
+            lines.append(f"    NOT EXECUTED {n.get('action')} {n.get('shares')} "
+                         f"{n.get('ticker')} — {n.get('reason')}")
+        if not (rc.get("executed") or rc.get("not_executed")):
+            lines.append("    (no proposals)")
+    return "\n".join(lines)
+
+
+def pending_health(portfolio_id: str) -> dict:
+    """Surface for `mcr status` / the API — never silently accumulate."""
+    records = list_pending(portfolio_id)
+    oldest = records[0].get("created_at") if records else None
+    return {
+        "pending": len(records),
+        "degraded": sum(1 for r in records if _is_degraded(r)),
+        "oldest_created_at": oldest,
+        "trace_ids": [r.get("trace_id") for r in records],
+    }

@@ -26,6 +26,10 @@ data/portfolios/*/*.json
 !data/portfolios/*/config.json
 # Decision Trace files (per-analyze-cycle JSON + .index.jsonl) — runtime state
 data/portfolios/*/decisions/
+# Journal finalization recovery records (per-trace JSON + archive/) — runtime
+# state. Needs its own rule: `data/portfolios/*/*.json` above only matches one
+# level, so these nested files would otherwise show up in git status.
+data/portfolios/*/journal_pending/
 data/pipeline_status/
 data/telegram/
 data/yf_cache/

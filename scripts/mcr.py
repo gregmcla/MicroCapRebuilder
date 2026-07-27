@@ -305,6 +305,49 @@ def cmd_trade(args) -> int:
     return 1
 
 
+# ── journal ───────────────────────────────────────────────────────────────────
+
+
+def cmd_journal(args) -> int:
+    """Recovery surface for journal finalizations that failed after execution.
+
+    The trades are already on the books — only the write-up is outstanding.
+    """
+    from journal_finalizer import finalize_pending, pending_health
+
+    if args.portfolio:
+        pids = [args.portfolio]
+    else:
+        import json as _json
+        from pathlib import Path as _Path
+        reg = _json.loads((_Path(__file__).parent.parent /
+                           "data" / "portfolios.json").read_text())
+        pids = [p for p, m in reg["portfolios"].items() if m.get("active")]
+
+    rc = 0
+    for pid in pids:
+        health = pending_health(pid)
+        if not health["pending"]:
+            if args.portfolio:
+                print(f"{pid}: no pending finalizations")
+            continue
+        print(f"\n{pid}: {health['pending']} pending "
+              f"({health['degraded']} degraded), oldest "
+              f"{health['oldest_created_at']}")
+        for tid in health["trace_ids"]:
+            print(f"  · {tid}")
+        if args.action == "pending":
+            rc = 1
+            continue
+        summary = finalize_pending(pid, consolidate_only=args.consolidate)
+        print(f"  → committed {summary['committed']}, "
+              f"consolidated {summary['carried']}"
+              + (f", blocked at {summary['blocked']}" if summary["blocked"] else ""))
+        if summary["blocked"]:
+            rc = 1
+    return rc
+
+
 # ── status ────────────────────────────────────────────────────────────────────
 
 
@@ -341,6 +384,27 @@ def cmd_status(args) -> int:
                   f"{st.num_positions:>4} {age_s:>10} {' '.join(pend) or '—'}")
         except Exception as e:
             print(f"{pid:<30} ERROR: {e}")
+
+    # Journal finalization health. Outstanding records mean trades executed but
+    # were never written up — the ledger is fine, working memory is behind.
+    try:
+        from journal_finalizer import pending_health
+        rows = []
+        for pid in _resolve_targets(args):
+            h = pending_health(pid)
+            if h["pending"]:
+                rows.append((pid, h))
+        if rows:
+            print("\n⚠️  Journal finalizations outstanding (trades are on the "
+                  "books; write-ups are not):")
+            for pid, h in rows:
+                deg = f", {h['degraded']} degraded" if h["degraded"] else ""
+                print(f"  {pid:<28} {h['pending']} pending{deg} "
+                      f"(oldest {h['oldest_created_at']})")
+            print("  → `mcr journal finalize` to retry, "
+                  "`--consolidate` to force-resolve")
+    except Exception as e:
+        print(f"\n[journal] health check skipped (non-fatal): {e}")
     return 0
 
 
@@ -604,6 +668,16 @@ def build_parser() -> argparse.ArgumentParser:
     fx.add_argument("--days", type=int, default=45)
     fx.add_argument("--refresh", action="store_true", help="recompute instead of reading the last report")
     fx.set_defaults(fn=cmd_factors)
+
+    jr = sub.add_parser("journal", help="journal finalization recovery")
+    jr.add_argument("action", choices=["finalize", "pending"],
+                    help="finalize: drain pending write-ups; pending: show them")
+    jr.add_argument("--portfolio", "-p", help="desk id (default: all active)")
+    jr.add_argument("--consolidate", action="store_true",
+                    help="commit a machine-composed journal absorbing every "
+                         "pending record (no model call) — the escape hatch "
+                         "when narrative finalization keeps failing")
+    jr.set_defaults(fn=cmd_journal)
 
     b = sub.add_parser("backup", help="snapshot the book files now")
     b.add_argument("--portfolio")

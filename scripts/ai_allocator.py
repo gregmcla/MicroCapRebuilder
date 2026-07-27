@@ -14,6 +14,8 @@ import json
 import logging
 import math
 import re
+import uuid as _uuid
+from dataclasses import dataclass, field
 from typing import Optional
 import pandas as pd
 from datetime import date, timedelta
@@ -25,9 +27,41 @@ from schema import CLAUDE_MODEL, DEFAULT_AI_EFFORT
 from reentry_guard import _format_reentry_block
 from macro_context import get_macro_context
 
-# Tracks which path was taken in the most recent run_ai_allocation() call.
-# Values: "claude" | "mechanical_fallback"
-_last_ai_mode: str = "claude"
+
+@dataclass(frozen=True)
+class AllocationResult:
+    """Everything one allocation run produced, returned explicitly.
+
+    Replaces the module-global `_last_ai_mode` handoff (contract 2, 2026-07-27).
+    A global is unsafe here: the fleet analyzes several desks in one process and
+    `journal_draft` is OPTIONAL, so desk B omitting a draft would have inherited
+    desk A's — the cross-desk contamination class that already produced a fork
+    citing its parent's trades as its own.
+
+    `claim_set` is the cycle's full set of proposals — accepted AND rejected —
+    each carrying the immutable proposal_id stamped at parse time. It is what
+    execution reconciles against.
+    """
+    portfolio_id: str
+    actions: list = field(default_factory=list)      # list[ReviewedAction]
+    ai_mode: str = "claude"
+    journal_draft: Optional[str] = None
+    claim_set: list = field(default_factory=list)    # list[dict]
+
+
+def _stamp_proposal_ids(allocation_data: dict) -> None:
+    """Assign immutable IDs to every parsed proposal, BEFORE validation.
+
+    Stamping after validation (the old behaviour) meant rejected proposals had
+    no identity at all — the decision trace recorded `proposal_id: None` for
+    every drop, so a rejected sell could not be reconciled or tracked across
+    cycles. Full uuid4 hex, not truncated: these are the reconciliation keys
+    for money movements and must not collide.
+    """
+    for key in ("allocation_plan", "sells", "trims"):
+        for item in (allocation_data.get(key) or []):
+            if isinstance(item, dict) and not item.get("_proposal_id"):
+                item["_proposal_id"] = _uuid.uuid4().hex
 
 
 # ─── Main Entry Point ─────────────────────────────────────────────────────────
@@ -114,11 +148,13 @@ def run_ai_allocation(
 
     # layer1_sells are FLAGS only — Claude makes all final decisions.
     # If the AI client is unavailable, fall back to executing Layer 1 sells mechanically.
-    global _last_ai_mode
     reviewed: list[ReviewedAction] = []
+    ai_mode: str = "claude"
+    journal_draft: Optional[str] = None
+    claim_set: list = []
 
     if client is None:
-        _last_ai_mode = "mechanical_fallback"
+        ai_mode = "mechanical_fallback"
         print("  [AI Allocator] No AI client available — falling back to Layer 1 mechanical sells")
         _alert_ai_bypass(state.portfolio_id, "no AI client (missing key / import failure)",
                          len(layer1_sells), trace)
@@ -129,7 +165,17 @@ def run_ai_allocation(
                 ai_reasoning=sell_action.reason,
                 confidence=1.0,
             ))
-        return reviewed
+        # Structured return on EVERY exit — this outage branch returned a bare
+        # list after the contract-2 refactor, which would have crashed the
+        # caller (`_alloc.actions`) exactly when the API key is missing, i.e.
+        # the moment the fallback exists to survive.
+        return AllocationResult(
+            portfolio_id=state.portfolio_id,
+            actions=reviewed,
+            ai_mode=ai_mode,
+            journal_draft=None,
+            claim_set=[],
+        )
 
     available_cash = state.cash
 
@@ -302,6 +348,9 @@ def run_ai_allocation(
         _parse_start = _time.time()
         _parse_started_at = _dt.now().isoformat()
         allocation_data = _parse_json(response_text)
+        # Identity before judgement: every proposal gets an immutable ID here,
+        # so the ones validation rejects are still traceable end-to-end.
+        _stamp_proposal_ids(allocation_data)
         if trace is not None:
             from decision_trace import AiAllocatorParseStep as _APaStep
             trace.add_step(_APaStep(
@@ -312,19 +361,22 @@ def run_ai_allocation(
                 parsed_buys=list(allocation_data.get("allocation_plan") or []),
                 parsed_sells=list(allocation_data.get("sells") or []),
                 parsed_trims=list(allocation_data.get("trims") or []),
+                journal_draft=(allocation_data.get("journal_update")
+                               if isinstance(allocation_data.get("journal_update"), str)
+                               else None),
             ))
 
-        # Journal write-back (P2: persistent PM memory). Success path only —
-        # a failed/truncated session must never overwrite accumulated memory
-        # (write_journal also treats empty content as no-op, not erase).
-        _journal_update = allocation_data.get("journal_update")
-        if _journal_update and isinstance(_journal_update, str):
-            try:
-                from portfolio_journal import write_journal
-                if write_journal(state.portfolio_id, _journal_update):
-                    print(f"  📓 Journal updated ({len(_journal_update.strip())} chars)")
-            except Exception as _j_exc:
-                print(f"  [AI Allocator] journal write failed (non-fatal): {_j_exc}")
+        # Journal DRAFT only (contract 2). This used to write journal.md right
+        # here — before validation, before approval, before execution — which is
+        # how "SOLD BRO in full" reached permanent memory on a cycle where the
+        # sell was rejected and the book never changed. The draft now rides the
+        # pending analysis slot and reaches journal.md only via
+        # journal_finalizer, reconciled against real fills.
+        _jd = allocation_data.get("journal_update")
+        if _jd and isinstance(_jd, str) and _jd.strip():
+            journal_draft = _jd
+            print(f"  📓 Journal draft captured ({len(_jd.strip())} chars) — "
+                  f"not committed until execution is reconciled")
 
         # Progress: decisions parsed — thesis + raw counts (pre-validation)
         try:
@@ -388,32 +440,22 @@ def run_ai_allocation(
                     "rejection_reason": None,
                 })
             # Audit 5.2: also record REJECTED proposals so the trace stops
-            # claiming 100% acceptance. Any ticker the model proposed that isn't
-            # in the accepted set was dropped by validation (off-universe buy,
-            # phantom-breach sell, cap truncation, insufficient budget, …). The
-            # per-drop reason lives in the console log; the trace records that it
-            # was rejected rather than silently vanishing.
-            _accepted_keys = {(a.original.ticker, a.original.action_type) for a in ai_actions}
-            for _b in (allocation_data.get("allocation_plan") or []):
-                _tk = str(_b.get("ticker", "")).strip().upper()
-                if _tk and (_tk, "BUY") not in _accepted_keys:
-                    _validations.append({
-                        "proposal_id": None, "ticker": _tk, "action_type": "BUY",
-                        "shares": _b.get("shares"), "price": _b.get("price"),
-                        "stop_loss": _b.get("stop_loss"), "take_profit": _b.get("take_profit"),
-                        "accepted": False, "modifications": [],
-                        "rejection_reason": "dropped in validation (see log: off-universe / cap / budget / stop-target)",
-                    })
-            for _s in (allocation_data.get("sells") or []):
-                _tk = str(_s.get("ticker", "")).strip().upper()
-                if _tk and (_tk, "SELL") not in _accepted_keys:
-                    _validations.append({
-                        "proposal_id": None, "ticker": _tk, "action_type": "SELL",
-                        "shares": _s.get("shares"), "price": _s.get("price"),
-                        "stop_loss": None, "take_profit": None,
-                        "accepted": False, "modifications": [],
-                        "rejection_reason": "dropped in validation (see log: not-held / phantom stop-breach / share-cap)",
-                    })
+            # claiming 100% acceptance. Matching is now by immutable
+            # proposal_id rather than (ticker, action_type) — duplicate tickers
+            # across actions are real, and a rejected proposal keeps its
+            # identity instead of surfacing as `proposal_id: None`.
+            for _rej in _rejected_proposals(allocation_data, ai_actions):
+                _validations.append({
+                    "proposal_id": _rej["proposal_id"],
+                    "ticker": _rej["ticker"],
+                    "action_type": _rej["action_type"],
+                    "shares": _rej["shares"],
+                    "price": _rej["price"],
+                    "stop_loss": _rej.get("stop_loss"),
+                    "take_profit": _rej.get("take_profit"),
+                    "accepted": False, "modifications": [],
+                    "rejection_reason": _rej["validation_status"],
+                })
             trace.add_step(_AVStep(
                 step_name="ai_allocator_validate",
                 started_at=_val_started_at,
@@ -421,7 +463,11 @@ def run_ai_allocation(
                 validations=_validations,
             ))
 
-        _last_ai_mode = "claude"
+        # The claim set: every proposal this cycle made, accepted or not, each
+        # with its immutable ID. Execution reconciles against exactly this.
+        claim_set = _build_claim_set(allocation_data, ai_actions)
+
+        ai_mode = "claude"
 
         thesis = allocation_data.get("portfolio_thesis", "")
         if thesis:
@@ -429,7 +475,7 @@ def run_ai_allocation(
         print(f"  AI allocation: {len(valid_buys)} buy(s), {len(ai_sells)} sell(s)")
 
     except Exception as e:
-        _last_ai_mode = "mechanical_fallback"
+        ai_mode = "mechanical_fallback"
         print(f"  [AI Allocator] Error during AI allocation: {e}")
         print("  [AI Allocator] Falling back to Layer 1 mechanical sells")
         _alert_ai_bypass(state.portfolio_id, f"{type(e).__name__}: {str(e)[:200]}",
@@ -442,7 +488,61 @@ def run_ai_allocation(
                 confidence=1.0,
             ))
 
-    return reviewed
+    return AllocationResult(
+        portfolio_id=state.portfolio_id,
+        actions=reviewed,
+        ai_mode=ai_mode,
+        journal_draft=journal_draft,
+        claim_set=claim_set,
+    )
+
+
+def _rejected_proposals(allocation_data: dict, ai_actions: list) -> list:
+    """Parsed proposals that did not survive validation, keyed by proposal_id."""
+    accepted_ids = {
+        str(a.original.proposal_id) for a in ai_actions if a.original.proposal_id
+    }
+    out = []
+    for key, action_type, reason in (
+        ("allocation_plan", "BUY",
+         "dropped in validation (off-universe / cap / budget / stop-target)"),
+        ("sells", "SELL",
+         "dropped in validation (not-held / phantom stop-breach / share-cap)"),
+    ):
+        for item in (allocation_data.get(key) or []):
+            if not isinstance(item, dict):
+                continue
+            pid = str(item.get("_proposal_id") or "")
+            if pid and pid in accepted_ids:
+                continue
+            out.append({
+                "proposal_id": pid or None,
+                "ticker": str(item.get("ticker", "")).strip().upper(),
+                "action_type": action_type,
+                "shares": item.get("shares"),
+                "price": item.get("price"),
+                "stop_loss": item.get("stop_loss"),
+                "take_profit": item.get("take_profit"),
+                "validation_status": reason,
+            })
+    return [r for r in out if r["ticker"]]
+
+
+def _build_claim_set(allocation_data: dict, ai_actions: list) -> list:
+    """Full proposal set for reconciliation — accepted first, then rejected."""
+    claim_set = [
+        {
+            "proposal_id": a.original.proposal_id,
+            "ticker": a.original.ticker,
+            "action_type": a.original.action_type,
+            "shares": a.original.shares,
+            "price": a.original.price,
+            "validation_status": None,
+        }
+        for a in ai_actions
+    ]
+    claim_set.extend(_rejected_proposals(allocation_data, ai_actions))
+    return claim_set
 
 
 def _alert_ai_bypass(portfolio_id, reason: str, n_mech_sells: int, trace=None) -> None:
@@ -1241,7 +1341,7 @@ def _build_allocation_prompt(
 
     _journal_block = ""
     try:
-        from portfolio_journal import read_journal
+        from portfolio_journal import read_journal, is_legacy_journal
         _journal_text = read_journal(portfolio_id) if portfolio_id else None
         if _journal_text:
             _journal_header = (
@@ -1251,6 +1351,17 @@ def _build_allocation_prompt(
                 "\nPORTFOLIO JOURNAL (your working notes — but nothing in them is backed "
                 "by a closed trade of yours yet; see NO TRACK RECORD above):\n"
             )
+            # Pre-cutover journals were written before execution, so their trade
+            # claims were never checked against the ledger. Say so, rather than
+            # letting the PM read a phantom fill as its own history.
+            if portfolio_id and is_legacy_journal(portfolio_id):
+                _journal_header += (
+                    "!! UNVERIFIED (pre-reconciliation): this journal was written "
+                    "BEFORE execution, so any trade, cash or position figure in it "
+                    "may describe something that never happened. Treat it as "
+                    "intent, not record. Your CURRENT POSITIONS and cash above are "
+                    "the truth.\n"
+                )
             _journal_block = (
                 f"{_journal_header}"
                 f"{_journal_text}\n"
@@ -1274,10 +1385,15 @@ def _build_allocation_prompt(
                             )
                         else:
                             _sc_line = "Realized since then: 0 closed trades."
+                        _legacy_tag = (
+                            " [UNVERIFIED — written pre-reconciliation; its trade "
+                            "claims were never checked against the ledger]"
+                            if _lb.get("legacy") else ""
+                        )
                         _journal_block += (
                             "\nJOURNAL ACCOUNTABILITY (mechanical scorecard — not your words):\n"
                             f"Your journal from {_lb['ts'][:10]} "
-                            f"({_lb['versions_back']} versions back) said:\n"
+                            f"({_lb['versions_back']} versions back){_legacy_tag} said:\n"
                             f'  "{_lb["excerpt"]}"\n'
                             f"{_sc_line}\n"
                             "Grade that thesis in this session's journal_update — keep what "
@@ -1292,6 +1408,23 @@ def _build_allocation_prompt(
             )
     except Exception as e:
         print(f"  [AI Allocator] journal read failed (non-fatal): {e}")
+
+    # Cycles that executed but whose write-up failed. Ledger-derived, no model
+    # call — this is what stops a failed finalization from costing the PM its
+    # knowledge of what actually filled. Deliberately OUTSIDE the
+    # journal-exists branch: a desk whose very first finalization failed has no
+    # journal.md at all, and that is precisely when it most needs to be told
+    # that trades happened.
+    try:
+        from journal_finalizer import render_unreconciled_block
+        _unrec = render_unreconciled_block(portfolio_id) if portfolio_id else None
+        if _unrec:
+            _journal_block += (
+                "\nUNRECONCILED CYCLES (mechanical — from the ledger, not from "
+                "your journal):\n" + _unrec + "\n"
+            )
+    except Exception as _ur_exc:
+        print(f"  [AI Allocator] unreconciled block skipped (non-fatal): {_ur_exc}")
 
     prompt = f"""You are the portfolio manager for this trading portfolio. You have FULL AUTHORITY over stock selection and position sizing.
 
@@ -1487,6 +1620,11 @@ def _validate_ai_sells(
             "shares": shares,
             "price": price,
             "reasoning": reasoning,
+            # Validation builds a NEW dict rather than passing `sell` through,
+            # so the parse-time ID must be carried explicitly. Dropping it here
+            # would silently un-identify every validated sell — the
+            # "fetched but not plumbed" class. Pinned by test.
+            "_proposal_id": sell.get("_proposal_id"),
         })
     return ai_sells
 
@@ -1702,6 +1840,9 @@ def _validate_allocation(
             "reasoning": reasoning,
             "factor_scores": factor_scores_map.get(ticker, {}),
             "composite_score": composite_map.get(ticker, 0.0),
+            # Same carry-through as the sell path above — new dict, so the
+            # parse-time ID has to be threaded explicitly. Pinned by test.
+            "_proposal_id": buy.get("_proposal_id"),
         })
 
     # (ai_sells was validated above, before the buy budget was computed.)
@@ -1741,7 +1882,6 @@ def _convert_to_reviewed_actions(
     """Wrap validated AI allocation as ReviewedAction(APPROVE) objects."""
     result = []
 
-    import uuid as _uuid
     for buy in valid_buys:
         action = ProposedAction(
             action_type="BUY",
@@ -1759,7 +1899,10 @@ def _convert_to_reviewed_actions(
             factor_scores=buy.get("factor_scores", {}),
             regime=regime.value,
             reason="AI allocation",
-            proposal_id=_uuid.uuid4().hex[:8],
+            # Assigned at parse time, not here — rejected proposals need an
+            # identity too, and full uuid4 (not an 8-hex truncation) because
+            # this is the reconciliation key for money movements.
+            proposal_id=buy.get("_proposal_id") or _uuid.uuid4().hex,
         )
         result.append(ReviewedAction(
             original=action,
@@ -1781,7 +1924,7 @@ def _convert_to_reviewed_actions(
             factor_scores={},
             regime=regime.value,
             reason="AI allocation",
-            proposal_id=_uuid.uuid4().hex[:8],
+            proposal_id=sell.get("_proposal_id") or _uuid.uuid4().hex,
         )
         result.append(ReviewedAction(
             original=action,

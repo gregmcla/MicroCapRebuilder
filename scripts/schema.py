@@ -25,7 +25,7 @@ TRANSACTION_COLUMNS = [
     "signal_rank",      # Rank among candidates (1=top pick)
     "trade_rationale",  # JSON: {ai_decision, ai_confidence, ai_reasoning, quant_reason, regime, top_factors}
     # Decision Trace linkage (Feature #9)
-    "source_proposal_id",  # 8-char hex; matches ProposedAction.proposal_id from the analyze cycle that produced this trade
+    "source_proposal_id",  # uuid4 hex (32 chars since 2026-07-27; older rows are 8-char). Matches ProposedAction.proposal_id from the analyze cycle that produced this trade, and is the key journal reconciliation joins on — never re-derive or truncate it.
     "source_trace_id",     # full trace_id (portfolio_yyyymmdd_HHMMSS_xxxx); permits direct trace lookup from a transaction row
     # DNA Genome catalyst-hunting signals (Feature #16); empty on legacy rows until backfilled
     "heat_at_entry",          # social sentiment classification at buy time: COLD/WARM/HOT/SPIKING
@@ -93,7 +93,12 @@ class Reason:
 
 
 # ─── AI Model ─────────────────────────────────────────────────────────────────
-# Used by ai_allocator + ai_review — money-critical paths only.
+# Used by ai_allocator + ai_review + journal_finalizer — money-critical paths only.
+# journal_finalizer joined this tier on 2026-07-27: it writes the persistent PM
+# memory that is read back into the NEXT cycle's allocation prompt, so a cheap
+# model getting the reconciliation subtly wrong propagates into real sizing
+# decisions. It runs at medium effort (a bounded rewrite with all facts
+# supplied), not the allocator's DEFAULT_AI_EFFORT.
 # Non-critical paths (screener, reflection, intelligence, narrative) use Sonnet 4.6 directly.
 CLAUDE_MODEL = "claude-opus-4-8"
 

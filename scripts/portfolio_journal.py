@@ -15,13 +15,80 @@ Files (per portfolio):
 
 The journal is NOT a trade log (the ledger holds truth) and NOT config
 (DNA holds strategy). It's working memory.
+
+CONTRACT 2 (2026-07-27) — post-execution reconciliation
+-------------------------------------------------------
+Contract 1 wrote the journal at the allocator's PARSE step, before validation,
+before approval, before execution. 29 of 90 allocator versions on the live book
+had no fill within an hour of the write, and `max` 2026-07-24 asserted
+"SOLD BRO" in past tense against a zero-approved-action trace. The journal is
+read back into the next cycle's prompt, so a phantom fill became the next
+session's premise.
+
+Under contract 2, an allocator draft reaches journal.md ONLY through
+`commit_journal()`, which requires a reconciled outcome derived from the
+transactions the execute path actually wrote. Two independent mechanisms:
+
+  1. `journal_finalizer` rewrites the prose against real fills (model call).
+  2. A machine-generated EXECUTION RECORD block is appended unconditionally,
+     derived from proposal_id -> transaction matching. It needs no keyword
+     detection, so it has no false-positive class.
+
+`write_journal()` survives for portfolio_factory lifecycle entries (birth,
+status change, recapitalize) — those make no trade claims.
+
+Journals written before the cutover carry no contract marker and are treated
+as LEGACY: their transactional prose is unverified and must never be read back
+as fact. Existing journals are never mutated by this module.
 """
+import contextlib
+import hashlib
 import json
+import os
+import re
+import time
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
+
+# Bumped when the journal's trust semantics change. Contract 2 = every
+# allocator-authored version is reconciled against real fills before it lands.
+JOURNAL_CONTRACT = 2
+
+# Outcome classes. Which of these commit at all is decided by the callers
+# (analysis_service / unified_analysis); this module only records them.
+OUTCOME_FULL = "FULL"
+OUTCOME_PARTIAL = "PARTIAL"
+OUTCOME_INTENTIONAL_HOLD = "INTENTIONAL_HOLD"
+OUTCOME_VALIDATION_REJECTED = "VALIDATION_REJECTED"
+# Survived validation, then produced no transaction anyway — stale-price
+# filter, insufficient cash at fill time, share cap, micro-position floor.
+# Distinct from VALIDATION_REJECTED because the desk's proposal was SOUND and
+# the execution layer dropped it; collapsing the two would teach the PM that
+# its reasoning was rejected when the ledger is what refused.
+OUTCOME_EXECUTION_DROPPED = "EXECUTION_DROPPED"
+OUTCOME_INCUBATING_RESEARCH = "INCUBATING_RESEARCH"
+
+COMMITTABLE_OUTCOMES = frozenset({
+    OUTCOME_FULL,
+    OUTCOME_PARTIAL,
+    OUTCOME_INTENTIONAL_HOLD,
+    OUTCOME_VALIDATION_REJECTED,
+    OUTCOME_EXECUTION_DROPPED,
+    OUTCOME_INCUBATING_RESEARCH,
+})
+
+
+class JournalConflict(Exception):
+    """The journal changed under us between reading it and committing.
+
+    Analyze locks are per (portfolio, mode), so `full` and `buys` can finalize
+    concurrently. Both would read the same prior journal and the loser's write
+    would silently erase the winner's cycle. commit_journal takes a
+    portfolio-wide lock and compare-and-swaps on the prior journal's digest.
+    """
 
 # ~1.5-2K tokens. Enough for a real thesis + watchlist + lessons; small
 # enough that it can't crowd out candidates in the prompt.
@@ -59,24 +126,8 @@ def journal_lookback(portfolio_id: str, versions_back: int = 3,
     when fewer than 2 allocator-written versions exist. Prefers the "## Thesis"
     section — that's the falsifiable part.
     """
-    hp = _history_path(portfolio_id)
-    if not hp.exists():
-        return None
-    versions = []
-    try:
-        with hp.open() as f:
-            for line in f:
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    entry = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                if entry.get("source") == "ai_allocator" and entry.get("content"):
-                    versions.append(entry)
-    except OSError:
-        return None
+    versions = [e for e in _history_entries(portfolio_id)
+                if e.get("source") == "ai_allocator" and e.get("content")]
     if len(versions) < 2:
         return None
     idx = max(0, len(versions) - 1 - versions_back)
@@ -91,10 +142,19 @@ def journal_lookback(portfolio_id: str, versions_back: int = 3,
     excerpt = content[:max_excerpt_chars]
     if len(content) > max_excerpt_chars:
         excerpt += "…"
+    # Contract of the GRADED version, not of the current journal. A pre-cutover
+    # excerpt may itself contain phantom trade claims, so the accountability
+    # block must label it rather than grading the desk against fiction.
+    try:
+        graded_contract = int(target.get("journal_contract") or 0)
+    except (TypeError, ValueError):
+        graded_contract = 0
     return {
         "ts": str(target.get("ts") or ""),
         "excerpt": excerpt,
         "versions_back": (len(versions) - 1) - idx,
+        "journal_contract": graded_contract,
+        "legacy": graded_contract < JOURNAL_CONTRACT,
     }
 
 
@@ -138,14 +198,171 @@ def _ledger_facts(portfolio_id: str) -> dict:
     return facts
 
 
-def _strip_stamps(text: str) -> str:
-    """Remove any stamp lines, including ones the model wrote itself.
+_BLOCK_BEGIN_RE = re.compile(r"^\s*<!--MCR:BEGIN\s+(.+?)\s*-->\s*$")
+_BLOCK_END_RE = re.compile(r"^\s*<!--MCR:END\s+(.+?)\s*-->\s*$")
 
-    The PM cannot be allowed to author or carry forward a stamp — it rewrites
-    the journal wholesale each session, so a forged line would otherwise
-    persist and read as system-generated truth.
+
+def _strip_stamps(text: str) -> str:
+    """Remove every machine-generated region, including forged ones.
+
+    The PM cannot be allowed to author or carry forward a machine block — it
+    rewrites the journal wholesale each session, so a forged one would persist
+    and read as system-generated truth. Two forms are stripped:
+
+      * legacy single-line ledger stamps (contract 1)
+      * fenced <!--MCR:BEGIN x--> ... <!--MCR:END x--> regions (contract 2)
+
+    An unterminated BEGIN strips only its own marker line — a truncated
+    response must not silently delete the rest of the journal.
     """
-    return "\n".join(ln for ln in text.splitlines() if _STAMP_MARKER not in ln).strip()
+    lines = text.splitlines()
+    out: list[str] = []
+    i = 0
+    while i < len(lines):
+        m = _BLOCK_BEGIN_RE.match(lines[i])
+        if m:
+            name = m.group(1)
+            for j in range(i + 1, len(lines)):
+                end = _BLOCK_END_RE.match(lines[j])
+                if end and end.group(1) == name:
+                    i = j + 1
+                    break
+            else:
+                i += 1  # unterminated: drop the marker only
+            continue
+        if _STAMP_MARKER not in lines[i]:
+            out.append(lines[i])
+        i += 1
+    return "\n".join(out).strip()
+
+
+def _machine_block(name: str, body_lines: list) -> str:
+    """Fence a machine-generated region so `_strip_stamps` can always find it."""
+    inner = "\n".join(f"> {ln}" for ln in body_lines)
+    return f"<!--MCR:BEGIN {name}-->\n{inner}\n<!--MCR:END {name}-->"
+
+
+def journal_digest(portfolio_id: str) -> str:
+    """Content digest of journal.md — the compare-and-swap token."""
+    p = _journal_path(portfolio_id)
+    try:
+        return hashlib.sha256(p.read_bytes()).hexdigest()
+    except OSError:
+        return ""
+
+
+_LOCK_STALE_SECONDS = 120
+
+
+@contextlib.contextmanager
+def journal_lock(portfolio_id: str, timeout: float = 30.0):
+    """Portfolio-wide, cross-process lock for the journal COMMIT only.
+
+    Deliberately narrow. The analyze lock is per (portfolio, mode), so two
+    modes finalizing at once would both read the same prior journal and the
+    second write would erase the first cycle. This serializes the
+    read-verify-write, and nothing else: the finalizer's model call happens
+    OUTSIDE it, so a 300s API call can never hold up a trade or another mode.
+    """
+    d = DATA_DIR / "portfolios" / portfolio_id
+    d.mkdir(parents=True, exist_ok=True)
+    lock_path = d / ".journal.lock"
+    deadline = time.time() + timeout
+    fd = None
+    while True:
+        try:
+            fd = os.open(str(lock_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            break
+        except FileExistsError:
+            try:
+                age = time.time() - lock_path.stat().st_mtime
+            except OSError:
+                age = 0.0
+            if age > _LOCK_STALE_SECONDS:
+                # Holder died mid-commit. The commit itself is an atomic
+                # tmp+rename, so nothing is half-written; reclaim the lock.
+                lock_path.unlink(missing_ok=True)
+                continue
+            if time.time() >= deadline:
+                raise JournalConflict(
+                    f"could not acquire journal lock for {portfolio_id} in {timeout}s")
+            time.sleep(0.05)
+    try:
+        os.write(fd, str(os.getpid()).encode())
+        os.close(fd)
+        fd = None
+        yield
+    finally:
+        if fd is not None:
+            os.close(fd)
+        lock_path.unlink(missing_ok=True)
+
+
+# The canonical marker lives INSIDE journal.md, so contract version and
+# idempotency survive a failed history append (which is non-fatal by design —
+# the journal itself is saved first).
+_MARKER_RE = re.compile(r"contract=(\d+)\s+·\s+trace=(\S+)")
+
+
+def _marker_from_journal(portfolio_id: str) -> dict:
+    text = read_journal(portfolio_id) or ""
+    m = _MARKER_RE.search(text)
+    if not m:
+        return {}
+    try:
+        return {"journal_contract": int(m.group(1)), "trace_id": m.group(2)}
+    except (TypeError, ValueError):
+        return {}
+
+
+def render_execution_record(reconciliation: dict, outcome: str,
+                            incubating: bool = False,
+                            trace_id: str = "") -> str:
+    """The unspoofable half of the contract: what the ledger actually did.
+
+    Built from proposal_id -> transaction matching, never from prose. Emitted
+    unconditionally on every commit — there is no keyword detection here and
+    therefore no false-positive class (contrast the 2026-07-2x stop-breach
+    keyword guard, which fired on 11/11 denials).
+    """
+    executed = list((reconciliation or {}).get("executed") or [])
+    not_executed = list((reconciliation or {}).get("not_executed") or [])
+
+    body = [
+        f"`[EXECUTION RECORD {datetime.now().isoformat(timespec='minutes')} · "
+        f"contract={JOURNAL_CONTRACT} · trace={trace_id or 'unknown'} · "
+        f"outcome={outcome} · {len(executed)} executed / "
+        f"{len(executed) + len(not_executed)} proposed]`",
+    ]
+    if incubating:
+        body.append("**RESEARCH — EXECUTION DISABLED (incubating).** This desk "
+                    "analyzes only; no proposal here can reach the market.")
+    for e in executed:
+        body.append(
+            f"EXECUTED · {e.get('action')} {e.get('shares')} {e.get('ticker')} "
+            f"@ ${_fmt_price(e.get('price'))} · txn={e.get('transaction_id') or '?'} "
+            f"· id={e.get('proposal_id') or '?'}"
+        )
+    for n in not_executed:
+        body.append(
+            f"NOT EXECUTED · {n.get('action')} {n.get('shares')} {n.get('ticker')} "
+            f"· {n.get('reason') or 'no transaction written'} "
+            f"· id={n.get('proposal_id') or '?'}"
+        )
+    if not executed and not not_executed:
+        body.append("No actions were proposed this cycle. Nothing executed.")
+    elif not executed:
+        body.append("NOTHING EXECUTED THIS CYCLE. Every proposal above is "
+                    "unfilled; the book did not change.")
+    body.append("System-generated from transactions.csv; not the PM's words.")
+    return _machine_block("EXECUTION RECORD", body)
+
+
+def _fmt_price(v) -> str:
+    try:
+        return f"{float(v):,.2f}"
+    except (TypeError, ValueError):
+        return "?"
 
 
 def _ledger_stamp(portfolio_id: str) -> str:
@@ -167,14 +384,12 @@ def write_journal(portfolio_id: str, content: str, source: str = "ai_allocator")
     update is treated as "no update", never as "erase the journal" — a
     truncated or lazy response must not destroy accumulated memory).
 
-    Every write is stamped with the ledger as it stands at write time. The
-    journal is written right after the model's response is parsed — before
-    validation, before approval, before execution — so a PM describing its plan
-    in the past tense produces a permanent record of trades that never
-    happened. maxfork journaled "EXECUTED ... Deployed ~90% ($899k / 8 names)"
-    with zero trades on the books, read it back next session, and re-proposed
-    bigger. The stamp is mechanical and unspoofable, so the prose can be
-    whatever the PM likes while the facts stay attached to it.
+    LIFECYCLE ENTRIES ONLY (contract 2, 2026-07-27). This is the path for
+    portfolio_factory's birth / status-change / recapitalize notes, which make
+    no trade claims. An allocator draft must go through `commit_journal()`,
+    which requires a reconciled outcome — see the module docstring for why.
+
+    Every write is stamped with the ledger as it stands at write time.
     """
     content = (content or "").strip()
     if not content:
@@ -203,14 +418,163 @@ def write_journal(portfolio_id: str, content: str, source: str = "ai_allocator")
         raise
 
     # Append-only history — every version survives for audit/rollback.
+    _append_history(portfolio_id, source=source, content=content)
+    return True
+
+
+def _append_history(portfolio_id: str, *, source: str, content: str,
+                    extra: Optional[dict] = None) -> None:
+    entry = {
+        "ts": datetime.now().isoformat(timespec="seconds"),
+        "source": source,
+        "chars": len(content),
+        "content": content,
+    }
+    if extra:
+        entry.update(extra)
     try:
         with _history_path(portfolio_id).open("a") as f:
-            f.write(json.dumps({
-                "ts": datetime.now().isoformat(timespec="seconds"),
-                "source": source,
-                "chars": len(content),
-                "content": content,
-            }) + "\n")
+            f.write(json.dumps(entry) + "\n")
     except OSError as e:
         print(f"[journal] history append failed (journal itself saved): {e}")
+
+
+def _history_entries(portfolio_id: str) -> list:
+    hp = _history_path(portfolio_id)
+    if not hp.exists():
+        return []
+    out = []
+    try:
+        with hp.open() as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    out.append(json.loads(line))
+                except json.JSONDecodeError:
+                    continue
+    except OSError:
+        return []
+    return out
+
+
+def journal_contract(portfolio_id: str) -> int:
+    """Contract version of the CURRENT journal.md (0 = legacy / pre-cutover).
+
+    The in-file marker is authoritative: the history append is non-fatal by
+    design (the journal is saved first), so history alone cannot be the source
+    of contract truth — a failed append would make a reconciled journal read as
+    legacy forever. History is the fallback.
+    """
+    marker = _marker_from_journal(portfolio_id)
+    if marker.get("journal_contract"):
+        return int(marker["journal_contract"])
+    for entry in reversed(_history_entries(portfolio_id)):
+        try:
+            return int(entry.get("journal_contract") or 0)
+        except (TypeError, ValueError):
+            return 0
+    return 0
+
+
+def is_legacy_journal(portfolio_id: str) -> bool:
+    """True when journal.md predates reconciliation.
+
+    A legacy journal may assert trades that never executed — 29 of 90 live
+    allocator versions had no fill within an hour. Callers must NOT read its
+    transactional prose as fact.
+    """
+    return journal_contract(portfolio_id) < JOURNAL_CONTRACT
+
+
+def already_committed(portfolio_id: str, trace_id: str) -> bool:
+    """Idempotency probe — has this trace already produced a committed version?
+
+    Checks the in-file marker as well as history: a non-fatal history-append
+    failure must not make a committed cycle look uncommitted and get finalized
+    (and re-billed) a second time.
+    """
+    if not trace_id:
+        return False
+    if _marker_from_journal(portfolio_id).get("trace_id") == trace_id:
+        return True
+    return any(e.get("trace_id") == trace_id for e in _history_entries(portfolio_id))
+
+
+def commit_journal(portfolio_id: str, content: str, outcome: str, *,
+                   trace_id: str, reconciliation: Optional[dict] = None,
+                   incubating: bool = False,
+                   expected_digest: Optional[str] = None,
+                   source: str = "ai_allocator") -> bool:
+    """The ONLY path from an allocator draft to journal.md (contract 2).
+
+    Unlike `write_journal`, this cannot be called without an outcome and a
+    reconciliation derived from real fills. The EXECUTION RECORD is appended
+    unconditionally, so even if the prose is wrong the reader gets ground truth
+    attached to it.
+
+    Idempotent on `trace_id`: a second call for the same cycle is a no-op, which
+    is what makes the recovery-retry path safe to run repeatedly.
+
+    `expected_digest` is a compare-and-swap token from `journal_digest()`, taken
+    before the (unlocked, slow) model call. If journal.md changed in the
+    meantime — another mode finalizing concurrently — this raises
+    JournalConflict rather than clobbering that cycle.
+    """
+    if outcome not in COMMITTABLE_OUTCOMES:
+        raise ValueError(f"refusing to commit journal with outcome={outcome!r}")
+
+    content = _strip_stamps((content or "").strip())
+    if not content:
+        return False
+
+    with journal_lock(portfolio_id):
+        # Re-check inside the lock: another mode may have committed this very
+        # trace while we were waiting.
+        if already_committed(portfolio_id, trace_id):
+            print(f"  [journal] {trace_id} already committed — no-op")
+            return True
+
+        if expected_digest is not None:
+            current = journal_digest(portfolio_id)
+            if current != expected_digest:
+                raise JournalConflict(
+                    f"journal.md for {portfolio_id} changed under us "
+                    f"(expected {expected_digest[:12] or 'empty'}, "
+                    f"found {current[:12] or 'empty'})")
+
+        stamp = _ledger_stamp(portfolio_id)
+        record = render_execution_record(reconciliation or {}, outcome,
+                                         incubating=incubating,
+                                         trace_id=trace_id)
+        header = f"{stamp}\n\n{record}"
+
+        # Reserve room for the header, the blank lines around it, AND the
+        # truncation suffix — otherwise a capped journal lands OVER the cap,
+        # which is what the cap exists to prevent (it is sized so the journal
+        # cannot crowd candidates out of the allocation prompt).
+        _suffix = "\n\n[truncated at cap]"
+        budget = max(0, MAX_JOURNAL_CHARS - len(header) - len(_suffix) - 4)
+        body_text = content
+        if len(body_text) > budget:
+            body_text = body_text[:budget] + _suffix
+
+        body = f"{header}\n\n{body_text}\n"
+
+        p = _journal_path(portfolio_id)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = p.with_name(p.name + ".tmp")
+        try:
+            tmp.write_text(body)
+            tmp.replace(p)
+        except OSError:
+            tmp.unlink(missing_ok=True)
+            raise
+
+        _append_history(portfolio_id, source=source, content=body, extra={
+            "journal_contract": JOURNAL_CONTRACT,
+            "trace_id": trace_id,
+            "outcome": outcome,
+        })
     return True
