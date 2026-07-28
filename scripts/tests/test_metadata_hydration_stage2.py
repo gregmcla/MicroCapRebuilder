@@ -760,3 +760,238 @@ def test_12d_a_full_update_leaves_the_production_event_logs_byte_identical(isola
     assert watchlist_events.read_events(mgr.portfolio_id), \
         "the event landed nowhere readable"
     assert _fingerprint() == before, "a real update_watchlist run touched the live tree"
+
+
+# ── 33-34: the Step-5 seam, tested directly ────────────────────────────────
+#
+# `_resolve_scan_metadata` (Step 5) and `_hydrate_entry_metadata` (Step 7)
+# apply the SAME `merge_field` rule over overlapping ticker sets, and every
+# test above asserts on the FINAL file — which Step 7 produces. So Step 7
+# repairs whatever Step 5 failed to do, and the tests cannot tell the
+# difference. Measured, not assumed: neutralising `_resolve_scan_metadata` to
+# a no-op returning None leaves all 26 tests above GREEN.
+#
+# That was tolerable while nothing consumed Step 5's distinctive output. Its
+# `Resolution` covers `sector_map ∪ the WHOLE candidate pool ∪ CORE` — on max,
+# `max_tickers * 2` ≈ 1000 names against the ~500 Step 7 sees — and today
+# nothing reads the surplus. Stage 3's coverage denominator would be its first
+# real consumer, and a wrong universe there either freezes every board or never
+# fires. So the seam needs tests that fail when Step 5 is removed, BEFORE
+# anything is built on it.
+#
+# Scope note: Step 5 mutates `sector_map` and `market_cap_map`. There is no
+# industry map at this seam and no `industry` field on `WatchlistEntry`.
+
+
+def _step5_fixture():
+    """The four inputs Step 5 takes, covering every provenance in one call."""
+    sector_map = {
+        "SCANUNK": "Unknown",     # scan filed it Unknown; a fresh record knows better
+        "SCANREAL": "Technology",  # scan knows a real sector; a STALE record disagrees
+        "RECLASS": "Technology",   # scan knows a real sector; a FRESH record disagrees
+    }
+    market_cap_map = {"SCANUNK": 0.0, "SCANREAL": 100.0, "RECLASS": 50.0}
+    candidates = {"STOREONLY": {"composite": 90.0, "delta": 0.0, "source": "SCORE_ALL"}}
+    core = {"COREMAP"}
+    return sector_map, market_cap_map, candidates, core
+
+
+def _seed_step5_caches():
+    now = time.time()
+    mc.save_info_cache({
+        "SCANUNK": ({"sector": "Healthcare", "marketCap": 250_000_000}, now - FRESH_AGE),
+        # Stale: its SECTOR must not displace a real one, and its cap never lands.
+        "SCANREAL": ({"sector": "Energy", "marketCap": 999_000_000}, now - STALE_AGE),
+        "RECLASS": ({"sector": "Industrials", "marketCap": 400_000_000}, now - FRESH_AGE),
+        "STOREONLY": ({"sector": "Energy", "marketCap": 150_000_000}, now - FRESH_AGE),
+    })
+    mc.save_sector_mapping({"COREMAP": "Utilities"})
+
+
+def test_33a_resolution_universe_is_exactly_scanmap_plus_candidates_plus_core(isolated):
+    """The universe contract, captured at the call.
+
+    Asserted two ways because they fail differently. The spy pins the exact
+    argument Step 5 hands `resolve()`; the `resolved | missing` identity pins
+    what the returned Resolution actually covers. A Step 5 that resolved the
+    right list but returned a filtered Resolution passes the first and fails
+    the second.
+    """
+    mgr = _mgr(isolated, hydrate=True)
+    sector_map, market_cap_map, candidates, core = _step5_fixture()
+    _seed_step5_caches()
+
+    expected = {"SCANUNK", "SCANREAL", "RECLASS", "STOREONLY", "COREMAP"}
+
+    with patch.object(mc, "resolve", wraps=mc.resolve) as spy:
+        resolution = mgr._resolve_scan_metadata(
+            sector_map, market_cap_map, candidates, core)
+
+    assert spy.call_count == 1, f"resolve() called {spy.call_count}x (expected 1)"
+    asked = [str(t).strip().upper() for t in spy.call_args.args[0]]
+    assert set(asked) == expected, f"universe was {sorted(set(asked))}"
+    assert len(asked) == len(set(asked)), f"universe carries duplicates: {asked}"
+
+    covered = set(resolution.resolved) | set(resolution.missing)
+    assert covered == expected, f"Resolution covers {sorted(covered)}"
+
+
+def test_33b_step5_upgrades_the_sector_map_by_provenance(isolated):
+    """Sector-map mutations, one case per source rank.
+
+    RECLASS is the discriminator against the legacy `ticker not in sector_map`
+    guard AND against a rank-blind merge: it is already present with a real
+    sector, so a membership test skips it, and only a FRESH record may replace
+    it. SCANREAL is the mirror — same shape, stale source, must not move.
+    """
+    mgr = _mgr(isolated, hydrate=True)
+    sector_map, market_cap_map, candidates, core = _step5_fixture()
+    _seed_step5_caches()
+
+    mgr._resolve_scan_metadata(sector_map, market_cap_map, candidates, core)
+
+    # A scan "Unknown" is ABSENT, not occupied — a fresh record fills it.
+    assert sector_map["SCANUNK"] == "Healthcare"
+    # A fresh record outranks a real stored sector: reclassifications are real.
+    assert sector_map["RECLASS"] == "Industrials"
+    # A stale record does not.
+    assert sector_map["SCANREAL"] == "Technology", "a stale record displaced a real sector"
+    # Tickers the scan never saw are ADDED to the map, from both sources.
+    assert sector_map["STOREONLY"] == "Energy", "ScoreStore-only candidate not mapped"
+    assert sector_map["COREMAP"] == "Utilities", "CORE ticker not mapped"
+
+
+def test_33c_step5_writes_only_fresh_market_caps(isolated):
+    """Cap mutations. A stale record's SECTOR is usable; its cap is not.
+
+    SCANREAL carries both on one record, so an implementation that reads the
+    cap off whatever record it took the sector from is caught here.
+    """
+    mgr = _mgr(isolated, hydrate=True)
+    sector_map, market_cap_map, candidates, core = _step5_fixture()
+    _seed_step5_caches()
+
+    mgr._resolve_scan_metadata(sector_map, market_cap_map, candidates, core)
+
+    assert market_cap_map["SCANUNK"] == pytest.approx(250.0), "0.0 not filled from fresh"
+    assert market_cap_map["RECLASS"] == pytest.approx(400.0), "fresh cap did not refresh"
+    assert market_cap_map["SCANREAL"] == pytest.approx(100.0), "stale cap was written"
+    assert market_cap_map["STOREONLY"] == pytest.approx(150.0)
+    assert "COREMAP" not in market_cap_map, \
+        "a cap was invented for a ticker with no fundamentals"
+
+
+def test_33d_flag_off_step5_is_the_legacy_seed_unchanged(isolated):
+    """Flag OFF: returns None, seeds from the sector map only, keeps the
+    `ticker not in sector_map` blind spot, and never touches caps.
+
+    Pinned deliberately. The blind spot is a defect, but it is flag-OFF
+    behaviour on every live desk and Stage 2 is not where it changes.
+    """
+    mgr = _mgr(isolated, hydrate=False)
+    sector_map = {"OCCUPIED": "Unknown"}
+    market_cap_map = {"OCCUPIED": 0.0}
+    mc.save_sector_mapping({"OCCUPIED": "Energy", "FRESHSLOT": "Utilities"})
+    mc.save_info_cache({"OCCUPIED": ({"sector": "Healthcare", "marketCap": 5e8},
+                                     time.time() - FRESH_AGE)})
+
+    with patch.object(mc, "resolve", wraps=mc.resolve) as spy:
+        out = mgr._resolve_scan_metadata(
+            sector_map, market_cap_map,
+            {"OCCUPIED": {}, "FRESHSLOT": {}}, set())
+
+    assert out is None, "flag OFF must not return a Resolution"
+    assert spy.call_count == 0, "flag OFF consulted the bulk resolver"
+    assert sector_map["OCCUPIED"] == "Unknown", "the legacy blind spot was 'fixed'"
+    assert sector_map["FRESHSLOT"] == "Utilities"
+    assert market_cap_map == {"OCCUPIED": 0.0}, "flag OFF touched market caps"
+
+
+def test_33e_an_empty_universe_resolves_nothing(isolated):
+    """No candidates, no scan, no CORE: an empty Resolution and no cache read.
+
+    Guards the `if not universe` short circuit — without it, `resolve([])`
+    would load the ~33 MB pickle to answer a question about zero tickers.
+    """
+    mgr = _mgr(isolated, hydrate=True)
+    with patch.object(mc, "resolve", wraps=mc.resolve) as spy:
+        out = mgr._resolve_scan_metadata({}, {}, {}, set())
+
+    assert spy.call_count == 0
+    assert isinstance(out, mc.Resolution)
+    assert out.resolved == {} and out.missing == []
+
+
+# ── 34: Step 5's output survives to disk without Step 7 ────────────────────
+#
+# Tests 33* pin Step 5 in isolation. These two pin that its work actually
+# reaches the persisted file, by disabling the pass that would otherwise
+# reproduce it. With `_hydrate_entry_metadata` a no-op the watchlist on disk is
+# Step 6's output built from Step 5's maps, and nothing else.
+
+
+def _run_update_without_step7(mgr, **kw):
+    """Drive a real update with Step 7 neutralised.
+
+    Returns `(stats, hydrate_mock)`. The mock returns `(0, 0)` so Step 7's
+    `if filled or caps: save` is skipped too — the file on disk is Step 6's.
+    """
+    import watchlist_manager as wm
+    with patch.object(wm.WatchlistManager, "_hydrate_entry_metadata",
+                      return_value=(0, 0)) as hyd:
+        stats, _ = _run_update(mgr, **kw)
+    return stats, hyd
+
+
+def test_34a_step5_metadata_reaches_disk_for_scorestore_only_candidates(isolated):
+    """Warm run: discovery returns nothing, every candidate is from ScoreStore.
+
+    These tickers appear in NO scan map, so `sector_map.get(t, "Unknown")` at
+    entry construction is the whole story — Step 5 is the only thing that can
+    put anything there. Fails with Step 5 removed: Unknown / 0.0.
+    """
+    mgr = _mgr(isolated, hydrate=True, portfolio_id="step5-warm")
+    now = time.time()
+    mc.save_info_cache({"STORE": ({"sector": "Energy", "marketCap": 150_000_000},
+                                  now - FRESH_AGE)})
+    mc.save_sector_mapping({"MAPD": "Utilities"})
+
+    stats, hyd = _run_update_without_step7(
+        mgr, discovered=[], scores=[("STORE", 90.0, 0.0), ("MAPD", 88.0, 0.0)])
+
+    assert hyd.call_count == 1, "Step 7 did not run — the neutralisation is wrong"
+    assert stats["metadata_hydrated"] == {"sectors": 0, "caps": 0}, \
+        "Step 7 reported work despite being a no-op"
+
+    got = _by_ticker(mgr)
+    assert got["STORE"].sector == "Energy", \
+        "fresh-record sector never reached the entry without Step 7"
+    assert got["STORE"].market_cap_m == pytest.approx(150.0), \
+        "fresh-record cap never reached the entry without Step 7"
+    assert got["MAPD"].sector == "Utilities", \
+        "sector-map-only sector never reached the entry without Step 7"
+    assert got["MAPD"].market_cap_m == 0.0, "a cap was invented for MAPD"
+
+
+def test_34b_step5_upgrades_a_discovered_unknown_before_it_is_persisted(isolated):
+    """The scan filed AAA as the literal string "Unknown".
+
+    Step 6 builds the entry from `sector_map`, so the upgrade has to happen in
+    Step 5 or the Unknown is what gets written. Test 7a asserts the same
+    outcome but cannot attribute it — Step 7 reproduces it. Here Step 7 is off.
+
+    Single discovered ticker that is also the only candidate, so the fossil
+    guard has nothing to prune.
+    """
+    mgr = _mgr(isolated, hydrate=True, portfolio_id="step5-scan")
+    mc.save_info_cache({"AAA": ({"sector": "Healthcare", "marketCap": 250_000_000},
+                                time.time() - FRESH_AGE)})
+
+    _, hyd = _run_update_without_step7(
+        mgr, discovered=[_stock("AAA", sector="Unknown")],
+        scores=[("AAA", 90.0, 1.0)])
+
+    assert hyd.call_count == 1
+    got = _by_ticker(mgr)["AAA"]
+    assert got.sector == "Healthcare", "discovered Unknown was persisted as-is"
+    assert got.market_cap_m == pytest.approx(250.0)
