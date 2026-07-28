@@ -322,10 +322,20 @@ def load_registry() -> dict:
 
 
 def save_registry(registry: dict) -> None:
-    """Save the portfolio registry to disk, creating parent dirs if needed."""
+    """Save the portfolio registry to disk, creating parent dirs if needed.
+
+    Canonical format is `json.dumps(..., indent=2)` plus exactly ONE trailing
+    newline — byte-for-byte what the committed file holds. `json.dump` emits
+    no trailing newline, so every save used to strip it and leave the tracked
+    registry permanently dirty in `git status`: one byte of churn on a file
+    written by the test suite, the API, and portfolio_factory alike. Do NOT
+    add `sort_keys=True` here — the committed file is in insertion order and
+    sorting would rewrite the whole thing.
+    """
     REGISTRY_FILE.parent.mkdir(parents=True, exist_ok=True)
     with open(REGISTRY_FILE, "w") as f:
         json.dump(registry, f, indent=2)
+        f.write("\n")
 
 
 def list_portfolios(active_only: bool = True) -> list[PortfolioMeta]:
