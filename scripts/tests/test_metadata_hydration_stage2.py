@@ -44,21 +44,25 @@ def isolated(tmp_path, monkeypatch):
     """Full isolation for a real `update_watchlist()` run.
 
     `scripts/tests/conftest.py` already points MCR_DATA_DIR and
-    `score_store.DEFAULT_DATA_DIR` at tmp_path. Three more seams resolve from
+    `score_store.DEFAULT_DATA_DIR` at tmp_path. Two seams still resolve from
     IMPORT-time, repo-relative constants and would otherwise write into the
-    live tree — `watchlist_manager.BACKUP_DIR` (a daily watchlist snapshot),
-    `portfolio_lock._DATA_DIR` (`.write.lock`), and `data_files.PORTFOLIOS_DIR`
-    (transaction history reads). Test 12 asserts the real tree stayed clean.
+    live tree — `watchlist_manager.BACKUP_DIR` (a daily watchlist snapshot)
+    and `data_files.PORTFOLIOS_DIR` (transaction history reads).
+
+    `portfolio_lock` used to need a third patch here (`_DATA_DIR`, the
+    `.write.lock`). It now resolves from MCR_DATA_DIR per call, like
+    `scan_health` and `watchlist_events`, so the env var above covers it — one
+    path mechanism for every file under a desk directory rather than a patch
+    per module. `test_12b` asserts that; `test_desk_root_isolation.py` pins the
+    per-call contract itself.
     """
     import watchlist_manager as wm
-    import portfolio_lock
     import data_files
 
     monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("DISABLE_SOCIAL", "1")
     monkeypatch.delenv(mc.HYDRATE_ALL_ENV, raising=False)
     monkeypatch.setattr(wm, "BACKUP_DIR", tmp_path / "backup")
-    monkeypatch.setattr(portfolio_lock, "_DATA_DIR", tmp_path / "portfolios")
     monkeypatch.setattr(data_files, "PORTFOLIOS_DIR", tmp_path / "portfolios")
     return tmp_path
 
@@ -596,8 +600,21 @@ def test_12_core_status_history_events_and_unrelated_fields_survive(isolated):
     now = time.time()
     mc.save_info_cache({"OTHR": ({"sector": "Energy", "marketCap": 3e8}, now - FRESH_AGE)})
 
-    events_file = isolated / "portfolios" / "test-desk" / "watchlist_events.jsonl"
-    events_before = events_file.read_bytes() if events_file.exists() else None
+    # Seed a real event, then resolve the file THROUGH the module rather than
+    # reconstructing the path by hand. Both halves were wrong before:
+    # `watchlist_events` resolved a repo-relative import-time constant, so the
+    # hand-built `isolated / portfolios / ...` path was one this module never
+    # wrote to; and with no event seeded the assertion below compared
+    # `None == None` and could not have failed either way. See
+    # `test_12c_the_event_assertion_in_test_12_can_actually_fail`.
+    import watchlist_events
+    watchlist_events.record_watchlist_event(
+        mgr.portfolio_id, "PRIOR", "added", reason="seeded-history")
+    events_file = watchlist_events._events_path(mgr.portfolio_id)
+    assert events_file.is_relative_to(isolated), \
+        f"event log escaped isolation: {events_file}"
+    events_before = events_file.read_bytes()
+    assert events_before, "the seeded event did not land — the guard would be vacuous"
 
     _run_update(mgr, scores=[("KEEP", 95.0, 2.0), ("OTHR", 90.0, 1.0)])
 
@@ -623,21 +640,123 @@ def test_12_core_status_history_events_and_unrelated_fields_survive(isolated):
     assert after["OTHR"]["sector"] == "Energy"
     assert after["OTHR"]["added_date"] == "2026-02-20"
 
-    events_after = events_file.read_bytes() if events_file.exists() else None
+    events_after = events_file.read_bytes()
     assert events_after == events_before, "watchlist event history was mutated"
 
 
+def test_12c_the_event_assertion_in_test_12_can_actually_fail(isolated):
+    """Positive control for test 12's byte-identity guard.
+
+    Test 12 asserts an `update_watchlist()` run appends nothing to the event
+    log. That assertion is only worth anything if an actual append WOULD break
+    it — so drive the one event-emitting path reachable from `update_watchlist`
+    today (`remove_poor_performers`) and assert the bytes move.
+
+    Without this, a future regression that stops resolving the event path
+    correctly, or stops writing events at all, would leave test 12 green.
+    """
+    import watchlist_events
+
+    mgr = _mgr(isolated, hydrate=True, portfolio_id="control-desk")
+    # NOT source="CORE" (the `_entry` default) — CORE is exempt from removal,
+    # which would make the control silently do nothing.
+    _seed_watchlist(mgr, [_entry("LOSER", sector="Technology", source="SCORE_ALL")])
+
+    # 3 sells, all STOP_LOSS -> 100% loss rate, over the 75% removal threshold.
+    desk = isolated / "portfolios" / "control-desk"
+    (desk / "transactions.csv").write_text(
+        "date,ticker,action,shares,price,reason\n"
+        + "".join(f"2026-0{i}-01,LOSER,SELL,10,5.0,STOP_LOSS\n" for i in (1, 2, 3)))
+
+    watchlist_events.record_watchlist_event(
+        mgr.portfolio_id, "PRIOR", "added", reason="seeded-history")
+    events_file = watchlist_events._events_path(mgr.portfolio_id)
+    assert events_file.is_relative_to(isolated), \
+        f"event log escaped isolation: {events_file}"
+    events_before = events_file.read_bytes()
+
+    stats, _ = _run_update(mgr, scores=[("LOSER", 90.0, 0.0)])
+
+    assert stats["poor_performers_removed"] == 1, \
+        "the control never removed anything — it proves nothing"
+    events_after = events_file.read_bytes()
+    assert events_after != events_before, \
+        "an event WAS emitted but the byte-identity guard did not notice"
+    assert b"poor_performer" in events_after
+
+
 def test_12b_the_real_data_tree_is_never_touched(isolated):
-    """The fixture redirects three import-time, repo-relative constants. If any
-    of them is missed the live tree gets written, which is exactly how the
-    production `.info` cache was emptied once already."""
+    """Every desk-directory seam points away from the live tree.
+
+    Two are still import-time constants the fixture patches; the rest resolve
+    from MCR_DATA_DIR per call and need no patch. If any one is missed the live
+    tree gets written, which is exactly how the production `.info` cache was
+    emptied once already.
+    """
     import watchlist_manager as wm
     import portfolio_lock
     import data_files
+    import scan_health
+    import watchlist_events
 
     repo = Path(wm.__file__).resolve().parent.parent
+
+    # Patched constants.
     assert Path(wm.BACKUP_DIR).resolve() != (repo / "backup").resolve()
-    assert Path(portfolio_lock._DATA_DIR).resolve() != (repo / "data" / "portfolios").resolve()
     assert Path(data_files.PORTFOLIOS_DIR).resolve() != (repo / "data" / "portfolios").resolve()
+
+    # Per-call resolvers: the assertion is that MCR_DATA_DIR alone moves them.
+    live = (repo / "data" / "portfolios").resolve()
+    assert Path(portfolio_lock._portfolios_dir()).resolve() != live
+    assert Path(scan_health._path("any-desk")).resolve().parent.parent != live
+    assert Path(watchlist_events._data_dir()).resolve() != (repo / "data").resolve()
     assert Path(mc.info_cache_file()).resolve() != (
         repo / "data" / "yf_cache" / "stock_info_cache.pkl").resolve()
+
+
+def test_12d_a_full_update_leaves_the_production_event_logs_byte_identical(isolated):
+    """The live tree's event logs, hashed either side of a real rebuild.
+
+    `test_12b` proves the PATHS point elsewhere; this proves the FILES did not
+    move — the difference between checking the lock and checking the door. The
+    directory set is compared too, because `_events_path` mkdirs
+    unconditionally: a regression can leave a directory in `data/portfolios/`
+    while changing no file at all, so a files-only fingerprint would miss it.
+
+    The run MUST emit a real event, or this guard is vacuous — a rebuild that
+    writes no events leaves the live tree untouched no matter where the module
+    resolves. The first draft of this test made exactly that mistake and passed
+    against a deliberately reverted `_data_dir`. The poor-performer setup below
+    is what forces an actual `_events_path()` call.
+    """
+    import hashlib
+    import watchlist_events
+
+    repo_portfolios = Path(
+        watchlist_events.__file__).resolve().parent.parent / "data" / "portfolios"
+
+    def _fingerprint():
+        files = {
+            str(p.relative_to(repo_portfolios)): hashlib.md5(p.read_bytes()).hexdigest()
+            for p in sorted(repo_portfolios.glob("*/watchlist_events.jsonl"))
+        }
+        dirs = sorted(p.name for p in repo_portfolios.iterdir() if p.is_dir())
+        return files, dirs
+
+    before = _fingerprint()
+
+    mgr = _mgr(isolated, hydrate=True, portfolio_id="prod-guard-desk")
+    _seed_watchlist(mgr, [_entry("LOSER", sector="Technology", source="SCORE_ALL")])
+    desk = isolated / "portfolios" / "prod-guard-desk"
+    (desk / "transactions.csv").write_text(
+        "date,ticker,action,shares,price,reason\n"
+        + "".join(f"2026-0{i}-01,LOSER,SELL,10,5.0,STOP_LOSS\n" for i in (1, 2, 3)))
+
+    stats, _ = _run_update(mgr, discovered=[_stock("BBB", sector="Energy")],
+                           scores=[("LOSER", 90.0, 1.0), ("BBB", 88.0, 0.0)])
+
+    assert stats["poor_performers_removed"] == 1, \
+        "no event was emitted — the guard below would pass vacuously"
+    assert watchlist_events.read_events(mgr.portfolio_id), \
+        "the event landed nowhere readable"
+    assert _fingerprint() == before, "a real update_watchlist run touched the live tree"

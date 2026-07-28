@@ -13,16 +13,37 @@ Usage:
         # read-modify-write — guaranteed exclusive across processes
         ...
 
-The lock file lives at data/portfolios/{id}/.write.lock — created lazily.
+The lock file lives at {MCR_DATA_DIR}/portfolios/{id}/.write.lock — created
+lazily.
 """
 
 import fcntl
+import os
 import threading
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Optional
 
-_DATA_DIR = Path(__file__).parent.parent / "data" / "portfolios"
+
+def _portfolios_dir() -> Path:
+    """Resolved per call from MCR_DATA_DIR, never cached at import.
+
+    The same rule `scan_health.py`, `watchlist_events.py`, `market_store.py`
+    and `ingest_daily.py` use — one contract for every file under a desk's
+    directory, so a lock and the data it protects can never end up in
+    different roots. A desk whose lock lives in one root and whose CSVs live
+    in another is not locked at all.
+
+    This used to be a module-level `Path(__file__).parent.parent / "data" /
+    "portfolios"`, bound at import and blind to MCR_DATA_DIR — the same defect
+    that let an unisolated run overwrite the real 33 MB `.info` cache. Here it
+    meant `.write.lock` files accumulated under the LIVE `data/portfolios/`
+    during test runs (the lock's `mkdir(parents=True)` mints the desk
+    directory), and that an isolated test could believe it was serialising
+    against a lock it did not actually share.
+    """
+    return Path(os.environ.get("MCR_DATA_DIR")
+                or (Path(__file__).parent.parent / "data")) / "portfolios"
 
 # Per-thread reentrancy bookkeeping. flock treats every open fd as an
 # independent lock holder — even within one process/thread — so a nested
@@ -34,7 +55,7 @@ _local = threading.local()
 
 
 def _lock_path(portfolio_id: str) -> Path:
-    return _DATA_DIR / portfolio_id / ".write.lock"
+    return _portfolios_dir() / portfolio_id / ".write.lock"
 
 
 @contextmanager

@@ -7,8 +7,8 @@ Consumed by position_lineage.py to surface "entered/left watchlist" events
 in a position's story. Without this log, removed-ticker history was lost
 (watchlist.jsonl only carries current state).
 
-Storage: data/portfolios/{id}/watchlist_events.jsonl (gitignored, append-only).
-Line format:
+Storage: {MCR_DATA_DIR}/portfolios/{id}/watchlist_events.jsonl (gitignored,
+append-only). Line format:
   {"ts": "2026-06-23T09:30:12-04:00", "ticker": "AAPL",
    "type": "added"|"removed", "reason": "scan:momentum", "source": "discovery"}
 
@@ -19,16 +19,42 @@ logging failures.
 
 import fcntl
 import json
+import os
 from datetime import datetime
 from pathlib import Path
 from typing import Iterable, Optional
 
 
-_DATA_DIR = Path(__file__).parent.parent / "data"
+def _data_dir() -> Path:
+    """Resolved per call from MCR_DATA_DIR, never cached at import.
+
+    This log sits in the same per-portfolio directory as `.scan_health.json`
+    and follows the same rule its writer does (`scan_health._data_dir`, and
+    likewise `market_store` / `ingest_daily`).
+
+    It used to be a module-level `Path(__file__).parent.parent / "data"`, fixed
+    at import and blind to MCR_DATA_DIR — the same class of defect that let an
+    unisolated run overwrite the real 33 MB `.info` cache. Two consequences
+    here, both reproduced before the fix:
+
+      * `_events_path()` mkdirs unconditionally, so merely READING a
+        nonexistent portfolio's events created a directory in the live tree.
+      * Any test asserting on an isolated event file was silently vacuous — it
+        watched a path this module never wrote to. Stage 2's test 12 compared
+        `None == None` for exactly this reason.
+
+    `portfolio_lock` had the same import-time form (the source of the stray
+    `.write.lock` files under the live `data/portfolios/`) and was converted in
+    the same patch. `scan_health`, `market_store` and `ingest_daily` already
+    followed this rule; `watchlist_manager.BACKUP_DIR` and
+    `data_files.PORTFOLIOS_DIR` still do not.
+    """
+    return Path(os.environ.get("MCR_DATA_DIR")
+                or (Path(__file__).parent.parent / "data"))
 
 
 def _events_path(portfolio_id: str) -> Path:
-    p = _DATA_DIR / "portfolios" / portfolio_id / "watchlist_events.jsonl"
+    p = _data_dir() / "portfolios" / portfolio_id / "watchlist_events.jsonl"
     p.parent.mkdir(parents=True, exist_ok=True)
     return p
 
