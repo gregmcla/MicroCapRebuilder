@@ -39,7 +39,9 @@ BOT_PID=$!
 # Start Vite dev server
 echo -e "  Dashboard: ${GREEN}http://localhost:5173${NC}"
 cd dashboard
-npm run dev &  # audit 9.1: no --host → Vite binds localhost, not 0.0.0.0 (it proxies /api locally)
+npm run dev &  # audit 9.1: vite.config.ts sets server.host: "127.0.0.1" explicitly — the bind comes
+# from the config, NOT from the absence of a --host flag. Vite proxies /api to the unauthenticated
+# API, so binding all interfaces would hand the LAN every money route. Don't relax it.
 VITE_PID=$!
 cd "$DIR"
 
