@@ -767,6 +767,77 @@ class WatchlistManager:
             return []
         return [t for t in candidates if t not in core][:slots]
 
+    # ── Stage 4: coverage capture ─────────────────────────────────────────
+
+    def _capture_coverage(self, candidates, core_tickers, resolution,
+                          sector_map: Dict[str, str], discovered_stocks,
+                          run_discovery: bool, full_universe: bool,
+                          stats: Dict) -> Optional[dict]:
+        """Append one coverage record. Read-only against every production file.
+
+        Sits at the shared pre-rebuild seam — after the fossil-guard decision
+        and the sector-map build, immediately before the Stage-3 coverage gate —
+        on BOTH flag paths, because telemetry about whether Stage 3 is worth
+        enabling must not require Stage 3 to collect. It touches no gate, no
+        ordering, no exclusion set and no balancer; the only file it can write is
+        `coverage_capture.jsonl`.
+
+        What has ALREADY happened by this point differs between the two paths,
+        and the difference matters when reading a record:
+
+          * flag OFF (every live desk) — `remove_poor_performers` ran at Step 1,
+            in its preserved historical position. It has already rewritten the
+            board, emitted its removal events and minted the day's backup. So
+            capture is NOT "before the first watchlist mutation" here; it is
+            before the *rebuild*, which is the seam the coverage gate rules on.
+          * Stage 3 ON — Step 1 is deferred below the gate, so removal has not
+            run and the write barrier is still up.
+
+        Either way the measured board is the one the gate would rule on, because
+        both take it from the same `_prospective_board` call on the same
+        candidate pool. The pool itself is identical too: the Stage-3
+        same-cycle exclusion is applied after the gate, not before it.
+
+        Restricted to `run_discovery=True` runs. Without a live scan there is no
+        scan sector map, so `actual_shape` would describe a population the
+        rebuild never actually measures and would sit in the same series as runs
+        that did — a homogeneous series is worth more than a longer one. Any
+        trigger qualifies: cron, the API, or `mcr`.
+
+        Never raises. `capture()` already swallows its own failures; this second
+        layer covers the board construction above it, so a bug anywhere in the
+        capture path costs the desk nothing but a printed line.
+        """
+        try:
+            import coverage_capture
+            if not (run_discovery and self.portfolio_id
+                    and coverage_capture.capture_enabled(self.config)):
+                return None
+
+            # The SAME call the Stage-3 gate makes, with the same arguments, at
+            # the same point in the cycle. Both reports then measure one
+            # membership, and that membership is the one the gate would rule on.
+            board = self._prospective_board(candidates, core_tickers)
+
+            record = coverage_capture.capture(
+                self.portfolio_id, board, resolution, sector_map,
+                config=self.config,
+                candidate_pool_size=len(candidates or ()),
+                core_count=len(core_tickers or ()),
+                max_tickers=self.max_tickers,
+                discovered_count=len(discovered_stocks or ()),
+                degraded_scan=bool(stats.get("degraded_scan", False)),
+                discovery_error=bool(stats.get("discovery_error")),
+                full_universe=bool(full_universe),
+                stage3_active=stage3_enabled(self.config),
+            )
+            if record is not None:
+                stats["coverage_captured"] = True
+            return record
+        except Exception as e:
+            print(f"  [coverage_capture] skipped (non-fatal): {e}")
+            return None
+
     def _metadata_coverage_gate(self, stats: Dict, candidates, core_tickers,
                                 resolution, sector_map: Dict[str, str]) -> Dict:
         """Measure coverage, record telemetry on `stats`, and rule.
@@ -1091,6 +1162,22 @@ class WatchlistManager:
         # ~33 MB pickle a second time in the same rebuild.
         resolution = self._resolve_scan_metadata(
             sector_map, market_cap_map, candidate_tickers_with_meta, core_tickers)
+
+        # Step 5.4 (Stage 4): coverage capture. Read-only telemetry on its own
+        # default-off flag, deliberately ABOVE the Stage-3 branch so it runs
+        # identically whether or not this desk has the Stage-3 lifecycle — the
+        # number is only useful for deciding about Stage 3 if collecting it does
+        # not require Stage 3. Trigger-agnostic: any scan that ran discovery,
+        # from cron, the API or `mcr`, captures the same way.
+        #
+        # This is the shared PRE-REBUILD seam, not a pre-mutation one: on the
+        # flag-off path Step 1 above has already removed poor performers (and
+        # therefore already rewritten the board and minted today's backup), in
+        # its preserved historical order. Stage 3 is what defers Step 1 below
+        # the gate. Capture changes neither ordering; see `_capture_coverage`.
+        self._capture_coverage(candidate_tickers_with_meta, core_tickers,
+                               resolution, sector_map, discovered_stocks,
+                               run_discovery, full_universe, stats)
 
         # Step 5.5 (Stage 3): metadata-coverage telemetry and gate. This is the
         # LAST read-only step; every destructive one is below it. A degraded

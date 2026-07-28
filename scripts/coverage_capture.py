@@ -1,0 +1,350 @@
+#!/usr/bin/env python3
+"""Stage 4 — measure metadata coverage on a real scan, and change nothing else.
+
+Stage 3 built `metadata_coverage.measure()`, but the only thing that calls it is
+the coverage GATE, and the gate lives behind `discovery.watchlist.stage3_enabled`
+— a flag that also reorders `remove_poor_performers`, adds same-cycle candidate
+exclusions and swaps the sector balancer. Enabling it to collect telemetry would
+change the trades. This module exists so the number can be collected without
+that bargain.
+
+What it captures, per desk, per scan, on ONE prospective board:
+
+  * **actual_shape** — `measure()` against the resolution and sector map the
+    desk's CURRENT configuration actually produced. This is production, exactly:
+    with `metadata.hydrate_all` off (every live desk today) `_resolve_scan_
+    metadata` returns None, so `fresh_record`/`stale_record`/`sector_map_only`
+    are structurally zero and every board ticker buckets `scan_only` or
+    `unclassified`.
+  * **hydrate_all_counterfactual** — `measure()` against a LOCAL
+    `metadata_cache.resolve()` over the same board, combined with the same live
+    scan sector map. This is what the same board would have scored had
+    `hydrate_all` been on.
+
+Both run on identical membership, from the same candidate pool, past the same
+fossil-guard decision, against the same random `.info` sample that one scan
+happened to draw. That is the whole point: `_prewarm_info_cache` shuffles
+UNSEEDED and truncates to 500 before fetching, so two scans never see the same
+metadata. Measuring the two shapes in separate runs would produce a difference
+dominated by that sampling noise rather than by the flag. Measuring them on one
+board makes the gap attributable.
+
+Non-negotiables, in the order they are most likely to be broken by a later edit:
+
+  * **Default off, and its own flag.** `discovery.watchlist.coverage_capture` is
+    independent of `stage3_enabled`, of `metadata.hydrate_all` and of
+    `metadata.sector_coverage_enforce`. Nothing here reads or writes those, and
+    capture never activates any Stage-3 lifecycle behaviour.
+  * **The counterfactual is read-only.** `metadata_cache.resolve()` never
+    fetches and never writes, and it is handed the board and nothing else. The
+    real sector map is never mutated — the resolution is a local value that dies
+    with the call.
+  * **Capture cannot affect the scan.** Every failure path is caught, printed
+    loudly and swallowed. A broken telemetry append must never cost a desk its
+    rebuild; that is the whole reason this is not wired into the gate.
+  * **Paths resolve per call from `MCR_DATA_DIR`**, never at import. An
+    import-time constant is what let an incompletely-isolated test run overwrite
+    the real 33 MB `.info` cache in Phase 3.10.
+
+Where this sits in a scan: the shared pre-REBUILD seam — after the fossil-guard
+decision and the sector-map build, immediately before the Stage-3 coverage gate.
+Not a pre-mutation seam, and the distinction is path-dependent. On the legacy
+flag-off path (every live desk) `remove_poor_performers` has already run in its
+preserved historical position at Step 1, so the board has already been rewritten
+and today's backup already minted by the time a record is written. On the
+Stage-3 path that step is deferred below the gate and has not run. Capture
+changes neither ordering — it only measures.
+
+A known quirk of `actual_shape` worth reading before interpreting one: with
+`hydrate_all` off, `_resolve_scan_metadata` seeds `sector_map` from
+`sector_mapping.json` for candidates the live scan did not cover, so a
+`scan_only` count is really "sector known to this run's map", not "sector the
+scan itself fetched". The counterfactual is what separates those two.
+"""
+from __future__ import annotations
+
+import fcntl
+import json
+import os
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Dict, List, Optional
+
+import metadata_cache
+
+#: Record layout version. Bump when a field changes meaning, never when one is
+#: added — readers must tolerate unknown keys.
+SCHEMA_VERSION = 1
+
+CAPTURE_ENV = "MCR_COVERAGE_CAPTURE"
+CAPTURE_CONFIG_KEY = "coverage_capture"
+CAPTURE_BASENAME = "coverage_capture.jsonl"
+
+_REPO_ROOT = Path(__file__).parent.parent
+
+
+def capture_enabled(config: Optional[dict] = None) -> bool:
+    """True only when this desk explicitly opted into capture.
+
+    Strict coercion via `metadata_cache.coerce_flag`, so the string "false" is
+    OFF rather than truthy, and anything unrecognised is OFF with a warning.
+    Precedence matches `stage3_enabled` and `hydrate_all`: env > per-desk config
+    > off.
+
+    Deliberately reads NEITHER `stage3_enabled` nor `hydrate_all` nor
+    `sector_coverage_enforce`. Telemetry that could only be switched on together
+    with a behaviour change would be useless for measuring that change.
+    """
+    raw = os.environ.get(CAPTURE_ENV)
+    if raw is not None:
+        return metadata_cache.coerce_flag(raw, f"env {CAPTURE_ENV}")
+    if config:
+        section = (config.get("discovery") or {}).get("watchlist")
+        if isinstance(section, dict) and CAPTURE_CONFIG_KEY in section:
+            return metadata_cache.coerce_flag(
+                section[CAPTURE_CONFIG_KEY],
+                f"config discovery.watchlist.{CAPTURE_CONFIG_KEY}")
+    return False
+
+
+# ── paths ──────────────────────────────────────────────────────────────────
+
+def data_dir() -> Path:
+    """Resolved per call, never cached at import — same rule as metadata_cache."""
+    return Path(os.environ.get("MCR_DATA_DIR") or (_REPO_ROOT / "data"))
+
+
+def capture_path(portfolio_id: str) -> Path:
+    return data_dir() / "portfolios" / str(portfolio_id) / CAPTURE_BASENAME
+
+
+# ── provenance ─────────────────────────────────────────────────────────────
+
+def git_sha() -> Optional[str]:
+    """The checked-out commit, read from `.git` directly — no subprocess.
+
+    A scan is not the place to fork a process for a label. Reads HEAD, follows a
+    symbolic ref into `refs/`, and falls back to `packed-refs` for a repo whose
+    loose ref has been packed away. Returns None rather than raising: an
+    unreadable `.git` is a missing label, not a failed capture.
+    """
+    try:
+        head = (_REPO_ROOT / ".git" / "HEAD").read_text().strip()
+    except OSError:
+        return None
+    if not head.startswith("ref:"):
+        return head or None
+    ref = head[4:].strip()
+    try:
+        return (_REPO_ROOT / ".git" / ref).read_text().strip() or None
+    except OSError:
+        pass
+    try:
+        for line in (_REPO_ROOT / ".git" / "packed-refs").read_text().splitlines():
+            line = line.strip()
+            if not line or line.startswith(("#", "^")):
+                continue
+            sha, _, name = line.partition(" ")
+            if name.strip() == ref:
+                return sha or None
+    except OSError:
+        pass
+    return None
+
+
+def _signature(path: Path) -> Optional[List[int]]:
+    """(mtime_ns, size) of a cache file, or None when absent.
+
+    A list rather than a tuple because it round-trips through JSON as one. Lets
+    a later reader tell whether two captures saw the same underlying caches
+    without either storing or re-hashing 33 MB.
+    """
+    try:
+        st = path.stat()
+    except OSError:
+        return None
+    return [st.st_mtime_ns, st.st_size]
+
+
+def _flag_snapshot(config: Optional[dict]) -> dict:
+    """The flags that determine how to read the two reports.
+
+    Recorded, never acted on. A capture whose `hydrate_all` is true describes a
+    desk where the two shapes are expected to converge; without the flag in the
+    record, a later reader cannot tell a converged desk from a bug.
+    """
+    cfg = config or {}
+    watchlist = (cfg.get("discovery") or {}).get("watchlist") or {}
+    metadata = cfg.get("metadata") or {}
+    if not isinstance(watchlist, dict):
+        watchlist = {}
+    if not isinstance(metadata, dict):
+        metadata = {}
+    return {
+        "hydrate_all": metadata.get("hydrate_all"),
+        "stage3_enabled": watchlist.get("stage3_enabled"),
+        "sector_coverage_enforce": metadata.get("sector_coverage_enforce"),
+        "sector_coverage_abs_floor": metadata.get("sector_coverage_abs_floor"),
+        "coverage_capture": watchlist.get(CAPTURE_CONFIG_KEY),
+        "max_tickers": watchlist.get("max_tickers"),
+    }
+
+
+# ── measurement ────────────────────────────────────────────────────────────
+
+def build_record(portfolio_id: str, board, resolution, sector_map: Optional[dict],
+                 config: Optional[dict] = None, **context) -> dict:
+    """Both shapes over ONE board, plus the metadata needed to interpret them.
+
+    `board` must be the caller's already-computed prospective non-CORE board —
+    it is measured twice and never recomputed here, so the two reports cannot
+    drift onto different membership. That property is the reason this function
+    takes a board rather than the inputs to build one.
+
+    The counterfactual resolves the board and only the board. Resolving the
+    wider `sector_map ∪ candidates ∪ core` union that `_resolve_scan_metadata`
+    uses would cost a larger pickle scan for entries `measure()` never looks up.
+    """
+    import metadata_coverage
+
+    board = list(board or [])
+    sector_map = sector_map or {}
+
+    actual = metadata_coverage.measure(board, resolution, sector_map)
+    # Local caches only: `resolve()` never fetches and never writes. The result
+    # is a value local to this call — the live sector map is passed through
+    # untouched, exactly as `actual` saw it.
+    counterfactual = metadata_coverage.measure(
+        board, metadata_cache.resolve(board), sector_map)
+
+    actual_dict = actual.to_dict()
+    counter_dict = counterfactual.to_dict()
+
+    record = {
+        "schema": SCHEMA_VERSION,
+        "captured_at": datetime.now(timezone.utc).isoformat(),
+        "portfolio_id": str(portfolio_id),
+        "git_sha": git_sha(),
+        "board_size": actual.denominator,
+        "sector_map_size": len(sector_map),
+        "config_flags": _flag_snapshot(config),
+        "cache_signatures": {
+            "info_cache": _signature(metadata_cache.info_cache_file()),
+            "sector_map": _signature(metadata_cache.sector_map_file()),
+        },
+        "actual_shape": actual_dict,
+        "hydrate_all_counterfactual": counter_dict,
+        "counterfactual_delta": {
+            "classified": counter_dict["classified"] - actual_dict["classified"],
+            "classified_pct": _delta(counter_dict["classified_pct"],
+                                     actual_dict["classified_pct"]),
+        },
+    }
+    # Caller-supplied run context (candidate_pool_size, core_count, discovered
+    # count, degraded_scan, ...). Kept separate from the computed fields so a new
+    # context key can never shadow one of them.
+    for key, value in context.items():
+        record.setdefault(key, value)
+    return record
+
+
+def _delta(a: Optional[float], b: Optional[float]) -> Optional[float]:
+    """Difference of two ratios, or None when either side had no board.
+
+    None propagates rather than degrading to 0.0 — the same distinction
+    `CoverageReport.classified_pct` draws. A zero delta means "measured, and
+    identical"; None means "there was nothing to compare."
+    """
+    if a is None or b is None:
+        return None
+    return round(a - b, 4)
+
+
+# ── append ─────────────────────────────────────────────────────────────────
+
+def append(portfolio_id: str, record: dict) -> bool:
+    """Append one JSON line under an exclusive lock. True when it landed.
+
+    The lock is held on the target itself, which is safe here precisely because
+    this file is only ever appended to — never replaced by rename, so no fd can
+    end up pointing at an orphaned inode and no sidecar is needed. The write is
+    a single `write()` of one line under `LOCK_EX` with the fd opened `"a"`, so
+    two desks (or a cron scan racing an API scan) interleave whole records
+    rather than fragments of one.
+
+    Raises nothing that reaches a caller doing its own error handling — but this
+    is the low-level primitive; `capture()` is what the scan calls.
+    """
+    path = capture_path(portfolio_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    line = json.dumps(record, default=str, sort_keys=True) + "\n"
+    with open(path, "a") as f:
+        fcntl.flock(f.fileno(), fcntl.LOCK_EX)
+        try:
+            f.write(line)
+            f.flush()
+            os.fsync(f.fileno())
+        finally:
+            fcntl.flock(f.fileno(), fcntl.LOCK_UN)
+    return True
+
+
+def capture(portfolio_id: str, board, resolution, sector_map: Optional[dict],
+            config: Optional[dict] = None, **context) -> Optional[dict]:
+    """Measure and append. Never raises. Returns the record, or None on failure.
+
+    The one entry point a scan calls, and the one place the "telemetry cannot
+    break the scan" promise is kept. `except Exception` is deliberately broad
+    and deliberately loud: a silent failure here would look identical to a desk
+    that simply had capture off, which is the one outcome that makes the
+    collected series untrustworthy.
+
+    The caller is expected to have checked `capture_enabled()` already, so that
+    a disabled desk does not pay for building a board or resolving a cache.
+    """
+    try:
+        record = build_record(portfolio_id, board, resolution, sector_map,
+                              config=config, **context)
+    except Exception as e:
+        print(f"  [coverage_capture] measurement failed (non-fatal): {e}")
+        return None
+    try:
+        append(portfolio_id, record)
+    except Exception as e:
+        print(f"  [coverage_capture] append failed (non-fatal): {e}")
+        return None
+    a = record["actual_shape"]
+    c = record["hydrate_all_counterfactual"]
+    print(f"  Coverage capture: board {record['board_size']} — "
+          f"actual {a['classified']}/{a['denominator']} classified "
+          f"({a['scan_only']} scan / {a['unclassified']} unknown), "
+          f"hydrate_all counterfactual {c['classified']}/{c['denominator']} "
+          f"({c['fresh_record']} fresh / {c['stale_record']} stale / "
+          f"{c['sector_map_only']} map)")
+    return record
+
+
+def read_records(portfolio_id: str) -> List[Dict]:
+    """Every well-formed record for a desk, oldest first. Corrupt lines skipped.
+
+    A truncated tail is possible in principle (a process killed mid-write), so
+    an unparseable line is dropped rather than allowed to abort the read of an
+    otherwise good series.
+    """
+    path = capture_path(portfolio_id)
+    if not path.exists():
+        return []
+    out = []
+    try:
+        for line in path.read_text().splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                out.append(json.loads(line))
+            except json.JSONDecodeError:
+                continue
+    except OSError as e:
+        print(f"  [coverage_capture] read failed: {e}")
+        return []
+    return out
