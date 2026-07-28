@@ -502,6 +502,159 @@ class WatchlistManager:
         print(f"  Sector backfill: {filled}/{len(batch)} resolved")
         return filled
 
+    def _resolve_scan_metadata(self, sector_map: Dict[str, str],
+                               market_cap_map: Dict[str, float],
+                               candidate_tickers, core_tickers):
+        """Upgrade this run's sector/market-cap maps from the local caches.
+
+        Mutates `sector_map`/`market_cap_map` in place and returns the shared
+        `Resolution` (flag ON) or None (flag OFF), so the entry-hydration pass
+        in Step 7 can reuse one read of the ~33 MB pickle for the whole rebuild.
+
+        Flag OFF is the pre-Stage-2 seed, moved here verbatim and otherwise
+        untouched: same source (the sector map only), same `not in sector_map`
+        guard, same candidate-only iteration, same non-fatal handler.
+        """
+        if not metadata_cache.hydrate_all_enabled(self.config):
+            # Seed sectors from the global sector cache for candidates the live
+            # discovery scan didn't cover (e.g. when candidates come from
+            # ScoreStore, discovered_stocks is empty). Without this, those
+            # entries default to "Unknown" on creation and only the slower
+            # backfill can fix them.
+            try:
+                from sector_mapper import load_sector_mapping
+                _global_sectors = load_sector_mapping()
+                for ticker in candidate_tickers:
+                    if ticker not in sector_map and _global_sectors.get(ticker):
+                        sector_map[ticker] = _global_sectors[ticker]
+            except Exception as e:
+                print(f"  sector cache seed failed (non-fatal): {e}")
+            return None
+
+        # Flag ON. The legacy guard above is `ticker not in sector_map`, which
+        # treats a ticker the scan already filed as the literal string
+        # "Unknown" as an occupied slot — so a discovered candidate carrying
+        # Unknown could never be upgraded from a cache that knew its sector.
+        # Rank-based merging has no such blind spot: "Unknown" is ABSENT, not
+        # "present".
+        #
+        # The union is discovered ∪ ScoreStore candidates ∪ CORE, which is
+        # exactly the ticker set Step 6 can build entries from — so one
+        # resolution covers both this pass and Step 7's.
+        universe = list(dict.fromkeys(
+            [*sector_map, *candidate_tickers, *core_tickers]))
+        if not universe:
+            return metadata_cache.Resolution()
+
+        resolution = metadata_cache.resolve(universe)
+        upgraded_sectors = 0
+        upgraded_caps = 0
+        for ticker in universe:
+            key = ticker.strip().upper()
+
+            merged = metadata_cache.merge_field(
+                sector_map.get(ticker),
+                resolution.resolved.get(key),
+                metadata_cache.sector_source_rank(resolution, key))
+            if merged != sector_map.get(ticker) and metadata_cache.is_real_sector_field(merged):
+                sector_map[ticker] = merged
+                upgraded_sectors += 1
+
+            cap = self._fresh_cap_m(resolution, key)
+            if cap is not None:
+                merged_cap = metadata_cache.merge_field(
+                    market_cap_map.get(ticker), cap, metadata_cache.SOURCE_FRESH,
+                    is_real=metadata_cache.is_real_cap)
+                if merged_cap != market_cap_map.get(ticker):
+                    market_cap_map[ticker] = merged_cap
+                    upgraded_caps += 1
+
+        print(f"  Metadata resolve (local-only): {len(resolution.resolved)}/"
+              f"{len(universe)} sectors known "
+              f"({len(resolution.provisional)} provisional), "
+              f"{upgraded_sectors} sector / {upgraded_caps} market-cap upgrades "
+              f"— 0 .info fetches, 0 cache writes")
+        return resolution
+
+    @staticmethod
+    def _fresh_cap_m(resolution, key: str) -> Optional[float]:
+        """Market cap in millions from FRESH fundamentals only, else None.
+
+        `resolution.fundamentals` is fresh-by-construction — `resolve()` only
+        populates it for a record inside its TTL — so reading the cap from here
+        and nowhere else is what keeps a stale fundamental off the watchlist.
+        In particular this must never read `info_view()`, which hands back a
+        sector-only dict for a provisional ticker.
+        """
+        info = resolution.fundamentals.get(key)
+        if not isinstance(info, dict):
+            return None
+        raw = info.get("marketCap")
+        if not metadata_cache.is_real_cap(raw):
+            return None
+        return round(float(raw) / 1e6, 1)
+
+    def _hydrate_entry_metadata(self, entries: List[WatchlistEntry],
+                                sector_map: Dict[str, str],
+                                resolution=None) -> tuple:
+        """Stage 1+2 (flag ON): refresh sector AND market_cap_m on EVERY entry.
+
+        Returns `(sectors_changed, caps_changed)`.
+
+        Not a "backfill" — an existing entry whose sector is real still gets
+        offered a fresh-record sector, because reclassifications happen. What
+        it never gets offered is a downgrade: `merge_field` refuses Unknown,
+        blank, None, malformed, a stale record's sector and an untimestamped
+        sector-map value against anything real already stored.
+
+        No `batch_limit`. That cap bounded wall-clock spent on NETWORK fetches;
+        every lookup here is a dict hit against a map already in memory.
+        """
+        if resolution is None:
+            resolution = metadata_cache.resolve([e.ticker for e in entries])
+        sector_map = sector_map or {}
+
+        sectors_changed = 0
+        caps_changed = 0
+        for entry in entries:
+            key = entry.ticker.strip().upper()
+
+            incoming = resolution.resolved.get(key)
+            rank = metadata_cache.sector_source_rank(resolution, key)
+            scan_sector = sector_map.get(entry.ticker, sector_map.get(key))
+            if (metadata_cache.is_real_sector_field(scan_sector)
+                    and rank == metadata_cache.SOURCE_ABSENT):
+                # This run's scan knows a sector the resolution doesn't. It is
+                # still a local fact with no timestamp behind it, so it ranks
+                # PROVISIONAL: good enough to fill an Unknown, never good
+                # enough to displace a real stored sector.
+                incoming = scan_sector
+                rank = metadata_cache.SOURCE_PROVISIONAL
+
+            merged = metadata_cache.merge_field(entry.sector, incoming, rank)
+            if merged != entry.sector and metadata_cache.is_real_sector_field(merged):
+                entry.sector = merged
+                sectors_changed += 1
+            elif not metadata_cache.is_real_sector_field(entry.sector):
+                # Normalise "" to "Unknown" so downstream code can test one
+                # value, not two. Not counted — nothing was resolved.
+                entry.sector = "Unknown"
+
+            cap = self._fresh_cap_m(resolution, key)
+            if cap is None:
+                continue  # stale or absent fundamentals — never written
+            merged_cap = metadata_cache.merge_field(
+                entry.market_cap_m, cap, metadata_cache.SOURCE_FRESH,
+                is_real=metadata_cache.is_real_cap)
+            if merged_cap != entry.market_cap_m:
+                entry.market_cap_m = merged_cap
+                caps_changed += 1
+
+        print(f"  Metadata hydrate (local-only): {sectors_changed} sector / "
+              f"{caps_changed} market-cap refresh(es) across {len(entries)} "
+              f"entries — 0 .info fetches; refresh is ingest_daily's job")
+        return sectors_changed, caps_changed
+
     def update_watchlist(self, run_discovery: bool = True, full_universe: bool = False) -> Dict:
         """
         Full watchlist update cycle — score-first daily rebuild.
@@ -677,18 +830,12 @@ class WatchlistManager:
             market_cap_map[stock.ticker] = stock.market_cap_m
             avg_volume_map[stock.ticker] = stock.avg_volume
 
-        # Seed sectors from the global sector cache for candidates the live
-        # discovery scan didn't cover (e.g. when candidates come from ScoreStore,
-        # discovered_stocks is empty). Without this, those entries default to
-        # "Unknown" on creation and only the slower backfill can fix them.
-        try:
-            from sector_mapper import load_sector_mapping
-            _global_sectors = load_sector_mapping()
-            for ticker in candidate_tickers_with_meta:
-                if ticker not in sector_map and _global_sectors.get(ticker):
-                    sector_map[ticker] = _global_sectors[ticker]
-        except Exception as e:
-            print(f"  sector cache seed failed (non-fatal): {e}")
+        # Seed/upgrade sector + market cap from the canonical local caches
+        # BEFORE any entry is built from these maps. Returns the shared
+        # Resolution (flag ON) so Step 7 reuses it instead of re-reading the
+        # ~33 MB pickle a second time in the same rebuild.
+        resolution = self._resolve_scan_metadata(
+            sector_map, market_cap_map, candidate_tickers_with_meta, core_tickers)
 
         # Step 6: Rebuild watchlist — CORE always + top-N candidates
         existing_entries = self._load_watchlist()
@@ -761,13 +908,25 @@ class WatchlistManager:
         stats["added"] = added_count
         self._save_watchlist(new_entries)
 
-        # Step 7: Self-healing sector backfill
+        # Step 7: Self-healing metadata refresh
         try:
             entries = self._load_watchlist()
-            filled = self._backfill_missing_sectors(entries, batch_limit=20)
-            if filled > 0:
-                self._save_watchlist(entries)
-            stats["sectors_backfilled"] = filled
+            if metadata_cache.hydrate_all_enabled(self.config):
+                # Stage 2: EVERY entry, BOTH fields, no cap. The legacy branch
+                # below only ever looked at entries whose sector was missing,
+                # so an entry with a real sector and market_cap_m stuck at 0.0
+                # was never even a candidate for repair.
+                filled, caps = self._hydrate_entry_metadata(
+                    entries, sector_map, resolution)
+                if filled or caps:
+                    self._save_watchlist(entries)
+                stats["sectors_backfilled"] = filled
+                stats["metadata_hydrated"] = {"sectors": filled, "caps": caps}
+            else:
+                filled = self._backfill_missing_sectors(entries, batch_limit=20)
+                if filled > 0:
+                    self._save_watchlist(entries)
+                stats["sectors_backfilled"] = filled
         except Exception as e:
             print(f"Sector backfill error: {e}")
 

@@ -1,0 +1,643 @@
+#!/usr/bin/env python3
+"""Stage 2 — watchlist CONSUMPTION of the local metadata caches.
+
+Stage 1 made the interactive paths resolve `.info` locally. Stage 2 makes the
+watchlist rebuild actually *keep* what those caches know, in both directions:
+
+  * a candidate carrying "Unknown" is upgraded before it is ever persisted;
+  * an existing entry whose sector is Unknown, or whose market_cap_m is
+    0.0/NaN, is refreshed;
+  * a real stored value is never traded down for a worse one.
+
+"Worse" is provenance, not membership. `Resolution.resolved` mixes three
+sources — a fresh `.info` record, a STALE record, and the untimestamped
+`sector_mapping.json` — and only the first is strong enough to correct an
+existing real sector. Tests 1-4 below are the discriminating set: they use the
+SAME incoming sector value and differ only in where it came from, so an
+implementation that infers freshness from `resolved` membership fails 2 and 3
+while still passing 1 and 4.
+
+Flag OFF must remain byte-identical, which test 11 checks against the file the
+pre-Stage-2 code path produces rather than against an expectation.
+"""
+import json
+import math
+import sys
+import time
+from pathlib import Path
+from unittest.mock import patch
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import metadata_cache as mc
+
+FRESH_AGE = 5 * 86400
+STALE_AGE = 200 * 86400
+
+
+# ── harness ────────────────────────────────────────────────────────────────
+
+@pytest.fixture
+def isolated(tmp_path, monkeypatch):
+    """Full isolation for a real `update_watchlist()` run.
+
+    `scripts/tests/conftest.py` already points MCR_DATA_DIR and
+    `score_store.DEFAULT_DATA_DIR` at tmp_path. Three more seams resolve from
+    IMPORT-time, repo-relative constants and would otherwise write into the
+    live tree — `watchlist_manager.BACKUP_DIR` (a daily watchlist snapshot),
+    `portfolio_lock._DATA_DIR` (`.write.lock`), and `data_files.PORTFOLIOS_DIR`
+    (transaction history reads). Test 12 asserts the real tree stayed clean.
+    """
+    import watchlist_manager as wm
+    import portfolio_lock
+    import data_files
+
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("DISABLE_SOCIAL", "1")
+    monkeypatch.delenv(mc.HYDRATE_ALL_ENV, raising=False)
+    monkeypatch.setattr(wm, "BACKUP_DIR", tmp_path / "backup")
+    monkeypatch.setattr(portfolio_lock, "_DATA_DIR", tmp_path / "portfolios")
+    monkeypatch.setattr(data_files, "PORTFOLIOS_DIR", tmp_path / "portfolios")
+    return tmp_path
+
+
+def _mgr(tmp_path, hydrate: bool, portfolio_id: str = "test-desk", **config):
+    """A WatchlistManager wired to tmp files, bypassing config discovery."""
+    import watchlist_manager as wm
+
+    cfg = {"metadata": {"hydrate_all": hydrate}} if hydrate is not None else {}
+    cfg.update(config)
+
+    mgr = wm.WatchlistManager.__new__(wm.WatchlistManager)
+    mgr.portfolio_id = portfolio_id
+    mgr.config = cfg
+    mgr.discovery_config = {}
+    mgr.max_tickers = 250
+    mgr.stale_days = 30
+    mgr.sector_weights = {}
+    mgr.total_watchlist_slots = 250
+    desk = tmp_path / "portfolios" / portfolio_id
+    desk.mkdir(parents=True, exist_ok=True)
+    mgr._watchlist_file = desk / "watchlist.jsonl"
+    mgr._core_watchlist_file = desk / "core_watchlist.jsonl"
+    return mgr
+
+
+def _entry(ticker, sector="Unknown", market_cap_m=0.0, **kw):
+    from watchlist_manager import WatchlistEntry
+    return WatchlistEntry(ticker=ticker, sector=sector,
+                          market_cap_m=market_cap_m, status="ACTIVE", **kw)
+
+
+def _seed_watchlist(mgr, entries):
+    with open(mgr._watchlist_file, "w") as f:
+        from dataclasses import asdict
+        for e in entries:
+            f.write(json.dumps(asdict(e)) + "\n")
+
+
+def _stock(ticker, sector="Unknown", market_cap_m=0.0, score=80.0):
+    """A DiscoveredStock as the score-all path emits one."""
+    from stock_discovery import DiscoveredStock
+    from datetime import date
+    return DiscoveredStock(
+        ticker=ticker, source="SCORE_ALL", discovery_score=score,
+        sector=sector, market_cap_m=market_cap_m, avg_volume=100_000,
+        current_price=5.0, momentum_20d=0.0, rsi_14=50.0, volume_ratio=1.0,
+        near_52wk_high_pct=10.0, discovered_date=date.today().isoformat(),
+        notes="fixture")
+
+
+class _FakeStore:
+    """ScoreStore stand-in: returns a fixed blended ranking."""
+    rows = []
+
+    def __init__(self, portfolio_id):
+        pass
+
+    def cleanup(self, keep_days=30):
+        pass
+
+    def get_top_by_blended(self, n=0, delta_weight=0.3):
+        return list(self.rows)
+
+
+def _run_update(mgr, discovered=(), scores=()):
+    """Drive a real update_watchlist() with discovery and ScoreStore stubbed."""
+    import score_store
+    import stock_discovery
+
+    _FakeStore.rows = [(t, c, d) for t, c, d in scores]
+    with patch.object(stock_discovery, "discover_stocks",
+                      return_value=list(discovered)), \
+         patch.object(score_store, "ScoreStore", _FakeStore), \
+         patch("yfinance.Ticker") as ticker_mock:
+        stats = mgr.update_watchlist(run_discovery=True)
+    return stats, ticker_mock
+
+
+def _by_ticker(mgr):
+    return {e.ticker: e for e in mgr._load_watchlist()}
+
+
+# ── 1-4: provenance discriminators ─────────────────────────────────────────
+#
+# Same incoming sector ("Industrials"), four different provenances. Only the
+# fresh record may displace a real stored sector.
+
+def test_1_existing_real_sector_is_overwritten_by_a_fresh_record(isolated):
+    """A fresh, timestamped record outranks a stored real sector.
+
+    Reclassifications and re-domiciles are real; refusing them would freeze
+    every sector at whatever it was the first time it resolved.
+    """
+    mgr = _mgr(isolated, hydrate=True)
+    _seed_watchlist(mgr, [_entry("AAA", sector="Technology")])
+    mc.save_info_cache({"AAA": ({"sector": "Industrials"}, time.time() - FRESH_AGE)})
+
+    _run_update(mgr, scores=[("AAA", 90.0, 1.0)])
+    assert _by_ticker(mgr)["AAA"].sector == "Industrials"
+
+
+def test_2_existing_real_sector_survives_a_stale_record(isolated):
+    """Identical value and identical code path to test 1 — only the record's
+    AGE differs. A stale record's sector is provisional: usable to fill a
+    blank, never to overwrite something real."""
+    mgr = _mgr(isolated, hydrate=True)
+    _seed_watchlist(mgr, [_entry("AAA", sector="Technology")])
+    mc.save_info_cache({"AAA": ({"sector": "Industrials"}, time.time() - STALE_AGE)})
+
+    _run_update(mgr, scores=[("AAA", 90.0, 1.0)])
+    assert _by_ticker(mgr)["AAA"].sector == "Technology", \
+        "a stale record displaced a real stored sector"
+
+
+def test_3_existing_real_sector_survives_a_sector_map_only_value(isolated):
+    """sector_mapping.json carries NO timestamp, so its age is unknowable and
+    it can only ever rank provisional — even though `resolve()` files it in
+    `resolved` exactly like a fresh hit. This is the case `provisional` alone
+    cannot express: a sector-map hit never appears in that list."""
+    mgr = _mgr(isolated, hydrate=True)
+    _seed_watchlist(mgr, [_entry("AAA", sector="Technology")])
+    mc.save_sector_mapping({"AAA": "Industrials"})
+
+    _run_update(mgr, scores=[("AAA", 90.0, 1.0)])
+    assert _by_ticker(mgr)["AAA"].sector == "Technology", \
+        "an untimestamped sector-map value displaced a real stored sector"
+
+
+def test_4_existing_unknown_is_upgraded_by_a_sector_map_only_value(isolated):
+    """The other half of test 3: provisional still beats nothing at all."""
+    mgr = _mgr(isolated, hydrate=True)
+    _seed_watchlist(mgr, [_entry("AAA", sector="Unknown")])
+    mc.save_sector_mapping({"AAA": "Industrials"})
+
+    _run_update(mgr, scores=[("AAA", 90.0, 1.0)])
+    assert _by_ticker(mgr)["AAA"].sector == "Industrials"
+
+
+def test_4b_blank_none_and_malformed_never_displace_a_real_sector(isolated):
+    """Unknown / "" / None / a non-string, straight at the merge rule."""
+    for junk in ("Unknown", "", "  ", None, "None", "null", 17, object()):
+        assert mc.merge_field("Technology", junk, mc.SOURCE_FRESH) == "Technology", \
+            f"{junk!r} displaced a real sector"
+    # ...and an ABSENT source cannot win even carrying a real-looking value.
+    assert mc.merge_field("Technology", "Industrials", mc.SOURCE_ABSENT) == "Technology"
+
+
+# ── the legacy/strict sector-predicate split ───────────────────────────────
+#
+# Stage 2 needs a strict "is this actually a sector string" test. The obvious
+# move — tighten `is_real_sector()` — is wrong: that predicate is shared by
+# `merge_meta()`, `save_sector_mapping()` and `resolve()`, all of which run on
+# the flag-OFF path for every desk, so tightening it changes global behaviour
+# behind a flag that must change nothing when off. The strictness lives in a
+# separate predicate wired only into the Stage 2 merge.
+
+# Value matrix spanning every branch of the legacy predicate, including the
+# `str()`-coercion cases where the two predicates deliberately disagree.
+_SECTOR_VALUES = [
+    "Technology", "Industrials", " Energy ", "Unknown", "unknown", "None",
+    "none", "null", "", "   ", None, 0, 17, 1.5, True, False, [], ["Tech"],
+    {}, {"a": 1}, object(),
+]
+
+
+def _is_real_sector_at_head(value):
+    """The implementation exactly as it stood at HEAD when Stage 2 began
+    (commit 7b7d9d70, scripts/metadata_cache.py). Reproduced here so the test
+    compares against the historical BEHAVIOUR, not against whatever the module
+    currently does."""
+    _blank = {"", "Unknown", "None", "none", "null"}
+    return bool(value) and str(value).strip() not in _blank
+
+
+def test_4d_legacy_is_real_sector_is_byte_for_byte_unchanged(isolated):
+    """The shared predicate must behave exactly as it did at HEAD.
+
+    Includes the lax cases (`17`, `["Tech"]` -> True via `str()` coercion). They
+    look like defects, but flag-off callers have always seen them and Stage 2 is
+    not the place to change that.
+    """
+    for value in _SECTOR_VALUES:
+        assert mc.is_real_sector(value) == _is_real_sector_at_head(value), \
+            f"is_real_sector({value!r}) diverged from HEAD"
+
+    # Pin the two coercion cases explicitly, so a future tightening cannot slip
+    # through by also being "fixed" in the reference implementation above.
+    assert mc.is_real_sector(17) is True
+    assert mc.is_real_sector(["Tech"]) is True
+
+
+def test_4e_strict_field_predicate_rejects_what_legacy_coerces(isolated):
+    """The two predicates must actually differ — otherwise the split is a
+    no-op and Stage 2 is still running the lax rule."""
+    diverged = [v for v in _SECTOR_VALUES
+                if mc.is_real_sector(v) != mc.is_real_sector_field(v)]
+    assert diverged, "is_real_sector_field is not stricter than is_real_sector"
+    for value in diverged:
+        assert mc.is_real_sector(value) and not mc.is_real_sector_field(value)
+        assert not isinstance(value, str)
+
+    # Agreement on everything that IS a string.
+    for value in _SECTOR_VALUES:
+        if isinstance(value, str):
+            assert mc.is_real_sector(value) == mc.is_real_sector_field(value)
+
+
+def test_4f_stage2_merge_rejects_non_string_sectors(isolated):
+    """`merge_field` defaults to the strict predicate, so a non-string can
+    neither displace a real sector nor fill a blank one."""
+    for junk in (17, 1.5, True, ["Tech"], {"a": 1}, object()):
+        assert mc.is_real_sector(junk), f"{junk!r} is not a legacy-lax case"
+        assert mc.merge_field("Technology", junk, mc.SOURCE_FRESH) == "Technology", \
+            f"{junk!r} displaced a real sector"
+        assert mc.merge_field("Unknown", junk, mc.SOURCE_FRESH) == "Unknown", \
+            f"{junk!r} filled a blank sector"
+
+
+def test_4g_a_non_string_sector_in_the_cache_never_reaches_an_entry(isolated):
+    """End to end: corrupt `.info` sector, flag ON. The entry stays Unknown
+    rather than acquiring `17` — and the corrupt value must not be laundered
+    into a real-looking sector on the way through."""
+    mgr = _mgr(isolated, hydrate=True)
+    _seed_watchlist(mgr, [_entry("JUNK", sector="Unknown"),
+                          _entry("REAL", sector="Technology")])
+    now = time.time()
+    mc.save_info_cache({
+        "JUNK": ({"sector": 17, "marketCap": 2e8}, now - FRESH_AGE),
+        "REAL": ({"sector": ["Industrials"], "marketCap": 2e8}, now - FRESH_AGE),
+    })
+
+    _run_update(mgr, scores=[("JUNK", 90.0, 0.0), ("REAL", 89.0, 0.0)])
+
+    got = _by_ticker(mgr)
+    assert got["JUNK"].sector == "Unknown", f"got {got['JUNK'].sector!r}"
+    assert got["REAL"].sector == "Technology", f"got {got['REAL'].sector!r}"
+    # Fundamentals were fresh and well-formed, so the caps still refresh —
+    # rejecting a bad sector must not throw away the rest of the record.
+    assert got["JUNK"].market_cap_m == pytest.approx(200.0)
+
+
+def test_4h_legacy_flag_off_callers_keep_the_lax_rule(isolated):
+    """`merge_meta` and `save_sector_mapping` are flag-off-path code. They must
+    still see the lax predicate — proof the tightening did not leak out of the
+    Stage 2 merge."""
+    # merge_meta: a non-string incoming sector is "real" to the legacy rule and
+    # therefore still overwrites, exactly as at HEAD.
+    assert mc.merge_meta({"sector": "Technology"}, {"sector": 17}) == {"sector": 17}
+
+    # save_sector_mapping: same rule, at the file layer.
+    mc.save_sector_mapping({"ZZZ": "Technology"})
+    mc.save_sector_mapping({"ZZZ": 17})
+    assert mc.load_sector_mapping()["ZZZ"] == 17
+
+
+def test_4c_stale_record_still_fills_a_blank(isolated):
+    """Provisional > nothing, at the entry-hydration seam."""
+    mgr = _mgr(isolated, hydrate=True)
+    _seed_watchlist(mgr, [_entry("AAA", sector="Unknown")])
+    mc.save_info_cache({"AAA": ({"sector": "Industrials"}, time.time() - STALE_AGE)})
+
+    _run_update(mgr, scores=[("AAA", 90.0, 1.0)])
+    assert _by_ticker(mgr)["AAA"].sector == "Industrials"
+
+
+# ── 5-6: market cap ────────────────────────────────────────────────────────
+
+def test_5_market_cap_refreshes_from_fresh_fundamentals(isolated):
+    """Real, 0.0 and NaN starting values all end at the fresh cap.
+
+    0.0 is what `info.get("marketCap", 0) / 1e6` yields when `.info` never
+    resolved — "absent", not "worthless" — and NaN is truthy, so neither can be
+    detected by `if entry.market_cap_m`.
+    """
+    mgr = _mgr(isolated, hydrate=True)
+    _seed_watchlist(mgr, [
+        _entry("REAL", sector="Technology", market_cap_m=412.0),
+        _entry("ZERO", sector="Technology", market_cap_m=0.0),
+        _entry("NANN", sector="Technology", market_cap_m=float("nan")),
+    ])
+    now = time.time()
+    mc.save_info_cache({t: ({"sector": "Technology", "marketCap": 388_500_000}, now - FRESH_AGE)
+                        for t in ("REAL", "ZERO", "NANN")})
+
+    _run_update(mgr, scores=[(t, 90.0, 1.0) for t in ("REAL", "ZERO", "NANN")])
+
+    got = _by_ticker(mgr)
+    for t in ("REAL", "ZERO", "NANN"):
+        assert got[t].market_cap_m == pytest.approx(388.5), \
+            f"{t} cap is {got[t].market_cap_m}"
+        assert not math.isnan(got[t].market_cap_m)
+
+
+def test_6_stale_market_cap_is_never_written(isolated):
+    """A stale record's SECTOR is usable; its fundamentals are not.
+
+    The stale record here carries both, so an implementation that reads the cap
+    off the same record it took the sector from is caught: the sector must
+    upgrade and the cap must not move.
+    """
+    mgr = _mgr(isolated, hydrate=True)
+    _seed_watchlist(mgr, [
+        _entry("KEEP", sector="Technology", market_cap_m=412.0),
+        _entry("BLNK", sector="Unknown", market_cap_m=0.0),
+    ])
+    old = time.time() - STALE_AGE
+    mc.save_info_cache({
+        "KEEP": ({"sector": "Industrials", "marketCap": 999_000_000}, old),
+        "BLNK": ({"sector": "Industrials", "marketCap": 999_000_000}, old),
+    })
+
+    _run_update(mgr, scores=[("KEEP", 90.0, 1.0), ("BLNK", 89.0, 1.0)])
+
+    got = _by_ticker(mgr)
+    assert got["KEEP"].market_cap_m == pytest.approx(412.0), "stale cap overwrote a real one"
+    assert got["BLNK"].market_cap_m == 0.0, "stale cap was written into a blank"
+    assert got["BLNK"].sector == "Industrials", "the stale SECTOR should still fill a blank"
+
+
+def test_6b_is_real_cap_rejects_the_absent_encodings(isolated):
+    for junk in (None, 0, 0.0, -5.0, float("nan"), float("inf"), "", "abc", {}):
+        assert not mc.is_real_cap(junk), f"{junk!r} accepted as a real cap"
+    for good in (1, 0.1, 388.5, "42"):
+        assert mc.is_real_cap(good)
+
+
+# ── 7: candidates get locally known metadata before persistence ────────────
+
+def test_7a_discovered_unknown_candidate_is_upgraded_before_persistence(isolated):
+    """The scan filed AAA as the literal string "Unknown". The pre-Stage-2
+    seed guard was `if ticker not in sector_map`, which reads that as an
+    occupied slot and skips the upgrade — the entry lands Unknown and only a
+    later run can fix it."""
+    mgr = _mgr(isolated, hydrate=True)
+    now = time.time()
+    mc.save_info_cache({"AAA": ({"sector": "Healthcare", "marketCap": 250_000_000}, now - FRESH_AGE)})
+
+    _run_update(mgr, discovered=[_stock("AAA", sector="Unknown")],
+                scores=[("AAA", 90.0, 1.0)])
+
+    got = _by_ticker(mgr)["AAA"]
+    assert got.sector == "Healthcare", "discovered Unknown was persisted as-is"
+    assert got.market_cap_m == pytest.approx(250.0)
+
+
+def test_7b_scorestore_only_candidate_gets_local_metadata(isolated):
+    """Warm run: discovery returns nothing, every candidate comes from the
+    ScoreStore. Those tickers appear in NO scan map, so they are the ones that
+    used to be created Unknown/0.0 and stay that way."""
+    mgr = _mgr(isolated, hydrate=True)
+    now = time.time()
+    mc.save_info_cache({"BBB": ({"sector": "Energy", "marketCap": 150_000_000}, now - FRESH_AGE)})
+    mc.save_sector_mapping({"CCC": "Utilities"})
+
+    _run_update(mgr, discovered=[], scores=[("BBB", 90.0, 1.0), ("CCC", 88.0, 0.5)])
+
+    got = _by_ticker(mgr)
+    assert got["BBB"].sector == "Energy"
+    assert got["BBB"].market_cap_m == pytest.approx(150.0)
+    assert got["CCC"].sector == "Utilities", "sector-map-only candidate stayed Unknown"
+    assert got["CCC"].market_cap_m == 0.0, "no fundamentals exist for CCC — none may be invented"
+
+
+def test_7c_a_scan_sector_fills_an_unknown_entry(isolated):
+    """Requirement: "refreshed from current scan/local metadata". A sector the
+    scan resolved but that is absent from the caches still fills a blank."""
+    mgr = _mgr(isolated, hydrate=True)
+    _seed_watchlist(mgr, [_entry("DDD", sector="Unknown")])
+
+    _run_update(mgr, discovered=[_stock("DDD", sector="Financials")],
+                scores=[("DDD", 90.0, 1.0)])
+    assert _by_ticker(mgr)["DDD"].sector == "Financials"
+
+
+# ── 8: the whole watchlist, not one network-era batch ──────────────────────
+
+def test_8_every_entry_is_processed_not_just_twenty(isolated):
+    """30 repairable entries. `batch_limit=20` bounded NETWORK wall-clock; a
+    dict lookup costs nothing, so capping local work just abandons 10 names."""
+    mgr = _mgr(isolated, hydrate=True)
+    _seed_watchlist(mgr, [_entry(f"E{i:03d}") for i in range(30)])
+    now = time.time()
+    mc.save_info_cache({f"E{i:03d}": ({"sector": "Energy", "marketCap": (i + 1) * 1e6},
+                                      now - FRESH_AGE) for i in range(30)})
+
+    stats, _ = _run_update(mgr, scores=[(f"E{i:03d}", 90.0 - i, 0.0) for i in range(30)])
+
+    got = _by_ticker(mgr)
+    assert len(got) == 30
+    assert all(e.sector == "Energy" for e in got.values()), \
+        f"{sum(1 for e in got.values() if e.sector != 'Energy')} entries left Unknown"
+    assert all(mc.is_real_cap(e.market_cap_m) for e in got.values())
+    assert stats["metadata_hydrated"]["caps"] == 30
+
+
+# ── 9-10: flag ON does no network and no cache writes ──────────────────────
+
+def test_9_flag_on_full_update_makes_zero_fetches_and_zero_cache_writes(isolated):
+    """Counted, not raised: `_backfill_missing_sectors` swallows exceptions
+    from its fetch helper, so a raising mock would make this vacuous."""
+    mgr = _mgr(isolated, hydrate=True)
+    _seed_watchlist(mgr, [_entry(f"F{i:03d}") for i in range(10)])
+    now = time.time()
+    mc.save_info_cache({f"F{i:03d}": ({"sector": "Energy", "marketCap": 1e8}, now - FRESH_AGE)
+                        for i in range(5)})
+    mc.save_sector_mapping({"F005": "Utilities"})
+
+    with patch.object(mc, "save_info_cache") as save_info, \
+         patch.object(mc, "save_sector_mapping") as save_sectors:
+        stats, ticker_mock = _run_update(
+            mgr, scores=[(f"F{i:03d}", 90.0, 0.0) for i in range(10)])
+
+    assert ticker_mock.call_count == 0, \
+        f"flag ON made {ticker_mock.call_count} .info call(s)"
+    assert save_info.call_count == 0, "flag ON wrote the .info cache"
+    assert save_sectors.call_count == 0, "flag ON wrote the sector map"
+    assert stats["metadata_hydrated"]["sectors"] == 6
+
+
+def test_10_the_shared_cache_is_loaded_once_per_update(isolated):
+    """`== 1`, not `<= 1`. The scan-map pass and the entry-hydration pass each
+    need a Resolution; re-resolving in Step 7 would re-read the ~33 MB pickle a
+    second time in the same rebuild, and `<= 1` would not catch it."""
+    mgr = _mgr(isolated, hydrate=True)
+    _seed_watchlist(mgr, [_entry(f"G{i:03d}") for i in range(20)])
+    now = time.time()
+    mc.save_info_cache({f"G{i:03d}": ({"sector": "Energy"}, now - FRESH_AGE)
+                        for i in range(20)})
+
+    import score_store
+    import stock_discovery
+    _FakeStore.rows = [(f"G{i:03d}", 90.0, 0.0) for i in range(20)]
+    with patch.object(mc, "load_info_cache", wraps=mc.load_info_cache) as loader, \
+         patch.object(stock_discovery, "discover_stocks", return_value=[]), \
+         patch.object(score_store, "ScoreStore", _FakeStore), \
+         patch("yfinance.Ticker"):
+        mgr.update_watchlist(run_discovery=True)
+
+    assert loader.call_count == 1, \
+        f"loaded the .info cache {loader.call_count}x in one update (expected 1)"
+
+
+# ── 11: flag OFF is byte-identical ─────────────────────────────────────────
+
+def test_11_flag_off_output_is_byte_identical_to_the_legacy_path(isolated):
+    """A/B on the artifact itself.
+
+    The B side calls the pre-Stage-2 seed inline — the same source, guard and
+    iteration order the old code used — so this compares against the legacy
+    BEHAVIOUR rather than against an expectation written to match the new code.
+    """
+    import watchlist_manager as wm
+
+    now = time.time()
+    seed_entries = [_entry("H001", sector="Technology", market_cap_m=412.0),
+                    _entry("H002", sector="Unknown"),
+                    _entry("H003", sector="")]
+    cache = {"H001": ({"sector": "Industrials", "marketCap": 5e8}, now - FRESH_AGE),
+             "H002": ({"sector": "Energy", "marketCap": 2e8}, now - FRESH_AGE)}
+    sectors = {"H003": "Utilities", "H004": "Healthcare"}
+    scores = [("H001", 90.0, 1.0), ("H002", 89.0, 0.0),
+              ("H003", 88.0, 0.0), ("H004", 87.0, 0.0)]
+
+    mc.save_info_cache(cache)
+    mc.save_sector_mapping(sectors)
+
+    # A: the real flag-off run.
+    mgr_a = _mgr(isolated, hydrate=False, portfolio_id="ab-a")
+    _seed_watchlist(mgr_a, seed_entries)
+    with patch.object(mgr_a, "_fetch_sector_with_timeout", return_value=""):
+        _run_update(mgr_a, scores=scores)
+    produced = mgr_a._watchlist_file.read_bytes()
+
+    # B: the legacy seed, reproduced inline, driving the same rebuild.
+    mgr_b = _mgr(isolated, hydrate=False, portfolio_id="ab-b")
+    _seed_watchlist(mgr_b, seed_entries)
+
+    def _legacy_seed(self, sector_map, market_cap_map, candidate_tickers,
+                     core_tickers):
+        from sector_mapper import load_sector_mapping
+        global_sectors = load_sector_mapping()
+        for ticker in candidate_tickers:
+            if ticker not in sector_map and global_sectors.get(ticker):
+                sector_map[ticker] = global_sectors[ticker]
+        return None
+
+    with patch.object(wm.WatchlistManager, "_resolve_scan_metadata", _legacy_seed), \
+         patch.object(mgr_b, "_fetch_sector_with_timeout", return_value=""):
+        _run_update(mgr_b, scores=scores)
+    expected = mgr_b._watchlist_file.read_bytes()
+
+    assert produced == expected, (
+        "flag-off output diverged from the legacy path\n"
+        f"produced: {produced.decode()}\nexpected: {expected.decode()}")
+
+    # And the flag-off run must NOT have hydrated: H001 keeps its stored
+    # sector, H004 is seeded from the map, market caps stay put.
+    got = _by_ticker(mgr_a)
+    assert got["H001"].sector == "Technology"
+    assert got["H001"].market_cap_m == pytest.approx(412.0)
+    assert got["H004"].sector == "Healthcare"
+
+
+def test_11b_flag_off_never_calls_the_stage2_hydrator(isolated):
+    """Structural, not observational: the new code must be unreachable."""
+    import watchlist_manager as wm
+
+    mgr = _mgr(isolated, hydrate=False)
+    _seed_watchlist(mgr, [_entry("I001")])
+    with patch.object(wm.WatchlistManager, "_hydrate_entry_metadata") as hyd, \
+         patch.object(mgr, "_fetch_sector_with_timeout", return_value=""):
+        _run_update(mgr, scores=[("I001", 90.0, 0.0)])
+    assert hyd.call_count == 0
+
+
+# ── 12: everything else is preserved ───────────────────────────────────────
+
+def test_12_core_status_history_events_and_unrelated_fields_survive(isolated):
+    """Hydration may touch `sector` and `market_cap_m`. Nothing else."""
+    from dataclasses import asdict
+
+    mgr = _mgr(isolated, hydrate=True)
+    kept = _entry("KEEP", sector="Technology", market_cap_m=412.0,
+                  added_date="2026-01-15", source="CORE", notes="hand-curated",
+                  avg_volume=987_654, social_heat="HOT", social_rank=3,
+                  social_bullish_pct=71.5)
+    other = _entry("OTHR", sector="Unknown", added_date="2026-02-20",
+                   source="SCORE_ALL", notes="from a scan", avg_volume=123)
+    _seed_watchlist(mgr, [kept, other])
+    with open(mgr._core_watchlist_file, "w") as f:
+        f.write(json.dumps({"ticker": "KEEP"}) + "\n")
+
+    before = {e.ticker: asdict(e) for e in mgr._load_watchlist()}
+    now = time.time()
+    mc.save_info_cache({"OTHR": ({"sector": "Energy", "marketCap": 3e8}, now - FRESH_AGE)})
+
+    events_file = isolated / "portfolios" / "test-desk" / "watchlist_events.jsonl"
+    events_before = events_file.read_bytes() if events_file.exists() else None
+
+    _run_update(mgr, scores=[("KEEP", 95.0, 2.0), ("OTHR", 90.0, 1.0)])
+
+    after = {e.ticker: asdict(e) for e in mgr._load_watchlist()}
+    assert set(after) == {"KEEP", "OTHR"}
+    assert after["KEEP"]["source"] == "CORE", "CORE designation lost"
+
+    # Only score/recency fields (updated by the rebuild itself) and the two
+    # hydrated fields may differ.
+    mutable = {"discovery_score", "score_delta", "last_checked", "status",
+               "sector", "market_cap_m"}
+    for ticker in ("KEEP", "OTHR"):
+        changed = {k for k in before[ticker]
+                   if before[ticker][k] != after[ticker][k]}
+        assert changed <= mutable, f"{ticker} unrelated fields changed: {changed - mutable}"
+
+    # KEEP's real sector and cap were not downgraded; OTHR's Unknown was fixed.
+    assert after["KEEP"]["sector"] == "Technology"
+    assert after["KEEP"]["market_cap_m"] == pytest.approx(412.0)
+    assert after["KEEP"]["social_heat"] == "HOT"
+    assert after["KEEP"]["notes"] == "hand-curated"
+    assert after["KEEP"]["added_date"] == "2026-01-15"
+    assert after["OTHR"]["sector"] == "Energy"
+    assert after["OTHR"]["added_date"] == "2026-02-20"
+
+    events_after = events_file.read_bytes() if events_file.exists() else None
+    assert events_after == events_before, "watchlist event history was mutated"
+
+
+def test_12b_the_real_data_tree_is_never_touched(isolated):
+    """The fixture redirects three import-time, repo-relative constants. If any
+    of them is missed the live tree gets written, which is exactly how the
+    production `.info` cache was emptied once already."""
+    import watchlist_manager as wm
+    import portfolio_lock
+    import data_files
+
+    repo = Path(wm.__file__).resolve().parent.parent
+    assert Path(wm.BACKUP_DIR).resolve() != (repo / "backup").resolve()
+    assert Path(portfolio_lock._DATA_DIR).resolve() != (repo / "data" / "portfolios").resolve()
+    assert Path(data_files.PORTFOLIOS_DIR).resolve() != (repo / "data" / "portfolios").resolve()
+    assert Path(mc.info_cache_file()).resolve() != (
+        repo / "data" / "yf_cache" / "stock_info_cache.pkl").resolve()

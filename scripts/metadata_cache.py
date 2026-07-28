@@ -46,6 +46,7 @@ from __future__ import annotations
 import fcntl
 import json
 import logging
+import math
 import os
 import pickle
 import sys
@@ -253,7 +254,118 @@ def is_fresh(ts: float, now: Optional[float] = None,
 
 
 def is_real_sector(value) -> bool:
+    """Legacy predicate — UNCHANGED, and deliberately so.
+
+    It coerces with `str()`, so a non-string truthy value (an int, a list) reads
+    as a real sector. That is lax, but it is the rule `merge_meta()`,
+    `save_sector_mapping()` and `resolve()` have always applied, and those run
+    on the flag-OFF path for every desk. Tightening it here would change
+    global behaviour behind a flag that is supposed to change nothing when off.
+
+    Stage 2 needs the strict rule; it gets it from `is_real_sector_field()`
+    below, scoped to the new merge path only.
+    """
     return bool(value) and str(value).strip() not in _BLANK_SECTORS
+
+
+def is_real_sector_field(value) -> bool:
+    """Strict: a real sector AND actually a string. Stage 2 merge path only.
+
+    A sector is always a string. Without the type check, `str(value)` coerces a
+    stray int or object into something that passes as real and can then fill —
+    or displace — a watchlist entry's sector. Kept separate from
+    `is_real_sector()` so the legacy flag-off callers keep their exact
+    behaviour.
+    """
+    return isinstance(value, str) and is_real_sector(value)
+
+
+def is_real_cap(value) -> bool:
+    """True only for a usable market cap. `bool(value)` is NOT good enough.
+
+    A NaN float is TRUTHY in Python, so `value or 0` returns NaN and every
+    downstream comparison against it is False — the footgun that put NaN in the
+    benchmark column fleet-wide. 0.0 is equally not a real cap: it is what
+    `info.get("marketCap", 0) / 1e6` yields for a ticker whose `.info` never
+    resolved, i.e. "absent", not "this company is worth nothing".
+    """
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return False
+    if math.isnan(v) or math.isinf(v):
+        return False
+    return v > 0
+
+
+# ── provenance ─────────────────────────────────────────────────────────────
+#
+# Stage 2. Membership in `Resolution.resolved` says a sector was FOUND; it says
+# nothing about how much that finding is worth. Three different sources land
+# there and they are NOT interchangeable:
+#
+#   fresh_record  a `.info` record inside its TTL — timestamped and current.
+#                 Strong enough to correct an existing real sector
+#                 (re-domiciles and reclassifications are real).
+#   stale_record  a real sector off a record PAST its TTL. Usable to fill a
+#                 blank, never to overwrite something real.
+#   sector_map    `sector_mapping.json` — a flat ticker->sector JSON with NO
+#                 timestamp at all. Its age is unknowable, so it can only ever
+#                 be treated as provisional, even when the ticker also has a
+#                 fresh record whose own `sector` field was blank.
+#
+# Inferring freshness from `resolved` membership would silently promote the
+# bottom two to the top. Hence an explicit per-ticker source, recorded at
+# resolution time by the one function that actually knows.
+SECTOR_FRESH_RECORD = "fresh_record"
+SECTOR_STALE_RECORD = "stale_record"
+SECTOR_MAP = "sector_map"
+
+SOURCE_ABSENT = 0
+SOURCE_PROVISIONAL = 1
+SOURCE_FRESH = 2
+
+# A value already persisted on a watchlist entry. Ranked at PROVISIONAL, which
+# is what makes the whole policy one comparison: an incoming PROVISIONAL value
+# ties and therefore loses, an incoming FRESH value outranks and therefore
+# wins, and an ABSENT value never gets that far.
+SOURCE_EXISTING = SOURCE_PROVISIONAL
+
+_SECTOR_SOURCE_RANK = {
+    SECTOR_FRESH_RECORD: SOURCE_FRESH,
+    SECTOR_STALE_RECORD: SOURCE_PROVISIONAL,
+    SECTOR_MAP: SOURCE_PROVISIONAL,
+}
+
+
+def sector_source_rank(resolution: "Resolution", ticker: str) -> int:
+    """How much this resolution's sector for `ticker` is worth. ABSENT if none."""
+    key = str(ticker).strip().upper()
+    source = getattr(resolution, "sector_source", {}).get(key)
+    return _SECTOR_SOURCE_RANK.get(source, SOURCE_ABSENT)
+
+
+def merge_field(existing, incoming, incoming_rank: int,
+                is_real=is_real_sector_field,
+                existing_rank: int = SOURCE_EXISTING):
+    """Upgrade-or-keep for ONE field. The single definition of the Stage 2 rule.
+
+    Returns the value the field should hold:
+      * incoming is not real, or its source is ABSENT  -> keep `existing`.
+        Unknown, "", None, malformed, NaN and 0.0 can never win.
+      * existing is not real                           -> take `incoming`.
+        Anything real beats a blank, including a provisional value.
+      * both real                                      -> `incoming` only if it
+        strictly outranks `existing`. Fresh wins; provisional ties and loses.
+
+    Both call sites (scan-map construction and entry hydration) go through this
+    so neither can invent a different notion of "better".
+    """
+    if incoming_rank <= SOURCE_ABSENT or not is_real(incoming):
+        return existing
+    if not is_real(existing):
+        return incoming
+    return incoming if incoming_rank > existing_rank else existing
 
 
 def merge_meta(existing: Optional[dict], incoming: Optional[dict]) -> dict:
@@ -430,6 +542,11 @@ class Resolution:
     provisional: List[str] = field(default_factory=list)
     missing: List[str] = field(default_factory=list)
     refresh_queue: List[str] = field(default_factory=list)
+    # ticker -> SECTOR_FRESH_RECORD | SECTOR_STALE_RECORD | SECTOR_MAP.
+    # Parallel to `resolved`: same keys, but says WHERE each sector came from.
+    # `provisional` is not a substitute — it lists only stale-record hits, so a
+    # sector_map-only hit is absent from it and would read as fresh.
+    sector_source: Dict[str, str] = field(default_factory=dict)
 
     @property
     def sector_coverage(self) -> float:
@@ -474,9 +591,11 @@ def resolve(tickers: Iterable[str], cache: Optional[dict] = None,
             out.fundamentals[ticker] = info
             if is_real_sector(sector):
                 out.resolved[ticker] = sector
+                out.sector_source[ticker] = SECTOR_FRESH_RECORD
                 continue
         elif record is not None and is_real_sector(sector):
             out.resolved[ticker] = sector
+            out.sector_source[ticker] = SECTOR_STALE_RECORD
             out.provisional.append(ticker)
             out.refresh_queue.append(ticker)
             continue
@@ -484,6 +603,10 @@ def resolve(tickers: Iterable[str], cache: Optional[dict] = None,
         mapped = sector_map.get(ticker)
         if is_real_sector(mapped):
             out.resolved[ticker] = mapped
+            # SECTOR_MAP even when the record itself is fresh: the sector did
+            # not come from that record, it came from an untimestamped JSON map
+            # whose age nobody can establish.
+            out.sector_source[ticker] = SECTOR_MAP
             if fresh:
                 # The record is fresh but its sector is blank/Unknown while the
                 # sector map knows the real one. Merge it INTO the fundamentals
