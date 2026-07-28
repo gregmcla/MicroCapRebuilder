@@ -114,6 +114,16 @@ def _coerce_flag(value, source: str) -> bool:
     return False
 
 
+def coerce_flag(value, source: str) -> bool:
+    """Public alias for the strict flag rule, for other opt-in flags to share.
+
+    Every feature flag in this codebase must refuse the string "false" rather
+    than let `bool()` read it as on. Exporting the rule keeps one definition
+    instead of a per-flag reimplementation that drifts.
+    """
+    return _coerce_flag(value, source)
+
+
 def hydrate_all_enabled(config: Optional[dict] = None) -> bool:
     """True when interactive paths resolve metadata locally instead of fetching.
 

@@ -335,6 +335,12 @@ def _append_history(portfolio_id: str, health: dict) -> None:
         "board_after": health.get("board_after") or health.get("watchlist_active"),
         "elapsed_seconds": health.get("elapsed_seconds"),
         "degraded": health.get("degraded"),
+        # Stage 3. NULL, never 0.0, when this run did not measure coverage —
+        # a flag-off run, a `run_discovery=False` run, an abort. Writing 0.0
+        # would drag the trailing baseline toward zero and quietly disarm the
+        # relative gate for every later run; `trailing_metadata_coverage`
+        # therefore skips nulls rather than counting them.
+        "metadata_classified_pct": health.get("metadata_classified_pct"),
     }
     hp = history_path(portfolio_id)
     hp.parent.mkdir(parents=True, exist_ok=True)
@@ -382,6 +388,59 @@ def trailing_medians(portfolio_id: str, n: int = 5) -> dict:
     if sc:
         out["scored_ratio"] = statistics.median(sc)
     return out
+
+
+def trailing_metadata_coverage(portfolio_id: str, n: Optional[int] = 5) -> list:
+    """Classified-pct samples from NON-degraded scans, oldest first.
+
+    Two filters live here, and only two:
+
+      * `degraded` rows are skipped, so a metadata outage cannot lower the bar
+        for the next run. A gate whose baseline absorbs its own failures stops
+        being a gate after two bad days.
+      * rows whose `metadata_classified_pct` is missing or null are skipped
+        rather than read as 0.0. Flag-off runs, `run_discovery=False` runs and
+        aborts all write null; counting them as zero would crater the median.
+
+    `n=None` returns the COMPLETE eligible history, and that is what the
+    coverage gate asks for. Windowing here would truncate before
+    `metadata_coverage.evaluate` gets to drop sub-floor samples, which inverts
+    the intended order: a desk with a full window of recent bad readings would
+    have its older good ones cut away, end up with zero eligible observations,
+    and leave the relative gate unarmed — silently, at exactly the moment it
+    was most needed. Filtering owns the order; the window is applied after, by
+    the one function that knows the floor. Reading the whole file costs nothing
+    extra — `read_text()` already loads all of it regardless of `n`.
+
+    Returns raw values; `metadata_coverage.clean_observations` does range and
+    floor validation. Same healthy-only rule as `trailing_medians`, kept as a
+    separate reader because the two draw on different columns and one being
+    absent must not suppress the other.
+    """
+    hp = history_path(portfolio_id)
+    if not hp.exists():
+        return []
+    out = []
+    try:
+        for line in hp.read_text().splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                r = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if r.get("degraded"):
+                continue
+            value = r.get("metadata_classified_pct")
+            if value is None:
+                continue
+            out.append(value)
+    except OSError:
+        return []
+    if n is None or not out:
+        return out
+    return out[-max(1, int(n)):]
 
 
 def _parse(s) -> Optional[datetime]:

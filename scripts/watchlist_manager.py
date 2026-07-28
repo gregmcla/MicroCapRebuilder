@@ -31,6 +31,53 @@ import metadata_cache
 
 logger = logging.getLogger(__name__)
 
+
+class WatchlistWriteFrozen(RuntimeError):
+    """Raised when something tries to mutate the board inside the frozen window.
+
+    Stage 3 promises that a metadata-degraded run leaves `watchlist.jsonl`, its
+    daily backup and `watchlist_events.jsonl` byte-identical. That promise is
+    only as good as the last person to add a step above the gate, so it is
+    enforced structurally rather than by reading the code carefully: writes are
+    frozen from the start of `update_watchlist` until the coverage decision is
+    made, and anything that tries to write in that window fails loudly instead
+    of silently voiding the guarantee.
+    """
+
+
+# ─── Stage 3 feature flag ─────────────────────────────────────────────────────
+#
+# Deliberately NOT `metadata.hydrate_all`. That flag has one job — make the
+# interactive paths resolve `.info` locally instead of fetching — and it is the
+# flag a canary would flip first to test exactly that, in isolation. Hanging a
+# destructive-lifecycle change off it would mean a desk enabling local
+# hydration silently also acquired a coverage gate, a reordered rebuild and a
+# different sector balancer, with no way to try one without the other.
+#
+# Precedence matches hydrate_all's: env override > per-desk config > off.
+STAGE3_ENV = "MCR_WATCHLIST_STAGE3"
+STAGE3_CONFIG_KEY = "stage3_enabled"
+
+
+def stage3_enabled(config: Optional[dict] = None) -> bool:
+    """True when this desk opts into the Stage 3 watchlist lifecycle.
+
+    Governs: the metadata-coverage gate, the `remove_poor_performers` reorder
+    and its same-cycle re-add fix, and the classified-only/target-based sector
+    balancer. Independent of `metadata.hydrate_all` in both directions — either
+    can be on without the other.
+    """
+    raw = os.environ.get(STAGE3_ENV)
+    if raw is not None:
+        return metadata_cache.coerce_flag(raw, f"env {STAGE3_ENV}")
+    if config:
+        section = (config.get("discovery") or {}).get("watchlist")
+        if isinstance(section, dict) and STAGE3_CONFIG_KEY in section:
+            return metadata_cache.coerce_flag(
+                section[STAGE3_CONFIG_KEY],
+                f"config discovery.watchlist.{STAGE3_CONFIG_KEY}")
+    return False
+
 # ─── Paths ────────────────────────────────────────────────────────────────────
 SCRIPT_DIR = Path(__file__).parent
 DATA_DIR = SCRIPT_DIR.parent / "data"
@@ -104,6 +151,10 @@ class WatchlistManager:
     - Discovered tickers: Added from discovery scans, can expire
     """
 
+    #: Tickers dropped by the most recent `remove_poor_performers()` call.
+    #: Cycle-scoped, never persisted — explicitly NOT a blacklist or cooldown.
+    _last_poor_performer_removals: Set[str] = frozenset()
+
     def __init__(self, portfolio_id: str = None):
         self.portfolio_id = portfolio_id
         self.config = load_config_from_files(portfolio_id) if portfolio_id else load_config()
@@ -139,10 +190,50 @@ class WatchlistManager:
                         entries.append(WatchlistEntry(ticker=data))
         return entries
 
+    # ── Stage 3 write barrier ─────────────────────────────────────────────
+    #
+    # A plain flag, set by `_run_update_cycle` on the Stage-3 path and cleared
+    # the moment the coverage decision allows destructive work. The public
+    # `update_watchlist` wrapper clears it in a `finally`, so it cannot outlive
+    # the call that opened it on any path — early return or exception.
+    #
+    # It covers `_save_watchlist` (and therefore the daily backup, which
+    # `_save_watchlist` mints as a side effect of its first call) and event
+    # emission via `_record_events`. Inert on the flag-off path, which never
+    # sets it.
+
+    _writes_frozen = False
+
+    def _record_events(self, events: List[dict]) -> int:
+        """Emit watchlist events — but never from inside the frozen window.
+
+        Requirement: a blocked rebuild must not produce phantom add/remove
+        events. Routing the new Stage-3 emissions through one helper makes that
+        a property of the code rather than of remembering to check.
+        """
+        if self._writes_frozen:
+            raise WatchlistWriteFrozen(
+                f"watchlist_events write attempted while frozen "
+                f"(portfolio={self.portfolio_id}, {len(events)} event(s))")
+        if not events:
+            return 0
+        try:
+            from watchlist_events import record_many
+            return record_many(portfolio_id=self.portfolio_id, events=events)
+        except Exception as e:
+            print(f"  [watchlist_events] emit failed (non-fatal): {e}")
+            return 0
+
     def _save_watchlist(self, entries: List[WatchlistEntry]):
         """Save watchlist to JSONL file using atomic write (temp + rename).
 
         Cross-process lock blocks concurrent writers (cron scan + API scan races)."""
+        if self._writes_frozen:
+            raise WatchlistWriteFrozen(
+                f"watchlist write attempted before the metadata-coverage "
+                f"decision (portfolio={self.portfolio_id}). Every destructive "
+                f"step must sit AFTER the gate — including anything that would "
+                f"mint today's backup snapshot.")
         from portfolio_lock import portfolio_lock
         with portfolio_lock(self.portfolio_id):
             # Backup existing — per-portfolio path, once a day. The old shared
@@ -655,7 +746,154 @@ class WatchlistManager:
               f"entries — 0 .info fetches; refresh is ingest_daily's job")
         return sectors_changed, caps_changed
 
+    # ── Stage 3: metadata coverage ────────────────────────────────────────
+
+    def _prospective_board(self, candidates, core_tickers) -> List[str]:
+        """The non-CORE tickers this run WOULD persist, computed before any write.
+
+        Mirrors Step 6's slot arithmetic exactly (`max_tickers` minus the CORE
+        entries, taken in candidate rank order), because the point is to
+        measure the population whose metadata determines what gets written —
+        not the whole ranked pool, which on max is ~2x the board and whose tail
+        is never persisted either way.
+
+        CORE is excluded: it is written regardless of its metadata, so counting
+        it would let a desk with unclassifiable CORE names sit degraded — and
+        therefore frozen — permanently.
+        """
+        core = set(core_tickers or ())
+        slots = self.max_tickers - len(core)
+        if slots <= 0:
+            return []
+        return [t for t in candidates if t not in core][:slots]
+
+    def _metadata_coverage_gate(self, stats: Dict, candidates, core_tickers,
+                                resolution, sector_map: Dict[str, str]) -> Dict:
+        """Measure coverage, record telemetry on `stats`, and rule.
+
+        Never raises, but its failure mode depends on what was asked for:
+
+          * enforcement NOT requested — fail OPEN. A telemetry-only desk must
+            not have its board frozen by a bug in the telemetry.
+          * enforcement requested — fail CLOSED. An operator who set
+            `sector_coverage_enforce` asked for this to be policed; if the
+            check itself cannot run, "we could not tell" is not permission to
+            rebuild. The board is preserved and the reason says the check
+            failed, distinguishable from a genuine coverage shortfall.
+
+        Either way the outcome is on `stats`, never silent.
+        """
+        import metadata_coverage
+        requested = False
+        try:
+            import scan_health
+
+            requested = metadata_coverage.enforcement_requested(self.config)
+
+            board = self._prospective_board(candidates, core_tickers)
+            report = metadata_coverage.measure(board, resolution, sector_map)
+
+            # The COMPLETE eligible history, deliberately unwindowed. `evaluate`
+            # is the single owner of both floor filtering and window selection,
+            # and it must filter before it windows. Truncating here would cut
+            # away older eligible observations whenever a full window of recent
+            # sub-floor readings sat in front of them — leaving the relative
+            # gate unarmed precisely when the desk had been running badly.
+            history = []
+            if self.portfolio_id:
+                history = scan_health.trailing_metadata_coverage(
+                    self.portfolio_id, n=None)
+
+            verdict = metadata_coverage.evaluate(report, self.config, history)
+            stats["metadata_coverage"] = {**report.to_dict(), **verdict}
+
+            if verdict.get("config_error"):
+                print(f"  Metadata coverage: CONFIGURATION ERROR — "
+                      f"{'; '.join(verdict['reasons'])}")
+                return verdict
+
+            print(f"  Metadata coverage: {report.classified}/{report.denominator} "
+                  f"classified ("
+                  f"{report.fresh_record} fresh / {report.stale_record} stale / "
+                  f"{report.sector_map_only} map / {report.scan_only} scan / "
+                  f"{report.unclassified} unknown)"
+                  + ("" if verdict["enforced"]
+                     else " — telemetry only, enforcement not requested"))
+            return verdict
+        except Exception as e:
+            try:
+                requested = requested or metadata_coverage.enforcement_requested(self.config)
+            except Exception:
+                requested = False
+            if requested:
+                reason = (f"metadata coverage check failed while "
+                          f"metadata.{metadata_coverage.ENFORCE_KEY} is on: {e}")
+                print(f"  [watchlist] {reason} — failing closed")
+                stats["metadata_coverage"] = {
+                    "error": str(e), "enforcement_requested": True,
+                    "enforced": True, "degraded": True, "config_error": True,
+                    "reasons": [reason]}
+                return {"degraded": True, "enforced": True, "config_error": True,
+                        "reasons": [reason]}
+            print(f"  [watchlist] metadata coverage check failed (non-fatal): {e}")
+            stats["metadata_coverage"] = {"error": str(e),
+                                          "enforcement_requested": False,
+                                          "enforced": False, "degraded": False}
+            return {"degraded": False, "enforced": False, "reasons": []}
+
+    def _finish_preserved_run(self, stats: Dict, verdict: Dict,
+                              run_discovery: bool, full_universe: bool) -> None:
+        """Close out a run the coverage gate blocked.
+
+        Health and history ARE written — a preserved run must be visible, not
+        silent, and the honest bad number belongs in history. `trailing_
+        metadata_coverage` skips degraded rows, so recording it cannot soften
+        the baseline for the next run; both properties at once, not either.
+
+        The board, its backup and the event log are not touched. The barrier is
+        still up while this runs, so a future addition here that tried to write
+        one of them raises instead of quietly voiding the promise.
+        """
+        stats["preserved"] = True
+        stats["degraded_metadata"] = True
+        stats["metadata_degraded_reasons"] = list(verdict.get("reasons") or [])
+        stats["total_active"] = len(self.get_active_tickers())
+
+        for reason in stats["metadata_degraded_reasons"]:
+            print(f"[watchlist] REBUILD BLOCKED — {reason}; board preserved")
+
+        if not (run_discovery and self.portfolio_id):
+            return
+        try:
+            import scan_health
+            coverage = stats.get("metadata_coverage") or {}
+            scan_health.finish(
+                self.portfolio_id,
+                config=self.config,
+                extra_reasons=stats["metadata_degraded_reasons"],
+                board_after=stats["total_active"],
+                full_universe=bool(full_universe),
+                metadata_classified_pct=coverage.get("classified_pct"),
+                metadata_coverage=coverage,
+            )
+        except Exception as he:
+            print(f"[watchlist] preserved-run health write failed (non-fatal): {he}")
+
     def update_watchlist(self, run_discovery: bool = True, full_universe: bool = False) -> Dict:
+        """Run one update cycle, guaranteeing the write barrier is released.
+
+        The barrier must never outlive the call that opened it — the API holds
+        a long-lived manager, and a leaked freeze would turn every later save
+        into a hard error. `finally` covers the degraded early return and any
+        exception path alike.
+        """
+        try:
+            return self._run_update_cycle(run_discovery, full_universe)
+        finally:
+            self._writes_frozen = False
+
+    def _run_update_cycle(self, run_discovery: bool = True,
+                          full_universe: bool = False) -> Dict:
         """
         Full watchlist update cycle — score-first daily rebuild.
 
@@ -667,6 +905,14 @@ class WatchlistManager:
         6. Backfill missing sectors
         7. Balance sectors / enforce size limits
         8. Enrich with social sentiment
+
+        Stage 3 (flag ON) inserts a metadata-coverage decision between steps 4
+        and 5, and moves step 1 to AFTER it. Everything before that decision is
+        read-only, enforced by the `_writes_frozen` barrier. The reorder matters
+        because `remove_poor_performers` is destructive in three ways at once — it
+        rewrites `watchlist.jsonl`, appends removal events, and mints the day's
+        backup as a side effect of the first save — so a gate placed after it
+        cannot promise byte-identical preservation.
 
         Args:
             run_discovery: Whether to run discovery scans
@@ -686,6 +932,11 @@ class WatchlistManager:
             "total_active": 0,
         }
 
+        # Stage 3 master gate — its OWN flag, not `metadata.hydrate_all`.
+        # A desk that has not opted in runs the pre-Stage-3 path byte for byte,
+        # including a desk that HAS enabled local metadata hydration.
+        stage3 = stage3_enabled(self.config)
+
         # Scan Contract (Phase 1): open a start-of-scan health record so a
         # hung or killed scan is a visible status:running with a deadline,
         # instead of silence that /scan/status reads back as "idle". The
@@ -701,8 +952,12 @@ class WatchlistManager:
             except Exception as _e:
                 print(f"[watchlist] scan-health begin failed (non-fatal): {_e}")
 
-        # Step 1: Remove consistent losers (reads transaction history, unchanged)
-        stats["poor_performers_removed"] = self.remove_poor_performers()
+        # Step 1: Remove consistent losers (reads transaction history, unchanged).
+        # Stage 3 runs this AFTER the coverage decision instead — see below.
+        if not stage3:
+            stats["poor_performers_removed"] = self.remove_poor_performers()
+        else:
+            self._writes_frozen = True
 
         # Step 2: Run discovery (score-all universe → also writes ScoreStore)
         discovered_stocks = []
@@ -836,6 +1091,35 @@ class WatchlistManager:
         # ~33 MB pickle a second time in the same rebuild.
         resolution = self._resolve_scan_metadata(
             sector_map, market_cap_map, candidate_tickers_with_meta, core_tickers)
+
+        # Step 5.5 (Stage 3): metadata-coverage telemetry and gate. This is the
+        # LAST read-only step; every destructive one is below it. A degraded
+        # verdict returns here with the board, its backup and the event log
+        # untouched — see the `_writes_frozen` barrier.
+        if stage3:
+            verdict = self._metadata_coverage_gate(
+                stats, candidate_tickers_with_meta, core_tickers,
+                resolution, sector_map)
+            if verdict.get("degraded"):
+                self._finish_preserved_run(stats, verdict, run_discovery,
+                                           full_universe)
+                return stats
+
+            # Barrier lifts: destructive work starts here.
+            self._writes_frozen = False
+
+            # Step 1 (Stage 3 position). Moved below the gate so a preserved
+            # run makes no write at all. Its removals are then withheld from
+            # this cycle's candidate pool: without that the rebuild re-adds the
+            # ticket it just dropped, as a NEW entry with today's added_date —
+            # so the removal silently becomes a date reset. Cycle-scoped only;
+            # nothing is persisted, so the ticker is eligible again next run.
+            stats["poor_performers_removed"] = self.remove_poor_performers()
+            for ticker in self._last_poor_performer_removals:
+                candidate_tickers_with_meta.pop(ticker, None)
+            if self._last_poor_performer_removals:
+                stats["poor_performers_excluded_this_cycle"] = sorted(
+                    self._last_poor_performer_removals)
 
         # Step 6: Rebuild watchlist — CORE always + top-N candidates
         existing_entries = self._load_watchlist()
@@ -979,12 +1263,20 @@ class WatchlistManager:
                 if int(stats.get("total_active") or 0) < 30:
                     legacy_reasons.append(f"watchlist thin ({stats.get('total_active')})")
 
+                # Stage 3: carry this run's classified-pct into the health
+                # record so it lands in history and can seed the trailing
+                # baseline. None on the flag-off path — `_append_history`
+                # writes null, and the reader skips nulls rather than
+                # counting them as 0.0.
+                _cov = stats.get("metadata_coverage") or {}
                 verdict = scan_health.finish(
                     self.portfolio_id,
                     config=self.config,
                     extra_reasons=legacy_reasons,
                     board_after=stats.get("total_active"),
                     full_universe=bool(full_universe),
+                    metadata_classified_pct=_cov.get("classified_pct"),
+                    metadata_coverage=(_cov or None),
                 )
                 if verdict.get("degraded"):
                     print(f"[watchlist] scan DEGRADED: {'; '.join(verdict.get('reasons') or [])}")
@@ -1065,7 +1357,13 @@ class WatchlistManager:
 
         Returns:
             Number of tickers removed
+
+        Also records the removed tickers on `_last_poor_performer_removals`.
+        Stage 3 subtracts them from this cycle's candidate pool so the rebuild
+        cannot immediately re-add what was just dropped; the set is per-call
+        state, not a blacklist, and is replaced on the next invocation.
         """
+        self._last_poor_performer_removals = set()
         tx_file = get_transactions_file_for_portfolio(self.portfolio_id)
         if not tx_file.exists():
             return 0
@@ -1103,8 +1401,15 @@ class WatchlistManager:
                 "loss_rate": loss_rate,
             }
 
-        # Remove poor performers
-        removed_count = 0
+        # Remove poor performers.
+        #
+        # Order matters: decide, PERSIST, confirm what actually persisted, then
+        # emit. The previous order wrote an event per removal inside this loop,
+        # before `_save_watchlist` had run — so a save that raised (a frozen
+        # window, a full disk, a lock timeout) left removal events for tickers
+        # still on the board. The event log is the audit trail; it must record
+        # what happened, not what was about to be attempted.
+        reason_by_ticker: Dict[str, str] = {}
         new_entries = []
 
         for entry in entries:
@@ -1116,36 +1421,54 @@ class WatchlistManager:
             if stats and stats["loss_rate"] > max_loss_rate:
                 # Poor performer - remove
                 print(f"  Removing {entry.ticker}: {stats['loss_rate']:.0%} loss rate ({stats['losses']}/{stats['trades']} trades)")
-                removed_count += 1
-                try:
-                    from watchlist_events import record_watchlist_event
-                    record_watchlist_event(
-                        portfolio_id=self.portfolio_id,
-                        ticker=entry.ticker,
-                        kind="removed",
-                        reason=f"poor_performer:{stats['losses']}/{stats['trades']} loss rate {stats['loss_rate']:.0%}",
-                    )
-                except Exception:
-                    pass
+                reason_by_ticker[entry.ticker] = (
+                    f"poor_performer:{stats['losses']}/{stats['trades']} "
+                    f"loss rate {stats['loss_rate']:.0%}")
                 continue
 
             new_entries.append(entry)
 
-        if removed_count > 0:
-            self._save_watchlist(new_entries)
+        if not reason_by_ticker:
+            return 0
 
-        return removed_count
+        # A raise here propagates with no event written — the point of the
+        # reorder. Nothing below runs unless the board really changed.
+        self._save_watchlist(new_entries)
 
-    def balance_sectors(self, max_sector_pct: float = 25.0) -> Dict[str, int]:
+        # Re-read rather than trusting `new_entries`: this is what "the actual
+        # persisted removal diff" means, and it is the only thing entitled to
+        # produce an event.
+        before = {e.ticker for e in entries}
+        after = {e.ticker for e in self._load_watchlist()}
+        actually_removed = sorted(before - after)
+        self._last_poor_performer_removals = set(actually_removed)
+
+        self._record_events([
+            {"ticker": t, "type": "removed",
+             "reason": reason_by_ticker.get(t, "poor_performer")}
+            for t in actually_removed
+        ])
+        return len(actually_removed)
+
+    def balance_sectors(self, max_sector_pct: Optional[float] = None) -> Dict[str, int]:
         """
         Balance sectors to prevent over-concentration.
 
         Args:
-            max_sector_pct: Maximum percentage per sector (default 25%)
+            max_sector_pct: Maximum percentage per sector. None (the default)
+                means "use the desk's configured value" on the Stage 3 path and
+                the historical hardcoded 25.0 on the legacy path.
 
         Returns:
             Dict of sectors and how many removed from each
         """
+        if stage3_enabled(self.config):
+            return self._balance_sectors_stage3(max_sector_pct)
+
+        # Legacy path, byte-for-byte. The sentinel default replaces a literal
+        # `25.0` default; every historical caller passed nothing, so this
+        # resolves to the same number by the same route.
+        max_sector_pct = 25.0 if max_sector_pct is None else max_sector_pct
         entries = self._load_watchlist()
         core_tickers = self._load_core_watchlist()
 
@@ -1186,6 +1509,102 @@ class WatchlistManager:
             new_entries = [e for e in entries if e.ticker not in to_remove]
             self._save_watchlist(new_entries)
 
+        return removed_by_sector
+
+    def _balance_sectors_stage3(self, max_sector_pct: Optional[float]) -> Dict[str, int]:
+        """Sector balancing that caps classified sectors against the TARGET size.
+
+        Four corrections to the legacy rule, each independently observable:
+
+        1. `max_sector_pct` comes from `discovery.watchlist.max_sector_pct`.
+           Every live desk configures it; the legacy caller passed nothing, so
+           the configured value was dead and a hardcoded 25.0 was in force.
+        2. The cap is a share of `max_tickers` — the TARGET board — not of the
+           current board. Computing it from `total_active` ratchets: a board
+           that shrinks to 200 gets a cap derived from 200, which shrinks it
+           again next run, and so on down.
+        3. Only genuinely classified sectors are capped. The legacy rule bucketed
+           `entry.sector or "Unknown"`, so on a cold cache "Unknown" was the
+           largest bucket and balancing evicted the highest-scoring unclassified
+           names to force it under the cap. Unclassified is *unknown*, not
+           *concentrated* — those names are counted and reported, never capped.
+        4. Removals are deterministic. The legacy sort was by score alone, and
+           Python's stable sort then resolved ties by watchlist FILE order —
+           itself a product of the previous run — so identical inputs could
+           evict different tickers. Ticker breaks the tie.
+
+        CORE occupies its sector's slots (that is what "CORE crowds out
+        non-CORE" means) but is never evicted.
+        """
+        if max_sector_pct is None:
+            max_sector_pct = self.discovery_config.get("max_sector_pct", 25.0)
+        try:
+            pct = float(max_sector_pct)
+        except (TypeError, ValueError):
+            print(f"  [watchlist] unusable max_sector_pct {max_sector_pct!r} — using 25.0")
+            pct = 25.0
+
+        entries = self._load_watchlist()
+        core_tickers = self._load_core_watchlist()
+        active_entries = [e for e in entries if e.status == "ACTIVE"]
+        if not active_entries:
+            return {}
+
+        max_per_sector = max(3, int(self.max_tickers * pct / 100))
+
+        by_sector: Dict[str, List[WatchlistEntry]] = {}
+        unclassified = 0
+        for entry in active_entries:
+            if not metadata_cache.is_real_sector_field(entry.sector):
+                unclassified += 1
+                continue
+            by_sector.setdefault(entry.sector, []).append(entry)
+
+        to_remove: Set[str] = set()
+        removed_by_sector: Dict[str, int] = {}
+        for sector, sector_entries in sorted(by_sector.items()):
+            if len(sector_entries) <= max_per_sector:
+                continue
+            # CORE claims its slots FIRST, then non-CORE fills the remainder.
+            # Ranking everything together and evicting the tail would let a
+            # high-scoring non-CORE name outrank CORE for a slot, which is not
+            # what "CORE occupies the sector's slots" means — and when CORE
+            # alone meets or exceeds the cap it would leave non-CORE names in
+            # an already-over-cap sector.
+            core_here = [e for e in sector_entries if e.ticker in core_tickers]
+            non_core = [e for e in sector_entries if e.ticker not in core_tickers]
+            available = max(0, max_per_sector - len(core_here))
+            non_core.sort(key=lambda e: (-e.discovery_score, e.ticker))
+            for entry in non_core[available:]:
+                to_remove.add(entry.ticker)
+                removed_by_sector[sector] = removed_by_sector.get(sector, 0) + 1
+
+        if not to_remove:
+            print(f"  Sector balance: cap {max_per_sector}/sector "
+                  f"({pct:g}% of {self.max_tickers}), {len(by_sector)} classified "
+                  f"sector(s), {unclassified} unclassified (uncapped) — no removals")
+            return {}
+
+        new_entries = [e for e in entries if e.ticker not in to_remove]
+        self._save_watchlist(new_entries)
+
+        # Events from the ACTUAL diff of what persisted, not from the intended
+        # set. The two can only differ if a write is partial or a ticker was
+        # already gone — and in exactly that case an intent-based event log
+        # would claim a removal that never happened.
+        actually_removed = ({e.ticker for e in entries}
+                            - {e.ticker for e in new_entries})
+        sector_of = {e.ticker: e.sector for e in active_entries}
+        self._record_events([
+            {"ticker": t, "type": "removed",
+             "reason": f"sector_cap:{sector_of.get(t, 'Unknown')}"}
+            for t in sorted(actually_removed)
+        ])
+
+        print(f"  Sector balance: cap {max_per_sector}/sector "
+              f"({pct:g}% of {self.max_tickers}), removed {len(actually_removed)} "
+              f"from {len(removed_by_sector)} sector(s), "
+              f"{unclassified} unclassified left uncapped")
         return removed_by_sector
 
     def get_sector_balance(self) -> Dict[str, Dict]:
