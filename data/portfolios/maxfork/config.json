@@ -247,7 +247,8 @@
       "remove_poor_performers": true,
       "min_trades_for_removal": 3,
       "max_loss_rate_for_removal": 0.75,
-      "total_watchlist_slots": 500
+      "total_watchlist_slots": 500,
+      "coverage_capture": true
     }
   },
   "universe": {

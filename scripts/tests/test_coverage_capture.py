@@ -255,12 +255,46 @@ def test_the_env_override_wins_over_config(isolated, monkeypatch):
                                              {cc.CAPTURE_CONFIG_KEY: True}}}) is False
 
 
-def test_no_live_desk_enables_capture():
-    """The fleet must stay off until a canary is deliberately chosen.
+#: The one desk approved to run coverage capture. Stage 4 asserted the fleet was
+#: entirely off; Stage 5 chose MAXFORK as the canary, so the guard now pins the
+#: exact approved state instead — which is strictly stronger, because "off
+#: everywhere except a named desk" also catches capture spreading to a SECOND
+#: desk, an outcome the old blanket assertion could only have reported as the
+#: same failure as the intended one.
+CAPTURE_CANARY_DESK = "maxfork"
+
+
+def test_only_the_named_canary_desk_enables_capture():
+    """Capture is on for exactly one desk, and it is the approved one.
 
     Reads the REAL configs on purpose — this is an assertion about production,
     not about a fixture, so isolation would defeat it.
     """
+    repo = Path(__file__).resolve().parent.parent.parent
+    registry = json.loads((repo / "data" / "portfolios.json").read_text())
+    enabled, checked = [], 0
+    for desk in registry["portfolios"]:
+        path = repo / "data" / "portfolios" / desk / "config.json"
+        if not path.exists():
+            continue
+        checked += 1
+        if cc.capture_enabled(json.loads(path.read_text())):
+            enabled.append(desk)
+    assert checked >= 1, "no desk configs found — the guard would pass vacuously"
+    assert enabled == [CAPTURE_CANARY_DESK], (
+        f"capture should be enabled on {CAPTURE_CANARY_DESK} alone, got {enabled}")
+
+
+def test_no_live_desk_enables_stage3_or_enforcement():
+    """Capture must never have dragged a BEHAVIOUR flag along with it.
+
+    The entire premise of Stage 4/5 is that telemetry can be collected without
+    changing a trade. That premise is only true while `stage3_enabled`,
+    `hydrate_all` and `sector_coverage_enforce` stay off fleet-wide — so the
+    canary being on makes this guard MORE load-bearing, not less.
+    """
+    import watchlist_manager as wm
+
     repo = Path(__file__).resolve().parent.parent.parent
     registry = json.loads((repo / "data" / "portfolios.json").read_text())
     checked = 0
@@ -270,7 +304,13 @@ def test_no_live_desk_enables_capture():
             continue
         checked += 1
         cfg = json.loads(path.read_text())
-        assert cc.capture_enabled(cfg) is False, f"{desk} has capture enabled"
+        meta = cfg.get("metadata") or {}
+        if not isinstance(meta, dict):
+            meta = {}
+        assert wm.stage3_enabled(cfg) is False, f"{desk} has stage3_enabled"
+        assert mc.hydrate_all_enabled(cfg) is False, f"{desk} has hydrate_all"
+        assert not meta.get(cov.ENFORCE_KEY), f"{desk} has coverage enforcement"
+        assert meta.get(cov.ABS_FLOOR_KEY) is None, f"{desk} has an absolute floor"
     assert checked >= 1, "no desk configs found — the guard would pass vacuously"
 
 
@@ -724,14 +764,31 @@ def test_the_record_carries_what_a_reader_needs(isolated):
                                                     "classified_pct", "fresh_pct"}
 
 
-def test_no_per_ticker_data_is_persisted(isolated):
-    """`CoverageReport.per_ticker` exists and is useful in memory; persisting a
-    board's worth of it every scan would turn telemetry into a data set."""
+def test_only_problem_tickers_are_persisted(isolated):
+    """Stage 5 persists names — but only the ones a reader has to act on.
+
+    Stage 4 persisted no ticker at all, on the grounds that a board's worth of
+    `per_ticker` every scan turns telemetry into a data set. That concern is
+    still right, and this is the narrowed form of it: the raw `per_ticker` map
+    never lands, a CLASSIFIED name never lands, and what does land is bounded by
+    the unclassified count rather than by the board size. On a healthy desk that
+    is a handful of names; the pathological case is a fully-unclassified board,
+    which is itself the thing worth recording in full.
+    """
     _write_info_cache(isolated, {"BBB": ("Healthcare", FRESH_AGE)})
-    record = cc.build_record("s4-noticker", ["AAA", "BBB"], None, {"AAA": "Technology"})
+    record = cc.build_record("s4-noticker", ["AAA", "BBB"], None,
+                             {"AAA": "Technology"})
     blob = json.dumps(record)
-    assert "per_ticker" not in blob
-    assert "BBB" not in blob, "a board ticker leaked into the record"
+
+    assert "per_ticker" not in blob, "the raw bucket map must never be persisted"
+    # AAA is classified by the live scan map — it is not a problem, so it is not
+    # named anywhere in the record.
+    assert "AAA" not in blob, "a classified ticker leaked into the record"
+    # BBB is unclassified today and recovered by hydration — that is the whole
+    # point of the block, so it must be named.
+    diag = record["diagnostics"]
+    assert diag["unclassified_actual"] == ["BBB"]
+    assert [r["ticker"] for r in diag["recovered_by_hydrate_all"]] == ["BBB"]
 
 
 def test_the_capture_file_is_the_only_new_path(isolated):
@@ -795,3 +852,214 @@ def test_the_normalizer_scrubs_only_the_clock(isolated):
 def test_git_sha_is_a_sha_or_none(isolated):
     sha = cc.git_sha()
     assert sha is None or (len(sha) == 40 and all(c in "0123456789abcdef" for c in sha))
+
+
+# ── Stage 5: per-ticker diagnostics ────────────────────────────────────────
+#
+# The counts alone could not distinguish "the same ten tickers are unclassified
+# every run" from "a different ten each run", and those argue for opposite
+# rollout decisions. These pin the properties that make the named lists worth
+# trusting: they reconcile with the counts, they are deterministic, and the
+# recovered set is exactly the actual→counterfactual difference.
+
+def _resolution(pairs):
+    """A `Resolution` carrying `ticker -> (sector, source)`."""
+    res = mc.Resolution()
+    for ticker, (sector, source) in pairs.items():
+        res.resolved[ticker] = sector
+        res.sector_source[ticker] = source
+    return res
+
+
+def _record_for(board, actual_res, sector_map, tmp_path, info=None):
+    """Build a record against an isolated `.info` cache."""
+    _write_info_cache(tmp_path, info or {})
+    return cc.build_record("diag-desk", board, actual_res, sector_map)
+
+
+def test_diagnostics_counts_reconcile_with_the_lists(isolated):
+    """Every count in both shapes must be re-derivable from the named lists.
+
+    This is the property that makes the lists usable at all: if `unclassified`
+    said 10 and the list held 8, neither number could be trusted, and a reader
+    would have no way to tell which one was wrong.
+    """
+    board = ["AAA", "BBB", "CCC", "DDD"]
+    # Live scan classified only AAA/BBB; the .info cache additionally knows CCC.
+    rec = _record_for(board, mc.Resolution(), {"AAA": "Tech", "BBB": "Energy"},
+                      isolated, info={"CCC": ("Utilities", FRESH_AGE)})
+
+    diag = rec["diagnostics"]
+    assert diag is not None
+
+    assert len(diag["unclassified_actual"]) == rec["actual_shape"]["unclassified"]
+    assert (len(diag["unclassified_counterfactual"])
+            == rec["hydrate_all_counterfactual"]["unclassified"])
+    # And the classified counts are the board minus those lists.
+    assert (rec["actual_shape"]["classified"]
+            == len(board) - len(diag["unclassified_actual"]))
+    assert (rec["hydrate_all_counterfactual"]["classified"]
+            == len(board) - len(diag["unclassified_counterfactual"]))
+
+
+def test_recovered_is_exactly_the_actual_to_counterfactual_difference(isolated):
+    """`recovered` == unclassified_actual − unclassified_counterfactual.
+
+    Pinned as a set identity rather than a count, because a recovered list that
+    merely had the right LENGTH while naming the wrong tickers would send a
+    rollout decision after the wrong data hole.
+    """
+    board = ["AAA", "BBB", "CCC", "DDD"]
+    rec = _record_for(board, mc.Resolution(), {"AAA": "Tech"}, isolated,
+                      info={"BBB": ("Energy", FRESH_AGE),
+                            "CCC": ("Utilities", STALE_AGE)})
+
+    diag = rec["diagnostics"]
+    recovered = {r["ticker"] for r in diag["recovered_by_hydrate_all"]}
+
+    assert recovered == (set(diag["unclassified_actual"])
+                         - set(diag["unclassified_counterfactual"]))
+    assert recovered == {"BBB", "CCC"}
+    # DDD is in neither cache nor map — unrecoverable, and must stay listed.
+    assert "DDD" in diag["unclassified_counterfactual"]
+    # The delta the Stage-4 record already reported must agree with the names.
+    assert rec["counterfactual_delta"]["classified"] == len(recovered)
+
+
+def test_recovered_carries_sector_provenance_and_age(isolated):
+    """A recovered name is only actionable with WHERE and HOW OLD attached."""
+    board = ["FRESHT", "STALET"]
+    rec = _record_for(board, mc.Resolution(), {}, isolated,
+                      info={"FRESHT": ("Technology", FRESH_AGE),
+                            "STALET": ("Energy", STALE_AGE)})
+
+    by_ticker = {r["ticker"]: r
+                 for r in rec["diagnostics"]["recovered_by_hydrate_all"]}
+
+    assert by_ticker["FRESHT"]["sector"] == "Technology"
+    assert by_ticker["FRESHT"]["source"] == mc.SECTOR_FRESH_RECORD
+    assert 4 <= by_ticker["FRESHT"]["age_days"] <= 6
+
+    assert by_ticker["STALET"]["sector"] == "Energy"
+    assert by_ticker["STALET"]["source"] == mc.SECTOR_STALE_RECORD
+    assert by_ticker["STALET"]["age_days"] > 300
+
+
+def test_diagnostics_ordering_is_deterministic(isolated):
+    """Sorted, and stable across input order — the series is diffed by humans.
+
+    Board order is shuffled between the two builds; if the lists tracked
+    insertion order, a run-to-run diff would show churn that was never real.
+    """
+    board = ["ZZZ", "AAA", "MMM", "BBB"]
+    info = {"MMM": ("Tech", FRESH_AGE)}
+
+    first = _record_for(board, mc.Resolution(), {}, isolated, info=info)
+    second = _record_for(list(reversed(board)), mc.Resolution(), {}, isolated,
+                         info=info)
+
+    d1, d2 = first["diagnostics"], second["diagnostics"]
+    assert d1["unclassified_actual"] == sorted(d1["unclassified_actual"])
+    assert d1["unclassified_actual"] == d2["unclassified_actual"]
+    assert d1["unclassified_counterfactual"] == d2["unclassified_counterfactual"]
+    assert ([r["ticker"] for r in d1["recovered_by_hydrate_all"]]
+            == sorted(r["ticker"] for r in d1["recovered_by_hydrate_all"]))
+    # Serialized form identical too — that is what a reader actually diffs.
+    assert json.dumps(d1, sort_keys=True) == json.dumps(d2, sort_keys=True)
+
+
+def test_diagnostics_is_bounded_to_the_board(isolated):
+    """Names outside the evaluated board must never leak into a record.
+
+    The cache holds thousands of tickers; a diagnostics block that enumerated
+    the cache rather than the board would grow the telemetry file without bound
+    and describe a population the gate never rules on.
+    """
+    board = ["AAA"]
+    rec = _record_for(board, mc.Resolution(), {}, isolated,
+                      info={"AAA": ("Tech", FRESH_AGE),
+                            "OFFBRD": ("Energy", FRESH_AGE),
+                            "ALSOOFF": ("Utilities", FRESH_AGE)})
+
+    diag = rec["diagnostics"]
+    named = (set(diag["unclassified_actual"])
+             | set(diag["unclassified_counterfactual"])
+             | {r["ticker"] for r in diag["recovered_by_hydrate_all"]})
+    assert named <= set(board), f"leaked non-board tickers: {named - set(board)}"
+
+
+def test_stage4_records_without_diagnostics_still_read(isolated):
+    """Backward compatibility: the block is additive, and the schema stays 1.
+
+    A mixed file — Stage-4 lines with no `diagnostics` key, Stage-5 lines with
+    one — must read as one series, because that is exactly what MAXFORK's file
+    will be after this lands.
+    """
+    legacy = {"schema": 1, "portfolio_id": "diag-desk", "board_size": 2,
+              "actual_shape": {"unclassified": 1, "classified": 1},
+              "hydrate_all_counterfactual": {"unclassified": 0, "classified": 2}}
+    cc.append("diag-desk", legacy)
+
+    rec = _record_for(["AAA", "BBB"], mc.Resolution(), {"AAA": "Tech"}, isolated,
+                      info={"BBB": ("Energy", FRESH_AGE)})
+    cc.append("diag-desk", rec)
+
+    rows = cc.read_records("diag-desk")
+    assert len(rows) == 2
+    assert "diagnostics" not in rows[0]          # legacy line survives untouched
+    assert rows[1]["diagnostics"] is not None    # new line carries the block
+    assert rows[0]["schema"] == rows[1]["schema"] == cc.SCHEMA_VERSION
+
+
+def test_diagnostics_failure_costs_only_the_block(isolated, capsys):
+    """A broken diagnostics helper must not cost the counts, nor the record.
+
+    This is the inner layer of the same promise `capture()` makes: telemetry
+    detail is strictly less important than the measurement it annotates.
+    """
+    board = ["AAA", "BBB"]
+    _write_info_cache(isolated, {"BBB": ("Energy", FRESH_AGE)})
+
+    with patch.object(cc, "_diagnostics", side_effect=RuntimeError("boom")):
+        with pytest.raises(RuntimeError):
+            cc.build_record("diag-desk", board, mc.Resolution(), {"AAA": "Tech"})
+
+    # ...and through `capture()`, the public entry point, it is swallowed whole.
+    with patch.object(cc, "_diagnostics", side_effect=RuntimeError("boom")):
+        assert cc.capture("diag-desk", board, mc.Resolution(), {"AAA": "Tech"}) is None
+    assert "coverage_capture" in capsys.readouterr().out
+
+
+def test_diagnostics_helper_returns_none_rather_than_raising(isolated, capsys):
+    """Its own guard: a malformed report yields None, not an exception.
+
+    None is distinguishable from `{}` on purpose — "attempted and failed" is a
+    different fact from "computed, and there was nothing to report".
+    """
+    class _Exploding:
+        @property
+        def per_ticker(self):
+            raise RuntimeError("bad report")
+
+    assert cc._diagnostics(_Exploding(), _Exploding(), mc.Resolution()) is None
+    assert "diagnostics failed" in capsys.readouterr().out
+
+
+def test_capture_still_cannot_fail_or_alter_a_scan_with_diagnostics_on(isolated):
+    """The Stage-4 invariant, re-pinned now that capture writes more.
+
+    A scan whose capture explodes must still rebuild its board and report
+    success; the extra field must not have widened the blast radius.
+    """
+    mgr = _mgr(isolated, capture=True, max_tickers=10)
+    _seed(mgr, [_entry("HELD")])
+
+    with patch.object(cc, "build_record", side_effect=RuntimeError("boom")):
+        stats = _run(mgr, discovered=[_stock("NEWA"), _stock("NEWB")],
+                     scores=[("NEWA", 80.0, 1.0), ("NEWB", 70.0, 1.0)])
+
+    assert stats is not None
+    assert "coverage_captured" not in stats
+    assert not cc.capture_path("s4-desk").exists(), "no record should have landed"
+    # The board was still rebuilt — the scan did its job.
+    assert mgr._watchlist_file.exists()

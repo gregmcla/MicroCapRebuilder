@@ -21,6 +21,15 @@ What it captures, per desk, per scan, on ONE prospective board:
     scan sector map. This is what the same board would have scored had
     `hydrate_all` been on.
 
+  * **diagnostics** (Stage 5) — the same two shapes named rather than counted:
+    which board tickers are unclassified today, which would STILL be
+    unclassified with `hydrate_all` on, and which hydration recovers, each with
+    its resolved sector, provenance and record age. A count says how big the
+    gap is; only the names say whether it is the same ten tickers every run (a
+    fixable data hole) or a different ten (sampling noise), and that is the
+    distinction a rollout decision actually turns on. Purely derived from the
+    two reports already computed — see `_diagnostics`.
+
 Both run on identical membership, from the same candidate pool, past the same
 fossil-guard decision, against the same random `.info` sample that one scan
 happened to draw. That is the whole point: `_prewarm_info_cache` shuffles
@@ -66,6 +75,7 @@ from __future__ import annotations
 import fcntl
 import json
 import os
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, List, Optional
@@ -74,6 +84,13 @@ import metadata_cache
 
 #: Record layout version. Bump when a field changes meaning, never when one is
 #: added — readers must tolerate unknown keys.
+#:
+#: Stage 5 added the `diagnostics` block. That is an ADDITION, so the version
+#: deliberately stays 1: a Stage-4 record (no `diagnostics` key) and a Stage-5
+#: record must sit in one series and be read by one reader. `read_records`
+#: never required the key, and nothing here does either — treat a missing
+#: `diagnostics` as "this record predates the block", and a null one as
+#: "the block was attempted and failed", which are different facts.
 SCHEMA_VERSION = 1
 
 CAPTURE_ENV = "MCR_COVERAGE_CAPTURE"
@@ -190,6 +207,76 @@ def _flag_snapshot(config: Optional[dict]) -> dict:
     }
 
 
+# ── diagnostics ────────────────────────────────────────────────────────────
+
+def _age_days(record, now: Optional[float] = None) -> Optional[float]:
+    """Age of an `.info` record in days, or None when it has no usable stamp.
+
+    None rather than a sentinel number: `record_ts` returns -1.0 for a malformed
+    record, and -1.0 days would read as "fetched tomorrow" in any later summary.
+    """
+    ts = metadata_cache.record_ts(record)
+    if ts is None or ts < 0:
+        return None
+    now = time.time() if now is None else now
+    return round((now - ts) / 86400.0, 2)
+
+
+def _diagnostics(actual, counterfactual, cf_resolution,
+                 info_cache: Optional[dict] = None,
+                 now: Optional[float] = None) -> Optional[dict]:
+    """Which tickers, by name — the part a count cannot tell you.
+
+    Three deterministic, sorted lists, every one of them a subset of the board
+    that `measure()` already bucketed. Nothing here re-derives membership, opens
+    a file, or resolves a ticker the two reports did not already resolve; the
+    inputs are the two `CoverageReport`s and the counterfactual `Resolution`
+    that `build_record` has in hand. So this cannot change what is measured, and
+    cannot cost a second cache scan.
+
+    `recovered_by_hydrate_all` is exactly `unclassified_actual −
+    unclassified_counterfactual` — the names hydration would rescue. It carries
+    the resolved sector plus the provenance that produced it (`fresh_record`,
+    `stale_record` or `sector_map`) and the record's age in days, because
+    "hydration recovers 10 names" and "hydration recovers 10 names off records
+    averaging 300 days old" argue for opposite decisions.
+
+    Its own try/except, one layer inside `capture()`'s: a bug in the diagnostic
+    detail must not cost the counts, which are the load-bearing measurement.
+    Returns None on failure so a reader can tell an attempted-and-failed block
+    from a record written before the block existed.
+    """
+    try:
+        import metadata_coverage
+
+        a_bad = {t for t, bucket in (getattr(actual, "per_ticker", None) or {}).items()
+                 if bucket == metadata_coverage.UNCLASSIFIED}
+        c_bad = {t for t, bucket in (getattr(counterfactual, "per_ticker", None) or {}).items()
+                 if bucket == metadata_coverage.UNCLASSIFIED}
+
+        resolved = getattr(cf_resolution, "resolved", {}) or {}
+        sources = getattr(cf_resolution, "sector_source", {}) or {}
+        cache = info_cache or {}
+
+        recovered = []
+        for ticker in sorted(a_bad - c_bad):
+            recovered.append({
+                "ticker": ticker,
+                "sector": resolved.get(ticker),
+                "source": sources.get(ticker),
+                "age_days": _age_days(cache.get(ticker), now),
+            })
+
+        return {
+            "unclassified_actual": sorted(a_bad),
+            "unclassified_counterfactual": sorted(c_bad),
+            "recovered_by_hydrate_all": recovered,
+        }
+    except Exception as e:
+        print(f"  [coverage_capture] diagnostics failed (non-fatal): {e}")
+        return None
+
+
 # ── measurement ────────────────────────────────────────────────────────────
 
 def build_record(portfolio_id: str, board, resolution, sector_map: Optional[dict],
@@ -214,8 +301,15 @@ def build_record(portfolio_id: str, board, resolution, sector_map: Optional[dict
     # Local caches only: `resolve()` never fetches and never writes. The result
     # is a value local to this call — the live sector map is passed through
     # untouched, exactly as `actual` saw it.
-    counterfactual = metadata_coverage.measure(
-        board, metadata_cache.resolve(board), sector_map)
+    #
+    # The cache is loaded HERE and handed to `resolve()` rather than letting it
+    # load its own, so that `_diagnostics` can read record ages off the same
+    # dict. That keeps this at ONE 34 MB read, exactly as before Stage 5 — the
+    # alternative (resolve loads it, diagnostics loads it again) would double
+    # the cost of a capture for a few age stamps.
+    info_cache = metadata_cache.load_info_cache()
+    cf_resolution = metadata_cache.resolve(board, cache=info_cache)
+    counterfactual = metadata_coverage.measure(board, cf_resolution, sector_map)
 
     actual_dict = actual.to_dict()
     counter_dict = counterfactual.to_dict()
@@ -239,6 +333,8 @@ def build_record(portfolio_id: str, board, resolution, sector_map: Optional[dict
             "classified_pct": _delta(counter_dict["classified_pct"],
                                      actual_dict["classified_pct"]),
         },
+        "diagnostics": _diagnostics(actual, counterfactual, cf_resolution,
+                                    info_cache),
     }
     # Caller-supplied run context (candidate_pool_size, core_count, discovered
     # count, degraded_scan, ...). Kept separate from the computed fields so a new
@@ -321,6 +417,20 @@ def capture(portfolio_id: str, board, resolution, sector_map: Optional[dict],
           f"hydrate_all counterfactual {c['classified']}/{c['denominator']} "
           f"({c['fresh_record']} fresh / {c['stale_record']} stale / "
           f"{c['sector_map_only']} map)")
+    # Bounded echo of the names, so a supervised run can be read without
+    # opening the file. Truncated at 12 because an operator staring at a scan
+    # log wants the shape, and the record already holds the full list.
+    diag = record.get("diagnostics")
+    if diag:
+        unknown = diag.get("unclassified_actual") or []
+        recovered = diag.get("recovered_by_hydrate_all") or []
+        if unknown:
+            print(f"    unknown ({len(unknown)}): "
+                  f"{', '.join(unknown[:12])}{' …' if len(unknown) > 12 else ''}")
+        if recovered:
+            print(f"    recovered by hydrate_all ({len(recovered)}): "
+                  + ", ".join(f"{r['ticker']}={r['sector']}" for r in recovered[:12])
+                  + (" …" if len(recovered) > 12 else ""))
     return record
 
 
