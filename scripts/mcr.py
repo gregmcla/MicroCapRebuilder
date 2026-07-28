@@ -450,7 +450,30 @@ def cmd_doctor(args) -> int:
             bad += 1
         print(f"{pid:<30} {status:<9} {cov_s:>6} {board_s:>6} {age_s:>6}  "
               f"{'; '.join(reasons)[:80]}")
-    print()
+    # Stage 0: fundamentals-cache health. Read-only, additive, and printed
+    # even when every desk is green — a fleet whose boards look healthy while
+    # a third of its `.info` cache is past TTL is exactly the failure this
+    # surface exists to make visible. Never affects the exit code: cache
+    # staleness is a maintenance signal, not a desk verdict.
+    if not getattr(args, "no_cache_audit", False):
+        try:
+            import resolution_audit
+            from universe_provider import get_todays_scan_universe
+            names = set()
+            for pid in _resolve_targets(args):
+                try:
+                    names.update(get_todays_scan_universe(pid) or [])
+                except Exception:
+                    continue
+            if names:
+                audit = resolution_audit.classify_many(sorted(names))
+                print(f"fundamentals cache — {audit.total} tickers across "
+                      f"the scanned universe(s)")
+                print(resolution_audit.format_histogram(audit))
+                print()
+        except Exception as e:
+            print(f"(cache audit unavailable: {e})\n")
+
     if bad:
         print(f"[!] {bad} desk(s) degraded / stalled / aborted.")
         return 1
@@ -656,6 +679,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     dr = sub.add_parser("doctor", help="fleet scan-health; non-zero exit if any desk degraded/stalled")
     dr.add_argument("--portfolio", help="one desk (default: all active)")
+    dr.add_argument("--no-cache-audit", action="store_true",
+                    help="skip the fundamentals-cache histogram (Stage 0)")
     dr.set_defaults(fn=cmd_doctor)
 
     sb = sub.add_parser("bench", help="shadow bench: grade menus, PM picks, unbought board vs SPY")

@@ -285,6 +285,12 @@ class StockDiscovery:
         self._info_cache: Dict[str, dict] = {}
         self._unresolved_info_set: Set[str] = set()
         self._live_prices: Dict[str, float] = {}  # Public.com real-time prices
+        # Stage 3 (default OFF) — populated only by `_deterministic_prewarm`.
+        # Empty dict on every other path, so `_score_one`'s lookup is a no-op
+        # and the legacy behaviour is untouched.
+        self._degraded_info: Dict[str, str] = {}
+        self._resolution_plan = None
+        self._reconciliation = None
 
         # Get scan universe from provider or use provided list
         if universe is not None:
@@ -589,11 +595,21 @@ class StockDiscovery:
         if rev_growth is not None and rev_growth < -0.15:
             return False  # >15% revenue decline — avoid unless mean reversion strategy
 
-        # Reject SPACs and blank check companies
+        # Reject SPACs and blank check companies.
+        # Stage 1: the match itself now lives in `name_screen`. With the
+        # per-desk flag OFF (every desk today) `is_blank_check_name` runs the
+        # original substring rule byte-for-byte — including its "spac" inside
+        # "aerospace" false positive. The flag switches to word-boundary
+        # matching, which changes CANDIDACY (13 real companies become
+        # eligible fleet-wide), so it is canaried per desk, not defaulted on.
+        import name_screen
         long_name = (info.get("longName") or "").lower()
         short_name = (info.get("shortName") or "").lower()
         company_name = long_name or short_name
-        if any(kw in company_name for kw in ("acquisition", "spac", "blank check")):
+        if name_screen.is_blank_check_name(
+                company_name,
+                word_boundary=name_screen.word_boundary_enabled(
+                    getattr(self, "config", None))):
             return False
 
         # Reject fund vehicles (closed-end funds, ETFs, trusts) — they pass
@@ -1301,9 +1317,109 @@ class StockDiscovery:
                 hydrated += 1
         return hydrated
 
+    def _deterministic_prewarm(self, tickers: List[str], max_workers: int = 8) -> None:
+        """Stage 3 prewarm: complete local resolution + bounded refresh.
+
+        Populates `self._info_cache` for every ticker local caches can answer,
+        fetches the deterministically-ordered stale/absent remainder up to the
+        cap, and records the leftovers on `self._degraded_info` so `_score_one`
+        can refuse to score them rather than let a 50.0 placeholder compete.
+
+        The fetched results are written back through the same locked
+        `metadata_cache.save_info_cache` path every other writer uses, so a
+        scan-time refresh and a nightly ingest slice cannot drop each other's
+        entries.
+        """
+        import scan_resolution
+        from concurrent.futures import ThreadPoolExecutor, as_completed
+
+        self._reset_unresolved_info()
+        self._degraded_info = {}
+
+        cache = metadata_cache.load_info_cache()
+        plan = scan_resolution.plan(tickers, cache=cache)
+        self._resolution_plan = plan
+
+        for ticker, info in plan.resolved.items():
+            if ticker not in self._info_cache:
+                self._info_cache[ticker] = info
+
+        print(f"  Deterministic resolution: {len(plan.resolved)}/{len(plan.survivors)} "
+              f"from local cache, {len(plan.refresh_queue)} queued for refresh, "
+              f"{len(plan.capped_out)} over cap")
+
+        fetched = {}
+        if plan.refresh_queue:
+            with ThreadPoolExecutor(max_workers=max_workers) as pool:
+                futures = {pool.submit(self._raw_info_fetch, t): t
+                           for t in plan.refresh_queue}
+                for fut in as_completed(futures):
+                    ticker = futures[fut]
+                    try:
+                        info = fut.result(timeout=8) or {}
+                    except Exception as e:
+                        print(f"  Warning: info fetch failed for {ticker}: {e}")
+                        info = {}
+                    if info:
+                        fetched[ticker] = info
+                        self._info_cache[ticker] = info
+
+        if fetched:
+            import time as _time
+            now_ts = _time.time()
+            # `save_info_cache` re-reads and merges under an exclusive lock, so
+            # handing it ONLY the newly-fetched entries is both correct and the
+            # narrowest possible write — a whole-dict write here is exactly the
+            # lost-update bug the lock exists to prevent.
+            metadata_cache.save_info_cache(
+                {t: (i, now_ts) for t, i in fetched.items()})
+
+        for ticker in plan.survivors:
+            info = self._info_cache.get(ticker)
+            reason = scan_resolution.degrade_reason(ticker, info, plan)
+            if reason:
+                self._degraded_info[ticker] = reason
+                self._unresolved_info.add(ticker)
+        if self._degraded_info:
+            print(f"  Degraded (no usable fundamentals, EXCLUDED from candidacy): "
+                  f"{len(self._degraded_info)} — "
+                  f"{', '.join(sorted(self._degraded_info)[:12])}")
+
+    def _raw_info_fetch(self, ticker: str, timeout: float = 5.0) -> dict:
+        """A raw `.info` call that bypasses `_get_stock_info`'s TTL short-circuit.
+
+        Deliberately not routed through `_get_stock_info`: that method returns
+        the cached value when it is fresh, so a ticker selected precisely
+        BECAUSE it is stale would silently no-op instead of refreshing — the
+        same double-caching trap `ingest_daily._default_fetch_info` documents.
+        """
+        from concurrent.futures import ThreadPoolExecutor, TimeoutError as _FTimeout
+        executor = ThreadPoolExecutor(max_workers=1)
+        try:
+            future = executor.submit(lambda: yf.Ticker(ticker).info)
+            try:
+                return future.result(timeout=timeout) or {}
+            except _FTimeout:
+                return {}
+            except Exception:
+                return {}
+        finally:
+            executor.shutdown(wait=False)
+
     def _prewarm_info_cache(self, tickers: List[str], max_workers: int = 8) -> None:
         """Fetch stock info for tickers in parallel, with per-ticker timeout."""
         import random as _random
+        import scan_resolution
+
+        if scan_resolution.deterministic_enabled(self.config):
+            # Stage 3 (default OFF): resolve EVERY survivor from local caches —
+            # no shuffle, no 500 cap — then fetch only the stale-or-absent
+            # remainder, bounded by SCAN_REFRESH_CAP. Checked before the
+            # hydrate_all branch because it is the strictly more complete
+            # behaviour: hydrate_all's defining property is "never fetch", and
+            # this path's is "fetch exactly what local caches cannot answer".
+            self._deterministic_prewarm(tickers, max_workers=max_workers)
+            return
 
         if metadata_cache.hydrate_all_enabled(self.config):
             # Stage 1: resolve everything the local caches already answer, and
@@ -1489,12 +1605,19 @@ class StockDiscovery:
             try:
                 info = self._info_cache.get(ticker)
                 df = _get_cached_df(ticker)
+                # Stage 3 (default OFF): a ticker with no usable fundamentals
+                # after its refresh attempt is INELIGIBLE for this cycle. It
+                # returns no store row at all, so no fabricated 50.0 composite
+                # can reach ScoreStore, `get_top_by_blended`, or the board.
+                # `self._degraded_info` is empty on every legacy path.
+                if ticker in self._degraded_info:
+                    return ("DEGRADED", self._degraded_info[ticker])
                 if not self._passes_filters(ticker, df, info if isinstance(info, dict) else {}):
-                    return None
+                    return ("REJECTED", "prescreen")
                 # Reuse the prewarmed 3mo bars (df) so the scorer doesn't re-download.
                 score = scorer.score_stock(ticker, info=info, df=df)
                 if not score:
-                    return None
+                    return ("REJECTED", "no_score")
 
                 store_row = {
                     "ticker": ticker,
@@ -1539,24 +1662,57 @@ class StockDiscovery:
                         notes=f"score_all | momentum={score.price_momentum_score:.0f} "
                               f"value={score.value_timing_score:.0f} quality={score.quality_score:.0f}",
                     )
-                return store_row, candidate
+                return ("SCORED", (store_row, candidate))
             except Exception as e:
                 print(f"  Score-all: skip {ticker} ({e})")
-                return None
+                return ("REJECTED", "error")
 
+        # Every exit from `_score_one` is now a named outcome rather than a
+        # bare `None` that meant three different things (pre-screen reject,
+        # scorer returned nothing, exception). That ambiguity is why an earlier
+        # audit could not account for 26 of 531 survivors. Behaviour on the
+        # legacy path is unchanged: REJECTED is skipped exactly as None was.
+        import scan_resolution
+        recon = scan_resolution.Reconciliation(survivors=len(survivors))
         _scored_n = 0
         with ThreadPoolExecutor(max_workers=8) as _score_pool:
-            for res in _score_pool.map(_score_one, survivors):
+            for ticker, res in zip(survivors, _score_pool.map(_score_one, survivors)):
                 # Counter emits from THIS (consuming) thread — the progress
                 # contextvar isn't visible inside the pool workers.
                 _scored_n += 1
                 emit_counter("scoring", _scored_n, len(survivors))
-                if res is None:
+                if not res:
+                    recon.rejected[ticker] = "unknown"
                     continue
-                store_row, candidate = res
+                kind, payload = res
+                if kind == "DEGRADED":
+                    recon.degraded[ticker] = payload
+                    continue
+                if kind == "REJECTED":
+                    recon.rejected[ticker] = payload
+                    continue
+                store_row, candidate = payload
+                recon.scored += 1
                 all_scores_for_store.append(store_row)
                 if candidate is not None:
                     candidates.append(candidate)
+
+        # Held on THIS instance only. There is deliberately no module-level
+        # cache: a process-global would let one desk's run be ruled on with
+        # another desk's numbers, and would leave a stale verdict lying around
+        # for a later run to consume as though it were fresh. The caller that
+        # needs it asks explicitly — `discover_stocks(return_reconciliation=True)`.
+        self._reconciliation = recon
+        if not recon.balanced:
+            # Loud, never fatal: a scan that cannot account for its own
+            # population has a bug worth seeing, but killing the desk's
+            # rebuild over an accounting slip would be a worse outcome.
+            print(f"  [scan_resolution] RECONCILIATION MISMATCH: "
+                  f"survivors={recon.survivors} scored={recon.scored} "
+                  f"degraded={len(recon.degraded)} rejected={len(recon.rejected)}")
+        if recon.degraded:
+            print(f"  Excluded from candidacy (no usable fundamentals): "
+                  f"{len(recon.degraded)}")
 
         candidates.sort(key=lambda x: x.discovery_score, reverse=True)
         total_elapsed = time.time() - scan_start
@@ -1763,19 +1919,34 @@ class StockDiscovery:
         return result
 
 
-def discover_stocks(portfolio_id: str = None, full_universe: bool = False) -> List[DiscoveredStock]:
+def discover_stocks(portfolio_id: str = None, full_universe: bool = False,
+                    return_reconciliation: bool = False):
     """
     Convenience function to run discovery scans.
 
     Args:
         portfolio_id: Optional portfolio ID for portfolio-scoped config/universe.
         full_universe: bypass the 3-day rotation (day-zero / degraded recovery).
+        return_reconciliation: when True, return `(candidates, reconciliation)`
+            where `reconciliation` is THIS run's population accounting as a
+            dict, or None if the run produced none. Default False keeps the
+            legacy bare-list return for every existing caller.
 
     Returns:
-        List of discovered stock candidates
+        List of discovered stock candidates, or `(list, reconciliation|None)`
+        when `return_reconciliation=True`.
+
+    The reconciliation is handed back from the instance that produced it rather
+    than cached anywhere. That is what makes it impossible for one run to be
+    ruled on using another run's numbers, or for a stale verdict from an
+    earlier scan to satisfy a later guard.
     """
     discovery = StockDiscovery(portfolio_id=portfolio_id, full_universe=full_universe)
-    return discovery.run_all_scans()
+    candidates = discovery.run_all_scans()
+    if not return_reconciliation:
+        return candidates
+    recon = getattr(discovery, "_reconciliation", None)
+    return candidates, (recon.to_dict() if recon is not None else None)
 
 
 def format_discovery_report(candidates: List[DiscoveredStock], top_n: int = 20) -> str:

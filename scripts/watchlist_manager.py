@@ -838,6 +838,150 @@ class WatchlistManager:
             print(f"  [coverage_capture] skipped (non-fatal): {e}")
             return None
 
+    #: Keys a reconciliation dict must carry to be ruled on at all. A payload
+    #: missing any of them is MALFORMED, not "close enough" — a guard that
+    #: guessed at absent fields would be deciding whether to overwrite a live
+    #: board from data it could not read.
+    _RECON_REQUIRED_KEYS = ("survivors", "scored", "degraded", "rejected", "balanced")
+
+    @staticmethod
+    def _resolve_deterministic_gate(config) -> "tuple[bool, Optional[str]]":
+        """Read the Stage-3 resolution flag ONCE, as `(enabled, flag_error)`.
+
+        A raise means **ARMED**, with the error text preserved so the guard can
+        report it as the blocking reason rather than re-deriving it.
+
+        This exists because reading the flag in two places was a hole: the
+        cycle armed the write barrier on an exception (correctly), and the
+        guard then re-read the same flag, hit the same exception, and failed
+        OPEN — so the barrier was up but the rebuild proceeded anyway. One read
+        per cycle, one answer, threaded through explicitly.
+        """
+        try:
+            import scan_resolution
+            return bool(scan_resolution.deterministic_enabled(config)), None
+        except Exception as e:
+            return True, f"deterministic flag read failed: {e}"
+
+    def _resolution_write_guard(self, stats: Dict, run_discovery: bool,
+                                reconciliation: Optional[Dict] = None,
+                                deterministic: Optional[bool] = None,
+                                flag_error: Optional[str] = None) -> Dict:
+        """Stage 3 fail-closed guard: may this run replace the board at all?
+
+        Deterministic resolution makes a promise the legacy path could not —
+        that every survivor's fundamentals are either real or explicitly
+        accounted for. When that promise cannot be kept, the honest outcome is
+        a visibly degraded scan, NOT a rebuild from a materially incomplete
+        candidate pool. Printing a warning and continuing is what let a
+        partially-failed stage write a fresh-looking board in the first place.
+
+        Two blocking conditions, both fail-closed:
+
+          * the reconciliation does not balance — the scan cannot account for
+            its own survivors, so nothing downstream of it can be trusted;
+          * more than `MAX_DEGRADED_SURVIVORS` names have no usable
+            fundamentals — a cold or unhealthy `.info` cache, which is the
+            ingest job's failure surfacing here. Rebuilding would quietly drop
+            those names from contention and hand the desk a thinner board that
+            looks perfectly normal.
+
+        One to five degraded names is the approved tolerated case: they are
+        excluded from candidacy, fully enumerated in telemetry, and the rebuild
+        proceeds.
+
+        FAIL-CLOSED means fail-closed. Once a desk has opted into deterministic
+        resolution and discovery was requested, EVERY way of not getting a
+        readable verdict blocks the rebuild:
+
+          * `reconciliation is None` — the scan produced no accounting, so
+            there is nothing establishing the board is complete;
+          * the payload is not a dict, or is missing a required key, or carries
+            a non-integer count — it cannot be ruled on;
+          * this method raises — a guard that cannot decide must not be
+            interpreted as consent.
+
+        Fail-OPEN survives in exactly one place: when the flag is genuinely,
+        readably off. A desk that never opted in must not be freezable by a bug
+        in code it does not use.
+
+        `deterministic` / `flag_error` carry the gate state computed ONCE by
+        `_run_update_cycle`. The guard does not re-read the flag for that
+        cycle — re-reading is what allowed the barrier to be armed on a flag
+        exception while the guard, hitting the same exception, consented. When
+        no state is supplied (direct unit calls) it derives one via
+        `_resolve_deterministic_gate`, where a raise yields ARMED, never OFF.
+        """
+        verdict = {"degraded": False, "reasons": []}
+        if deterministic is None:
+            deterministic, flag_error = self._resolve_deterministic_gate(self.config)
+
+        if not (run_discovery and bool(self.portfolio_id) and deterministic):
+            return verdict
+
+        if flag_error:
+            # Armed but unreadable. We cannot show the desk did not opt in, so
+            # the only safe reading is to refuse the rebuild.
+            print(f"  [scan_resolution] {flag_error} — FAIL-CLOSED")
+            return {"degraded": True, "reasons": [flag_error]}
+
+        try:
+            import scan_resolution
+            if reconciliation is None:
+                verdict["reasons"].append(
+                    "deterministic resolution produced no reconciliation "
+                    "(scan did not complete its population accounting)")
+                verdict["degraded"] = True
+                return verdict
+
+            if not isinstance(reconciliation, dict):
+                verdict["reasons"].append(
+                    f"reconciliation malformed: expected dict, got "
+                    f"{type(reconciliation).__name__}")
+                verdict["degraded"] = True
+                return verdict
+
+            missing = [k for k in self._RECON_REQUIRED_KEYS
+                       if k not in reconciliation]
+            if missing:
+                verdict["reasons"].append(
+                    f"reconciliation malformed: missing {', '.join(sorted(missing))}")
+                verdict["degraded"] = True
+                return verdict
+
+            try:
+                degraded_n = int(reconciliation.get("degraded"))
+                survivors_n = int(reconciliation.get("survivors"))
+            except (TypeError, ValueError):
+                verdict["reasons"].append(
+                    "reconciliation malformed: non-integer survivor/degraded counts")
+                verdict["degraded"] = True
+                return verdict
+
+            stats["resolution_reconciliation"] = reconciliation
+            stats["degraded_survivors"] = degraded_n
+            stats["degraded_tickers"] = list(reconciliation.get("degraded_tickers") or [])
+            stats["degraded_reasons"] = dict(reconciliation.get("degraded_reasons") or {})
+
+            if not reconciliation.get("balanced", False):
+                verdict["reasons"].append(
+                    f"resolution unbalanced: survivors={survivors_n} "
+                    f"scored={reconciliation.get('scored')} degraded={degraded_n} "
+                    f"rejected={reconciliation.get('rejected')}")
+            if degraded_n > scan_resolution.MAX_DEGRADED_SURVIVORS:
+                verdict["reasons"].append(
+                    f"{degraded_n} survivors without usable fundamentals "
+                    f"(max {scan_resolution.MAX_DEGRADED_SURVIVORS}): "
+                    f"{', '.join(stats['degraded_tickers'][:12])}")
+            verdict["degraded"] = bool(verdict["reasons"])
+            return verdict
+        except Exception as e:
+            # The flag IS on and something here broke. Blocking is the only
+            # safe reading: we cannot show the board is complete.
+            print(f"  [scan_resolution] write guard error (FAIL-CLOSED): {e}")
+            return {"degraded": True,
+                    "reasons": [f"resolution write guard raised: {e}"]}
+
     def _metadata_coverage_gate(self, stats: Dict, candidates, core_tickers,
                                 resolution, sector_map: Dict[str, str]) -> Dict:
         """Measure coverage, record telemetry on `stats`, and rule.
@@ -1008,6 +1152,19 @@ class WatchlistManager:
         # including a desk that HAS enabled local metadata hydration.
         stage3 = stage3_enabled(self.config)
 
+        # Is ANY write-blocking gate armed this run? Both the metadata coverage
+        # gate and the deterministic-resolution write guard can refuse the
+        # rebuild, and either one refusing is only meaningful if no destructive
+        # step has run first. So the write barrier is keyed on the union, not
+        # on `stage3` alone.
+        # ONE read for the whole cycle. A raise yields (True, error): armed,
+        # with the reason carried forward so the guard blocks on it rather
+        # than re-deriving — and rediscovering — the same failure.
+        _determ, _determ_error = self._resolve_deterministic_gate(self.config)
+        if _determ_error:
+            print(f"[watchlist] {_determ_error} — arming guard")
+        _gated = stage3 or _determ
+
         # Scan Contract (Phase 1): open a start-of-scan health record so a
         # hung or killed scan is a visible status:running with a deadline,
         # instead of silence that /scan/status reads back as "idle". The
@@ -1024,19 +1181,55 @@ class WatchlistManager:
                 print(f"[watchlist] scan-health begin failed (non-fatal): {_e}")
 
         # Step 1: Remove consistent losers (reads transaction history, unchanged).
-        # Stage 3 runs this AFTER the coverage decision instead — see below.
-        if not stage3:
-            stats["poor_performers_removed"] = self.remove_poor_performers()
-        else:
+        #
+        # DESTRUCTIVE, in three ways at once: it rewrites `watchlist.jsonl`,
+        # appends removal events, and mints the day's backup as a side effect
+        # of that first save. So it must run AFTER every enabled guard, or a
+        # guard that later blocks the rebuild can only ever preserve a board
+        # this step has already modified.
+        #
+        # Deferred whenever EITHER gate is armed — the metadata coverage gate
+        # or the deterministic-resolution write guard. Gating on `stage3`
+        # alone was the bug: a desk with `deterministic_resolution` on and
+        # `stage3_enabled` off removed poor performers here, before its guard
+        # ever ran, which made "fail-closed" untrue for exactly the
+        # configuration Stage 3 is canaried in.
+        if _gated:
             self._writes_frozen = True
+        else:
+            stats["poor_performers_removed"] = self.remove_poor_performers()
 
         # Step 2: Run discovery (score-all universe → also writes ScoreStore)
         discovered_stocks = []
+        # THIS run's population accounting, or None. Never read from a cache:
+        # a stale verdict from an earlier scan must never be able to satisfy
+        # this run's guard, and a run that produced none must block rather than
+        # inherit someone else's numbers.
+        run_reconciliation = None
         if run_discovery:
             try:
+                import inspect as _inspect
                 from stock_discovery import discover_stocks
-                discovered_stocks = discover_stocks(portfolio_id=self.portfolio_id,
-                                                    full_universe=full_universe)
+                # Ask for the reconciliation only if this callable understands
+                # the keyword. `discover_stocks` is a documented seam that
+                # tests and tooling stub; a wrapper predating the keyword must
+                # keep working rather than raise TypeError from inside the
+                # scan. A stub that cannot supply one yields None — which the
+                # guard treats as BLOCKING whenever the flag is on, so the
+                # tolerant call never becomes a way to skip the check.
+                _kwargs = {"portfolio_id": self.portfolio_id,
+                           "full_universe": full_universe}
+                try:
+                    if "return_reconciliation" in _inspect.signature(
+                            discover_stocks).parameters:
+                        _kwargs["return_reconciliation"] = True
+                except (TypeError, ValueError):
+                    pass  # unintrospectable stub — call it the legacy way
+                _result = discover_stocks(**_kwargs)
+                if isinstance(_result, tuple) and len(_result) == 2:
+                    discovered_stocks, run_reconciliation = _result
+                else:
+                    discovered_stocks, run_reconciliation = _result, None
                 stats["discovered"] = len(discovered_stocks)
             except Exception as e:
                 # Don't swallow this silently — a throttled/crashed discovery used
@@ -1170,11 +1363,12 @@ class WatchlistManager:
         # not require Stage 3. Trigger-agnostic: any scan that ran discovery,
         # from cron, the API or `mcr`, captures the same way.
         #
-        # This is the shared PRE-REBUILD seam, not a pre-mutation one: on the
-        # flag-off path Step 1 above has already removed poor performers (and
-        # therefore already rewritten the board and minted today's backup), in
-        # its preserved historical order. Stage 3 is what defers Step 1 below
-        # the gate. Capture changes neither ordering; see `_capture_coverage`.
+        # Whether this is a pre-MUTATION seam is path-dependent. With NEITHER
+        # gate armed, Step 1 above has already removed poor performers — so
+        # the board is rewritten and today's backup minted before capture
+        # runs. With either gate armed, Step 1 is deferred below both guards
+        # and nothing has been written yet. Capture changes neither ordering;
+        # see `_capture_coverage`.
         self._capture_coverage(candidate_tickers_with_meta, core_tickers,
                                resolution, sector_map, discovered_stocks,
                                run_discovery, full_universe, stats)
@@ -1192,15 +1386,38 @@ class WatchlistManager:
                                            full_universe)
                 return stats
 
-            # Barrier lifts: destructive work starts here.
+        # Step 5.6 (Stage 3 resolution): fail-closed write guard, ruling on
+        # THIS run's reconciliation — passed in explicitly, never fetched from
+        # a cache that a previous scan could have populated.
+        #
+        # Both gates are now evaluated while the barrier is STILL UP, so a
+        # block from either one preserves a board that no step in this cycle
+        # has touched. There is no longer a post-removal caveat: with either
+        # flag armed, `remove_poor_performers` has not run yet.
+        _guard = self._resolution_write_guard(stats, run_discovery,
+                                              reconciliation=run_reconciliation,
+                                              deterministic=_determ,
+                                              flag_error=_determ_error)
+        if _guard.get("degraded"):
+            # Distinct from the coverage gate's own flag so a reader can tell
+            # WHICH gate blocked the rebuild; `_finish_preserved_run` also sets
+            # `degraded_metadata`, which is what drives the shared health write.
+            stats["degraded_resolution"] = True
+            self._finish_preserved_run(stats, _guard, run_discovery, full_universe)
+            return stats
+
+        # ── every armed guard has passed; destructive work may begin ────────
+        if _gated:
+            # Barrier lifts here and ONLY here.
             self._writes_frozen = False
 
-            # Step 1 (Stage 3 position). Moved below the gate so a preserved
-            # run makes no write at all. Its removals are then withheld from
-            # this cycle's candidate pool: without that the rebuild re-adds the
-            # ticket it just dropped, as a NEW entry with today's added_date —
-            # so the removal silently becomes a date reset. Cycle-scoped only;
-            # nothing is persisted, so the ticker is eligible again next run.
+            # Step 1, deferred position. Below every guard so a preserved run
+            # makes no write at all — no board rewrite, no removal event, no
+            # backup. Its removals are then withheld from this cycle's
+            # candidate pool: without that the rebuild re-adds the ticker it
+            # just dropped, as a NEW entry with today's added_date, so the
+            # removal silently becomes a date reset. Cycle-scoped only; nothing
+            # is persisted, so the ticker is eligible again next run.
             stats["poor_performers_removed"] = self.remove_poor_performers()
             for ticker in self._last_poor_performer_removals:
                 candidate_tickers_with_meta.pop(ticker, None)

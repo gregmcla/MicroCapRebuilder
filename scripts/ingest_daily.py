@@ -58,6 +58,7 @@ import math
 import os
 import time
 from pathlib import Path
+from typing import Optional
 
 import pandas as pd
 
@@ -253,6 +254,63 @@ def _save_info_cache(cache: dict) -> None:
     metadata_cache.save_info_cache(cache)
 
 
+def _global_config() -> dict:
+    """`data/config.json` — the FLEET-level config, not a desk's.
+
+    Stage 2's catch-up flag lives here because the fundamentals cache is
+    shared: one file, one writer, every desk reading it. Resolved per call
+    through `metadata_cache.data_dir()` so `MCR_DATA_DIR` isolates it, and a
+    missing/corrupt file reads as `{}` (flag off) rather than raising.
+    """
+    try:
+        path = metadata_cache.data_dir() / "config.json"
+        if not path.exists():
+            return {}
+        data = json.loads(path.read_text())
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError) as e:
+        logger.warning("ingest_daily: global config read failed (%s)", e)
+        return {}
+
+
+def _last_successful_ingest_ts() -> Optional[float]:
+    """Epoch seconds of the last recorded ingest run, or None.
+
+    Read from the LAST well-formed line of `ingest_log.jsonl` — the log is
+    already written on every run, so catch-up needs no new state file and
+    cannot disagree with the operator-visible history. None when the log is
+    missing, empty or unparseable; `compute_debt` then claims zero accrued
+    work rather than inventing a number from a missing timestamp.
+    """
+    try:
+        path = _ingest_log_path()
+        if not path.exists():
+            return None
+        stamp = None
+        for line in path.read_text().splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            if row.get("ts"):
+                stamp = row["ts"]
+        if not stamp:
+            return None
+        return dt.datetime.fromisoformat(str(stamp)).timestamp()
+    except (OSError, ValueError) as e:
+        logger.warning("ingest_daily: could not read last ingest ts (%s)", e)
+        return None
+
+
+#: Debt arithmetic from the most recent `fundamentals_slice` call, or None on
+#: the legacy path. `ingest()` folds it into the run's log record so the
+#: schedule is auditable after the fact rather than only from stdout.
+_LAST_FUNDAMENTALS_DEBT = None
+
+
 def _default_fetch_info(ticker: str, timeout: float = 5.0) -> dict:
     """Real `.info` fetch: a raw, uncached network call, deliberately NOT
     routed through StockDiscovery._get_stock_info -- that method has its own
@@ -301,36 +359,73 @@ def fundamentals_slice(universe: list, per_day: int = None, now_date=None,
     returned non-empty info) -- may be less than `per_day` if some fetches
     fail or come back empty.
     """
+    global _LAST_FUNDAMENTALS_DEBT
+    _LAST_FUNDAMENTALS_DEBT = None
+
     universe = sorted({str(t).strip().upper() for t in universe if str(t).strip()})
     if not universe:
         return 0
     if fetch_info is None:
         fetch_info = _default_fetch_info
-    if per_day is None:
-        per_day = math.ceil(len(universe) / _FUNDAMENTALS_TTL_DAYS)
-    if per_day <= 0:
-        return 0
     if now_date is None:
         now_date = dt.date.today()
     now_ts = dt.datetime.combine(now_date, dt.time()).timestamp()
 
     cache = _load_info_cache()
 
-    def _as_of(ticker):
-        entry = cache.get(ticker)
-        return entry[1] if entry is not None else -1.0  # unseen sorts oldest-first
+    # ── Stage 2 (default OFF): elapsed-time debt with bounded catch-up ──────
+    # Global flag, not per-desk: there is one shared `stock_info_cache.pkl`
+    # and one writer, so a per-desk switch would change the cache every other
+    # desk reads. An explicit `per_day` from a caller still wins — tests and
+    # any operator-driven backfill keep their exact slice.
+    import fundamentals_debt
+    catchup = False
+    if per_day is None and fundamentals_debt.catchup_enabled(_global_config()):
+        catchup = True
+        debt = fundamentals_debt.compute_debt(
+            universe, cache=cache,
+            last_success_ts=_last_successful_ingest_ts(),
+            now=now_ts,
+            configured_batch=(_global_config() or {}).get("fundamentals_batch"),
+            ttl_days=_FUNDAMENTALS_TTL_DAYS)
+        _LAST_FUNDAMENTALS_DEBT = debt.to_dict()
+        logger.info("ingest_daily: fundamentals debt %s", _LAST_FUNDAMENTALS_DEBT)
+        per_day = debt.batch
+        targets = fundamentals_debt.select_targets(
+            universe, per_day, cache=cache, now=now_ts)
+    else:
+        if per_day is None:
+            per_day = math.ceil(len(universe) / _FUNDAMENTALS_TTL_DAYS)
+        if per_day <= 0:
+            return 0
 
-    targets = sorted(universe, key=_as_of)[:per_day]
+        def _as_of(ticker):
+            entry = cache.get(ticker)
+            return entry[1] if entry is not None else -1.0  # unseen sorts oldest-first
+
+        targets = sorted(universe, key=_as_of)[:per_day]
+
+    if per_day <= 0:
+        return 0
 
     refreshed = 0
     dirty = False
+    # Failures are COUNTED and LOGGED, never persisted. A ticker that times
+    # out, throttles, or is briefly halted must stay in the schedule: any
+    # durable "stop trying this one" state would evict legitimate names during
+    # exactly the provider outages when the schedule matters most. The ~20
+    # genuinely dead symbols therefore keep costing one slot per cycle, which
+    # is cheap, visible here, and fixable in universe hygiene rather than here.
+    failures = []
     for ticker in targets:
         try:
             info = fetch_info(ticker)
         except Exception as e:
             logger.warning("ingest_daily: fundamentals fetch failed for %s (%s)", ticker, e)
+            failures.append(ticker)
             continue
         if not info:
+            failures.append(ticker)
             continue
         cache[ticker] = (info, now_ts)
         dirty = True
@@ -338,6 +433,14 @@ def fundamentals_slice(universe: list, per_day: int = None, now_date=None,
 
     if dirty:
         _save_info_cache(cache)
+    if failures:
+        logger.warning("ingest_daily: %d/%d fundamentals fetches returned nothing: %s",
+                       len(failures), len(targets), ", ".join(sorted(failures)[:25]))
+    if catchup and _LAST_FUNDAMENTALS_DEBT is not None:
+        _LAST_FUNDAMENTALS_DEBT["attempted"] = len(targets)
+        _LAST_FUNDAMENTALS_DEBT["refreshed"] = refreshed
+        _LAST_FUNDAMENTALS_DEBT["failed"] = len(failures)
+        _LAST_FUNDAMENTALS_DEBT["failed_tickers"] = sorted(failures)[:50]
     return refreshed
 
 
@@ -553,6 +656,11 @@ def ingest(tickers: list = None, now_date=None, fetch=None, fetch_info=None) -> 
         "throttled": throttled,
         "fundamentals_refreshed": fundamentals_refreshed,
     }
+    # Stage 2: present ONLY when catch-up ran, so a legacy log line stays
+    # byte-identical and a reader can tell the two schedules apart after the
+    # fact instead of inferring it from the refreshed count.
+    if _LAST_FUNDAMENTALS_DEBT is not None:
+        log["fundamentals_debt"] = _LAST_FUNDAMENTALS_DEBT
     logger.info("ingest_daily: %s", log)
     return log
 
