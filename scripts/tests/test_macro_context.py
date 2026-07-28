@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Tests for macro_context module."""
+import json
 import sys
 import time
 from pathlib import Path
@@ -59,7 +60,7 @@ import os
 
 
 def test_headline_cache_round_trip(tmp_path, monkeypatch):
-    monkeypatch.setattr("macro_context._NEWS_CACHE_DIR", tmp_path)
+    monkeypatch.setattr("macro_context.news_cache_dir", lambda: tmp_path)
     from macro_context import _save_cached_headlines, _load_cached_headlines
     payload = [{"title": "test", "publisher": "Reuters", "age_minutes": 10}]
     _save_cached_headlines("AAPL", payload)
@@ -68,7 +69,7 @@ def test_headline_cache_round_trip(tmp_path, monkeypatch):
 
 
 def test_headline_cache_expires(tmp_path, monkeypatch):
-    monkeypatch.setattr("macro_context._NEWS_CACHE_DIR", tmp_path)
+    monkeypatch.setattr("macro_context.news_cache_dir", lambda: tmp_path)
     from macro_context import _save_cached_headlines, _load_cached_headlines
     _save_cached_headlines("AAPL", [{"title": "test", "publisher": "X", "age_minutes": 1}])
     # Force the cache file to look 2 hours old
@@ -80,13 +81,13 @@ def test_headline_cache_expires(tmp_path, monkeypatch):
 
 
 def test_headline_cache_missing_returns_none(tmp_path, monkeypatch):
-    monkeypatch.setattr("macro_context._NEWS_CACHE_DIR", tmp_path)
+    monkeypatch.setattr("macro_context.news_cache_dir", lambda: tmp_path)
     from macro_context import _load_cached_headlines
     assert _load_cached_headlines("NEVERHEARD", ttl_seconds=3600) is None
 
 
 def test_get_position_headlines_uses_cache_when_fresh(tmp_path, monkeypatch):
-    monkeypatch.setattr("macro_context._NEWS_CACHE_DIR", tmp_path)
+    monkeypatch.setattr("macro_context.news_cache_dir", lambda: tmp_path)
     from macro_context import _save_cached_headlines, get_position_headlines
     cached = [{"title": "Cached AAPL story", "publisher": "Reuters", "age_minutes": 30}]
     _save_cached_headlines("AAPL", cached)
@@ -98,7 +99,7 @@ def test_get_position_headlines_uses_cache_when_fresh(tmp_path, monkeypatch):
 
 
 def test_get_position_headlines_fetches_when_cache_missing(tmp_path, monkeypatch):
-    monkeypatch.setattr("macro_context._NEWS_CACHE_DIR", tmp_path)
+    monkeypatch.setattr("macro_context.news_cache_dir", lambda: tmp_path)
     fake_news = [
         {"title": "Test headline 1", "publisher": "Reuters",
          "providerPublishTime": int(time.time()) - 600},
@@ -120,7 +121,7 @@ def test_get_position_headlines_fetches_when_cache_missing(tmp_path, monkeypatch
 
 def test_get_position_headlines_parses_current_yfinance_shape(tmp_path, monkeypatch):
     """yfinance changed its news schema — items are now {id, content: {title, provider, pubDate}}."""
-    monkeypatch.setattr("macro_context._NEWS_CACHE_DIR", tmp_path)
+    monkeypatch.setattr("macro_context.news_cache_dir", lambda: tmp_path)
     from datetime import datetime, timezone, timedelta
     now_utc = datetime.now(timezone.utc)
     fake_news = [
@@ -154,7 +155,7 @@ def test_get_position_headlines_parses_current_yfinance_shape(tmp_path, monkeypa
 
 
 def test_get_position_headlines_handles_per_ticker_failure(tmp_path, monkeypatch):
-    monkeypatch.setattr("macro_context._NEWS_CACHE_DIR", tmp_path)
+    monkeypatch.setattr("macro_context.news_cache_dir", lambda: tmp_path)
     with patch("macro_context.yf.Ticker", side_effect=Exception("network err")):
         from macro_context import get_position_headlines
         result = get_position_headlines(["FOO"], max_per_ticker=2, ttl_seconds=3600)
@@ -201,7 +202,7 @@ def test_format_macro_block_empty_inputs_returns_empty_string():
 
 
 def test_get_macro_context_orchestrator_returns_block_string(tmp_path, monkeypatch):
-    monkeypatch.setattr("macro_context._NEWS_CACHE_DIR", tmp_path)
+    monkeypatch.setattr("macro_context.news_cache_dir", lambda: tmp_path)
     fake_df = pd.DataFrame(
         {"Close": [100.0, 95.0]}, index=pd.date_range("2026-04-07", periods=2)
     )
@@ -215,10 +216,107 @@ def test_get_macro_context_orchestrator_returns_block_string(tmp_path, monkeypat
 
 
 def test_get_macro_context_returns_empty_string_on_total_failure(tmp_path, monkeypatch):
-    monkeypatch.setattr("macro_context._NEWS_CACHE_DIR", tmp_path)
+    monkeypatch.setattr("macro_context.news_cache_dir", lambda: tmp_path)
     with patch("macro_context.cached_download", side_effect=Exception("boom")), \
          patch("macro_context.yf.Ticker", side_effect=Exception("boom")):
         from macro_context import get_macro_context
         block = get_macro_context(["AAPL"])
     # Indicators failed AND no headlines → returns empty string, no crash
     assert block == ""
+
+
+# ══════════════════════════════════════════════════════════════════════════
+# Path isolation
+#
+# `_NEWS_CACHE_DIR` was an import-time constant off the repo root, so the
+# headline cache ignored `MCR_DATA_DIR` and the suite wrote real ticker
+# headlines into the live `data/news_cache/` — refreshing over the network
+# whenever an entry's TTL had lapsed. Every test above patched the constant to
+# work around it; the point of these is that the module now resolves per call,
+# so a caller that forgets to patch anything is still isolated by the env var.
+# ══════════════════════════════════════════════════════════════════════════
+
+def test_the_default_production_path_is_unchanged(monkeypatch):
+    """With the variable absent, the resolver returns exactly the old path."""
+    import macro_context as mc
+
+    monkeypatch.delenv("MCR_DATA_DIR", raising=False)
+    repo_data = Path(mc.__file__).parent.parent / "data"
+    assert mc.data_dir() == repo_data
+    assert mc.news_cache_dir() == repo_data / "news_cache"
+
+
+def test_the_headline_cache_follows_a_data_dir_move(tmp_path, monkeypatch):
+    """Two roots, same process, real writes — nothing patched but the env var.
+
+    Proves the new root is used AND the abandoned one is never written again.
+    A memoised resolver passes a single-root test and fails this one.
+    """
+    import macro_context as mc
+
+    root_a, root_b = tmp_path / "a", tmp_path / "b"
+    root_a.mkdir()
+    root_b.mkdir()
+
+    monkeypatch.setenv("MCR_DATA_DIR", str(root_a))
+    mc._save_cached_headlines("AAA", [{"title": "in-a"}])
+    file_a = root_a / "news_cache" / "AAA.json"
+    assert file_a.exists()
+
+    monkeypatch.setenv("MCR_DATA_DIR", str(root_b))
+    mc._save_cached_headlines("AAA", [{"title": "in-b"}])
+    file_b = root_b / "news_cache" / "AAA.json"
+    assert file_b.exists()
+
+    # Each root keeps its own copy; the move is not a copy and nothing reaches
+    # back into the root that was left behind.
+    assert json.loads(file_a.read_text()) == [{"title": "in-a"}]
+    assert json.loads(file_b.read_text()) == [{"title": "in-b"}]
+
+    # Reads follow the move too — root B's content, not root A's.
+    assert mc._load_cached_headlines("AAA", ttl_seconds=3600) == [{"title": "in-b"}]
+
+    before = file_a.stat().st_mtime_ns
+    mc._save_cached_headlines("AAA", [{"title": "in-b-again"}])
+    assert file_a.stat().st_mtime_ns == before, "abandoned root was rewritten"
+    assert json.loads(file_a.read_text()) == [{"title": "in-a"}]
+
+
+def test_reading_the_cache_creates_nothing(tmp_path, monkeypatch):
+    """Directory creation is write-only. A miss must not mint the directory —
+    otherwise every read would recreate it in whichever root is current."""
+    import macro_context as mc
+
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    assert mc._load_cached_headlines("NOPE", ttl_seconds=3600) is None
+    mc.news_cache_dir()
+    assert not (tmp_path / "news_cache").exists()
+    assert not list(tmp_path.iterdir())
+
+
+def test_importing_the_module_creates_nothing(tmp_path):
+    """Import and collection must have no filesystem side effect at all.
+
+    A subprocess, because the module is already imported here — the import-time
+    binding this replaces would have run long before any assertion could see it.
+    """
+    import os
+    import subprocess
+    import textwrap
+
+    root = tmp_path / "fresh"
+    root.mkdir()
+    scripts = str(Path(__file__).resolve().parent.parent)
+    program = textwrap.dedent(f"""
+        import sys, pathlib
+        sys.path.insert(0, {scripts!r})
+        import macro_context as mc
+        mc.data_dir(); mc.news_cache_dir()
+        leftovers = sorted(str(p) for p in pathlib.Path({str(root)!r}).rglob("*"))
+        assert not leftovers, leftovers
+    """)
+    proc = subprocess.run([sys.executable, "-c", program],
+                          env={**os.environ, "MCR_DATA_DIR": str(root)},
+                          capture_output=True, text=True, timeout=120)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert not list(root.rglob("*"))

@@ -49,11 +49,16 @@ CANONICAL = json.dumps(FIXTURE, indent=2) + "\n"
 
 @pytest.fixture
 def registry_at_tmp(tmp_path, monkeypatch):
-    """Repoint REGISTRY_FILE (a hardcoded module constant, NOT MCR_DATA_DIR-
-    aware) at a temp file seeded with the canonical rendering."""
-    path = tmp_path / "portfolios.json"
+    """Point the registry at a temp file seeded with the canonical rendering.
+
+    Via `MCR_DATA_DIR`, which is now all it takes: `registry_file()` resolves
+    per call. The old form patched a hardcoded module constant — the very thing
+    that let production keep writing the live registry from the test suite.
+    """
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    path = pr.registry_file()
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(CANONICAL)
-    monkeypatch.setattr(pr, "REGISTRY_FILE", path)
     return path
 
 
@@ -101,8 +106,9 @@ def test_real_edits_still_persist(registry_at_tmp):
 
 
 def test_save_creates_parent_dirs(tmp_path, monkeypatch):
-    path = tmp_path / "nested" / "deeper" / "portfolios.json"
-    monkeypatch.setattr(pr, "REGISTRY_FILE", path)
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path / "nested" / "deeper"))
+    path = pr.registry_file()
+    assert not path.parent.exists()
     pr.save_registry(FIXTURE)
     assert path.read_text() == CANONICAL
 

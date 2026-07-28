@@ -27,13 +27,34 @@ analysis_service: one path, every surface.
 import json
 import re
 import shutil
+import os
 import uuid
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
-DATA_DIR = Path(__file__).resolve().parent.parent / "data"
-PORTFOLIOS_DIR = DATA_DIR / "portfolios"
+_REPO_DATA_DIR = Path(__file__).resolve().parent.parent / "data"
+
+
+def data_dir() -> Path:
+    """Resolved per call from `MCR_DATA_DIR`, never bound at import.
+
+    The same `data/portfolios/` path system `portfolio_registry` resolves, just
+    reached through a second module — and it has to move with it. With the
+    registry following `MCR_DATA_DIR` while this stayed pinned to the repo root,
+    a desk born under a test root would write its registry entry to the temp
+    tree and its DIRECTORY to production: the integration suite was minting real
+    `data/portfolios/_test_pipeline_fact_*/` desks and deleting them again on
+    every run. Half-isolating is worse than not starting.
+
+    With the variable absent this returns exactly the previous path.
+    """
+    return Path(os.environ.get("MCR_DATA_DIR") or _REPO_DATA_DIR)
+
+
+def portfolios_dir() -> Path:
+    """Desk-directory root. NOT created here — creation belongs to `_birth`."""
+    return data_dir() / "portfolios"
 
 # Creation defines the strategy — use the trade-decision tier (project rule:
 # Opus for decisions that shape real money; local constant, not CLAUDE_MODEL).
@@ -61,7 +82,7 @@ def _validate_id(portfolio_id: str) -> str:
 
 
 def _config_path(portfolio_id: str) -> Path:
-    return PORTFOLIOS_DIR / portfolio_id / "config.json"
+    return portfolios_dir() / portfolio_id / "config.json"
 
 
 def _load_config(portfolio_id: str) -> dict:
@@ -194,7 +215,7 @@ def birth(
     _validate_id(portfolio_id)
     if starting_capital <= 0:
         raise FactoryError("starting_capital must be positive")
-    pdir = PORTFOLIOS_DIR / portfolio_id
+    pdir = portfolios_dir() / portfolio_id
     if pdir.exists():
         raise FactoryError(f"portfolio '{portfolio_id}' already exists")
 
@@ -530,7 +551,7 @@ def recapitalize(portfolio_id: str, amount: float, note: str = "") -> dict:
             raise FactoryError(
                 f"cannot withdraw ${abs(amount):,.2f} — only ${state.cash:,.2f} cash available"
             )
-        tx_file = PORTFOLIOS_DIR / portfolio_id / "transactions.csv"
+        tx_file = portfolios_dir() / portfolio_id / "transactions.csv"
         row = {c: "" for c in TRANSACTION_COLUMNS}
         row.update({
             "transaction_id": uuid.uuid4().hex[:8],

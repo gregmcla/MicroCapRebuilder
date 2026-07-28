@@ -14,6 +14,7 @@ result. The analyze pipeline must never break because of a news fetch issue.
 
 import json
 import logging
+import os
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -28,7 +29,34 @@ _cache_log = _get_cache_logger("news")
 
 logger = logging.getLogger(__name__)
 
-_NEWS_CACHE_DIR = Path(__file__).parent.parent / "data" / "news_cache"
+_REPO_DATA_DIR = Path(__file__).parent.parent / "data"
+
+
+def data_dir() -> Path:
+    """Resolved per call from `MCR_DATA_DIR`, never bound at import.
+
+    `_NEWS_CACHE_DIR` used to be an import-time constant off the repo root, so
+    the headline cache ignored `MCR_DATA_DIR` entirely and the test suite wrote
+    real ticker headlines into the live `data/news_cache/` — occasionally making
+    real outbound news calls to refresh entries whose TTL had lapsed. Nine tests
+    worked around it by patching the constant; the tenth caller would not have.
+
+    Same defect class as `social_sentiment`'s cache dir and the import-time
+    `StockDiscovery._INFO_DISK_CACHE_FILE` constants behind the Phase 3.10
+    incident. With the variable absent this returns exactly the previous path,
+    so production behaviour is unchanged.
+    """
+    return Path(os.environ.get("MCR_DATA_DIR") or _REPO_DATA_DIR)
+
+
+def news_cache_dir() -> Path:
+    """Headline-cache directory. NOT created here — see `_save_cached_headlines`.
+
+    Creating on resolution would reinstate the import-time side effect one call
+    further down: every read, and every test that merely resolves the path,
+    would mint the directory in whichever root happened to be current.
+    """
+    return data_dir() / "news_cache"
 
 # Hardcoded macro indicator universe — pure market data, no policy
 INDICATORS: list[dict] = [
@@ -85,8 +113,11 @@ def get_indicator_snapshots() -> list[dict]:
 def _save_cached_headlines(ticker: str, headlines: list[dict]) -> None:
     """Save headlines for a ticker to disk cache. Silent on failure."""
     try:
-        _NEWS_CACHE_DIR.mkdir(parents=True, exist_ok=True)
-        cache_file = _NEWS_CACHE_DIR / f"{ticker.upper()}.json"
+        # The ONLY place the directory may come into existence — write-only
+        # creation is what makes "importing or reading creates nothing" hold.
+        cache_dir = news_cache_dir()
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        cache_file = cache_dir / f"{ticker.upper()}.json"
         with open(cache_file, "w") as f:
             json.dump(headlines, f)
         _cache_log.write(ticker.upper(), count=len(headlines))
@@ -97,7 +128,7 @@ def _save_cached_headlines(ticker: str, headlines: list[dict]) -> None:
 def _load_cached_headlines(ticker: str, ttl_seconds: int) -> Optional[list[dict]]:
     """Load headlines from disk cache if fresh, else None."""
     try:
-        cache_file = _NEWS_CACHE_DIR / f"{ticker.upper()}.json"
+        cache_file = news_cache_dir() / f"{ticker.upper()}.json"
         if not cache_file.exists():
             _cache_log.miss(ticker.upper(), reason="absent")
             return None

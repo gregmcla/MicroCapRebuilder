@@ -39,6 +39,46 @@ def _clean_orphan_test_portfolios():
     cleanup_orphans()
 
 
+@pytest.fixture(autouse=True)
+def _desk_dirs_stay_in_the_real_tree(monkeypatch):
+    """Pin ONLY the desk-directory resolvers to the repo root, for this suite.
+
+    `seed_portfolio` seeds `data/portfolios/_test_pipeline_<hex>/` in the real
+    tree and cleans up after itself. That is deliberate and pre-existing — its
+    docstring explains the reasoning — and the whole integration suite is built
+    on it: `data_files` (which `portfolio_state` reads its books through),
+    `analysis_service`, `backup_books.DATA_DIR` and
+    `watchlist_manager.BACKUP_DIR` all still resolve from import-time repo-root
+    constants. `portfolio_lock` is NOT among them — it was converted to per-call
+    `MCR_DATA_DIR` resolution already, so do not "fix" it again.
+
+    `portfolio_registry.portfolios_dir()` and `portfolio_factory.portfolios_dir()`
+    now resolve from `MCR_DATA_DIR` per call (Stage-4 path-isolation
+    prerequisite), which is correct — but it puts them on the far side of that
+    seam from every collaborator above. Measured, not guessed: without this pin,
+    4 pipeline tests fail on a desk seeded in one root and read from another;
+    converting `seed_portfolio` instead takes it to 18 failures, because the
+    collaborators do not move with it.
+
+    So this restores exactly the pre-change behaviour for desk DIRECTORIES, and
+    nothing else. In particular it does NOT touch `registry_file()` — the live,
+    git-tracked `data/portfolios.json` stays isolated in `MCR_DATA_DIR`, which
+    was the actual leak being closed. Nor does it move `MCR_DATA_DIR` itself:
+    doing that redirects the yfinance bar cache into production (measured: 136
+    stray pickles, and four unrelated tests polluted).
+
+    DELETE THIS when `data_files.PORTFOLIOS_DIR` resolves per call and
+    `seed_portfolio` follows it. It is a bridge across a half-converted seam,
+    not a design.
+    """
+    import portfolio_factory
+    import portfolio_registry
+
+    real = REPO_ROOT / "data" / "portfolios"
+    monkeypatch.setattr(portfolio_registry, "portfolios_dir", lambda: real)
+    monkeypatch.setattr(portfolio_factory, "portfolios_dir", lambda: real)
+
+
 @pytest.fixture
 def seed_portfolio(request):
     """

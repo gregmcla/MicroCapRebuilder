@@ -16,8 +16,12 @@ def test_create_portfolio_api_saves_curated_universe(tmp_path):
     """POST /api/portfolios with ai_config.curated_tickers writes curated_universe.json."""
     from api.main import app
 
-    with patch("portfolio_registry.PORTFOLIOS_DIR", tmp_path), \
-         patch("portfolio_registry.REGISTRY_FILE", tmp_path / "portfolios.json"), \
+    # Narrowly-focused resolver overrides. The old form patched module
+    # constants that no longer exist — production resolves both paths per
+    # call now, so a patched constant would have isolated nothing.
+    with patch("portfolio_registry.portfolios_dir", lambda: tmp_path), \
+         patch("portfolio_registry.registry_file",
+               lambda: tmp_path / "portfolios.json"), \
          patch("portfolio_registry.load_registry", return_value={"portfolios": {}, "default_portfolio": None}), \
          patch("portfolio_registry.save_registry"), \
          patch("api.routes.portfolios._trigger_scan"):  # avoid background yfinance/watchlist calls

@@ -41,13 +41,29 @@ def _isolate_data_dir(tmp_path, monkeypatch):
     Verified empirically before landing: every test under tests/ passed
     unchanged with this fixture active (261/261), and a before/after
     `find data/ -newer <marker>` diff across the full tests/ run showed no
-    real data/ file touched by these tests' own logic. (One pre-existing,
-    unrelated site-effect was found and left alone — see task-10-report.md:
-    portfolio_registry.py's REGISTRY_FILE is a hardcoded, non-MCR_DATA_DIR-
-    aware module constant that some portfolio_factory-adjacent integration
-    tests touch-and-restore-to-identical-content; confirmed via a baseline
-    run WITHOUT this fixture that the touch is pre-existing, not something
-    this fixture causes, and out of this task's named scope.)
+    real data/ file touched by these tests' own logic.
+
+    CLOSED 2026-07-28 (Stage-4 path-isolation prerequisite). The exception this
+    comment used to carve out — `portfolio_registry.REGISTRY_FILE`, a hardcoded
+    non-MCR_DATA_DIR-aware constant that portfolio_factory-adjacent tests
+    touched and restored to identical content — is fixed rather than tolerated.
+    Adding mtime to the verification manifest showed the "harmless" touch was
+    rewriting the live, git-TRACKED desk registry on every single run; only its
+    byte-identity kept it out of `git status`. Two sibling leaks of the same
+    class went with it:
+
+      * `portfolio_registry` — `REGISTRY_FILE`/`PORTFOLIOS_DIR` are GONE,
+        replaced by per-call `registry_file()` / `portfolios_dir()`.
+      * `macro_context._NEWS_CACHE_DIR` -> per-call `news_cache_dir()`. The
+        suite had been writing real headlines into `data/news_cache/`, and
+        refetching over the network whenever an entry's TTL lapsed.
+      * `social_sentiment` DATA_DIR/SOCIAL_CACHE_DIR + its import-time mkdir ->
+        per-call `data_dir()` / `social_cache_dir()`.
+
+    All three now resolve from `MCR_DATA_DIR` per call and create directories
+    only on write, so (1) above covers them and no test needs to patch a
+    constant to be isolated. If you find another module reading a repo-root path
+    bound at import, it belongs on this list, not in an exception clause.
     """
     monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
 

@@ -12,8 +12,12 @@ def test_create_portfolio_saves_curated_tickers(tmp_path):
     # Write a base config.json that create_portfolio clones
     base_config = Path(__file__).parent.parent.parent / "data" / "config.json"
 
-    with patch("portfolio_registry.PORTFOLIOS_DIR", tmp_path), \
-         patch("portfolio_registry.REGISTRY_FILE", tmp_path / "portfolios.json"), \
+    # Narrowly-focused resolver overrides. The old form patched module
+    # constants that no longer exist — production resolves both paths per
+    # call now, so a patched constant would have isolated nothing.
+    with patch("portfolio_registry.portfolios_dir", lambda: tmp_path), \
+         patch("portfolio_registry.registry_file",
+               lambda: tmp_path / "portfolios.json"), \
          patch("portfolio_registry.load_registry", return_value={"portfolios": {}, "default_portfolio": None}), \
          patch("portfolio_registry.save_registry"):
 
@@ -52,8 +56,12 @@ def test_create_portfolio_saves_curated_tickers(tmp_path):
 
 def test_create_portfolio_without_curated_tickers(tmp_path):
     """create_portfolio without curated_tickers does not create curated file."""
-    with patch("portfolio_registry.PORTFOLIOS_DIR", tmp_path), \
-         patch("portfolio_registry.REGISTRY_FILE", tmp_path / "portfolios.json"), \
+    # Narrowly-focused resolver overrides. The old form patched module
+    # constants that no longer exist — production resolves both paths per
+    # call now, so a patched constant would have isolated nothing.
+    with patch("portfolio_registry.portfolios_dir", lambda: tmp_path), \
+         patch("portfolio_registry.registry_file",
+               lambda: tmp_path / "portfolios.json"), \
          patch("portfolio_registry.load_registry", return_value={"portfolios": {}, "default_portfolio": None}), \
          patch("portfolio_registry.save_registry"):
 

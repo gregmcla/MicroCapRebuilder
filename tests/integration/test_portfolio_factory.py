@@ -20,7 +20,16 @@ from fixtures.seed_portfolio import PIPELINE_STATUS_DIR  # noqa: F401 (path setu
 import portfolio_factory as factory
 from portfolio_registry import load_registry, save_registry
 
-DATA_PORTFOLIOS = Path(factory.PORTFOLIOS_DIR)
+def _data_portfolios() -> Path:
+    """Resolved per call, like production.
+
+    Was `Path(factory.PORTFOLIOS_DIR)` — an import-time constant off the repo
+    root, which is why this suite created and deleted real
+    `data/portfolios/_test_pipeline_fact_*/` desks (and rewrote the live
+    registry) on every run. Binding it once here would reintroduce exactly that,
+    one layer up.
+    """
+    return factory.portfolios_dir()
 
 
 def _interview(**over):
@@ -59,7 +68,7 @@ def factory_pid():
     registry = load_registry()
     changed = False
     for pid in created:
-        shutil.rmtree(DATA_PORTFOLIOS / pid, ignore_errors=True)
+        shutil.rmtree(_data_portfolios() / pid, ignore_errors=True)
         if pid in registry.get("portfolios", {}):
             registry["portfolios"].pop(pid, None)
             changed = True
@@ -75,7 +84,7 @@ def test_birth_writes_certificate_and_guards(factory_pid):
     result = factory.birth(pid, 50_000.0, interview=_interview(), run_day_zero=False)
     assert result["status"] == "active"
 
-    config = json.loads((DATA_PORTFOLIOS / pid / "config.json").read_text())
+    config = json.loads((_data_portfolios() / pid / "config.json").read_text())
     # birth certificate
     assert config["schema_version"] == factory.SCHEMA_VERSION
     assert config["created_at"]
@@ -109,7 +118,7 @@ def test_birth_is_atomic_on_failure(factory_pid, monkeypatch):
     monkeypatch.setattr(factory, "_save_config", _boom)
     with pytest.raises(RuntimeError):
         factory.birth(pid, 50_000.0, interview=_interview(), run_day_zero=False)
-    assert not (DATA_PORTFOLIOS / pid).exists(), "half-born directory left behind"
+    assert not (_data_portfolios() / pid).exists(), "half-born directory left behind"
     assert pid not in load_registry().get("portfolios", {}), "registry not cleaned"
 
 
@@ -129,7 +138,7 @@ def test_incubating_desk_cannot_execute_until_promoted(factory_pid):
 
     pid = factory_pid()
     factory.birth(pid, 50_000.0, interview=_interview(), incubate=True, run_day_zero=False)
-    config = json.loads((DATA_PORTFOLIOS / pid / "config.json").read_text())
+    config = json.loads((_data_portfolios() / pid / "config.json").read_text())
     assert config["incubating"] is True
     assert load_registry()["portfolios"][pid]["status"] == "incubating"
     # incubating desks STAY in the analyze rotation (active bool True)
@@ -146,7 +155,7 @@ def test_incubating_desk_cannot_execute_until_promoted(factory_pid):
     # promote lifts the gate (next failure is 'nothing to execute' semantics,
     # not the incubation refusal — the slot was already consumed-checked)
     factory.promote(pid)
-    config = json.loads((DATA_PORTFOLIOS / pid / "config.json").read_text())
+    config = json.loads((_data_portfolios() / pid / "config.json").read_text())
     assert config["incubating"] is False
     meta = load_registry()["portfolios"][pid]
     assert meta["status"] == "active"
@@ -158,7 +167,7 @@ def test_fork_inherits_learned_weights_and_journal(factory_pid):
     factory.birth(parent, 50_000.0, interview=_interview(), run_day_zero=False)
 
     # simulate a parent that LEARNED: weights drifted from defaults + wisdom
-    cfg_path = DATA_PORTFOLIOS / parent / "config.json"
+    cfg_path = _data_portfolios() / parent / "config.json"
     config = json.loads(cfg_path.read_text())
     learned = {"price_momentum": 0.31, "earnings_growth": 0.09, "quality": 0.18,
                "volume": 0.12, "volatility": 0.10, "value_timing": 0.20}
@@ -172,7 +181,7 @@ def test_fork_inherits_learned_weights_and_journal(factory_pid):
     result = factory.fork(parent, child, 25_000.0, mandate_tweak="midcaps instead",
                           run_day_zero=False)
     assert result["lineage"] == parent
-    child_cfg = json.loads((DATA_PORTFOLIOS / child / "config.json").read_text())
+    child_cfg = json.loads((_data_portfolios() / child / "config.json").read_text())
     assert child_cfg["scoring"]["default_weights"] == learned, "learned weights not inherited"
     assert child_cfg["birth"]["lineage"] == parent
     assert child_cfg["incubating"] is True, "forks default to incubation"

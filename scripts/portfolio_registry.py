@@ -7,6 +7,7 @@ config.json, positions, transactions, snapshots, and watchlist files.
 """
 
 import json
+import os
 from dataclasses import dataclass, asdict
 from datetime import datetime
 from pathlib import Path
@@ -14,8 +15,41 @@ from typing import Optional
 import shutil
 
 # ─── Paths ────────────────────────────────────────────────────────────────────
-REGISTRY_FILE = Path(__file__).parent.parent / "data" / "portfolios.json"
-PORTFOLIOS_DIR = Path(__file__).parent.parent / "data" / "portfolios"
+#
+# Resolved PER CALL from `MCR_DATA_DIR`. These were import-time constants bound
+# to the repo root, which meant the test suite rewrote the LIVE `portfolios.json`
+# on every run — the desk registry, a git-TRACKED file. It happened to stay
+# byte-identical, so `git status` never showed it and the churn was invisible;
+# a test that added or renamed a desk would have edited the real registry
+# silently. `data/portfolios/{id}/` directories were created in the real tree
+# for the same reason.
+#
+# The module-level `REGISTRY_FILE` / `PORTFOLIOS_DIR` constants are deliberately
+# GONE rather than kept as aliases. A leftover constant is worse than none: it
+# reads as the path, so a test patches it, believes it is isolated, and the
+# production functions carry on resolving their own. Nothing outside this module
+# referenced them.
+_REPO_DATA_DIR = Path(__file__).parent.parent / "data"
+
+
+def data_dir() -> Path:
+    """Resolved per call, never cached at import — same rule as metadata_cache.
+
+    With `MCR_DATA_DIR` absent this returns exactly the previous repo-root path,
+    so production behaviour and every default path are unchanged.
+    """
+    return Path(os.environ.get("MCR_DATA_DIR") or _REPO_DATA_DIR)
+
+
+def registry_file() -> Path:
+    return data_dir() / "portfolios.json"
+
+
+def portfolios_dir() -> Path:
+    """The per-desk directory root. NOT created here — creation belongs to the
+    write paths (`save_registry`, `create_portfolio`), so merely resolving a
+    path, or reading a registry that does not exist, mints nothing."""
+    return data_dir() / "portfolios"
 
 # ─── Universe Presets ─────────────────────────────────────────────────────────
 UNIVERSE_PRESETS = {
@@ -312,9 +346,10 @@ class PortfolioMeta:
 # ─── Registry I/O ─────────────────────────────────────────────────────────────
 def load_registry() -> dict:
     """Load the portfolio registry from disk. Returns default if not exists."""
-    if REGISTRY_FILE.exists():
+    path = registry_file()
+    if path.exists():
         try:
-            with open(REGISTRY_FILE) as f:
+            with open(path) as f:
                 return json.load(f)
         except Exception as e:
             print(f"Warning: failed to load registry: {e}")
@@ -331,9 +366,13 @@ def save_registry(registry: dict) -> None:
     written by the test suite, the API, and portfolio_factory alike. Do NOT
     add `sort_keys=True` here — the committed file is in insertion order and
     sorting would rewrite the whole thing.
+
+    The path is resolved per call, so a save follows whatever root is current
+    rather than the one that happened to be in effect at import.
     """
-    REGISTRY_FILE.parent.mkdir(parents=True, exist_ok=True)
-    with open(REGISTRY_FILE, "w") as f:
+    path = registry_file()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "w") as f:
         json.dump(registry, f, indent=2)
         f.write("\n")
 
@@ -382,8 +421,12 @@ def get_default_portfolio_id() -> Optional[str]:
 
 
 def get_portfolio_dir(portfolio_id: str) -> Path:
-    """Get the data directory for a specific portfolio."""
-    return PORTFOLIOS_DIR / portfolio_id
+    """Get the data directory for a specific portfolio.
+
+    Resolved per call, so `create_portfolio` (its only in-module caller) cannot
+    mint a desk directory in a root the caller has since moved away from.
+    """
+    return portfolios_dir() / portfolio_id
 
 
 def _save_curated_universe(portfolio_dir: Path, curated_tickers: list):

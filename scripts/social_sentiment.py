@@ -15,6 +15,7 @@ Heat levels:
 """
 
 import json
+import os
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -24,9 +25,38 @@ import requests
 
 from cache_layer import TTL, get_logger
 
-DATA_DIR = Path(__file__).parent.parent / "data"
-SOCIAL_CACHE_DIR = DATA_DIR / "social_cache"
-SOCIAL_CACHE_DIR.mkdir(exist_ok=True)
+_REPO_DATA_DIR = Path(__file__).parent.parent / "data"
+
+
+def data_dir() -> Path:
+    """Resolved per call from `MCR_DATA_DIR`, never cached at import.
+
+    Was an import-time constant off the repo root, plus an import-time
+    `mkdir` — so merely IMPORTING this module created a directory in the real
+    tree, and every provider wrote there no matter how a test had redirected
+    `MCR_DATA_DIR`. `tests/test_social_sentiment.py` redirects `_cache_file`
+    only on the test that asserts caching; the tests above it wrote fixture
+    sentiment into the live `data/social_cache/` on every full-suite run.
+
+    Same defect class as the import-time `StockDiscovery._INFO_DISK_CACHE_FILE`
+    constants that let an incompletely-isolated run empty the real 33 MB `.info`
+    cache in Phase 3.10, and the fix is the same one `metadata_cache` already
+    uses: resolve per call, create on write.
+
+    With the variable absent this returns exactly the previous path, so
+    production behaviour is unchanged.
+    """
+    return Path(os.environ.get("MCR_DATA_DIR") or _REPO_DATA_DIR)
+
+
+def social_cache_dir() -> Path:
+    """The social cache directory. NOT created here — see `_save_cache`.
+
+    Creating it on resolution would put the import-time side effect back, one
+    call further down: `_load_cache` and every path-reading test would mint the
+    directory in whichever tree happened to be current.
+    """
+    return data_dir() / "social_cache"
 
 # Tightened from 2h → 1h (Fix 19c). Sentiment shifts faster than 2 hours;
 # stale heat readings led to "WARM" labels on names that had cooled overnight.
@@ -80,7 +110,12 @@ class SocialSentimentProvider:
 
     def __init__(self, portfolio_id: str = None):
         self.portfolio_id = portfolio_id or "default"
-        self._cache_file = SOCIAL_CACHE_DIR / f"{self.portfolio_id}_social.json"
+        # Resolved at CONSTRUCTION, from the environment as it stands now — so a
+        # provider built after `MCR_DATA_DIR` moves follows it, and a provider
+        # built before keeps the root it was made for. Callers that need to
+        # follow a later move construct a new provider; `_cache_file` stays a
+        # plain attribute so existing tests can still override it directly.
+        self._cache_file = social_cache_dir() / f"{self.portfolio_id}_social.json"
         self._cache: dict[str, dict] = self._load_cache()
 
     # ── Public API ────────────────────────────────────────────────────────────
@@ -171,6 +206,10 @@ class SocialSentimentProvider:
     def _save_cache(self):
         # Only persist entries without errors to avoid polluting cache with transient failures
         clean = {k: v for k, v in self._cache.items() if not v.get("error")}
+        # Create on write, never on import or construction. This is the only
+        # place the directory may come into existence, which is what makes
+        # "importing the module creates nothing" a property rather than a hope.
+        self._cache_file.parent.mkdir(parents=True, exist_ok=True)
         self._cache_file.write_text(json.dumps(clean, indent=2))
 
     def _to_signal(self, d: dict) -> SocialSignal:
