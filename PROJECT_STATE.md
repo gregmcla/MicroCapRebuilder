@@ -10,7 +10,7 @@
 
 ## 1. Fleet
 
-**verified_at 2026-07-26.** Volatile — roster, model and gate config change per
+**verified_at 2026-07-27.** Volatile — roster, model and gate config change per
 session. Re-derive from `portfolio_registry.list_portfolios()` + each desk's
 `config.json` at the start of every session; never trust the table below on sight.
 
@@ -26,16 +26,12 @@ session. Re-derive from `portfolio_registry.list_portfolios()` + each desk's
 | `consensus-lag` | 6 | opus-5 | none | true |
 | `maxfork` | 9 | opus-5 | none | true |
 
-**NOT active** (all three `exclude_from_aggregates: true`):
-`max-b` PAUSED (8 positions, still on `claude-opus-4-8`), `gov-infra` RETIRED
-(11 positions), `manualbuy` RETIRED (11 positions).
+**No paused or retired desks remain registered.** `max-b`, `gov-infra`, and
+`manualbuy` were deleted on 2026-07-27 with explicit approval. Their dated backup
+copies and historical documentation remain available for recovery and audit.
 
 - **`maxfork` was promoted** incubating → active (`eee906f0`) and now counts in
   fleet aggregates. It is no longer 409-gated and no longer shadow money.
-- **Retirement does not liquidate.** `portfolio_factory.retire()` is a status flip
-  only. gov-infra and manualbuy hold **22 open positions between them, frozen and
-  unmanaged** — no analyze, no stop management, no exit path. That is an unmanaged
-  recorded-position condition, not a bookkeeping one.
 - `max` and `max2` are a DNA pair that diverged 2026-07-10; treat them as one
   strategy in any consensus or aggregate reasoning.
 

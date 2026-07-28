@@ -17,15 +17,6 @@
       "starting_capital": 1000000.0,
       "active": true
     },
-    "gov-infra": {
-      "id": "gov-infra",
-      "name": "Gov Infra",
-      "universe": "midcap",
-      "created": "2026-04-03T10:02:22",
-      "starting_capital": 1000000.0,
-      "active": false,
-      "status": "retired"
-    },
     "unloved-microcap-cash-cows": {
       "id": "unloved-microcap-cash-cows",
       "name": "Unloved Microcap Cash Cows",
@@ -42,26 +33,6 @@
       "starting_capital": 5000000.0,
       "active": true,
       "exclude_from_aggregates": false
-    },
-    "max-b": {
-      "id": "max-b",
-      "name": "MAX B",
-      "universe": "allcap",
-      "created": "2026-06-01T18:37:29",
-      "starting_capital": 1000000.0,
-      "active": false,
-      "exclude_from_aggregates": false,
-      "status": "paused"
-    },
-    "manualbuy": {
-      "id": "manualbuy",
-      "name": "ManualBuy",
-      "universe": "allcap",
-      "created": "2026-06-22T17:06:11",
-      "starting_capital": 3500000.0,
-      "active": false,
-      "exclude_from_aggregates": false,
-      "status": "retired"
     },
     "quiet-strength": {
       "id": "quiet-strength",
