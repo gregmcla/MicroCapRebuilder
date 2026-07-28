@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Phase 0 (2026-07-10) tests: open-gap guard + shadow-bench pure logic."""
 import json
+import os
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -278,7 +279,12 @@ def test_fossil_guard_drops_unscanned_tickers(tmp_path):
          patch.object(mgr, "_is_bucketed_mode", return_value=True), \
          patch.object(mgr, "enforce_bucket_sizes", return_value=0), \
          patch.object(mgr, "get_active_tickers", return_value=[]), \
-         patch("os.environ.get", return_value="true"):
+         patch.dict(os.environ, {"DISABLE_SOCIAL": "1"}):
+        # Scoped to the ONE variable these tests need. The previous
+        # `patch("os.environ.get", return_value="true")` made EVERY environment
+        # lookup return "true" — including `MCR_DATA_DIR` inside scan_health —
+        # so each run wrote a `true/portfolios/...` tree into the repository
+        # root. Same pattern appears twice more below.
         mgr.update_watchlist(run_discovery=True)
 
     import json as _json
@@ -312,7 +318,7 @@ def test_fossil_guard_skips_when_scan_failed(tmp_path):
          patch.object(mgr, "_is_bucketed_mode", return_value=True), \
          patch.object(mgr, "enforce_bucket_sizes", return_value=0), \
          patch.object(mgr, "get_active_tickers", return_value=[]), \
-         patch("os.environ.get", return_value="true"):
+         patch.dict(os.environ, {"DISABLE_SOCIAL": "1"}):
         mgr.update_watchlist(run_discovery=True)
 
     import json as _json
@@ -371,7 +377,7 @@ def test_fossil_guard_preserves_board_on_silent_degraded_scan(tmp_path):
          patch.object(mgr, "_is_bucketed_mode", return_value=True), \
          patch.object(mgr, "enforce_bucket_sizes", return_value=0), \
          patch.object(mgr, "get_active_tickers", return_value=[]), \
-         patch("os.environ.get", return_value="true"):
+         patch.dict(os.environ, {"DISABLE_SOCIAL": "1"}):
         mgr.update_watchlist(run_discovery=True)
 
     import json as _json

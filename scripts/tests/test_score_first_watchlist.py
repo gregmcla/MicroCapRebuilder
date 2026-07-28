@@ -93,6 +93,7 @@ def test_update_watchlist_does_not_inject_cross_portfolio_candidates(tmp_path):
     foreign tickers never appear in the rebuilt watchlist.
     """
     import json
+    import os
     from unittest.mock import MagicMock, patch
     from watchlist_manager import WatchlistManager
 
@@ -116,7 +117,13 @@ def test_update_watchlist_does_not_inject_cross_portfolio_candidates(tmp_path):
          patch.object(mgr, "_is_bucketed_mode", return_value=True), \
          patch.object(mgr, "enforce_bucket_sizes", return_value=0), \
          patch.object(mgr, "get_active_tickers", return_value=[]), \
-         patch("os.environ.get", return_value="true"):  # DISABLE_SOCIAL
+         patch.dict(os.environ, {"DISABLE_SOCIAL": "1"}):
+        # Scoped to the ONE variable this test needs. The previous
+        # `patch("os.environ.get", return_value="true")` made EVERY environment
+        # lookup return "true" — including `MCR_DATA_DIR` inside scan_health —
+        # so the run wrote a `true/portfolios/...` tree into the repository
+        # root on every suite execution. Same isolation lesson as the 2026-07-23
+        # cache incident: a blanket patch is not isolation, it is a second bug.
         mgr.update_watchlist(run_discovery=True)
 
     active = []
