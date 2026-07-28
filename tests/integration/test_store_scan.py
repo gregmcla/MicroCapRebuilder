@@ -51,13 +51,19 @@ def _isolate_store(tmp_path, monkeypatch):
     read MCR_DATA_DIR — both confirmed the hard way while developing this
     file (see task-10-report.md for the incident writeup):
 
-    1. StockDiscovery's disk `.info` cache: `_INFO_DISK_CACHE_DIR` /
-       `_INFO_DISK_CACHE_FILE` are class attributes fixed at import time from
-       a hardcoded `DATA_DIR`, and `_disk_info_cache` / `_disk_cache_loaded`
-       are class-level state that persists across instances within a
-       process. An incompletely-isolated run of the bars_covered test (D2)
-       overwrote the real ~30MB production fundamentals cache with an empty
-       dict (recovered from a stale worktree copy).
+    1. The shared disk `.info` cache. Historically this was
+       `StockDiscovery._INFO_DISK_CACHE_DIR` / `_INFO_DISK_CACHE_FILE`, class
+       attributes fixed at import time from a hardcoded `DATA_DIR`. An
+       incompletely-isolated run of the bars_covered test (D2) overwrote the
+       real ~30MB production fundamentals cache with an empty dict (recovered
+       from a stale worktree copy). Those attributes are gone:
+       `scripts/metadata_cache.py` owns the file, resolves its path per call
+       from MCR_DATA_DIR, and refuses outright to open the production cache
+       anywhere inside a pytest process (collection included). We do NOT pin
+       `_PATH_OVERRIDE` here — that would freeze the path and defeat the
+       per-call contract; MCR_DATA_DIR is canonical. `_disk_info_cache` /
+       `_disk_cache_loaded` / `_disk_cache_source` are still class-level state
+       that persists across instances within a process.
     2. score_store.ScoreStore.__init__ creates
        `<DEFAULT_DATA_DIR>/portfolios/{id}/` unconditionally (mkdir runs in
        the constructor, before save_scores is ever called), using a
@@ -67,11 +73,9 @@ def _isolate_store(tmp_path, monkeypatch):
     Patch both here, once, for every test in this module — never rely on an
     individual test remembering to."""
     monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
-    cache_dir = tmp_path / "yf_cache"
-    monkeypatch.setattr(StockDiscovery, "_INFO_DISK_CACHE_DIR", cache_dir)
-    monkeypatch.setattr(StockDiscovery, "_INFO_DISK_CACHE_FILE", cache_dir / "stock_info_cache.pkl")
     monkeypatch.setattr(StockDiscovery, "_disk_cache_loaded", False)
     monkeypatch.setattr(StockDiscovery, "_disk_info_cache", {})
+    monkeypatch.setattr(StockDiscovery, "_disk_cache_source", None)
     monkeypatch.setattr(score_store, "DEFAULT_DATA_DIR", tmp_path / "data")
     return tmp_path
 

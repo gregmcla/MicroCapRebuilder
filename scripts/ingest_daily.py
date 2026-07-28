@@ -56,13 +56,13 @@ import json
 import logging
 import math
 import os
-import pickle
 import time
 from pathlib import Path
 
 import pandas as pd
 
 import market_store as ms
+import metadata_cache
 from corporate_actions import detect_adjustment
 from data_files import get_positions_file
 from portfolio_registry import list_portfolios
@@ -222,54 +222,35 @@ _FUNDAMENTALS_TTL_DAYS = 30  # kept in lockstep with stock_discovery's
 
 
 def _info_cache_dir() -> Path:
-    """The SAME `data/yf_cache/` directory stock_discovery.StockDiscovery
-    reads/writes at scan time -- computed the way market_store.py resolves
-    its data dir (MCR_DATA_DIR-aware per call) rather than stock_discovery's
-    module-level `DATA_DIR` constant, which is fixed at import time and never
-    reads MCR_DATA_DIR. Using stock_discovery's constant directly would make
-    every test here write into the REAL production cache file instead of the
-    test's tmp_path."""
-    return Path(os.environ.get("MCR_DATA_DIR") or (Path(__file__).parent.parent / "data")) / "yf_cache"
+    """The SAME `data/yf_cache/` directory the scan path reads at scan time.
+
+    Path resolution now lives in metadata_cache (MCR_DATA_DIR-aware per call),
+    which is the single owner of this file. These thin wrappers stay because
+    they are this module's established seam and tests patch them by name.
+    """
+    return metadata_cache.cache_dir()
 
 
 def _info_cache_file() -> Path:
-    return _info_cache_dir() / "stock_info_cache.pkl"
+    return metadata_cache.info_cache_file()
 
 
 def _load_info_cache() -> dict:
     """Read the on-disk fundamentals cache: `ticker -> (info_dict,
-    timestamp)`, the exact schema stock_discovery._disk_info_cache uses.
-    Missing/corrupt file -> empty dict, never raises (mirrors
-    StockDiscovery._load_disk_info_cache's own failure handling)."""
-    path = _info_cache_file()
-    if not path.exists():
-        return {}
-    try:
-        with open(path, "rb") as f:
-            return pickle.load(f)
-    except Exception as e:
-        logger.warning("ingest_daily: failed to load fundamentals cache (%s)", e)
-        return {}
+    timestamp)`. Missing/corrupt file -> empty dict, never raises."""
+    return metadata_cache.load_info_cache()
 
 
 def _save_info_cache(cache: dict) -> None:
-    """Persist the fundamentals cache atomically: write to a temp file in the
-    same directory, then os-replace it over the target -- the identical
-    technique StockDiscovery._save_disk_info_cache uses (Phase 0), so a crash
-    mid-write leaves the previous cache byte-identical instead of truncated."""
-    try:
-        cache_dir = _info_cache_dir()
-        cache_dir.mkdir(parents=True, exist_ok=True)
-        path = _info_cache_file()
-        tmp = path.with_suffix(".pkl.tmp")
-        try:
-            with open(tmp, "wb") as f:
-                pickle.dump(cache, f)
-            tmp.replace(path)  # atomic on same filesystem
-        finally:
-            tmp.unlink(missing_ok=True)  # no-op after a successful replace
-    except Exception as e:
-        logger.warning("ingest_daily: failed to save fundamentals cache (%s)", e)
+    """Persist the fundamentals cache atomically, merged over the current
+    on-disk contents under an interprocess lock.
+
+    The lock matters here specifically: this module's nightly slice and an
+    operator-invoked maintenance backfill both write this file, and before the
+    lock existed the slower writer's whole-dict overwrite silently discarded
+    the other's refreshed entries.
+    """
+    metadata_cache.save_info_cache(cache)
 
 
 def _default_fetch_info(ticker: str, timeout: float = 5.0) -> dict:

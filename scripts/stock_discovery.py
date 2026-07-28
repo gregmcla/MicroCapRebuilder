@@ -17,7 +17,6 @@ Usage:
 
 import json
 import os
-import pickle
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -33,7 +32,7 @@ import numpy as np
 import pandas as pd
 import yfinance as yf
 from yf_session import cached_download
-from cache_layer import TTL
+import metadata_cache
 
 warnings.filterwarnings("ignore", category=FutureWarning)
 
@@ -339,52 +338,72 @@ class StockDiscovery:
     # (margins, ROE, earnings growth, P/E) change on a quarterly cadence, so a 4h
     # TTL re-scraped them ~180x too often and made .info the dominant scan cost.
     # Live price comes from bars/Public.com, so marketCap staleness here is fine.
-    _INFO_DISK_CACHE_DIR = DATA_DIR / "yf_cache"
-    _INFO_DISK_CACHE_FILE = _INFO_DISK_CACHE_DIR / "stock_info_cache.pkl"
-    _INFO_DISK_CACHE_TTL = TTL.FUNDAMENTALS_QUARTERLY  # 30 days
+    #
+    # Storage now belongs to scripts/metadata_cache.py — the single owner of
+    # this file. The former `_INFO_DISK_CACHE_DIR` / `_INFO_DISK_CACHE_FILE`
+    # class attributes are GONE on purpose: they were fixed at import time off
+    # a hardcoded DATA_DIR (not MCR_DATA_DIR-aware), which is what let an
+    # incompletely-isolated test run overwrite the real 33 MB cache. MCR_DATA_DIR
+    # is now the canonical isolation mechanism (metadata_cache resolves per
+    # call); `_PATH_OVERRIDE` is reserved for focused unit tests. The backstop
+    # is metadata_cache's refusal to touch the production file anywhere inside
+    # a pytest process, collection included.
+    # `_disk_info_cache` / `_disk_cache_loaded` / `_disk_cache_source` remain:
+    # they are this process's working copy, not a path.
+    _INFO_DISK_CACHE_TTL = metadata_cache.FUNDAMENTALS_TTL_SECONDS  # 30 days
     _disk_info_cache: Dict[str, tuple] = {}  # ticker -> (info_dict, timestamp)
     _disk_cache_loaded = False
+    # The path `_disk_info_cache` was loaded FROM. Class-level state outlives
+    # any single data root, so "loaded" alone is not a valid cache key: if
+    # MCR_DATA_DIR changes, the in-memory copy belongs to the old root and
+    # must neither be reused for reads nor written into the new one.
+    _disk_cache_source: Optional[Path] = None
     _disk_cache_lock = threading.Lock()
 
     @classmethod
     def _load_disk_info_cache(cls) -> None:
-        """Load the disk info cache into class-level dict (once per process)."""
-        if cls._disk_cache_loaded:
+        """Load the disk info cache into the class-level dict, once per data root.
+
+        Re-reads when the resolved cache path changes, so a process whose
+        MCR_DATA_DIR moved does not keep serving another root's fundamentals.
+        """
+        path = metadata_cache.info_cache_file()
+        if cls._disk_cache_loaded and cls._disk_cache_source == path:
             return
         with cls._disk_cache_lock:
-            if cls._disk_cache_loaded:
+            if cls._disk_cache_loaded and cls._disk_cache_source == path:
                 return
-            try:
-                cls._INFO_DISK_CACHE_DIR.mkdir(parents=True, exist_ok=True)
-                if cls._INFO_DISK_CACHE_FILE.exists():
-                    with open(cls._INFO_DISK_CACHE_FILE, "rb") as f:
-                        cls._disk_info_cache = pickle.load(f)
-            except Exception as e:
-                print(f"Warning: failed to load disk info cache: {e}")
-                cls._disk_info_cache = {}
+            cls._disk_info_cache = metadata_cache.load_info_cache()
+            cls._disk_cache_source = path
             cls._disk_cache_loaded = True
 
     @classmethod
     def _save_disk_info_cache(cls) -> None:
         """Persist the disk info cache atomically.
 
-        Write to a temp file in the same directory, then os-replace it over the
-        target. A crash or kill -9 mid-write (e.g. a watchdog pkill during a
-        scan) leaves the previous 33 MB file byte-identical instead of
-        truncating it to nothing — which would drop all ~5,500 fundamentals and
-        trigger a re-scrape storm on the next scan.
+        Delegates to metadata_cache, which writes to a temp file then
+        os-replaces it over the target — so a crash or kill -9 mid-write (e.g.
+        a watchdog pkill during a scan) leaves the previous 33 MB file
+        byte-identical instead of truncating it to nothing. It additionally
+        takes an interprocess lock and re-merges the current on-disk contents
+        first, so a concurrent ingest_daily slice is not clobbered by this
+        process's older view of the cache.
+
+        Refuses to write a view loaded from a DIFFERENT data root — otherwise
+        a process whose MCR_DATA_DIR moved would copy the old root's
+        fundamentals into the new one. The stale view is dropped so the next
+        read reloads from the correct root.
         """
-        try:
-            cls._INFO_DISK_CACHE_DIR.mkdir(parents=True, exist_ok=True)
-            tmp = cls._INFO_DISK_CACHE_FILE.with_suffix(".pkl.tmp")
-            try:
-                with open(tmp, "wb") as f:
-                    pickle.dump(cls._disk_info_cache, f)
-                tmp.replace(cls._INFO_DISK_CACHE_FILE)  # atomic on same filesystem
-            finally:
-                tmp.unlink(missing_ok=True)  # no-op after a successful replace
-        except Exception as e:
-            print(f"Warning: failed to save disk info cache: {e}")
+        path = metadata_cache.info_cache_file()
+        if cls._disk_cache_source is not None and cls._disk_cache_source != path:
+            print(f"Warning: refusing to save info cache loaded from "
+                  f"{cls._disk_cache_source} into {path} — data root changed; "
+                  f"dropping the stale in-memory view")
+            cls._disk_cache_loaded = False
+            cls._disk_cache_source = None
+            cls._disk_info_cache = {}
+            return
+        metadata_cache.save_info_cache(cls._disk_info_cache)
 
     def _get_stock_info(self, ticker: str, timeout: float = 5.0) -> dict:
         """Fetch and cache stock info with a hard per-ticker timeout.
@@ -400,12 +419,15 @@ class StockDiscovery:
         if ticker in self._info_cache:
             return self._info_cache[ticker]
 
-        # 2. Disk cache (persists across scan instances, 4hr TTL)
+        # 2. Disk cache (persists across scan instances, 30d fundamentals TTL).
+        # Freshness policy lives in metadata_cache so every reader applies the
+        # same rule to the same file.
         self._load_disk_info_cache()
         cached = self._disk_info_cache.get(ticker)
         if cached:
-            info_dict, ts = cached
-            if time.time() - ts < self._INFO_DISK_CACHE_TTL:
+            info_dict = metadata_cache.record_info(cached)
+            if metadata_cache.is_fresh(metadata_cache.record_ts(cached),
+                                       ttl=self._INFO_DISK_CACHE_TTL):
                 self._info_cache[ticker] = info_dict
                 return info_dict
 

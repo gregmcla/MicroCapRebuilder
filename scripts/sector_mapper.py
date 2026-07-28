@@ -5,27 +5,27 @@ Sector Mapper - Maps tickers to sectors for composition analysis.
 Uses static JSON file with yfinance fallback for missing tickers.
 """
 
-import json
-from pathlib import Path
 from typing import Optional, Dict
 import yfinance as yf
 
-DATA_DIR = Path(__file__).parent.parent / "data"
-SECTOR_FILE = DATA_DIR / "sector_mapping.json"
+import metadata_cache
+
+# Storage (path resolution, locking, merge-on-write) belongs to
+# metadata_cache. The former module-level `DATA_DIR` / `SECTOR_FILE`
+# constants are gone: they were fixed at import time and not MCR_DATA_DIR-
+# aware. Call metadata_cache.sector_map_file() if you need the path.
 
 
 def load_sector_mapping() -> Dict[str, str]:
     """Load sector mapping from JSON file."""
-    if SECTOR_FILE.exists():
-        with open(SECTOR_FILE) as f:
-            return json.load(f)
-    return {}
+    return metadata_cache.load_sector_mapping()
 
 
 def save_sector_mapping(mapping: Dict[str, str]) -> None:
-    """Save sector mapping to JSON file."""
-    with open(SECTOR_FILE, "w") as f:
-        json.dump(mapping, f, indent=2, sort_keys=True)
+    """Save sector mapping, merged over current on-disk contents under an
+    interprocess lock. A real sector on disk is never overwritten by an
+    incoming Unknown/blank."""
+    metadata_cache.save_sector_mapping(mapping)
 
 
 def get_sector(ticker: str, mapping: Optional[Dict[str, str]] = None) -> str:

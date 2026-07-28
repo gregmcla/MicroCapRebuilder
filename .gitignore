@@ -35,6 +35,9 @@ data/telegram/
 data/yf_cache/
 data/social_cache/
 data/sector_mapping.json
+# Interprocess writer lock sidecar for the sector map (scripts/metadata_cache.py).
+# The pkl's sibling lock is already covered by data/yf_cache/ above.
+data/sector_mapping.json.lock
 # Local Parquet bar store (scripts/market_store.py) — binary data files, never commit
 data/market_store/
 # Per-portfolio runtime artifacts: write locks, manual-fix backup dirs, and .bak files

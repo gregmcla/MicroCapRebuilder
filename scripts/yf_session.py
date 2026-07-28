@@ -37,6 +37,7 @@ import yfinance as yf
 
 from cache_layer import TTL, bars_ttl, get_logger
 from logging_setup import get_logger as _get_diag_logger
+import metadata_cache
 
 _diag = _get_diag_logger(__name__)
 
@@ -107,7 +108,7 @@ def sweep_stale_cache(max_age_s: int | None = None) -> int:
     now = time.time()
     deleted = 0
     for f in _CACHE_DIR.glob("*.pkl"):
-        if f.name == "stock_info_cache.pkl":
+        if f.name == metadata_cache.INFO_CACHE_BASENAME:
             continue
         try:
             if now - f.stat().st_mtime > max_age_s:
