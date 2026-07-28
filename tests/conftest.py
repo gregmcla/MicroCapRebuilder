@@ -57,6 +57,7 @@ def _isolate_data_dir(tmp_path, monkeypatch):
     monkeypatch.setattr(StockDiscovery, "_disk_cache_loaded", False)
     monkeypatch.setattr(StockDiscovery, "_disk_info_cache", {})
     monkeypatch.setattr(StockDiscovery, "_disk_cache_source", None)
+    monkeypatch.setattr(StockDiscovery, "_disk_cache_signature", None)
     monkeypatch.setattr(score_store, "DEFAULT_DATA_DIR", tmp_path / "data")
 
     return tmp_path

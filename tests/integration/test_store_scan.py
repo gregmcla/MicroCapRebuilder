@@ -62,8 +62,9 @@ def _isolate_store(tmp_path, monkeypatch):
        anywhere inside a pytest process (collection included). We do NOT pin
        `_PATH_OVERRIDE` here — that would freeze the path and defeat the
        per-call contract; MCR_DATA_DIR is canonical. `_disk_info_cache` /
-       `_disk_cache_loaded` / `_disk_cache_source` are still class-level state
-       that persists across instances within a process.
+       `_disk_cache_loaded` / `_disk_cache_source` / `_disk_cache_signature`
+       are still class-level state that persists across instances within a
+       process.
     2. score_store.ScoreStore.__init__ creates
        `<DEFAULT_DATA_DIR>/portfolios/{id}/` unconditionally (mkdir runs in
        the constructor, before save_scores is ever called), using a
@@ -76,6 +77,7 @@ def _isolate_store(tmp_path, monkeypatch):
     monkeypatch.setattr(StockDiscovery, "_disk_cache_loaded", False)
     monkeypatch.setattr(StockDiscovery, "_disk_info_cache", {})
     monkeypatch.setattr(StockDiscovery, "_disk_cache_source", None)
+    monkeypatch.setattr(StockDiscovery, "_disk_cache_signature", None)
     monkeypatch.setattr(score_store, "DEFAULT_DATA_DIR", tmp_path / "data")
     return tmp_path
 

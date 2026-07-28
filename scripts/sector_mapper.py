@@ -28,13 +28,16 @@ def save_sector_mapping(mapping: Dict[str, str]) -> None:
     metadata_cache.save_sector_mapping(mapping)
 
 
-def get_sector(ticker: str, mapping: Optional[Dict[str, str]] = None) -> str:
+def get_sector(ticker: str, mapping: Optional[Dict[str, str]] = None,
+               config: Optional[dict] = None) -> str:
     """
     Get sector for ticker.
 
     Args:
         ticker: Stock ticker
         mapping: Optional pre-loaded mapping (for performance)
+        config: Portfolio config, used only to resolve the Stage 1
+            local-only flag.
 
     Returns:
         Sector name or "Unknown" if not found
@@ -45,6 +48,13 @@ def get_sector(ticker: str, mapping: Optional[Dict[str, str]] = None) -> str:
     # Check static mapping first
     if ticker in mapping:
         return mapping[ticker]
+
+    # Stage 1 flag ON: local-only and non-writing. This function is reached
+    # from CompositionLayer during Analyze, where a per-ticker yfinance call —
+    # and the whole-map JSON write that followed it — had no business being on
+    # a decision path. Unresolved reads as "Unknown"; nightly ingest refreshes.
+    if metadata_cache.hydrate_all_enabled(config):
+        return "Unknown"
 
     # Fallback to yfinance
     try:

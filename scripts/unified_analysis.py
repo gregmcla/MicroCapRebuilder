@@ -168,7 +168,8 @@ def _run_ai_driven_analysis(
         info_cache = {}
         if candidates:
             try:
-                info_cache = prewarm_info_for_tickers(candidates)
+                info_cache = prewarm_info_for_tickers(candidates,
+                                                      config=state.config)
             except Exception as e:
                 print(f"  [AI-Driven] Info pre-warm failed (non-fatal): {e}")
 
@@ -505,7 +506,10 @@ def _run_enhanced_layers_step2(
         _wl_tickers = [e.ticker for e in _wl_entries if e.status == "ACTIVE"]
         if _wl_tickers:
             try:
-                info_cache = prewarm_info_for_tickers(_wl_tickers)
+                # Dead on the live path (all desks are ai_driven and return at
+                # the _run_ai_driven_analysis early return), but kept in step
+                # with the live call site so the two can't drift.
+                info_cache = prewarm_info_for_tickers(_wl_tickers, config=config)
             except Exception as e:
                 _diag.warning("Info pre-warm failed (non-fatal): %s", e)
             if not os.environ.get("DISABLE_SOCIAL"):

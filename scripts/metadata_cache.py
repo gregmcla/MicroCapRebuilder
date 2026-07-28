@@ -74,6 +74,87 @@ _PATH_OVERRIDE: Optional[Path] = None
 UNKNOWN = "Unknown"
 _BLANK_SECTORS = {"", UNKNOWN, "None", "none", "null"}
 
+# Stage 1 feature flag. OFF by default: with it off, every caller keeps its
+# pre-Stage-1 behaviour byte-for-byte. Resolved here so there is exactly one
+# definition of "is hydrate-all on" rather than a per-call-site guess.
+#
+# Precedence: env var (ops/test override) > per-desk config > off. No portfolio
+# config declares the key yet, so every desk reads False until one opts in.
+HYDRATE_ALL_ENV = "MCR_METADATA_HYDRATE_ALL"
+_TRUTHY = {"1", "true", "yes", "on"}
+_FALSY = {"0", "false", "no", "off", ""}
+
+
+def _coerce_flag(value, source: str) -> bool:
+    """Strict truthiness. `bool(value)` is NOT good enough here.
+
+    A config holding the STRING "false" is truthy to `bool()`, which would
+    silently enable a behaviour change on a desk whose config says it is off.
+    Only a real boolean, or an explicitly supported truthy/falsy token, counts;
+    anything else is refused and logged rather than guessed at.
+    """
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        token = value.strip().lower()
+        if token in _TRUTHY:
+            return True
+        if token in _FALSY:
+            return False
+        logger.warning("metadata_cache: unrecognised %s value %r for "
+                       "hydrate_all — treating as OFF", source, value)
+        return False
+    if isinstance(value, int) and value in (0, 1):
+        return bool(value)
+    if value is None:
+        return False
+    logger.warning("metadata_cache: non-boolean %s value %r for hydrate_all "
+                   "— treating as OFF", source, value)
+    return False
+
+
+def hydrate_all_enabled(config: Optional[dict] = None) -> bool:
+    """True when interactive paths resolve metadata locally instead of fetching.
+
+    OFF (default) => legacy behaviour: the 500-ticker cap is applied BEFORE
+    consulting the cache, so a ticker beyond the cap never gets its free local
+    lookup — the defect this flag gates the fix for.
+
+    ON => every interactive path (scan/discovery, watchlist rebuild, AI prewarm,
+    CompositionLayer) resolves `.info` metadata from the local caches only and
+    makes ZERO `.info` network calls. Refreshing those caches belongs to the
+    nightly ingest_daily.fundamentals_slice() job.
+
+    Scope note: "local-only" here is about `.info` METADATA. It does not touch
+    price/bar downloads, Public.com quotes, or social-sentiment fetches — those
+    paths are unchanged in both flag states.
+    """
+    raw = os.environ.get(HYDRATE_ALL_ENV)
+    if raw is not None:
+        return _coerce_flag(raw, f"env {HYDRATE_ALL_ENV}")
+    if config:
+        section = config.get("metadata")
+        if isinstance(section, dict) and "hydrate_all" in section:
+            return _coerce_flag(section["hydrate_all"], "config metadata.hydrate_all")
+    return False
+
+
+def cache_signature(path: Optional[Path] = None):
+    """Cheap identity of the on-disk cache: (mtime_ns, size), or None if absent.
+
+    Lets a long-running process (the API) notice that ANOTHER process replaced
+    the cache at the same path — the nightly ingest does exactly that, via
+    atomic rename. Keying an in-memory copy on the path alone makes those
+    refreshes invisible until restart. A stat() is microseconds; re-reading the
+    33 MB pickle is not, so this is checked per bulk load, never per ticker.
+    """
+    target = Path(path) if path is not None else info_cache_file()
+    try:
+        st = target.stat()
+        return (st.st_mtime_ns, st.st_size)
+    except OSError:
+        return None
+
 
 # ── paths ──────────────────────────────────────────────────────────────────
 
@@ -403,7 +484,15 @@ def resolve(tickers: Iterable[str], cache: Optional[dict] = None,
         mapped = sector_map.get(ticker)
         if is_real_sector(mapped):
             out.resolved[ticker] = mapped
-            if not fresh:
+            if fresh:
+                # The record is fresh but its sector is blank/Unknown while the
+                # sector map knows the real one. Merge it INTO the fundamentals
+                # so the consumer gets one coherent info dict — otherwise the
+                # scorer sees good fundamentals carrying "Unknown" and the
+                # board shows an unclassified name we could already classify.
+                out.fundamentals[ticker] = merge_meta(
+                    out.fundamentals.get(ticker, {}), {"sector": mapped})
+            else:
                 out.refresh_queue.append(ticker)
             continue
 
@@ -411,3 +500,26 @@ def resolve(tickers: Iterable[str], cache: Optional[dict] = None,
         out.refresh_queue.append(ticker)
 
     return out
+
+
+def info_view(resolution: Resolution, ticker: str) -> dict:
+    """The info dict a consumer should use for `ticker`, per the field policy.
+
+    One definition, shared by every flag-on caller, so nobody invents their own
+    freshness rule:
+      * fresh record  -> its full info dict (with a real mapped sector merged
+        in when the record's own sector was blank)
+      * stale record with a real sector -> `{"sector": ...}` ONLY. The sector is
+        a usable provisional fallback; the stale fundamentals are NOT, and must
+        never reach the scorer's quality/earnings factors.
+      * unresolved -> `{}` — identical to what a failed fetch returns today, so
+        existing callers already handle it.
+    """
+    key = str(ticker).strip().upper()
+    info = resolution.fundamentals.get(key)
+    if info:
+        return dict(info)
+    sector = resolution.resolved.get(key)
+    if is_real_sector(sector):
+        return {"sector": sector}
+    return {}

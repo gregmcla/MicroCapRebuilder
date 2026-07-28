@@ -27,6 +27,8 @@ from pathlib import Path
 from typing import Dict, List, Optional, Set
 import shutil
 
+import metadata_cache
+
 logger = logging.getLogger(__name__)
 
 # ─── Paths ────────────────────────────────────────────────────────────────────
@@ -412,6 +414,37 @@ class WatchlistManager:
 
         if not needs_backfill:
             return 0
+
+        # Stage 1 flag ON: repair EVERY missing ACTIVE entry from the local
+        # caches. `batch_limit` exists to bound wall-clock spent on network
+        # fetches; a dict lookup costs nothing, so bounding local resolution by
+        # it only leaves names stuck on "Unknown" for no reason (30 cached
+        # sectors with batch_limit=20 repaired 20 and abandoned 10). The limit
+        # applies to the legacy flag-off fetch branch only.
+        #
+        # NO try/except around the flag check: a broad fail-open would turn any
+        # error while RESOLVING the flag into a silent network fallback — the
+        # one outcome the flag exists to prevent.
+        if metadata_cache.hydrate_all_enabled(self.config):
+            # Canonical bulk resolver: one read of BOTH the .info pickle and the
+            # sector map for the whole set, one shared field policy. The legacy
+            # branch below sees only the sector map; the pickle carries far more
+            # tickers.
+            resolution = metadata_cache.resolve([e.ticker for e in needs_backfill])
+            filled = 0
+            unresolved = 0
+            for entry in needs_backfill:
+                sector = resolution.resolved.get(entry.ticker.strip().upper())
+                if metadata_cache.is_real_sector(sector):
+                    entry.sector = sector
+                    filled += 1
+                else:
+                    entry.sector = entry.sector or "Unknown"
+                    unresolved += 1
+            print(f"  Sector backfill (local-only): {filled}/{len(needs_backfill)} "
+                  f"resolved from cache, {unresolved} unresolved "
+                  f"— 0 .info fetches; refresh is ingest_daily's job")
+            return filled
 
         batch = needs_backfill[:batch_limit]
         print(f"  Backfilling sectors for {len(batch)} watchlist entries (of {len(needs_backfill)} missing)...")

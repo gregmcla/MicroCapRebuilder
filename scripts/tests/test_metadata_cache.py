@@ -240,6 +240,7 @@ def test_disk_cache_reloads_when_data_root_changes(tmp_path, monkeypatch):
     monkeypatch.setattr(mc, "_PATH_OVERRIDE", None)
     StockDiscovery._disk_cache_loaded = False
     StockDiscovery._disk_cache_source = None
+    StockDiscovery._disk_cache_signature = None
     StockDiscovery._disk_info_cache = {}
 
     monkeypatch.setenv("MCR_DATA_DIR", str(root_a))
@@ -265,6 +266,7 @@ def test_disk_cache_refuses_to_save_across_data_roots(tmp_path, monkeypatch):
     monkeypatch.setattr(mc, "_PATH_OVERRIDE", None)
     StockDiscovery._disk_cache_loaded = False
     StockDiscovery._disk_cache_source = None
+    StockDiscovery._disk_cache_signature = None
     StockDiscovery._disk_info_cache = {}
 
     monkeypatch.setenv("MCR_DATA_DIR", str(root_a))
@@ -280,14 +282,21 @@ def test_disk_cache_refuses_to_save_across_data_roots(tmp_path, monkeypatch):
     assert StockDiscovery._disk_cache_source is None
 
 
-def test_same_root_still_loads_only_once(tmp_path, monkeypatch):
-    """The re-key must not defeat the once-per-process load optimisation."""
+def test_same_root_and_unchanged_file_loads_only_once(tmp_path, monkeypatch):
+    """The cache key is (path, file signature), not path alone.
+
+    Revised for the signature keying: this pins the CHEAP half of the
+    contract — an unchanged file must not trigger a repeat unpickle of a
+    33 MB payload. The other half (an external same-path replacement MUST
+    become visible) is covered in test_metadata_hydration_stage1.py.
+    """
     from stock_discovery import StockDiscovery
 
     monkeypatch.setattr(mc, "_PATH_OVERRIDE", None)
     monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
     StockDiscovery._disk_cache_loaded = False
     StockDiscovery._disk_cache_source = None
+    StockDiscovery._disk_cache_signature = None
     StockDiscovery._disk_info_cache = {}
 
     calls = {"n": 0}

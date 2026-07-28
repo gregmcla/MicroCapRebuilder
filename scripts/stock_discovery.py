@@ -177,6 +177,7 @@ def prewarm_info_for_tickers(
     tickers: List[str],
     max_workers: int = 8,
     timeout: float = 5.0,
+    config: Optional[dict] = None,
 ) -> Dict[str, dict]:
     """
     Fetch yfinance .info for a list of tickers in parallel.
@@ -188,9 +189,25 @@ def prewarm_info_for_tickers(
     caller-side timeout fires, the worker thread continues until yfinance's
     own HTTP timeout returns (~10s), then the executor reclaims it. No leaked
     daemon threads, no zombie accumulation across long-running API processes.
+
+    Stage 1 flag ON: zero `.info` network calls and zero writes. Analyze runs
+    against the shared caches that ingest_daily keeps refreshed; refreshing
+    them is that job's responsibility, not Analyze's. Resolution goes through
+    the canonical bulk resolver (`metadata_cache.resolve` + `info_view`), which
+    reads both the `.info` pickle and the sector map once for the whole list.
     """
     import concurrent.futures
     import random as _random
+
+    if metadata_cache.hydrate_all_enabled(config):
+        resolution = metadata_cache.resolve(tickers)
+        info_cache: Dict[str, dict] = {
+            raw: metadata_cache.info_view(resolution, raw) for raw in tickers
+        }
+        resolved_n = sum(1 for v in info_cache.values() if v)
+        print(f"  prewarm_info_for_tickers: {resolved_n}/{len(info_cache)} "
+              f"resolved locally, 0 .info fetches")
+        return info_cache
 
     shuffled = list(tickers)
     _random.shuffle(shuffled)
@@ -266,6 +283,7 @@ class StockDiscovery:
         self.discovery_config = self.config.get("discovery", {})
         self._price_cache: Dict[str, pd.DataFrame] = {}
         self._info_cache: Dict[str, dict] = {}
+        self._unresolved_info_set: Set[str] = set()
         self._live_prices: Dict[str, float] = {}  # Public.com real-time prices
 
         # Get scan universe from provider or use provided list
@@ -353,28 +371,52 @@ class StockDiscovery:
     _INFO_DISK_CACHE_TTL = metadata_cache.FUNDAMENTALS_TTL_SECONDS  # 30 days
     _disk_info_cache: Dict[str, tuple] = {}  # ticker -> (info_dict, timestamp)
     _disk_cache_loaded = False
-    # The path `_disk_info_cache` was loaded FROM. Class-level state outlives
-    # any single data root, so "loaded" alone is not a valid cache key: if
-    # MCR_DATA_DIR changes, the in-memory copy belongs to the old root and
-    # must neither be reused for reads nor written into the new one.
+    # The path `_disk_info_cache` was loaded FROM, plus that file's signature.
+    # Class-level state outlives both a data root and a file version, so
+    # "loaded" alone is not a valid cache key:
+    #   * if MCR_DATA_DIR changes, the in-memory copy belongs to the old root
+    #     and must neither be reused for reads nor written into the new one;
+    #   * if ANOTHER process (the nightly ingest) atomically replaces the file
+    #     at the SAME path, a long-running API would otherwise keep serving the
+    #     pre-refresh copy until restart.
     _disk_cache_source: Optional[Path] = None
+    _disk_cache_signature = None
     _disk_cache_lock = threading.Lock()
 
     @classmethod
-    def _load_disk_info_cache(cls) -> None:
-        """Load the disk info cache into the class-level dict, once per data root.
+    def _load_disk_info_cache(cls, refresh_on_change: bool = False) -> None:
+        """Load the disk info cache into the class-level dict.
 
-        Re-reads when the resolved cache path changes, so a process whose
-        MCR_DATA_DIR moved does not keep serving another root's fundamentals.
+        Always reloads when the resolved PATH changes (a data root must never
+        serve another root's fundamentals).
+
+        `refresh_on_change` additionally reloads when the file AT that path has
+        been replaced — the nightly ingest does exactly that, via atomic
+        rename, and a long-running API would otherwise serve the pre-refresh
+        copy until restart. The probe is a stat(), not a read, so the 33 MB
+        unpickle happens only when the signature actually moved.
+
+        It defaults to FALSE because it is a behaviour change: the legacy
+        (flag-off) contract is load-once-per-path for the life of the process,
+        and flag-off must stay byte-identical. Callers pass
+        `metadata_cache.hydrate_all_enabled(config)`. The flag-on bulk path
+        doesn't rely on this at all — it goes through `metadata_cache.resolve()`,
+        which reads from disk on every call and therefore always sees a
+        replacement.
         """
         path = metadata_cache.info_cache_file()
-        if cls._disk_cache_loaded and cls._disk_cache_source == path:
+        signature = (metadata_cache.cache_signature(path)
+                     if refresh_on_change else cls._disk_cache_signature)
+        if (cls._disk_cache_loaded and cls._disk_cache_source == path
+                and cls._disk_cache_signature == signature):
             return
         with cls._disk_cache_lock:
-            if cls._disk_cache_loaded and cls._disk_cache_source == path:
+            if (cls._disk_cache_loaded and cls._disk_cache_source == path
+                    and cls._disk_cache_signature == signature):
                 return
             cls._disk_info_cache = metadata_cache.load_info_cache()
             cls._disk_cache_source = path
+            cls._disk_cache_signature = metadata_cache.cache_signature(path)
             cls._disk_cache_loaded = True
 
     @classmethod
@@ -401,9 +443,13 @@ class StockDiscovery:
                   f"dropping the stale in-memory view")
             cls._disk_cache_loaded = False
             cls._disk_cache_source = None
+            cls._disk_cache_signature = None
             cls._disk_info_cache = {}
             return
         metadata_cache.save_info_cache(cls._disk_info_cache)
+        # We just changed the file; re-key so the next read doesn't think the
+        # on-disk copy drifted out from under us.
+        cls._disk_cache_signature = metadata_cache.cache_signature(path)
 
     def _get_stock_info(self, ticker: str, timeout: float = 5.0) -> dict:
         """Fetch and cache stock info with a hard per-ticker timeout.
@@ -422,7 +468,10 @@ class StockDiscovery:
         # 2. Disk cache (persists across scan instances, 30d fundamentals TTL).
         # Freshness policy lives in metadata_cache so every reader applies the
         # same rule to the same file.
-        self._load_disk_info_cache()
+        # Flag ON also picks up an external same-path replacement (the nightly
+        # ingest); flag OFF keeps the legacy load-once-per-path contract.
+        self._load_disk_info_cache(
+            refresh_on_change=metadata_cache.hydrate_all_enabled(self.config))
         cached = self._disk_info_cache.get(ticker)
         if cached:
             info_dict = metadata_cache.record_info(cached)
@@ -430,6 +479,22 @@ class StockDiscovery:
                                        ttl=self._INFO_DISK_CACHE_TTL):
                 self._info_cache[ticker] = info_dict
                 return info_dict
+
+        if metadata_cache.hydrate_all_enabled(self.config):
+            # Stage 1 (flag ON): no interactive `.info` FETCH. A local miss is
+            # REPORTED as unresolved — nightly ingest_daily.fundamentals_slice()
+            # exclusively owns `.info` network refresh. (Price/bar, Public.com
+            # and social fetches elsewhere in the scan are untouched by this
+            # flag.) {} is what a failed fetch already returns, so every caller
+            # (_passes_filters, score_stock) handles it and the fundamental
+            # pre-screen stays permissive on missing data.
+            #
+            # Bulk hydration runs first and has already placed provisional
+            # sector-only views in _info_cache, so tickers reaching here are
+            # genuinely unresolved rather than merely stale.
+            self._unresolved_info.add(ticker)
+            self._info_cache[ticker] = {}
+            return {}
 
         executor = ThreadPoolExecutor(max_workers=1)
         future = executor.submit(lambda: yf.Ticker(ticker).info)
@@ -1195,17 +1260,80 @@ class StockDiscovery:
             print(f"  Store load skipped, falling back to network ({e})")
             return None
 
+    @property
+    def _unresolved_info(self) -> Set[str]:
+        """Tickers with no locally resolvable `.info`, for THIS run.
+
+        Lazily initialised so instances built without __init__ (tests, the
+        equivalence replay) still work. Reset at the start of every bulk
+        hydration so a reused StockDiscovery reports this run's coverage, not
+        the union of every run it has served. Reported rather than fetched —
+        Stage 3 will surface it as sector-coverage telemetry.
+        """
+        if getattr(self, "_unresolved_info_set", None) is None:
+            self._unresolved_info_set = set()
+        return self._unresolved_info_set
+
+    def _reset_unresolved_info(self) -> None:
+        """Start a fresh telemetry window (one bulk hydration = one run)."""
+        self._unresolved_info_set = set()
+
+    def _hydrate_info_from_local(self, tickers: List[str]) -> int:
+        """Fill `self._info_cache` from the local caches — no `.info` network,
+        no writes, no cap. Returns how many tickers were resolved for free.
+
+        Resolution goes through `metadata_cache.resolve()`, the ONE canonical
+        bulk resolver: it consults both `stock_info_cache.pkl` and
+        `sector_mapping.json`, loads each once for the whole list (never once
+        per ticker), and applies the single field policy via `info_view()` —
+        fresh fundamentals in full, a stale record's real sector as a
+        provisional sector-only view, nothing otherwise. No caller invents its
+        own freshness rule.
+        """
+        resolution = metadata_cache.resolve(tickers)
+        hydrated = 0
+        for ticker in tickers:
+            if ticker in self._info_cache:
+                continue
+            view = metadata_cache.info_view(resolution, ticker)
+            if view:
+                self._info_cache[ticker] = view
+                hydrated += 1
+        return hydrated
+
     def _prewarm_info_cache(self, tickers: List[str], max_workers: int = 8) -> None:
         """Fetch stock info for tickers in parallel, with per-ticker timeout."""
-        # Cap to avoid drowning in .info calls — shuffle first so we don't bias toward
-        # alphabetically early tickers (A-B) when the universe is sorted A-Z
         import random as _random
-        shuffled = list(tickers)
-        _random.shuffle(shuffled)
-        tickers = shuffled[:500]
-        uncached = [t for t in tickers if t not in self._info_cache]
-        if not uncached:
+
+        if metadata_cache.hydrate_all_enabled(self.config):
+            # Stage 1: resolve everything the local caches already answer, and
+            # STOP. Zero interactive `.info` fetches — the unresolved remainder
+            # is reported, never fetched. The old order capped the ticker LIST
+            # first, so a cached ticker past index 500 was dropped from the
+            # scan's metadata entirely despite costing nothing to resolve; the
+            # fix is to remove the cap from local resolution, not to move a
+            # network budget around. Refreshing `.info` is the nightly
+            # ingest_daily.fundamentals_slice() job's exclusive responsibility.
+            # (Price/bar and social network access is unaffected by this flag.)
+            self._reset_unresolved_info()   # per-run telemetry, not cumulative
+            hydrated = self._hydrate_info_from_local(tickers)
+            unresolved = [t for t in tickers if t not in self._info_cache]
+            self._unresolved_info.update(unresolved)
+            print(f"  Info hydrate (local-only): {hydrated} resolved from cache, "
+                  f"{len(unresolved)} unresolved of {len(tickers)} "
+                  f"— 0 .info fetches; refresh is ingest_daily's job")
             return
+        else:
+            # Legacy (flag off): cap the ticker LIST first, then check the
+            # in-memory cache. Preserved byte-for-byte.
+            # Cap to avoid drowning in .info calls — shuffle first so we don't bias toward
+            # alphabetically early tickers (A-B) when the universe is sorted A-Z
+            shuffled = list(tickers)
+            _random.shuffle(shuffled)
+            tickers = shuffled[:500]
+            uncached = [t for t in tickers if t not in self._info_cache]
+            if not uncached:
+                return
         print(f"  Parallel info fetch for {len(uncached)} tickers ({max_workers} workers, 5s timeout/ticker)...")
         t0 = time.time()
 

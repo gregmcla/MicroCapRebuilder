@@ -38,8 +38,9 @@ def _isolate_data_dir(tmp_path, monkeypatch):
          tests; the backstop is metadata_cache's refusal to open the real
          production cache anywhere inside a pytest process, collection
          included. `_disk_cache_loaded` / `_disk_cache_source` /
-         `_disk_info_cache` remain class-level state that persists across
-         instances within a process, so they're still reset here.
+         `_disk_cache_signature` / `_disk_info_cache` remain class-level
+         state that persists across instances within a process, so they're
+         still reset here.
       3. `score_store.ScoreStore.__init__` creates
          `<DEFAULT_DATA_DIR>/portfolios/{id}/` unconditionally (`mkdir` runs
          in the constructor, before `save_scores` is ever called) from a
@@ -57,6 +58,7 @@ def _isolate_data_dir(tmp_path, monkeypatch):
     monkeypatch.setattr(StockDiscovery, "_disk_cache_loaded", False)
     monkeypatch.setattr(StockDiscovery, "_disk_info_cache", {})
     monkeypatch.setattr(StockDiscovery, "_disk_cache_source", None)
+    monkeypatch.setattr(StockDiscovery, "_disk_cache_signature", None)
     monkeypatch.setattr(score_store, "DEFAULT_DATA_DIR", tmp_path / "data")
 
     return tmp_path

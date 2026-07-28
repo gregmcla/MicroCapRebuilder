@@ -19,6 +19,7 @@ from enhanced_structures import (
 )
 from portfolio_state import PortfolioState
 from sector_mapper import get_sector, load_sector_mapping
+import metadata_cache
 
 
 DATA_DIR = Path(__file__).parent.parent / "data"
@@ -85,6 +86,27 @@ class CompositionLayer:
 
         buy_proposals = layer2_output.get("buy_proposals", [])
 
+        # Flag ON: resolve every proposal sector the caller's map doesn't cover
+        # in ONE bulk call, and merge the answers into an effective map used by
+        # BOTH the sector-limit check and the simulation update below.
+        #
+        # Without this, `_resolve_sector` fell through to `get_sector`, which
+        # only ever consults `sector_mapping.json` — so a proposal known solely
+        # through `stock_info_cache.pkl` resolved to "Unknown" and every such
+        # name piled into one phantom bucket, distorting the sector limit that
+        # gates real money. Resolved once here, never once per proposal: the
+        # pickle is ~33 MB.
+        effective_sector_map: Dict[str, str] = dict(sector_map or {})
+        if buy_proposals and metadata_cache.hydrate_all_enabled(self.config):
+            missing = [p.ticker for p in buy_proposals
+                       if p.ticker not in effective_sector_map]
+            if missing:
+                resolution = metadata_cache.resolve(missing)
+                for ticker in missing:
+                    resolved = resolution.resolved.get(str(ticker).strip().upper())
+                    if metadata_cache.is_real_sector(resolved):
+                        effective_sector_map[ticker] = resolved
+
         # Analyze current composition
         current_sectors = self._analyze_sectors(state)
         current_top3_pct = self._calculate_top3_pct(state)
@@ -110,7 +132,8 @@ class CompositionLayer:
         for proposal in buy_proposals:
             # Check sector limit using the running simulation state
             sector_ok, sector_violation = self._check_sector_limit(
-                proposal, simulated_sector_values, simulated_equity, sector_map
+                proposal, simulated_sector_values, simulated_equity,
+                effective_sector_map
             )
             if not sector_ok:
                 blocked_buys.append(proposal)
@@ -131,7 +154,8 @@ class CompositionLayer:
 
             # Approved — update the running simulation so the next proposal
             # sees this one as already part of the portfolio.
-            proposal_sector = self._resolve_sector(proposal.ticker, sector_map)
+            proposal_sector = self._resolve_sector(proposal.ticker,
+                                                   effective_sector_map)
             simulated_sector_values[proposal_sector] += proposal.total_value
             simulated_equity += proposal.total_value
             new_row = pd.DataFrame([{
@@ -181,6 +205,23 @@ class CompositionLayer:
 
         sector_values = defaultdict(float)
 
+        # Which held positions actually need a lookup (no usable stored sector)?
+        needs_lookup = []
+        for _, pos in state.positions.iterrows():
+            pos_sector = str(pos.get("sector", "")).strip() if "sector" in pos.index else ""
+            if not pos_sector or pos_sector in ("nan", "Unknown", ""):
+                needs_lookup.append(pos["ticker"])
+
+        # Flag ON: resolve them all in ONE canonical bulk call — local caches
+        # only, zero `.info` fetches, zero writes. This path runs on a live
+        # decision (sector limits for held positions); the per-ticker
+        # get_sector() it used to call would fetch from yfinance AND rewrite
+        # sector_mapping.json from inside that decision.
+        bulk_sectors: Dict[str, str] = {}
+        if needs_lookup and metadata_cache.hydrate_all_enabled(self.config):
+            resolution = metadata_cache.resolve(needs_lookup)
+            bulk_sectors = dict(resolution.resolved)
+
         for _, pos in state.positions.iterrows():
             ticker = pos["ticker"]
             market_value = pos["market_value"]
@@ -188,6 +229,8 @@ class CompositionLayer:
             pos_sector = str(pos.get("sector", "")).strip() if "sector" in pos.index else ""
             if pos_sector and pos_sector not in ("nan", "Unknown", ""):
                 sector = pos_sector
+            elif bulk_sectors or metadata_cache.hydrate_all_enabled(self.config):
+                sector = bulk_sectors.get(str(ticker).strip().upper(), "Unknown")
             else:
                 sector = get_sector(ticker, self.sector_mapping)
             sector_values[sector] += market_value
@@ -215,7 +258,7 @@ class CompositionLayer:
         """
         if sector_map and ticker in sector_map:
             return sector_map[ticker]
-        return get_sector(ticker, self.sector_mapping)
+        return get_sector(ticker, self.sector_mapping, config=self.config)
 
     def _check_sector_limit(
         self,
