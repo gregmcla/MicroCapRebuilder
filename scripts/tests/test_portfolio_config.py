@@ -1,4 +1,4 @@
-"""Portfolio config V3: migration, validation, and atomic persistence."""
+"""Portfolio config V4: migration, validation, and atomic persistence."""
 
 import json
 import sys
@@ -57,7 +57,9 @@ def test_legacy_risk_is_labeled_allocation_and_loss_limit_is_separate():
     assert migrated["risk_per_trade_basis"] == "target_allocation_pct"
     assert migrated["max_loss_at_stop_pct"] == 0.56
     assert migrated["max_loss_at_stop_source"] == "derived_legacy_allocation_x_stop"
-    assert migrated["constraint_enforcement"]["max_loss_at_stop_pct"] == "disabled"
+    assert migrated["constraint_enforcement"]["max_loss_at_stop_pct"] == "hard"
+    assert migrated["max_invested_pct"] == 100.0
+    assert migrated["constraint_enforcement"]["max_invested_pct"] == "hard"
 
 
 def test_unbounded_999_sentinel_becomes_explicitly_disabled():
@@ -91,7 +93,7 @@ def test_lifecycle_and_paper_fields_are_rejected(key):
         migrate_config_document(_legacy(**{key: "bad"}))
 
 
-@pytest.mark.parametrize("version", [0, 4, "3"])
+@pytest.mark.parametrize("version", [0, 5, "4"])
 def test_unsupported_schema_versions_are_rejected(version):
     with pytest.raises(ConfigContractError, match="schema_version"):
         migrate_config_document(_legacy(schema_version=version))
@@ -121,6 +123,16 @@ def test_count_enforcement_and_status_cannot_disagree():
         validate_config_document(config)
 
 
+def test_every_finite_position_count_migrates_to_a_hard_cap():
+    migrated = migrate_config_document(_legacy(
+        max_positions=8,
+        enforce_max_positions=False,
+    ))
+    assert migrated["max_positions"] == 8
+    assert migrated["enforce_max_positions"] is True
+    assert migrated["constraint_enforcement"]["max_positions"] == "hard"
+
+
 def test_derived_loss_limit_cannot_drift_from_its_inputs():
     config = migrate_config_document(_legacy())
     config["risk_per_trade_pct"] = 9.0
@@ -128,10 +140,10 @@ def test_derived_loss_limit_cannot_drift_from_its_inputs():
         validate_config_document(config)
 
 
-def test_not_yet_enforced_controls_cannot_claim_to_be_hard():
+def test_generic_observation_controls_cannot_claim_to_be_hard():
     config = migrate_config_document(_legacy())
     config["constraint_enforcement"]["sector_limit_pct"] = "hard"
-    with pytest.raises(ConfigContractError, match="canonical risk engine"):
+    with pytest.raises(ConfigContractError, match="observe-only"):
         validate_config_document(config)
 
 

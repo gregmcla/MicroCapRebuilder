@@ -804,13 +804,13 @@ def create_portfolio(
         # New portfolios opt in by default; cap is enforced in
         # ai_allocator._validate_allocation when this flag is true.
         config["enforce_max_positions"] = True
-        # The V3 contract uses null only for an explicitly unbounded, disabled
+        # The V4 contract uses null only for an explicitly unbounded, disabled
         # count rail.  A newborn AI desk is count-capped from creation, before
         # portfolio_factory can replace this default with its interview result.
-        if config.get("max_positions") is None:
+        if config.get("max_positions") in (None, 999):
             config["max_positions"] = 12
 
-    # Finalize the V3 risk contract. risk_per_trade_pct remains the legacy
+    # Finalize the V4 risk contract. risk_per_trade_pct remains the legacy
     # target-allocation input; loss-at-stop is a separate explicit declaration.
     from portfolio_config import CONFIG_SCHEMA_VERSION, atomic_write_config
     config["schema_version"] = CONFIG_SCHEMA_VERSION
@@ -830,10 +830,13 @@ def create_portfolio(
     _constraint_status["max_positions"] = (
         "hard" if config.get("enforce_max_positions") else "disabled"
     )
-    _constraint_status.setdefault("max_loss_at_stop_pct", "disabled")
+    config["max_invested_pct"] = 100.0
+    _constraint_status["max_loss_at_stop_pct"] = "hard"
+    _constraint_status["max_invested_pct"] = "hard"
     _constraint_status.setdefault("sector_limit_pct", "disabled")
     _constraint_status.setdefault("top3_limit_pct", "disabled")
     _constraint_status.setdefault("max_correlated_positions", "disabled")
+    _constraint_status["evidence_mode"] = "observe"
 
     # Write config
     config_path = portfolio_dir / "config.json"

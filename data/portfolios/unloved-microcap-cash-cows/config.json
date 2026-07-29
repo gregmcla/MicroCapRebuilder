@@ -308,17 +308,20 @@
   "execution": {
     "allow_closed_market": true
   },
-  "schema_version": 3,
-  "enforce_max_positions": false,
+  "schema_version": 4,
+  "enforce_max_positions": true,
   "risk_per_trade_basis": "target_allocation_pct",
   "max_loss_at_stop_pct": 2.4,
   "max_loss_at_stop_source": "derived_legacy_allocation_x_stop",
+  "max_invested_pct": 100.0,
   "constraint_enforcement": {
     "max_position_pct": "hard",
-    "max_positions": "disabled",
-    "max_loss_at_stop_pct": "disabled",
+    "max_positions": "hard",
+    "max_loss_at_stop_pct": "hard",
+    "max_invested_pct": "hard",
     "sector_limit_pct": "disabled",
     "top3_limit_pct": "disabled",
-    "max_correlated_positions": "disabled"
+    "max_correlated_positions": "disabled",
+    "evidence_mode": "observe"
   }
 }

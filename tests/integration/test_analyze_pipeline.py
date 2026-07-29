@@ -446,7 +446,7 @@ def test_ai_allocator_caps_buys_to_max_positions(
     )
 
 
-def test_ai_allocator_no_cap_when_flag_absent(
+def test_ai_allocator_hard_caps_any_finite_max_positions(
     seed_portfolio,
     mock_anthropic,
     mock_yfinance,
@@ -454,15 +454,7 @@ def test_ai_allocator_no_cap_when_flag_absent(
     mock_news_off,
     mock_bars,
 ):
-    """
-    Backward-compatibility guard: portfolios without `enforce_max_positions`
-    flag in their config (i.e. all portfolios that existed before 2026-05-06)
-    must keep their old behavior — Claude's BUY count is NOT truncated.
-
-    This codifies that the cap is opt-in. If someone refactors the validator
-    and accidentally makes the cap default-on, this test fails and the
-    existing 35 portfolios are protected.
-    """
+    """V4 makes every finite max_positions declaration a hard cap."""
     mock_yfinance.prices = {"AAA": 50.0, "BBB": 50.0, "CCC": 50.0, "DDD": 50.0, "EEE": 50.0, "FFF": 50.0, "GGG": 50.0, "HHH": 50.0, "III": 50.0, "JJJ": 50.0}
     mock_public_com.prices = {"AAA": 50.0, "BBB": 50.0, "CCC": 50.0, "DDD": 50.0, "EEE": 50.0, "FFF": 50.0, "GGG": 50.0, "HHH": 50.0, "III": 50.0, "JJJ": 50.0}
 
@@ -481,7 +473,8 @@ def test_ai_allocator_no_cap_when_flag_absent(
             "ai_driven": True,
             "full_watchlist_prompt": False,
             "max_positions": 4,
-            # NOTE: no `enforce_max_positions` key → opt-out (old behavior)
+                # V4 derives enforcement from the finite value even without the
+                # legacy compatibility flag.
             "enhanced_trading": {"enable_layers": False},
         },
         positions=[], transactions=[],
@@ -504,10 +497,7 @@ def test_ai_allocator_no_cap_when_flag_absent(
             or (isinstance(a, dict) and a.get("original", {}).get("action_type") == "BUY")
         )
     ]
-    assert len(buys) == 10, (
-        f"Without enforce_max_positions=true, the cap must NOT apply; "
-        f"existing portfolios should see all 10 BUYs as before. Got {len(buys)}."
-    )
+    assert len(buys) == 4
 
 
 def test_sizing_block_in_prompt_when_enforce_flag_set(
@@ -556,17 +546,14 @@ def test_sizing_block_in_prompt_when_enforce_flag_set(
     assert "Holding large idle cash without justification is misalignment" not in prompt
 
 
-def test_sizing_block_absent_when_flag_not_set(
+def test_sizing_block_includes_any_finite_max_positions(
     seed_portfolio,
     mock_anthropic,
     mock_yfinance,
     mock_public_com,
     mock_news_off,
 ):
-    """
-    Without the count-cap opt-in, the prompt still states the concentration
-    maximum and no-deployment-quota rule; only the count rail stays absent.
-    """
+    """V4 normalizes a finite count to hard before the prompt is built."""
     from fixtures.mock_responses import ai_allocator_buy_basket
     mock_yfinance.prices = {}
     mock_public_com.prices = {}
@@ -577,7 +564,7 @@ def test_sizing_block_absent_when_flag_not_set(
             "ai_driven": True,
             "full_watchlist_prompt": False,
             "max_positions": 6,
-            # NOTE: no `enforce_max_positions` key
+                # V4 derives enforcement from the finite value.
             "enhanced_trading": {"enable_layers": False},
         },
         positions=[], transactions=[], watchlist=[],
@@ -590,7 +577,7 @@ def test_sizing_block_absent_when_flag_not_set(
 
     prompt = mock_anthropic.calls[0]["messages"][0]["content"]
     assert "PORTFOLIO LIMITS (hard rails, not targets)" in prompt
-    assert "Maximum total positions" not in prompt
+    assert "Maximum total positions: 6 (enforced)." in prompt
     assert "NO per-cycle deployment quota" in prompt
 
 

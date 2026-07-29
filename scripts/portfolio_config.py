@@ -7,10 +7,9 @@ strategy/discovery extensions during the transition.  Callers receive a
 normalized dict, but malformed critical controls never silently coerce.
 
 ``risk_per_trade_pct`` is a legacy name.  It has always meant a target
-allocation fraction in the sizing code, not portfolio loss at the stop.  V3
-makes that semantic explicit and introduces ``max_loss_at_stop_pct`` as a
-separate (currently declared, not yet enforced) control for the Stage-2 risk
-engine.
+allocation fraction in the sizing code, not portfolio loss at the stop.  V4
+makes that semantic explicit and projects only truthfully hard controls into
+the pure Stage-2 constraint engine.
 """
 
 from __future__ import annotations
@@ -25,8 +24,10 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
+from portfolio_constraints import ConstraintPolicy, EnforcementMode
 
-CONFIG_SCHEMA_VERSION = 3
+
+CONFIG_SCHEMA_VERSION = 4
 FORBIDDEN_DESK_KEYS = frozenset({
     "active", "status", "incubating", "mode", "paper_trading",
 })
@@ -38,24 +39,26 @@ class ConfigContractError(ValueError):
 
 
 class ConstraintEnforcement(BaseModel):
-    """Truthful status of each declared risk setting on the current live path."""
+    """Truthful status of each setting in the canonical constraint policy."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
 
     max_position_pct: ControlStatus = "hard"
     max_positions: ControlStatus = "disabled"
-    max_loss_at_stop_pct: ControlStatus = "disabled"
+    max_loss_at_stop_pct: ControlStatus = "hard"
+    max_invested_pct: ControlStatus = "hard"
     sector_limit_pct: ControlStatus = "disabled"
     top3_limit_pct: ControlStatus = "disabled"
     max_correlated_positions: ControlStatus = "disabled"
+    evidence_mode: Literal["observe"] = "observe"
 
 
 class Layer3Config(BaseModel):
     """Typed legacy composition declaration.
 
-    The active AI path does not call the legacy CompositionLayer.  The values
-    remain so the upcoming canonical constraint engine can adopt them, while
-    ``constraint_enforcement`` states honestly that they are not hard today.
+    The active AI path does not call the legacy CompositionLayer. The values
+    remain available for observation, while ``constraint_enforcement`` states
+    honestly that they are not part of the canonical hard policy.
     """
 
     model_config = ConfigDict(extra="allow", strict=True)
@@ -77,7 +80,7 @@ class EnhancedTradingConfig(BaseModel):
     layer3: Layer3Config = Field(default_factory=Layer3Config)
 
 
-class PortfolioConfigV3(BaseModel):
+class PortfolioConfigV4(BaseModel):
     """The typed core of a desk config; non-core strategy keys are preserved."""
 
     model_config = ConfigDict(extra="allow", strict=True)
@@ -91,11 +94,12 @@ class PortfolioConfigV3(BaseModel):
     risk_per_trade_pct: float = Field(default=10.0, gt=0.0, le=100.0)
     risk_per_trade_basis: Literal["target_allocation_pct"]
 
-    # New independent risk declaration for the future canonical validator.
+    # Independent loss-at-stop rail for the canonical validator.
     max_loss_at_stop_pct: float = Field(gt=0.0, le=5.0)
     max_loss_at_stop_source: Literal[
         "explicit", "derived_legacy_allocation_x_stop"
     ]
+    max_invested_pct: Literal[100.0] = 100.0
 
     max_position_pct: float = Field(default=15.0, gt=0.0, le=25.0)
     # ``999`` remains accepted only as the legacy mechanical path's unbounded
@@ -119,35 +123,49 @@ class PortfolioConfigV3(BaseModel):
         return value
 
     @model_validator(mode="after")
-    def enforcement_matches_values(self) -> "PortfolioConfigV3":
+    def enforcement_matches_values(self) -> "PortfolioConfigV4":
         count_status = self.constraint_enforcement.max_positions
-        if self.enforce_max_positions:
-            if self.max_positions is None:
-                raise ValueError(
-                    "max_positions is required when enforce_max_positions is true"
-                )
+        finite_count = self.max_positions is not None and self.max_positions != 999
+        if finite_count:
+            if not self.enforce_max_positions:
+                raise ValueError("finite max_positions must be hard-enforced")
             if count_status != "hard":
                 raise ValueError(
-                    "constraint_enforcement.max_positions must be 'hard' when enabled"
+                    "constraint_enforcement.max_positions must be 'hard' when finite"
                 )
-        elif count_status != "disabled":
-            raise ValueError(
-                "constraint_enforcement.max_positions must be 'disabled' when not enabled"
-            )
-        if self.constraint_enforcement.max_position_pct != "hard":
-            raise ValueError("max_position_pct is hard-enforced on the active AI path")
-        not_yet_hard = {
+        else:
+            if self.enforce_max_positions:
+                raise ValueError(
+                    "max_positions is required and must be finite when enforcement is enabled"
+                )
+            if count_status != "disabled":
+                raise ValueError(
+                    "constraint_enforcement.max_positions must be 'disabled' when unbounded"
+                )
+
+        required_hard = {
             name: getattr(self.constraint_enforcement, name)
             for name in (
-                "max_loss_at_stop_pct", "sector_limit_pct", "top3_limit_pct",
-                "max_correlated_positions",
+                "max_position_pct", "max_loss_at_stop_pct", "max_invested_pct",
+            )
+            if getattr(self.constraint_enforcement, name) != "hard"
+        }
+        if required_hard:
+            raise ValueError(
+                "canonical hard controls must be labeled 'hard': "
+                + ", ".join(sorted(required_hard))
+            )
+        generic_controls = {
+            name: getattr(self.constraint_enforcement, name)
+            for name in (
+                "sector_limit_pct", "top3_limit_pct", "max_correlated_positions",
             )
             if getattr(self.constraint_enforcement, name) != "disabled"
         }
-        if not_yet_hard:
+        if generic_controls:
             raise ValueError(
-                "controls not enforced until the canonical risk engine must be disabled: "
-                + ", ".join(sorted(not_yet_hard))
+                "generic composition controls remain observe-only and must be disabled: "
+                + ", ".join(sorted(generic_controls))
             )
         if self.max_loss_at_stop_source == "derived_legacy_allocation_x_stop":
             expected = round(
@@ -162,7 +180,7 @@ class PortfolioConfigV3(BaseModel):
         return self
 
 
-def _normalized_in_original_order(config: dict, model: PortfolioConfigV3) -> dict:
+def _normalized_in_original_order(config: dict, model: PortfolioConfigV4) -> dict:
     """Keep human-authored config ordering while replacing validated values."""
     dump = model.model_dump(mode="json", round_trip=True)
     ordered: dict = {}
@@ -193,7 +211,7 @@ def _migration_loss_limit(config: dict) -> float:
     """Preserve the legacy sizing intent without pretending it was risk.
 
     The migration-derived loss rail is target allocation × default stop
-    distance.  It is recorded as disabled until the canonical risk engine lands.
+    distance. V4 adopts it as a hard rail through the canonical policy adapter.
     """
     allocation = _as_finite_float(config.get("risk_per_trade_pct", 10.0),
                                   "risk_per_trade_pct")
@@ -208,7 +226,7 @@ def _migration_loss_limit(config: dict) -> float:
 
 
 def migrate_config_document(raw: dict) -> dict:
-    """Return an idempotent V3 document without mutating ``raw``.
+    """Return an idempotent V4 document without mutating ``raw``.
 
     Migration preserves current effective behavior:
     - the active path already imposes a 25% house position ceiling, so legacy
@@ -216,7 +234,7 @@ def migrate_config_document(raw: dict) -> dict:
     - ``999`` becomes ``null`` for AI desks; the still-supported mechanical
       path retains its numeric compatibility value because it does arithmetic
       directly on this field;
-    - an absent count-enforcement flag remains disabled.
+    - every finite count becomes a hard cap; null/999 remains disabled.
     """
     if not isinstance(raw, dict):
         raise ConfigContractError("config root must be a JSON object")
@@ -228,7 +246,7 @@ def migrate_config_document(raw: dict) -> dict:
         )
 
     version = config.get("schema_version")
-    if version not in (None, 1, 2, CONFIG_SCHEMA_VERSION):
+    if version not in (None, 1, 2, 3, CONFIG_SCHEMA_VERSION):
         raise ConfigContractError(f"unsupported config schema_version {version!r}")
 
     if version != CONFIG_SCHEMA_VERSION:
@@ -238,10 +256,10 @@ def migrate_config_document(raw: dict) -> dict:
         config["max_position_pct"] = min(configured_max, 25.0)
 
         positions = config.get("max_positions", 999)
-        enforce_count = bool(config.get("enforce_max_positions", False))
         if positions == 999:
             config["max_positions"] = None if config.get("ai_driven", False) else 999
-            enforce_count = False
+        positions = config.get("max_positions")
+        enforce_count = positions is not None and positions != 999
         config["enforce_max_positions"] = enforce_count
 
         config.setdefault("risk_per_trade_basis", "target_allocation_pct")
@@ -251,17 +269,20 @@ def migrate_config_document(raw: dict) -> dict:
         else:
             config.setdefault("max_loss_at_stop_source", "explicit")
 
-        config.setdefault("constraint_enforcement", {
+        config["max_invested_pct"] = 100.0
+        config["constraint_enforcement"] = {
             "max_position_pct": "hard",
             "max_positions": "hard" if enforce_count else "disabled",
-            "max_loss_at_stop_pct": "disabled",
+            "max_loss_at_stop_pct": "hard",
+            "max_invested_pct": "hard",
             "sector_limit_pct": "disabled",
             "top3_limit_pct": "disabled",
             "max_correlated_positions": "disabled",
-        })
+            "evidence_mode": "observe",
+        }
 
     try:
-        model = PortfolioConfigV3.model_validate(config)
+        model = PortfolioConfigV4.model_validate(config)
     except ValidationError as exc:
         raise ConfigContractError(str(exc)) from exc
     # round_trip keeps unknown extension keys and their JSON-native types.
@@ -269,16 +290,43 @@ def migrate_config_document(raw: dict) -> dict:
 
 
 def validate_config_document(raw: dict) -> dict:
-    """Validate an already-V3 document; never silently upgrades API input."""
+    """Validate an already-V4 document; never silently upgrades API input."""
     if not isinstance(raw, dict) or raw.get("schema_version") != CONFIG_SCHEMA_VERSION:
         raise ConfigContractError(
             f"config must declare schema_version={CONFIG_SCHEMA_VERSION}"
         )
     try:
-        model = PortfolioConfigV3.model_validate(raw)
+        model = PortfolioConfigV4.model_validate(raw)
         return _normalized_in_original_order(raw, model)
     except ValidationError as exc:
         raise ConfigContractError(str(exc)) from exc
+
+
+def constraint_policy_from_config(raw: dict) -> ConstraintPolicy:
+    """Project a validated config into the pure canonical hard-risk policy.
+
+    Legacy layer-3 sector, top-three, and correlation declarations are
+    intentionally not projected. They remain disabled and their evidence mode
+    remains observational until desk-specific limits are separately validated.
+    """
+    config = validate_config_document(raw)
+    enforcement = config["constraint_enforcement"]
+    return ConstraintPolicy(
+        enforcement_mode=EnforcementMode.OBSERVE,
+        max_positions=(
+            config["max_positions"]
+            if enforcement["max_positions"] == "hard"
+            else None
+        ),
+        max_position_pct=config["max_position_pct"],
+        max_loss_at_stop_pct=config["max_loss_at_stop_pct"],
+        max_invested_pct=config["max_invested_pct"],
+        max_sector_pct=None,
+        max_top3_pct=None,
+        min_cash_pct=None,
+        correlation_threshold=None,
+        max_correlated_positions=None,
+    )
 
 
 def atomic_write_config(path: Path, config: dict, *, migrate: bool = False) -> dict:
