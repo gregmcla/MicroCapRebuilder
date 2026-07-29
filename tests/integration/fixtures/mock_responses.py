@@ -68,7 +68,7 @@ def ai_allocator_buy_basket(
         for t in tickers:
             match = re.search(
                 rf"\n\s*{re.escape(t)}(?:\s*\||:).*?"
-                r"price_momentum\[DERIVED_SCORE/DERIVED_RANKING\]=([^;\s|]+)",
+                r'\"price_momentum\":([^,}\s]+)',
                 prompt,
                 re.DOTALL,
             )

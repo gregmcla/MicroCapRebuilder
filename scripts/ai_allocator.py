@@ -743,29 +743,57 @@ def _claims_stop_breach(reasoning: str) -> bool:
 
 
 def _format_typed_evidence(candidate: dict) -> tuple[str, str]:
-    """Render the exact fact catalog compactly, grouping shared provenance."""
-    values: list[str] = []
+    """Render exact values once; group provenance instead of repeating it."""
+    values: dict[str, object] = {}
     provenance: dict[tuple, list[str]] = {}
     for fact in candidate.get("evidence_facts") or []:
         if not isinstance(fact, dict) or fact.get("value") is None:
             continue
-        semantics = fact.get("semantics") or []
-        semantic = semantics[0] if len(semantics) == 1 else "+".join(semantics)
-        values.append(
-            f"{fact.get('field')}[{fact.get('kind')}/{semantic}]="
-            f"{json.dumps(fact.get('value'), ensure_ascii=False, separators=(',', ':'))}"
-        )
+        values[str(fact.get("field"))] = fact.get("value")
         provenance.setdefault((
             fact.get("kind"), fact.get("source"), fact.get("as_of"),
             fact.get("age_days"), fact.get("status"),
         ), []).append(str(fact.get("field")))
-    provenance_parts = [
-        f"{kind}@{source or 'unknown'}(as_of={as_of or 'unknown'},"
-        f"age_days={age if age is not None else 'unknown'},status={status})="
-        f"{','.join(fields)}"
-        for (kind, source, as_of, age, status), fields in provenance.items()
-    ]
-    return (";".join(values) or "none", ";".join(provenance_parts) or "none")
+    source_counts: dict[str, int] = {}
+    for _, source, _, _, _ in provenance:
+        key = str(source or "?")
+        source_counts[key] = source_counts.get(key, 0) + 1
+    provenance_parts = []
+    for (_, source, as_of, age, status), fields in provenance.items():
+        source_key = str(source or "?")
+        suffix = f"[{','.join(fields)}]" if source_counts[source_key] > 1 else ""
+        provenance_parts.append(
+            f"{source_key}@{as_of or '?'}|{age if age is not None else '?'}d|"
+            f"{status}{suffix}"
+        )
+    rendered = json.dumps(values, ensure_ascii=False, separators=(",", ":"))
+    return (rendered if values else "{}", ";".join(provenance_parts) or "none")
+
+
+def _typed_evidence_schema(scored_candidates: list, held_evidence_map: dict | None) -> str:
+    """Render the field type/semantic legend once for the whole prompt."""
+    schema: dict[str, tuple[str, tuple[str, ...], str]] = {}
+    catalogs = [c.get("evidence_facts") or [] for c in scored_candidates]
+    catalogs.extend((held_evidence_map or {}).values())
+    for facts in catalogs:
+        for fact in facts:
+            if not isinstance(fact, dict) or fact.get("value") is None:
+                continue
+            field = str(fact.get("field") or "")
+            shape = (
+                str(fact.get("kind") or ""),
+                tuple(fact.get("semantics") or ()),
+                str(fact.get("source") or "?"),
+            )
+            if not field:
+                continue
+            if field in schema and schema[field] != shape:
+                raise ValueError(f"conflicting typed-evidence schema for {field}")
+            schema[field] = shape
+    return ",".join(
+        f"{field}[{kind}/{'+'.join(semantics)}/{source}]"
+        for field, (kind, semantics, source) in schema.items()
+    ) or "none"
 
 
 def _held_position_evidence(state, *, evaluated_at: datetime) -> dict[str, list[dict]]:
@@ -1081,7 +1109,9 @@ def _build_allocation_prompt(
 
         header = (f"ALL {len(candidates_to_show)} WATCHLIST CANDIDATES "
                   f"(sorted highest to lowest quant score — advisory data; you may pick any):"
-                  f"\n{_FACTOR_KEY_COMPACT}")
+                  f"\n{_FACTOR_KEY_COMPACT}"
+                  f"\nTYPED FACT SCHEMA: "
+                  f"{_typed_evidence_schema(scored_candidates, held_evidence_map)}")
 
     else:
         # Detailed mode: top 50, multi-line per stock (original behavior)
@@ -1123,7 +1153,9 @@ def _build_allocation_prompt(
 
         header = (f"WATCHLIST CANDIDATES (top {len(candidates_to_show)} by quant score "
                   f"— advisory data for your reasoning, sorted highest to lowest):"
-                  f"\n{_FACTOR_KEY_FULL}")
+                  f"\n{_FACTOR_KEY_FULL}"
+                  f"\nTYPED FACT SCHEMA: "
+                  f"{_typed_evidence_schema(scored_candidates, held_evidence_map)}")
 
     # Gate transparency: when candidate_gates pre-filtered the board, the PM
     # is told what was removed and why — a filtered board must never look

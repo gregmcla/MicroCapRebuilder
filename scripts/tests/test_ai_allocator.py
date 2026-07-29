@@ -810,8 +810,10 @@ def test_compact_line_does_not_abbreviate_volume_as_vol():
     prompt = _candidate_prompt(full_watchlist=True)
     line = next(ln for ln in prompt.splitlines() if ln.strip().startswith("GPN |"))
     assert "vol=" not in line, f"ambiguous 'vol=' still in candidate line: {line}"
-    assert "volume_score[DERIVED_SCORE/DERIVED_RANKING]=46.0" in line
-    assert "volatility_score[DERIVED_SCORE/DERIVED_RANKING]=59.0" in line
+    assert '\"volume_score\":46.0' in line
+    assert '\"volatility_score\":59.0' in line
+    assert "TYPED FACT SCHEMA:" in prompt
+    assert "volume_score[DERIVED_SCORE/DERIVED_RANKING/stock_scorer]" in prompt
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
