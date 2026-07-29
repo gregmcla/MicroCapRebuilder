@@ -28,12 +28,13 @@ import scan_resolution as sr
 
 REPO = Path(__file__).resolve().parent.parent.parent
 
-#: See test_resolution_audit.STAGE_ACTIVATED — same roster, mirrored. `max` and
-#: `max2` are absent by decision: activation swung their boards past their own
-#: 25% health limit, so they were left fail-closed pending review.
+#: See test_resolution_audit.STAGE_ACTIVATED — same roster, mirrored. All seven
+#: active desks are now activated; `max` and `max2` joined last, after their
+#: board expansion was confirmed to be the intended correction of the legacy
+#: random-500 sampling decay rather than a defect.
 STAGE_ACTIVATED = frozenset({
     "maxfork", "asymmetric-catalyst-hunters", "unloved-microcap-cash-cows",
-    "quiet-strength", "consensus-lag",
+    "quiet-strength", "consensus-lag", "max", "max2",
 })
 
 

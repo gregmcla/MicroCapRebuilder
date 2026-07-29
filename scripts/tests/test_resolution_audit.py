@@ -179,9 +179,11 @@ def test_dispatch_defaults_to_legacy():
 
 
 #: Desks where the Stage-1/Stage-3 sector-resolution rollout is INTENTIONALLY
-#: active (canaried on maxfork 2026-07-29, then rolled out). `max` and `max2`
-#: are deliberately absent: activation swung their boards past their own 25%
-#: health limit, so they were left fail-closed pending review.
+#: active (canaried on maxfork 2026-07-29, then rolled out fleet-wide). `max`
+#: and `max2` joined last: their first activation swung their boards 359->500
+#: and 390->500, past their own 25% health limit, and they were held back until
+#: that was confirmed to be the intended correction of the legacy random-500
+#: sampling decay rather than a defect.
 #:
 #: Mirrored in test_scan_resolution.py, test_coverage_capture.py,
 #: test_metadata_hydration_stage3.py and test_flag_off_equivalence.py. A desk
@@ -190,7 +192,7 @@ def test_dispatch_defaults_to_legacy():
 #: derived from the configs it is supposed to be policing.
 STAGE_ACTIVATED = frozenset({
     "maxfork", "asymmetric-catalyst-hunters", "unloved-microcap-cash-cows",
-    "quiet-strength", "consensus-lag",
+    "quiet-strength", "consensus-lag", "max", "max2",
 })
 
 

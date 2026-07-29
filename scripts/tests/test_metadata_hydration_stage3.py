@@ -894,7 +894,7 @@ def test_c1_the_stage3_flag_is_strictly_coerced(isolated):
 #: See test_resolution_audit.STAGE_ACTIVATED — same roster, mirrored.
 STAGE_ACTIVATED = frozenset({
     "maxfork", "asymmetric-catalyst-hunters", "unloved-microcap-cash-cows",
-    "quiet-strength", "consensus-lag",
+    "quiet-strength", "consensus-lag", "max", "max2",
 })
 
 

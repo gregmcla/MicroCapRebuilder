@@ -288,7 +288,7 @@ def test_only_the_named_canary_desk_enables_capture():
 #: See test_resolution_audit.STAGE_ACTIVATED — same roster, mirrored.
 STAGE_ACTIVATED = frozenset({
     "maxfork", "asymmetric-catalyst-hunters", "unloved-microcap-cash-cows",
-    "quiet-strength", "consensus-lag",
+    "quiet-strength", "consensus-lag", "max", "max2",
 })
 
 

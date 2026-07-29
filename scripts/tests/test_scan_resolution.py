@@ -47,10 +47,10 @@ def test_flag_defaults_off_and_coerces_strictly(monkeypatch):
 
 
 #: See test_resolution_audit.STAGE_ACTIVATED — same roster, mirrored so each
-#: policy file stands alone. `max`/`max2` are absent by decision, not oversight.
+#: policy file stands alone. All seven active desks are now activated.
 STAGE_ACTIVATED = frozenset({
     "maxfork", "asymmetric-catalyst-hunters", "unloved-microcap-cash-cows",
-    "quiet-strength", "consensus-lag",
+    "quiet-strength", "consensus-lag", "max", "max2",
 })
 
 
