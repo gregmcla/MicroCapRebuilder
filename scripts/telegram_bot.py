@@ -62,6 +62,13 @@ logging.basicConfig(
     format="%(asctime)s [%(levelname)s] %(message)s",
     datefmt="%H:%M:%S",
 )
+# Must run straight after basicConfig and BEFORE any Telegram call: httpx logs
+# every request URL at INFO, and those URLs embed the bot token. Attaches to
+# the root HANDLERS, so records propagating up from httpx/telegram are covered
+# too — a filter on the root logger alone would not see them.
+import log_redaction  # noqa: E402  (ordering is deliberate, see above)
+
+log_redaction.install()
 log = logging.getLogger(__name__)
 
 _PENDING_DIR = _PROJECT_ROOT / "data" / "telegram" / "pending"

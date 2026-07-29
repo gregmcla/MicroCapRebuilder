@@ -440,6 +440,12 @@ def send_update_snapshot(ok_portfolios: list, failed_portfolios: list) -> None:
 if __name__ == "__main__":
     import argparse
     logging.basicConfig(level=logging.WARNING)
+    # Same guarantee as telegram_bot.py: this module builds
+    # `https://api.telegram.org/bot<TOKEN>/...` URLs, and any library that logs
+    # one (or an exception carrying one) must not write the token to disk.
+    import log_redaction
+
+    log_redaction.install()
     parser = argparse.ArgumentParser(description="GScott Telegram Notifier")
     sub = parser.add_subparsers(dest="command", required=True)
     p_scan = sub.add_parser("scan-summary")
