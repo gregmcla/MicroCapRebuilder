@@ -81,6 +81,12 @@ RC=0
 wait_for "http://localhost:8001/api/health" "API" || RC=1
 wait_for "http://localhost:5173/" "Dashboard" || RC=1
 
+# Reconcile maintenance missed while the laptop was asleep. This is detached:
+# a stale fleet scan or ingest may take a while, but service startup should not.
+# The catch-up path is idempotent and never analyzes or executes trades.
+nohup bash "$DIR/cron/catchup.sh" > /dev/null 2>&1 < /dev/null &
+disown
+
 echo
 echo "GScott is running:"
 echo "  Dashboard: http://localhost:5173   (pid $VITE_PID)"

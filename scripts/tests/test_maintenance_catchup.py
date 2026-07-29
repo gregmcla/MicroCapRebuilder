@@ -1,0 +1,90 @@
+from __future__ import annotations
+
+import json
+import os
+from datetime import datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import maintenance_catchup as mc
+
+
+ET = ZoneInfo("America/New_York")
+
+
+def _now(hour: int, minute: int = 0, day: int = 29) -> datetime:
+    return datetime(2026, 7, day, hour, minute, tzinfo=ET)
+
+
+def _desk(root: Path, name: str, *, watchlist_age_s: int = 0,
+          snapshot: bool = False, degraded: bool = False,
+          observed_at: datetime | None = None) -> None:
+    desk = root / "portfolios" / name
+    desk.mkdir(parents=True)
+    watchlist = desk / "watchlist.jsonl"
+    watchlist.write_text("".join('{"ticker":"T%02d"}\n' % i for i in range(40)))
+    stamp = (observed_at or _now(10)).timestamp() - watchlist_age_s
+    os.utime(watchlist, (stamp, stamp))
+    (desk / ".scan_health.json").write_text(json.dumps({"status": "degraded" if degraded else "healthy", "degraded": degraded}))
+    if snapshot:
+        (desk / "daily_snapshots.csv").write_text("date,cash\n2026-07-29,100\n")
+
+
+def _ingest(root: Path, stamp: str, *, mode: str | None = None) -> None:
+    path = root / "market_store" / "meta" / "ingest_log.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    row = {"ts": stamp, "covered": 10}
+    if mode:
+        row["mode"] = mode
+    with path.open("a") as handle:
+        handle.write(json.dumps(row) + "\n")
+
+
+def test_before_open_only_backup_and_missed_ingest(tmp_path):
+    _desk(tmp_path, "desk", snapshot=False)
+    _ingest(tmp_path, "2026-07-27T17:30:00")
+    names = [t.name for t in mc.plan(_now(6), tmp_path, ["desk"])]
+    assert names == ["backup", "ingest"]
+
+
+def test_current_artifacts_make_catchup_a_noop_beyond_backup(tmp_path):
+    _desk(tmp_path, "desk", snapshot=True, observed_at=_now(18))
+    _ingest(tmp_path, "2026-07-29T17:30:00")
+    names = [t.name for t in mc.plan(_now(18), tmp_path, ["desk"])]
+    assert names == ["backup"]
+
+
+def test_stale_scan_and_missing_snapshot_are_replayed(tmp_path):
+    _desk(tmp_path, "desk", watchlist_age_s=3 * 3600, snapshot=False)
+    _ingest(tmp_path, "2026-07-28T17:30:00")
+    tasks = mc.plan(_now(10), tmp_path, ["desk"])
+    assert [t.name for t in tasks] == ["backup", "scan", "books"]
+    assert "desk" in tasks[1].reason and "desk" in tasks[2].reason
+
+
+def test_fundamentals_only_does_not_masquerade_as_full_ingest(tmp_path):
+    _ingest(tmp_path, "2026-07-28T17:30:00")
+    _ingest(tmp_path, "2026-07-29T17:30:00", mode="fundamentals_only")
+    assert mc.last_full_ingest_day(tmp_path).isoformat() == "2026-07-28"
+
+
+def test_weekend_runs_only_idempotent_backup_check(tmp_path):
+    _desk(tmp_path, "desk", watchlist_age_s=99 * 3600)
+    tasks = mc.plan(_now(12, day=25), tmp_path, ["desk"])
+    assert [t.name for t in tasks] == ["backup"]
+
+
+def test_run_records_each_result_and_continues_after_failure(tmp_path):
+    _desk(tmp_path, "desk", watchlist_age_s=3 * 3600)
+    calls = []
+
+    def runner(task):
+        calls.append(task.name)
+        return 9 if task.name == "ingest" else 0
+
+    assert mc.run(_now(10), tmp_path, ["desk"], runner=runner) == 1
+    assert calls == ["backup", "ingest", "scan", "books"]
+    status = json.loads(mc.status_path(tmp_path).read_text())
+    assert status["status"] == "degraded"
+    assert [r["name"] for r in status["results"]] == calls
+    assert next(r for r in status["results"] if r["name"] == "ingest")["returncode"] == 9

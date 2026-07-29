@@ -93,3 +93,10 @@ if ! pgrep -f "telegram_bot.py" > /dev/null 2>&1; then
         echo "[$(date '+%Y-%m-%d %H:%M:%S')] Telegram bot restart FAILED" >> "$LOG"
     fi
 fi
+
+# Cron does not replay jobs missed while the laptop slept. Launch the
+# idempotent catch-up supervisor on every watchdog tick; its own advisory lock
+# suppresses overlap, and it never analyzes or trades.
+if [ "${MCR_DISABLE_CATCHUP:-0}" != "1" ]; then
+    nohup bash "$DIR/cron/catchup.sh" > /dev/null 2>&1 < /dev/null &
+fi

@@ -5,7 +5,7 @@ import stat
 from pathlib import Path
 
 CRON_DIR = Path(__file__).parent.parent / "cron"
-SCRIPTS = ["scan.sh", "execute.sh", "update.sh", "api_watchdog.sh", "ingest.sh"]
+SCRIPTS = ["scan.sh", "execute.sh", "update.sh", "api_watchdog.sh", "ingest.sh", "catchup.sh"]
 
 
 def test_cron_dir_exists():
@@ -79,11 +79,17 @@ def test_watchdog_exits_cleanly_when_api_healthy():
     log_path = CRON_DIR / "logs" / "api_watchdog.log"
     log_size_before = log_path.stat().st_size if log_path.exists() else 0
 
+    env = os.environ.copy()
+    # This test exercises only watchdog health behavior. The production
+    # watchdog normally launches maintenance catch-up, which is intentionally
+    # suppressed here so a test can never start a real scan or ingest.
+    env["MCR_DISABLE_CATCHUP"] = "1"
     result = subprocess.run(
         ["bash", str(watchdog)],
         capture_output=True,
         text=True,
         cwd=str(CRON_DIR.parent),
+        env=env,
     )
 
     assert result.returncode == 0, (
