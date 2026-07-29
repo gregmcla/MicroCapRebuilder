@@ -958,14 +958,3 @@ export interface DigestData {
     regime: { label: string; risk: number; risk_prev: number };
   };
 }
-
-export interface DigestNarrative {
-  thesis: string;
-  body: string;
-  callout: string;
-  posture: number;
-  posture_label: string;
-  working: string[];
-  watching: string[];
-  generated_at?: string;
-}

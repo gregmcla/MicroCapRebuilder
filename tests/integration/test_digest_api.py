@@ -40,6 +40,10 @@ def test_digest_endpoint_shape(monkeypatch):
         assert {"id", "name", "equity", "vs_bench_pct", "bench_symbol", "trend"} <= set(p)
 
 
+def test_removed_digest_narrative_route_is_not_exposed():
+    assert client.get("/api/digest/narrative").status_code == 404
+
+
 def test_digest_excludes_paper_mode_portfolios(monkeypatch):
     import digest_service as ds
 
@@ -60,48 +64,3 @@ def test_digest_excludes_paper_mode_portfolios(monkeypatch):
     out = ds.build_digest(range_key="ALL")
     ids = [p["id"] for p in out["portfolios"]]
     assert "live1" in ids and "paper1" not in ids
-
-
-def test_digest_narrative_parses_json(monkeypatch):
-    import digest_service as ds
-    fake = ('{"thesis":"Momentum is working.","body":"defense-tech leads.",'
-            '"callout":"Watch microcap.","working":["defense-tech"],"watching":["microcap"]}')
-    monkeypatch.setattr(ds, "_call_claude_json", lambda prompt: fake)
-    out = ds.build_digest_narrative(digest={"book": {"health": {"green": 4, "red": 2}},
-                                            "portfolios": [], "recap": {}},
-                                    posture={"value": 0.74, "label": "Risk-on · leaning momentum"})
-    assert out["thesis"].startswith("Momentum")
-    assert out["posture"] == 0.74
-    assert out["working"] == ["defense-tech"]
-
-
-def test_digest_narrative_falls_back_on_bad_json(monkeypatch):
-    import digest_service as ds
-    monkeypatch.setattr(ds, "_call_claude_json", lambda prompt: "not json at all")
-    out = ds.build_digest_narrative(digest={"book": {"health": {"green": 4, "red": 2}},
-                                            "portfolios": [], "recap": {}},
-                                    posture={"value": 0.5, "label": "Balanced · selective"})
-    assert "thesis" in out and out["thesis"]   # deterministic fallback, never blank
-    assert out["posture"] == 0.5
-
-
-def test_narrative_cache_avoids_rebuild(monkeypatch, tmp_path):
-    import digest_service as ds
-    monkeypatch.setattr(ds, "_NARRATIVE_CACHE_FILE", tmp_path / "digest_narrative.json")
-    calls = {"n": 0}
-    def fake_build(rk="3M"):
-        return {"book": {"vs_spy_alltime_pct": 1.0, "health": {"green": 1, "red": 0}}, "portfolios": [], "recap": {"regime": {"label": "BULL"}}}
-    def fake_narr(d, posture):
-        calls["n"] += 1
-        return {"thesis": "t", "body": "b", "callout": "", "working": [], "watching": [], "posture": posture["value"], "posture_label": posture["label"]}
-    monkeypatch.setattr(ds, "build_digest", fake_build)
-    monkeypatch.setattr(ds, "build_digest_narrative", fake_narr)
-    # cold → builds (1 call), stamps generated_at, writes cache
-    n1 = ds.get_or_build_narrative()
-    assert calls["n"] == 1 and "generated_at" in n1
-    # warm → served from cache, NO new build
-    n2 = ds.get_or_build_narrative()
-    assert calls["n"] == 1
-    # regenerate → rebuilds
-    n3 = ds.get_or_build_narrative(regenerate=True)
-    assert calls["n"] == 2

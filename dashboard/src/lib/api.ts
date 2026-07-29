@@ -29,7 +29,6 @@ import type {
   TradeReviewsResponse,
   TradeAnalyzeResponse,
   DigestData,
-  DigestNarrative,
   DecisionTrace,
   DecisionTraceSummary,
   DecisionDiff,
@@ -285,9 +284,6 @@ export const api = {
   // Daily Digest
   getDigest: (range = "3M"): Promise<DigestData> =>
     get<DigestData>(`/digest?range=${range}`),
-  getDigestNarrative: (range = "3M", regenerate = false): Promise<DigestNarrative> =>
-    get<DigestNarrative>(`/digest/narrative?range=${range}&regenerate=${regenerate}`),
-
   // Decision Trace (Feature #9)
   getRecentDecisions: (pid: string, limit = 20): Promise<{ traces: DecisionTraceSummary[] }> =>
     get<{ traces: DecisionTraceSummary[] }>(`/${pid}/decisions/recent?limit=${limit}`),

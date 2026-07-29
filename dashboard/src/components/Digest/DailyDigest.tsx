@@ -1,14 +1,11 @@
 import { useState } from "react";
 import type React from "react";
-import { useQueryClient } from "@tanstack/react-query";
 import "./digest.css";
-import { useDigest, useDigestNarrative } from "../../hooks/useDigest";
+import { useDigest } from "../../hooks/useDigest";
 import { useOverview } from "../../hooks/usePortfolios";
 import { usePortfolioStore } from "../../lib/store";
-import { api } from "../../lib/api";
 import BookHero from "./BookHero";
 import BookStats from "./BookStats";
-import GScottRead from "./GScottRead";
 import PortfolioCompare from "./PortfolioCompare";
 import SinceYesterdayStrip from "./SinceYesterdayStrip";
 import OverviewPage from "../OverviewPage";
@@ -21,21 +18,9 @@ const keyAct = (fn: () => void) => (e: React.KeyboardEvent) => {
 export default function DailyDigest() {
   const [range, setRange] = useState("3M");
   const [gridView, setGridView] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
   const setPortfolio = usePortfolioStore((s) => s.setPortfolio);
-  const qc = useQueryClient();
   const { data, isLoading } = useDigest(range);
-  const { data: narrative } = useDigestNarrative(range);
   const { data: overview } = useOverview();
-
-  const refreshRead = async () => {
-    setRefreshing(true);
-    try {
-      const fresh = await api.getDigestNarrative(range, true);
-      qc.setQueryData(["digest-narrative", range], fresh);
-    } catch (e) { console.error("refresh read failed", e); }
-    finally { setRefreshing(false); }
-  };
 
   if (gridView) {
     return (
@@ -56,8 +41,6 @@ export default function DailyDigest() {
       <div className="aurora" />
       <BookHero data={data.book} range={range} onRange={setRange} />
       <BookStats ov={overview} />
-      <GScottRead n={narrative} onRefresh={refreshRead} refreshing={refreshing}
-        topMovers={overview?.top_movers ?? []} bottomMovers={overview?.bottom_movers ?? []} />
       <PortfolioCompare rows={data.portfolios.filter(p => !p.error)} onGrid={() => setGridView(true)} onSelect={setPortfolio} />
       <SinceYesterdayStrip recap={data.recap} />
     </div>
