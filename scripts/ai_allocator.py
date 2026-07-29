@@ -1951,21 +1951,19 @@ def _validate_allocation(
     Enforce hard constraints on AI allocation output.
 
     Args:
-        max_positions: Optional total-position cap. When provided AND the caller
-            has opted in (see `enforce_max_positions` flag in run_ai_allocation),
-            new BUYs are truncated so
+        max_positions: Optional total-position cap resolved from the validated
+            config contract. When provided, new BUYs are truncated so
             `held_after_sells + new_buys <= max_positions`. Without this cap,
-            Claude's max_positions in the prompt was advisory only — it routinely
-            proposed more BUYs than the config allowed (live bug 2026-05-06:
+            prompt prose is not treated as a position-count rule. Before this
+            deterministic cap existed Claude routinely proposed more BUYs than
+            the config allowed (live bug 2026-05-06:
             cluster-ignition with max_positions=8 received 10 BUYs through
             execute, opening positions over the configured cap).
 
-            Disabled by default for backward compatibility — existing AI-driven
-            portfolios were running without this cap before 2026-05-06 and
-            their position-count behavior shouldn't change retroactively. Set
-            `enforce_max_positions: true` in a portfolio's config to opt in
-            (new portfolios created via the dashboard get this flag set to true
-            automatically).
+            Schema v5 requires a finite cap to be marked hard-enforced and an
+            unbounded desk to use ``None`` with the control disabled. The caller
+            passes only the contract-resolved cap; this helper does not infer
+            policy from legacy booleans or model text.
 
     Returns:
         (valid_buys, ai_sells) — filtered and capped lists
