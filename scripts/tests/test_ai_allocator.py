@@ -890,9 +890,10 @@ def test_incubating_desk_is_told_execute_is_disabled(monkeypatch):
             "market_value","unrealized_pnl_pct","stop_loss","take_profit","entry_date"]),
         transactions=pd.DataFrame(), cash=1_000_000.0, total_equity=1_000_000.0,
         num_positions=0, regime=MarketRegime.SIDEWAYS,
-        config={"max_positions": 10, "default_stop_loss_pct": 8.0, "incubating": True},
+        config={"max_positions": 10, "default_stop_loss_pct": 8.0},
         portfolio_id="maxfork", regime_analysis=None)
-    with patch("ai_allocator.get_macro_context", return_value=""):
+    with patch("ai_allocator.get_macro_context", return_value=""), \
+         patch("portfolio_registry.get_portfolio_status", return_value="incubating"):
         prompt, _ = _build_allocation_prompt(
             state=state, layer1_sells=[], scored_candidates=[], sector_map={},
             regime=MarketRegime.SIDEWAYS, warning_severity="NORMAL",
@@ -912,9 +913,10 @@ def test_live_desk_gets_no_incubation_notice(monkeypatch):
             "market_value","unrealized_pnl_pct","stop_loss","take_profit","entry_date"]),
         transactions=pd.DataFrame(), cash=100.0, total_equity=100.0,
         num_positions=0, regime=MarketRegime.SIDEWAYS,
-        config={"max_positions": 10, "default_stop_loss_pct": 8.0, "incubating": False},
+        config={"max_positions": 10, "default_stop_loss_pct": 8.0},
         portfolio_id="max", regime_analysis=None)
-    with patch("ai_allocator.get_macro_context", return_value=""):
+    with patch("ai_allocator.get_macro_context", return_value=""), \
+         patch("portfolio_registry.get_portfolio_status", return_value="active"):
         prompt, _ = _build_allocation_prompt(
             state=state, layer1_sells=[], scored_candidates=[], sector_map={},
             regime=MarketRegime.SIDEWAYS, warning_severity="NORMAL",

@@ -34,7 +34,6 @@ from data_files import (
     get_transactions_file,
     get_daily_snapshots_file,
     get_watchlist_file,
-    is_paper_mode,
 )
 from schema import (
     TRANSACTION_COLUMNS,
@@ -232,7 +231,6 @@ class PortfolioState:
     # Current holdings with >=2 consecutive quote-refresh failures.
     # Values are failure counts, not elapsed days.
     stale_alerts: dict = field(default_factory=dict)  # ticker -> consecutive_failures
-    paper_mode: bool = False
     portfolio_id: str = ""
 
     class Config:
@@ -267,8 +265,6 @@ def load_portfolio_state(fetch_prices: bool = True, portfolio_id: str | None = N
         portfolio_id = get_default_portfolio_id() or ""
 
     config = _load_config_from_file(portfolio_id)
-    paper_mode = is_paper_mode(portfolio_id)
-
     # Load CSVs
     positions = _load_csv(get_positions_file(portfolio_id), POSITION_COLUMNS)
     transactions = _load_csv(get_transactions_file(portfolio_id), TRANSACTION_COLUMNS)
@@ -338,7 +334,6 @@ def load_portfolio_state(fetch_prices: bool = True, portfolio_id: str | None = N
         price_cache=price_cache,
         price_failures=price_failures,
         stale_alerts=stale_alerts,
-        paper_mode=paper_mode,
         portfolio_id=portfolio_id,
     )
 
@@ -1380,7 +1375,6 @@ if __name__ == "__main__":
     state = load_portfolio_state(fetch_prices=False, portfolio_id=pid)
 
     print(f"\n  Portfolio:  {state.portfolio_id or '(default)'}")
-    print(f"  Mode:       {'PAPER' if state.paper_mode else 'LIVE'}")
     print(f"  Cash:       ${state.cash:,.2f}")
     print(f"  Positions:  {state.num_positions}")
     print(f"  Pos Value:  ${state.positions_value:,.2f}")

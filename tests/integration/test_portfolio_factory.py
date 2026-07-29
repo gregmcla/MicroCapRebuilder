@@ -4,7 +4,7 @@ Portfolio factory — hiring, lifecycle, and capital events.
 Laws under test:
 - birth is atomic (no half-born portfolios, registry stays clean on failure)
 - every new book gets the current safety rails (ai_driven, enforce_max_positions)
-- incubating desks can NEVER execute, through any surface, until promoted
+- incubating desks cannot execute through the canonical analyze/approve path
 - fork inherits the parent's LEARNED weights and journal wisdom
 - deposits/withdrawals are ledger events and flow into cash correctly
 """
@@ -94,7 +94,7 @@ def test_birth_writes_certificate_and_guards(factory_pid):
     # every current rail ON — no mechanical corpses
     assert config["ai_driven"] is True
     assert config["enforce_max_positions"] is True
-    assert config["incubating"] is False
+    assert "incubating" not in config and "status" not in config
     # interview-derived rails applied
     assert config["default_stop_loss_pct"] == 8.0
     assert config["max_positions"] == 10
@@ -105,7 +105,7 @@ def test_birth_writes_certificate_and_guards(factory_pid):
 
     # registry entry with status
     meta = load_registry()["portfolios"][pid]
-    assert meta["status"] == "active" and meta["active"] is True
+    assert meta["status"] == "active" and "active" not in meta
 
     # journal entry #1: mandate received
     from portfolio_journal import read_journal
@@ -143,10 +143,11 @@ def test_incubating_desk_cannot_execute_until_promoted(factory_pid):
     pid = factory_pid()
     factory.birth(pid, 50_000.0, interview=_interview(), incubate=True, run_day_zero=False)
     config = json.loads((_data_portfolios() / pid / "config.json").read_text())
-    assert config["incubating"] is True
+    assert "incubating" not in config and "status" not in config
     assert load_registry()["portfolios"][pid]["status"] == "incubating"
-    # incubating desks STAY in the analyze rotation (active bool True)
-    assert load_registry()["portfolios"][pid]["active"] is True
+    # Incubating desks stay in the analysis rotation via derived lifecycle.
+    from portfolio_registry import get_portfolio_meta
+    assert get_portfolio_meta(pid).in_rotation is True
 
     # a pending slot exists, but execute is refused through the shared path
     analysis_service.slot_path(pid).write_text(json.dumps({"approved": [], "modified": []}))
@@ -154,13 +155,16 @@ def test_incubating_desk_cannot_execute_until_promoted(factory_pid):
         analysis_service.execute_slot(pid)
 
     # shadow money isn't part of the fund until promotion
-    assert load_registry()["portfolios"][pid]["exclude_from_aggregates"] is True
+    assert get_portfolio_meta(pid).exclude_from_aggregates is True
+    assert load_registry()["portfolios"][pid]["exclude_from_aggregates"] is False
+    with pytest.raises(factory.FactoryError, match="only an active"):
+        factory.pause(pid)
 
     # promote lifts the gate (next failure is 'nothing to execute' semantics,
     # not the incubation refusal — the slot was already consumed-checked)
     factory.promote(pid)
     config = json.loads((_data_portfolios() / pid / "config.json").read_text())
-    assert config["incubating"] is False
+    assert "incubating" not in config and "status" not in config
     meta = load_registry()["portfolios"][pid]
     assert meta["status"] == "active"
     assert meta["exclude_from_aggregates"] is False, "promoted capital must enter aggregates"
@@ -208,7 +212,8 @@ def test_fork_inherits_learned_weights_and_journal(factory_pid):
     child_cfg = json.loads((_data_portfolios() / child / "config.json").read_text())
     assert child_cfg["scoring"]["default_weights"] == learned, "learned weights not inherited"
     assert child_cfg["birth"]["lineage"] == parent
-    assert child_cfg["incubating"] is True, "forks default to incubation"
+    assert "incubating" not in child_cfg and "status" not in child_cfg
+    assert load_registry()["portfolios"][child]["status"] == "incubating"
     child_journal = read_journal(child) or ""
     assert "Wisdom inherited" in child_journal and "19% win rate" in child_journal
     # fork carries the amendment into the mandate
@@ -234,6 +239,21 @@ def test_lifecycle_pause_excludes_from_rotation(factory_pid):
     assert pid not in active
     all_ids = [p.id for p in list_portfolios(active_only=False)]
     assert pid in all_ids, "retired books must remain on the record"
+    with pytest.raises(factory.FactoryError, match="only a paused"):
+        factory.resume(pid)
+    with pytest.raises(factory.FactoryError, match="only an incubating"):
+        factory.promote(pid)
+
+
+def test_paused_or_retired_desk_cannot_be_recapitalized(factory_pid):
+    pid = factory_pid()
+    factory.birth(pid, 50_000.0, interview=_interview(), run_day_zero=False)
+    factory.pause(pid)
+    with pytest.raises(factory.FactoryError, match="cannot recapitalize a paused"):
+        factory.recapitalize(pid, 1_000.0)
+    factory.retire(pid)
+    with pytest.raises(factory.FactoryError, match="cannot recapitalize a retired"):
+        factory.recapitalize(pid, 1_000.0)
 
 
 def test_recapitalize_is_a_ledger_event(factory_pid, seed_portfolio):

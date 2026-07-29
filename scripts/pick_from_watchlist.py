@@ -30,7 +30,6 @@ from stock_scorer import StockScorer
 from market_regime import MarketRegime, get_position_size_multiplier
 from capital_preservation import get_preservation_status
 from explainability import RationaleGenerator, save_rationale
-from data_files import get_mode_indicator
 from portfolio_state import (
     load_portfolio_state,
     load_watchlist,
@@ -72,8 +71,7 @@ def record_buy_transaction(
 
 
 def main(portfolio_id: str = None):
-    mode_indicator = get_mode_indicator()
-    print(f"\n─── Intelligent Stock Picker {mode_indicator} ───\n")
+    print("\n─── Intelligent Stock Picker ───\n")
 
     # Step 1: Load portfolio state (includes regime detection)
     print("Step 1: Loading portfolio state and analyzing regime...")
@@ -271,7 +269,7 @@ def main(portfolio_id: str = None):
 
     # Step 5: Save changes
     if new_transactions:
-        print(f"\nStep 5: Saving changes... {get_mode_indicator()}")
+        print("\nStep 5: Saving changes...")
         state = save_transactions_batch(state, new_transactions)
         save_positions(state)
         print(f"  Saved {len(new_transactions)} transactions")

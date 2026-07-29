@@ -746,9 +746,11 @@ function PortfolioCard({ summary, scanResult, topHoldings }: {
           <span style={{ fontSize: "8.5px", textTransform: "uppercase", letterSpacing: "0.06em", color: "var(--text-0)" }}>
             {summary.universe}
           </span>
-          <span style={{ fontSize: "8.5px", textTransform: "uppercase", letterSpacing: "0.06em", fontWeight: 600, color: summary.paper_mode ? "var(--amber)" : "var(--accent)" }}>
-            {summary.paper_mode ? "Paper" : "Live"}
-          </span>
+          {summary.status && (
+            <span style={{ fontSize: "8.5px", textTransform: "uppercase", letterSpacing: "0.06em", fontWeight: 600, color: summary.status === "incubating" ? "var(--amber)" : "var(--accent)" }}>
+              {summary.status}
+            </span>
+          )}
         </div>
 
         {summary.error ? (
@@ -1119,7 +1121,7 @@ export default function OverviewPage() {
   const doneRef = useRef(0);
   const handleUpdateAll = async () => {
     play("update");
-    const ids = (portfolioList?.portfolios ?? []).filter((p) => p.active).map((p) => p.id);
+    const ids = (portfolioList?.portfolios ?? []).filter((p) => p.in_rotation).map((p) => p.id);
     if (ids.length === 0) return;
     setUpdatingAll(true);
     setUpdateResult(null);
@@ -1158,7 +1160,7 @@ export default function OverviewPage() {
   const handleScanAll = async () => {
     play("scan");
     const ids = (portfolioList?.portfolios ?? [])
-      .filter((p) => p.active)
+      .filter((p) => p.in_rotation)
       .map((p) => p.id);
     if (ids.length === 0) return;
 
@@ -1245,7 +1247,7 @@ export default function OverviewPage() {
 
   const handleAnalyzeAll = async () => {
     const ids = (portfolioList?.portfolios ?? [])
-      .filter((p) => p.active)
+      .filter((p) => p.in_rotation)
       .map((p) => p.id);
     if (ids.length === 0) return;
 

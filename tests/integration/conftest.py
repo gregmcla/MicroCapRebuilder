@@ -89,6 +89,24 @@ def seed_portfolio(request):
 
     def _factory(**kwargs) -> SeededPortfolio:
         sp = _seed_portfolio(**kwargs)
+        # State-affecting services now fail closed on lifecycle. Register every
+        # seeded desk in the isolated MCR_DATA_DIR registry instead of relying
+        # on the old API-only validation bypass to make an unregistered desk
+        # executable.
+        from portfolio_registry import load_registry, save_registry
+        registry = load_registry()
+        registry.setdefault("portfolios", {})[sp.portfolio_id] = {
+            "id": sp.portfolio_id,
+            "name": sp.portfolio_id,
+            "universe": "microcap",
+            "created": "2026-01-01T00:00:00",
+            "starting_capital": sp.starting_capital,
+            "status": "active",
+            "exclude_from_aggregates": False,
+        }
+        if registry.get("default_portfolio") is None:
+            registry["default_portfolio"] = sp.portfolio_id
+        save_registry(registry)
         created.append(sp)
         return sp
 

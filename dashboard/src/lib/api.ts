@@ -222,7 +222,6 @@ export const api = {
       message: string;
     }>(`/${pid}/buy`, body),
 
-  toggleMode: (pid: string) => post<{ paper_mode: boolean; message: string }>(`/${pid}/mode/toggle`),
   closeAll: (pid: string) =>
     post<{
       closed: number;

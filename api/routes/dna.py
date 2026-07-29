@@ -47,7 +47,7 @@ def get_dna_cluster(
     mode: str = Query(default="stated", description="stated | measured"),
     window: str = Query(default="all"),
 ):
-    """Cross-portfolio 2D PCA scatter. Computes genomes for all active live
+    """Cross-portfolio 2D PCA scatter. Computes genomes for all rotation-member
     portfolios, projects to 2D, returns labeled points + variance explained.
     """
     from portfolio_registry import list_portfolios
@@ -69,7 +69,6 @@ def get_dna_cluster(
         meta[p.id] = {
             "name": p.name,
             "universe": p.universe,
-            "paper_mode": False,  # active list filters paper-only out
         }
 
     pca = compute_cluster_pca(genomes)

@@ -1,11 +1,4 @@
 {
-  "mode": "live",
-  "paper_trading": {
-    "enabled": true,
-    "simulated_fill_delay_pct": 0.1,
-    "simulated_slippage_pct": 0.05,
-    "paper_data_suffix": "_paper"
-  },
   "starting_capital": 1000000.0,
   "initial_deployment_target_pct": 90.0,
   "risk_per_trade_pct": 1.5,
@@ -304,7 +297,6 @@
   "enforce_max_positions": true,
   "schema_version": 2,
   "created_at": "2026-07-22T14:12:09",
-  "incubating": false,
   "birth": {
     "mandate_original": "Trade the lag between reality changing and consensus understanding what that change is worth. Build a concentrated, benchmark-agnostic portfolio of public companies whose future earnings power has materially shifted because of an observable change in technology, regulation, industry structure, customer behavior, or cost\u2014but whose valuation still reflects the old model. Every position must be supported by a causal chain that ends in a measurable financial consequence, with explicit checkpoints that could prove the thesis wrong. Look beyond the obvious winner toward second- and third-order beneficiaries, hold cash when the evidence is incomplete, and exit when the causal chain breaks, the valuation gap closes, or a meaningfully better asymmetry appears. Time horizon: 3\u201318 months. A candidate is not investable until the PM identifies what current price and consensus estimates imply, the specific embedded assumption that has become stale, the measurable financial line through which reality will diverge, and a dated observation that would disprove the thesis. Exposure to a popular structural theme is not evidence of a consensus lag. Treat the hard stop as a catastrophic backstop, not a substitute for thesis-based exits, and treat correlated positions arising from the same causal change as one portfolio-level risk.",
     "reasoning": {
@@ -319,7 +311,6 @@
     "interview_model": "claude-opus-4-8"
   },
   "ai_model": "claude-opus-5",
-  "status": "active",
   "execution": {
     "allow_closed_market": true
   }

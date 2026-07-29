@@ -62,8 +62,6 @@ _INTERVIEW_MODEL = "claude-opus-4-8"
 
 SCHEMA_VERSION = 2
 
-VALID_STATUSES = ("active", "incubating", "paused", "retired")
-
 # Leading underscore allowed (the integration suite's _test_pipeline_ ids);
 # still no dots/slashes — ids build filesystem paths.
 _ID_RE = re.compile(r"[a-zA-Z0-9_][a-zA-Z0-9_-]{0,63}")
@@ -266,6 +264,7 @@ def birth(
             ai_config=ai_config,
             ai_driven=True,
             strategy_dna=refined_dna,
+            initial_status="incubating" if incubate else "active",
         )
         created_registry_entry = True
 
@@ -273,7 +272,6 @@ def birth(
         config = _load_config(portfolio_id)
         config["schema_version"] = SCHEMA_VERSION
         config["created_at"] = datetime.now().isoformat(timespec="seconds")
-        config["mode"] = "live"
         config["default_stop_loss_pct"] = _param(
             interview, "stop_loss_pct", float(config.get("default_stop_loss_pct", 15.0)))
         config["risk_per_trade_pct"] = _param(
@@ -283,7 +281,6 @@ def birth(
         config["max_positions"] = int(_param(interview, "max_positions",
                                              float(config.get("max_positions", 12))))
         config["enforce_max_positions"] = True  # every new book gets the rail
-        config["incubating"] = bool(incubate)
         # New desks scan their FULL universe daily. The 3-day rotation is a
         # fossil of the scan-timeout era (pre-2026-06-26 overhaul); it slices
         # the universe and makes the score-store recency filter churn the
@@ -330,15 +327,12 @@ def birth(
         except Exception as je:
             print(f"[factory] journal seed failed (non-fatal): {je}")
 
-        # 5) Registry status.
-        set_status(portfolio_id, "incubating" if incubate else "active",
-                   journal=False)
     except Exception:
         # No half-born portfolios: remove everything this birth created.
         shutil.rmtree(pdir, ignore_errors=True)
         if created_registry_entry:
             try:
-                registry = load_registry()
+                registry = load_registry(strict=True)
                 registry.get("portfolios", {}).pop(portfolio_id, None)
                 if registry.get("default_portfolio") == portfolio_id:
                     registry["default_portfolio"] = next(
@@ -435,12 +429,12 @@ def fork(
     # A fork inherits the parent's rails VERBATIM — no re-interview. The
     # parent's config is the interview, already battle-tested; only the
     # mandate amendment changes what the child PM reads.
-    from portfolio_registry import load_registry
-    parent_meta = load_registry().get("portfolios", {}).get(parent_id, {})
+    from portfolio_registry import get_portfolio_meta
+    parent_meta = get_portfolio_meta(parent_id)
     interview = {
         "refined_dna": mandate,
-        "name": f"{parent_meta.get('name', parent_id)} Fork",
-        "universe": parent_meta.get("universe", "allcap"),
+        "name": f"{parent_meta.name} Fork",
+        "universe": parent_meta.universe,
         "universe_why": f"inherited from {parent_id}",
         "params": {
             "stop_loss_pct": {"value": float(parent_config.get("default_stop_loss_pct", 15.0)),
@@ -469,61 +463,30 @@ def fork(
 # ── lifecycle verbs ───────────────────────────────────────────────────────────
 
 def get_status(portfolio_id: str) -> str:
-    from portfolio_registry import load_registry
-    meta = load_registry().get("portfolios", {}).get(portfolio_id)
-    if meta is None:
-        raise FactoryError(f"portfolio '{portfolio_id}' not found")
-    if "status" in meta:
-        return meta["status"]
-    # Legacy: active:false without a status = out of rotation, not frozen.
-    return "active" if meta.get("active", True) else "paused"
+    from portfolio_registry import RegistryError, get_portfolio_status
+    try:
+        return get_portfolio_status(portfolio_id)
+    except RegistryError as exc:
+        raise FactoryError(str(exc)) from exc
 
 
 def set_status(portfolio_id: str, status: str, journal: bool = True) -> dict:
-    """Registry + config status, kept in sync; journaled by default."""
-    if status not in VALID_STATUSES:
-        raise FactoryError(f"invalid status '{status}' (allowed: {VALID_STATUSES})")
-    from portfolio_registry import load_registry, save_registry
-    registry = load_registry()
-    meta = registry.get("portfolios", {}).get(portfolio_id)
-    if meta is None:
-        raise FactoryError(f"portfolio '{portfolio_id}' not found")
-    previous = meta.get("status", "active" if meta.get("active", True) else "retired")
-    meta["status"] = status
-    # Back-compat: everything that filters on the old bool keeps working.
-    # active/incubating stay in the cron + analyze-all rotation.
-    meta["active"] = status in ("active", "incubating")
-    # Shadow money isn't part of the fund: incubating desks are excluded
-    # from overview aggregates; promotion brings their capital into the
-    # totals. Pause/retire don't touch the flag (their books are real).
-    if status == "incubating":
-        meta["exclude_from_aggregates"] = True
-    elif previous == "incubating" and status == "active":
-        meta["exclude_from_aggregates"] = False
-    registry["portfolios"][portfolio_id] = meta
-    if status == "retired" and registry.get("default_portfolio") == portfolio_id:
-        registry["default_portfolio"] = next(
-            (pid for pid, m in registry["portfolios"].items()
-             if m.get("active", True) and pid != portfolio_id), None)
-    save_registry(registry)
-
+    """Change the canonical registry status and journal the transition."""
+    from portfolio_registry import RegistryError, set_portfolio_status
     try:
-        config = _load_config(portfolio_id)
-        config["incubating"] = status == "incubating"
-        config["status"] = status
-        _save_config(portfolio_id, config)
-    except Exception as ce:
-        print(f"[factory] config status sync failed (non-fatal): {ce}")
+        previous, _meta = set_portfolio_status(portfolio_id, status)
+    except RegistryError as exc:
+        raise FactoryError(str(exc)) from exc
 
     if journal and previous != status:
         try:
             from portfolio_journal import write_journal, read_journal
             existing = read_journal(portfolio_id) or ""
             line = {
-                "active": "PROMOTED TO LIVE — proposals now reach execution.",
+                "active": "PROMOTED TO ACTIVE — proposals now reach execution.",
                 "incubating": "MOVED TO INCUBATION — analyze-only until promoted.",
-                "paused": "DESK PAUSED — no scans, analyses, or trades.",
-                "retired": "DESK RETIRED — books frozen for the record.",
+                "paused": "DESK PAUSED — removed from scan/analyze rotation; canonical execution disabled.",
+                "retired": "DESK RETIRED — removed from rotation; canonical execution disabled.",
             }[status]
             write_journal(
                 portfolio_id,
@@ -537,18 +500,26 @@ def set_status(portfolio_id: str, status: str, journal: bool = True) -> dict:
 
 
 def promote(portfolio_id: str) -> dict:
+    if get_status(portfolio_id) != "incubating":
+        raise FactoryError("only an incubating portfolio can be promoted")
     return set_status(portfolio_id, "active")
 
 
 def pause(portfolio_id: str) -> dict:
+    if get_status(portfolio_id) != "active":
+        raise FactoryError("only an active portfolio can be paused")
     return set_status(portfolio_id, "paused")
 
 
 def resume(portfolio_id: str) -> dict:
+    if get_status(portfolio_id) != "paused":
+        raise FactoryError("only a paused portfolio can be resumed")
     return set_status(portfolio_id, "active")
 
 
 def retire(portfolio_id: str) -> dict:
+    if get_status(portfolio_id) == "retired":
+        raise FactoryError("portfolio is already retired")
     return set_status(portfolio_id, "retired")
 
 
@@ -564,6 +535,15 @@ def recapitalize(portfolio_id: str, amount: float, note: str = "") -> dict:
         raise FactoryError("amount must be nonzero (positive=deposit, negative=withdraw)")
     if not _config_path(portfolio_id).exists():
         raise FactoryError(f"portfolio '{portfolio_id}' not found")
+    from portfolio_registry import RegistryError, get_portfolio_meta
+    try:
+        lifecycle = get_portfolio_meta(portfolio_id)
+    except RegistryError as exc:
+        raise FactoryError(str(exc)) from exc
+    if not lifecycle.in_rotation:
+        raise FactoryError(
+            f"cannot recapitalize a {lifecycle.status} portfolio; resume it first"
+        )
 
     import pandas as pd
     from schema import TRANSACTION_COLUMNS, Action

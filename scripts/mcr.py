@@ -318,11 +318,7 @@ def cmd_journal(args) -> int:
     if args.portfolio:
         pids = [args.portfolio]
     else:
-        import json as _json
-        from pathlib import Path as _Path
-        reg = _json.loads((_Path(__file__).parent.parent /
-                           "data" / "portfolios.json").read_text())
-        pids = [p for p, m in reg["portfolios"].items() if m.get("active")]
+        pids = _active_portfolio_ids()
 
     rc = 0
     for pid in pids:
@@ -534,7 +530,7 @@ def cmd_fork(args) -> int:
     result = factory.fork(
         parent_id=args.parent, portfolio_id=args.id,
         starting_capital=args.capital, mandate_tweak=args.tweak or "",
-        incubate=not args.live, run_day_zero=not args.no_day_zero,
+        incubate=not args.active, run_day_zero=not args.no_day_zero,
     )
     print(f"✓ forked '{args.parent}' → '{result['id']}' ({result['status']})")
     return 0
@@ -589,13 +585,7 @@ def cmd_factors(args) -> int:
     if args.portfolio:
         ids = [args.portfolio]
     else:
-        reg_file = _Path(__file__).parent.parent / "data" / "portfolios.json"
-        try:
-            reg = _json.loads(reg_file.read_text()).get("portfolios", {})
-        except (OSError, _json.JSONDecodeError) as e:
-            print(f"[factors] registry unreadable: {e}")
-            return 1
-        ids = [pid for pid, meta in reg.items() if meta.get("active")]
+        ids = _active_portfolio_ids()
 
     for pid in ids:
         print(f"\n═══ {pid} ═══")
@@ -724,12 +714,12 @@ def build_parser() -> argparse.ArgumentParser:
     fk.add_argument("id", help="new portfolio id")
     fk.add_argument("--capital", type=float, required=True)
     fk.add_argument("--tweak", help="mandate amendment for the fork")
-    fk.add_argument("--live", action="store_true", help="born live (default: incubating)")
+    fk.add_argument("--active", action="store_true", help="born active (default: incubating)")
     fk.add_argument("--no-day-zero", action="store_true")
     fk.set_defaults(fn=cmd_fork)
 
-    for verb, hlp in (("promote", "incubating → live"), ("pause", "stop the desk"),
-                      ("resume", "paused → live"), ("retire", "freeze the books")):
+    for verb, hlp in (("promote", "incubating → active"), ("pause", "stop the desk"),
+                      ("resume", "paused → active"), ("retire", "retire the desk")):
         lv = sub.add_parser(verb, help=hlp)
         lv.add_argument("--portfolio", required=True)
         lv.set_defaults(fn=cmd_lifecycle)

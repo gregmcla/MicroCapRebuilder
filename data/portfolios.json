@@ -7,7 +7,8 @@
       "universe": "allcap",
       "created": "2026-03-10T16:13:13",
       "starting_capital": 5000000.0,
-      "active": true
+      "status": "active",
+      "exclude_from_aggregates": false
     },
     "asymmetric-catalyst-hunters": {
       "id": "asymmetric-catalyst-hunters",
@@ -15,7 +16,8 @@
       "universe": "microcap",
       "created": "2026-03-23T16:52:36",
       "starting_capital": 1000000.0,
-      "active": true
+      "status": "active",
+      "exclude_from_aggregates": false
     },
     "unloved-microcap-cash-cows": {
       "id": "unloved-microcap-cash-cows",
@@ -23,7 +25,8 @@
       "universe": "microcap",
       "created": "2026-04-06T17:51:10",
       "starting_capital": 1000000.0,
-      "active": true
+      "status": "active",
+      "exclude_from_aggregates": false
     },
     "max2": {
       "id": "max2",
@@ -31,7 +34,7 @@
       "universe": "allcap",
       "created": "2026-04-23T20:55:09",
       "starting_capital": 5000000.0,
-      "active": true,
+      "status": "active",
       "exclude_from_aggregates": false
     },
     "quiet-strength": {
@@ -40,9 +43,8 @@
       "universe": "smallcap",
       "created": "2026-07-06T11:32:06",
       "starting_capital": 50000.0,
-      "active": true,
-      "exclude_from_aggregates": false,
-      "status": "active"
+      "status": "active",
+      "exclude_from_aggregates": false
     },
     "consensus-lag": {
       "id": "consensus-lag",
@@ -50,9 +52,8 @@
       "universe": "allcap",
       "created": "2026-07-22T14:12:09",
       "starting_capital": 1000000.0,
-      "active": true,
-      "exclude_from_aggregates": false,
-      "status": "active"
+      "status": "active",
+      "exclude_from_aggregates": false
     },
     "maxfork": {
       "id": "maxfork",
@@ -60,9 +61,8 @@
       "universe": "allcap",
       "created": "2026-07-22T17:05:11",
       "starting_capital": 1000000.0,
-      "active": true,
-      "exclude_from_aggregates": false,
-      "status": "active"
+      "status": "active",
+      "exclude_from_aggregates": false
     },
     "reinvestment-engines": {
       "id": "reinvestment-engines",
@@ -70,9 +70,9 @@
       "universe": "allcap",
       "created": "2026-07-29T11:46:34",
       "starting_capital": 3000000.0,
-      "active": true,
-      "exclude_from_aggregates": true,
-      "status": "incubating"
+      "status": "incubating",
+      "exclude_from_aggregates": false
     }
-  }
+  },
+  "schema_version": 2
 }

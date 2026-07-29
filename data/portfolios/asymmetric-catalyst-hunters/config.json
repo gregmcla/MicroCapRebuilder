@@ -1,11 +1,4 @@
 {
-  "mode": "live",
-  "paper_trading": {
-    "enabled": true,
-    "simulated_fill_delay_pct": 0.1,
-    "simulated_slippage_pct": 0.05,
-    "paper_data_suffix": "_paper"
-  },
   "starting_capital": 1000000.0,
   "initial_deployment_target_pct": 90.0,
   "risk_per_trade_pct": 10,

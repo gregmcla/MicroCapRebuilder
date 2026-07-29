@@ -51,6 +51,8 @@ def analyze(
         return analysis_service.analyze(portfolio_id, mode=mode, force=force)
     except analysis_service.AnalyzeInProgress as e:
         raise HTTPException(status_code=409, detail=str(e))
+    except analysis_service.LifecycleConflict as e:
+        raise HTTPException(status_code=409, detail=str(e))
     except HTTPException:
         raise
     except Exception as e:

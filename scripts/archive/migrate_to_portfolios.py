@@ -23,11 +23,8 @@ REGISTRY_FILE = DATA_DIR / "portfolios.json"
 # Files to MOVE from data/ to data/portfolios/microcap/
 MOVE_FILES = [
     "positions.csv",
-    "positions_paper.csv",
     "transactions.csv",
-    "transactions_paper.csv",
     "daily_snapshots.csv",
-    "daily_snapshots_paper.csv",
     "watchlist.jsonl",
     "post_mortems.csv",
     "stale_prices.json",
@@ -77,6 +74,7 @@ def migrate():
         from datetime import datetime
 
         registry = {
+            "schema_version": 2,
             "default_portfolio": PORTFOLIO_ID,
             "portfolios": {
                 PORTFOLIO_ID: {
@@ -85,7 +83,8 @@ def migrate():
                     "universe": "microcap",
                     "created": datetime.now().isoformat(timespec="seconds"),
                     "starting_capital": 50000.0,
-                    "active": True,
+                    "status": "active",
+                    "exclude_from_aggregates": False,
                 }
             },
         }

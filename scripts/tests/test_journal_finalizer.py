@@ -35,6 +35,21 @@ def desk(tmp_path, monkeypatch):
     """
     root = tmp_path / "data"
     (root / "portfolios" / PID).mkdir(parents=True)
+    (root / "portfolios.json").write_text(json.dumps({
+        "schema_version": 2,
+        "default_portfolio": PID,
+        "portfolios": {
+            PID: {
+                "id": PID,
+                "name": "Test Desk",
+                "universe": "microcap",
+                "created": "2026-07-27T00:00:00",
+                "starting_capital": 100_000.0,
+                "status": "active",
+                "exclude_from_aggregates": False,
+            }
+        },
+    }, indent=2) + "\n")
     monkeypatch.setenv("MCR_DATA_DIR", str(root))
     monkeypatch.setattr(pj, "DATA_DIR", root)
     return root / "portfolios" / PID

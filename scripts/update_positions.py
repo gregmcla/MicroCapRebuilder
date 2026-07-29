@@ -11,7 +11,6 @@ Usage: python scripts/update_positions.py
 
 from datetime import date
 
-from data_files import get_mode_indicator
 from portfolio_state import (
     load_portfolio_state,
     save_positions,
@@ -54,8 +53,7 @@ def persist_operative_stops(state) -> int:
 
 
 def main(portfolio_id: str = None):
-    mode_indicator = get_mode_indicator()
-    print(f"\n─── Updating Positions {mode_indicator} ───\n")
+    print("\n─── Updating Positions ───\n")
 
     # Resolve the id BEFORE locking — portfolio_lock(None) is a no-op, which
     # would silently skip the cross-process guard when run without --portfolio.

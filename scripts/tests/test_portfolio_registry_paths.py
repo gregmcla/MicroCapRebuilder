@@ -134,6 +134,81 @@ def test_reading_a_missing_registry_creates_nothing(tmp_path, monkeypatch):
     assert not list(tmp_path.iterdir())
 
 
+def test_state_affecting_lookup_fails_closed_without_registry(tmp_path, monkeypatch):
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    with pytest.raises(pr.RegistryError, match="missing"):
+        pr.get_portfolio_meta("desk")
+
+
+def test_status_is_the_only_persisted_lifecycle_source(tmp_path, monkeypatch):
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    pr.save_registry({
+        "default_portfolio": "desk",
+        "portfolios": {
+            "desk": {
+                "id": "desk", "name": "Desk", "universe": "microcap",
+                "created": "2026-01-01", "starting_capital": 1_000.0,
+                "active": True, "status": "active",
+                "exclude_from_aggregates": False,
+            }
+        },
+    })
+    previous, meta = pr.set_portfolio_status("desk", "paused")
+    stored = pr.load_registry(strict=True)["portfolios"]["desk"]
+    assert previous == "active"
+    assert meta.in_rotation is False and meta.can_execute is False
+    assert stored["status"] == "paused"
+    assert "active" not in stored
+
+
+def test_create_never_overwrites_a_corrupt_existing_registry(tmp_path, monkeypatch):
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    path = tmp_path / "portfolios.json"
+    path.write_text("{broken")
+    with pytest.raises(pr.RegistryError, match="failed to load"):
+        pr.create_portfolio("desk", "Desk", "microcap", 1_000.0)
+    assert path.read_text() == "{broken"
+    assert not (tmp_path / "portfolios" / "desk").exists()
+
+
+def test_pause_resume_repairs_default_and_preserves_explicit_aggregate_optout(
+        tmp_path, monkeypatch):
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    pr.save_registry({
+        "default_portfolio": "desk",
+        "portfolios": {
+            "desk": {
+                "id": "desk", "name": "Desk", "universe": "microcap",
+                "created": "2026-01-01", "starting_capital": 1_000.0,
+                "status": "active", "exclude_from_aggregates": True,
+            }
+        },
+    })
+    pr.set_portfolio_status("desk", "paused")
+    assert pr.load_registry(strict=True)["default_portfolio"] is None
+    pr.set_portfolio_status("desk", "active")
+    stored = pr.load_registry(strict=True)
+    assert stored["default_portfolio"] == "desk"
+    assert stored["portfolios"]["desk"]["exclude_from_aggregates"] is True
+    assert pr.get_portfolio_meta("desk").counts_toward_aggregates is False
+
+
+def test_retired_status_is_terminal(tmp_path, monkeypatch):
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    pr.save_registry({
+        "default_portfolio": None,
+        "portfolios": {
+            "desk": {
+                "id": "desk", "name": "Desk", "universe": "microcap",
+                "created": "2026-01-01", "starting_capital": 1_000.0,
+                "status": "retired", "exclude_from_aggregates": False,
+            }
+        },
+    })
+    with pytest.raises(pr.RegistryError, match="retired to active"):
+        pr.set_portfolio_status("desk", "active")
+
+
 def test_importing_the_module_creates_nothing(tmp_path):
     """Import and collection must have no filesystem side effect at all."""
     root = tmp_path / "fresh"

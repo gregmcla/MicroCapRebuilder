@@ -190,9 +190,8 @@ def _ledger_facts(portfolio_id: str) -> dict:
     except Exception:
         pass
     try:
-        cfg = pdir / "config.json"
-        if cfg.exists():
-            facts["incubating"] = bool(json.loads(cfg.read_text()).get("incubating"))
+        from portfolio_registry import get_portfolio_status
+        facts["incubating"] = get_portfolio_status(portfolio_id) == "incubating"
     except Exception:
         pass
     return facts

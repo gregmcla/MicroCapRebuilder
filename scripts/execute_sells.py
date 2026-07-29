@@ -26,7 +26,7 @@ from schema import TRANSACTION_COLUMNS, Action, Reason
 from risk_manager import RiskManager, SellSignal
 from market_regime import get_market_regime
 from post_mortem import PostMortemAnalyzer, save_post_mortem
-from data_files import get_mode_indicator, get_transactions_file
+from data_files import get_transactions_file
 from portfolio_state import (
     load_portfolio_state,
     save_transactions_batch,
@@ -191,8 +191,7 @@ def check_stagnation_signals(positions_df: pd.DataFrame, price_cache: dict) -> l
 
 
 def main(portfolio_id: str = None):
-    mode_indicator = get_mode_indicator()
-    print(f"\n─── Execute Sells {mode_indicator} ───\n")
+    print("\n─── Execute Sells ───\n")
 
     # Load portfolio state with current prices
     # Full read-modify-write under the portfolio lock (2026-07-05 audit C2/H10):

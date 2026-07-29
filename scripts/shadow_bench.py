@@ -342,17 +342,11 @@ def summarize(rows: List[dict]) -> dict:
 
 
 def run_bench_all(lookback_days: int = 30) -> dict:
-    """Bench every active desk; returns {portfolio_id: summary}."""
-    reg_file = _data_dir() / "portfolios.json"
-    try:
-        reg = json.loads(reg_file.read_text()).get("portfolios", {})
-    except (OSError, json.JSONDecodeError) as e:
-        print(f"[bench] registry unreadable: {e}")
-        return {}
+    """Bench every rotation member; returns {portfolio_id: summary}."""
+    from portfolio_registry import list_portfolios
     out = {}
-    for pid, meta in reg.items():
-        if not meta.get("active"):
-            continue
+    for portfolio in list_portfolios(active_only=True):
+        pid = portfolio.id
         try:
             out[pid] = run_bench(pid, lookback_days=lookback_days)["summary"]
         except Exception as e:

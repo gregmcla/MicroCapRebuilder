@@ -14,7 +14,6 @@ def test_digest_endpoint_shape(monkeypatch):
     import portfolio_registry, portfolio_state
 
     class _S:
-        paper_mode = False
         total_equity = 1_000_000.0
         snapshots = pd.DataFrame({"date": ["2026-05-01", "2026-05-29"], "total_equity": [950_000.0, 1_000_000.0], "day_pnl": [0.0, 1234.0]})
         transactions = pd.DataFrame()
@@ -44,11 +43,16 @@ def test_removed_digest_narrative_route_is_not_exposed():
     assert client.get("/api/digest/narrative").status_code == 404
 
 
-def test_digest_excludes_paper_mode_portfolios(monkeypatch):
+def test_removed_paper_mode_routes_are_not_exposed():
+    assert client.get("/api/max/mode").status_code == 404
+    assert client.post("/api/max/mode/toggle").status_code == 404
+
+
+def test_digest_includes_each_registry_rotation_member(monkeypatch):
     import digest_service as ds
 
     class _S:
-        def __init__(self, paper): self.paper_mode = paper; self.total_equity = 1.0
+        total_equity = 1.0
         snapshots = __import__("pandas").DataFrame()
         transactions = __import__("pandas").DataFrame()
         positions = __import__("pandas").DataFrame()
@@ -56,11 +60,11 @@ def test_digest_excludes_paper_mode_portfolios(monkeypatch):
     class _P:
         def __init__(self, pid): self.id = pid; self.name = pid; self.exclude_from_aggregates = False
     import portfolio_registry, portfolio_state
-    monkeypatch.setattr(portfolio_registry, "list_portfolios", lambda active_only=True: [_P("live1"), _P("paper1")])
+    monkeypatch.setattr(portfolio_registry, "list_portfolios", lambda active_only=True: [_P("desk1"), _P("desk2")])
     monkeypatch.setattr(portfolio_state, "load_portfolio_state",
-                        lambda fetch_prices, portfolio_id: _S(portfolio_id == "paper1"))
+                        lambda fetch_prices, portfolio_id: _S())
     monkeypatch.setattr(ds, "_fetch_spy_series", lambda s, e: __import__("pandas").Series(dtype=float))
     monkeypatch.setattr(ds, "_book_regime", lambda: {"label": "SIDEWAYS", "risk": 0, "risk_prev": 0})
     out = ds.build_digest(range_key="ALL")
     ids = [p["id"] for p in out["portfolios"]]
-    assert "live1" in ids and "paper1" not in ids
+    assert ids == ["desk1", "desk2"]

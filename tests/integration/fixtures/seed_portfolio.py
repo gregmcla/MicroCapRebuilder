@@ -38,12 +38,6 @@ def _baseline_config(starting_capital: float) -> dict:
     cfg = json.loads(base.read_text())  # let FileNotFoundError propagate loudly
     cfg = deepcopy(cfg)
     cfg["starting_capital"] = starting_capital
-    # mode="live" — is_paper_mode() reads this and chooses positions.csv vs
-    # positions_paper.csv. Tests write to the non-suffixed files; live mode
-    # makes the loader read those files. paper_trading.enabled has no effect
-    # on file resolution.
-    cfg["mode"] = "live"
-    cfg.setdefault("paper_trading", {})["enabled"] = True
     return cfg
 
 

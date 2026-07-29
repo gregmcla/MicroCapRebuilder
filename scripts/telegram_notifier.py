@@ -340,12 +340,16 @@ def send_analysis_proposals(portfolio_id: str) -> None:
     # Incubation gate: shadow desks analyze but never solicit approvals —
     # nothing may reach the execute path until the desk is promoted.
     try:
-        cfg = _PORTFOLIOS_DIR / portfolio_id / "config.json"
-        if cfg.exists() and json.loads(cfg.read_text()).get("incubating"):
+        from portfolio_registry import get_portfolio_status
+        if get_portfolio_status(portfolio_id) == "incubating":
             log.info("Skipping proposals for %s — incubating (analyze-only)", portfolio_id)
             return
-    except Exception:
-        pass
+    except Exception as exc:
+        # Fail closed: an unreadable lifecycle registry must not result in an
+        # approval solicitation that could later be mistaken as executable.
+        log.error("Skipping proposals for %s — lifecycle unavailable: %s",
+                  portfolio_id, exc)
+        return
     analysis_file = _PORTFOLIOS_DIR / portfolio_id / ".last_analysis.json"
     if not analysis_file.exists():
         log.warning("No analysis file for %s", portfolio_id)

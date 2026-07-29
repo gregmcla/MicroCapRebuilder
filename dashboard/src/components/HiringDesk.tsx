@@ -5,7 +5,7 @@
  * call, every derived param shown WITH its reasoning, all editable) → atomic
  * birth; day-zero (first scan + first read) runs server-side in background.
  *
- * MANAGE: lifecycle verbs for every desk — promote incubating desks to live,
+ * MANAGE: lifecycle verbs for every desk — promote incubating desks to active,
  * pause/resume, retire, and deposit/withdraw capital as ledger events.
  *
  * Replaces the 692-line preset wizard (2026-07-06 redesign).
@@ -445,7 +445,7 @@ function ManageDesks({ onChanged }: { onChanged: () => void }) {
   return (
     <div className="px-5 py-3">
       {(data?.portfolios ?? []).map((p) => {
-        const status = p.status ?? (p.active ? "active" : "retired");
+        const status = p.status;
         return (
           <div key={p.id} className="py-2.5" style={{ borderBottom: "1px solid var(--border-1)" }}>
             <div className="flex items-center justify-between gap-3">

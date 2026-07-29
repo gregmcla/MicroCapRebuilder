@@ -42,6 +42,7 @@ FIXTURE = {
             "status": "active",
         },
     },
+    "schema_version": pr.REGISTRY_SCHEMA_VERSION,
 }
 
 CANONICAL = json.dumps(FIXTURE, indent=2) + "\n"

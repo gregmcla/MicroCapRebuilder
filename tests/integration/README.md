@@ -43,9 +43,9 @@ tests/integration/
 - **All external services mocked**: Anthropic, yfinance, Public.com, social,
   news. Patched at *every* consumer reference because `from x import y` rebinds
   the name in the importing module.
-- **`mode: "live"`** in fixture config so loaders read `positions.csv` (not
-  `positions_paper.csv`). `paper_trading.enabled` is harmless — file paths
-  resolve from `mode`.
+- **Canonical ledgers only** — loaders always read `positions.csv`,
+  `transactions.csv`, and `daily_snapshots.csv`; paper-mode suffixes no longer
+  exist.
 
 ## Adding a Test
 

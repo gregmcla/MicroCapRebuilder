@@ -14,7 +14,7 @@ from api.deps import serialize, validate_portfolio_id
 
 from portfolio_registry import (
     list_portfolios, create_portfolio,
-    archive_portfolio, rename_portfolio, get_default_portfolio_id, UNIVERSE_PRESETS,
+    rename_portfolio, get_default_portfolio_id, UNIVERSE_PRESETS,
 )
 from strategy_generator import suggest_config_for_dna
 from portfolio_state import load_portfolio_state
@@ -321,6 +321,11 @@ class UpdateConfigRequest(BaseModel):
     changes: dict
 
 
+_REGISTRY_OWNED_CONFIG_KEYS = {
+    "active", "status", "incubating", "mode", "paper_trading",
+}
+
+
 def _trigger_scan(portfolio_id: str):
     """Background task: re-scan watchlist with updated config."""
     try:
@@ -343,6 +348,13 @@ def update_portfolio_config(
     portfolio_id: str = Depends(validate_portfolio_id),
 ):
     """Deep-merge changes into config.json and trigger a watchlist rescan."""
+    forbidden = sorted(_REGISTRY_OWNED_CONFIG_KEYS.intersection(req.changes))
+    if forbidden:
+        raise HTTPException(
+            status_code=400,
+            detail=("These fields are not desk config: " + ", ".join(forbidden)
+                    + ". Use the lifecycle endpoint for portfolio status."),
+        )
     path = _config_path(portfolio_id)
     if not path.exists():
         raise HTTPException(status_code=404, detail=f"Portfolio '{portfolio_id}' not found")
@@ -374,8 +386,12 @@ def rename_portfolio_endpoint(
 
 @router.delete("/{portfolio_id}")
 def delete_portfolio(portfolio_id: str = Depends(validate_portfolio_id)):
-    archive_portfolio(portfolio_id)
-    return {"message": f"Archived portfolio '{portfolio_id}'"}
+    import portfolio_factory as factory
+    try:
+        factory.retire(portfolio_id)
+    except factory.FactoryError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {"message": f"Retired portfolio '{portfolio_id}'"}
 
 
 @router.get("/universes")
@@ -492,7 +508,7 @@ def get_overview():
                 deployed_pct = round(state.positions_value / state.total_equity * 100, 1)
 
             pos_rows = []
-            if len(positions) > 0 and not p.exclude_from_aggregates and not state.paper_mode:
+            if len(positions) > 0 and p.counts_toward_aggregates:
                 for _, pos in positions.iterrows():
                     try:
                         pos_rows.append({
@@ -520,7 +536,6 @@ def get_overview():
                 "positions_value": state.positions_value,
                 "num_positions": state.num_positions,
                 "regime": state.regime.value if state.regime else None,
-                "paper_mode": state.paper_mode,
                 "unrealized_pnl": round(unrealized_pnl, 2),
                 "day_pnl": round(day_pnl, 2),
                 "session_status": session_status,
@@ -534,8 +549,9 @@ def get_overview():
                 "sparkline": sparkline,
                 "equity_curve": equity_curve,
                 "exclude_from_aggregates": p.exclude_from_aggregates,
+                "counts_toward_aggregates": p.counts_toward_aggregates,
             }
-            contributes = not p.exclude_from_aggregates and not state.paper_mode
+            contributes = p.counts_toward_aggregates
             # capital_base (starting + deposits) is what aggregates into the
             # return denominator — deposits are capital-in, not P&L.
             return summary, pos_rows, state, capital_base, unrealized_pnl, all_time_pnl, day_pnl, regular_session_pnl, extended_hours_pnl, contributes

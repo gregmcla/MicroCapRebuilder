@@ -672,13 +672,8 @@ def _merge_reconciliations(records: list) -> dict:
 
 
 def _read_incubating(portfolio_id: str) -> bool:
-    try:
-        cfg = _portfolio_dir(portfolio_id) / "config.json"
-        if cfg.exists():
-            return bool(json.loads(cfg.read_text()).get("incubating"))
-    except Exception:
-        pass
-    return False
+    from portfolio_registry import get_portfolio_status
+    return get_portfolio_status(portfolio_id) == "incubating"
 
 
 def _read_config(portfolio_id: str) -> dict:

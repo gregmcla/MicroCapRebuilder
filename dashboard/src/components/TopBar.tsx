@@ -1,7 +1,7 @@
 /** Top bar — 48px mission control strip.
  *  Left: logo | portfolio switcher | equity | day P&L
  *  Center: market indices (condensed)
- *  Right: ANALYZE | EXECUTE | UPDATE | SCAN | LOGS | CLOSE ALL | mode
+ *  Right: ANALYZE | EXECUTE | UPDATE | SCAN | LOGS | CLOSE ALL
  */
 
 import { useState } from "react";
@@ -249,89 +249,6 @@ function EmergencyClose({ positions }: { positions: PortfolioState["positions"] 
   );
 }
 
-// ── Mode toggle ────────────────────────────────────────────────────────────────
-
-function ModeToggle({ paperMode }: { paperMode: boolean }) {
-  const queryClient = useQueryClient();
-  const portfolioId = usePortfolioStore((s) => s.activePortfolioId);
-  const [showConfirm, setShowConfirm] = useState(false);
-  const [toggling, setToggling] = useState(false);
-
-  const handleToggle = async () => {
-    setToggling(true);
-    setShowConfirm(false);
-    try {
-      const res = await api.toggleMode(portfolioId);
-      queryClient.invalidateQueries({ queryKey: ["portfolioState"] });
-      toast.success(res.paper_mode ? "Switched to PAPER" : "Switched to LIVE", res.message);
-    } catch (e) {
-      toast.error("Mode switch failed", errMessage(e));
-    } finally {
-      setToggling(false);
-    }
-  };
-
-  const targetMode = paperMode ? "LIVE" : "PAPER";
-
-  return (
-    <>
-      <button
-        onClick={() => setShowConfirm(true)}
-        disabled={toggling}
-        className="inline-flex items-center gap-1.5 px-2.5 rounded-full transition-all disabled:opacity-40 cursor-pointer"
-        style={{
-          height: "22px",
-          fontSize: "9px",
-          fontWeight: 700,
-          letterSpacing: "0.08em",
-          background: paperMode ? "rgba(255,255,255,0.03)" : "rgba(34,197,94,0.10)",
-          border: paperMode ? "1px solid rgba(255,255,255,0.08)" : "1px solid rgba(34,197,94,0.30)",
-          color: paperMode ? "var(--color-text-secondary)" : "#22c55e",
-        }}
-      >
-        {!paperMode && (
-          <span
-            style={{
-              width: "5px",
-              height: "5px",
-              borderRadius: "50%",
-              background: "#22c55e",
-              flexShrink: 0,
-              boxShadow: "0 0 5px #22c55e",
-            }}
-            className="animate-pulse"
-          />
-        )}
-        {toggling ? "..." : paperMode ? "PAPER" : "LIVE"}
-      </button>
-      {showConfirm && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-          <div className="bg-bg-elevated border border-border rounded-lg p-4 max-w-sm">
-            <h3 className="text-sm font-semibold text-text-primary mb-2">Switch to {targetMode} Mode?</h3>
-            <p className="text-xs text-text-muted mb-4">
-              {targetMode === "LIVE"
-                ? "This will enable LIVE trading with real money. Are you sure?"
-                : "This will switch to paper trading mode (simulated)."}
-            </p>
-            <div className="flex gap-2 justify-end">
-              <Button variant="secondary" size="sm" onClick={() => setShowConfirm(false)}>
-                Cancel
-              </Button>
-              <Button
-                variant={targetMode === "LIVE" ? "danger" : "warning"}
-                size="sm"
-                onClick={handleToggle}
-              >
-                Switch to {targetMode}
-              </Button>
-            </div>
-          </div>
-        </div>
-      )}
-    </>
-  );
-}
-
 // ── Logs button ────────────────────────────────────────────────────────────────
 
 function LogsButton() {
@@ -483,7 +400,6 @@ export default function TopBar({
       )}
       <LogsButton />
       {state && <EmergencyClose positions={state.positions} />}
-      {state && <ModeToggle paperMode={state.paper_mode} />}
       <button
         onClick={toggleTheme}
         aria-label="Toggle light/dark theme"

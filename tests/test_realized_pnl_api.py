@@ -27,7 +27,6 @@ def _make_state(cash: float, positions: list[dict], starting_capital: float,
     state.num_positions = len(positions)
     state.config = {"starting_capital": starting_capital}
     state.stale_alerts = []
-    state.paper_mode = True
     state.price_failures = []
     state.timestamp = None
     return state
@@ -38,6 +37,7 @@ def test_realized_pnl_key_present():
     state = _make_state(cash=50000, positions=[], starting_capital=50000)
     result = _serialize_state(state)
     assert "realized_pnl" in result
+    assert "paper_mode" not in result
 
 
 def test_realized_pnl_no_transactions():

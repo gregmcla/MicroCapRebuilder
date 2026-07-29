@@ -46,7 +46,6 @@ from bayesian_weights import update_weights_for_portfolio as _apply_weight_adjus
 from contextlib import contextmanager
 from data_files import (
     get_daily_snapshots_file,
-    get_mode_indicator,
     get_positions_file,
     get_transactions_file,
 )
@@ -1133,7 +1132,7 @@ def run_unified_analysis(dry_run: bool = True, portfolio_id: str = None, mode: s
             - can_execute: Whether there are actions to execute
     """
     print(f"\n{'='*60}")
-    print(f"UNIFIED ANALYSIS - {get_mode_indicator()}")
+    print("UNIFIED ANALYSIS")
     print(f"{'='*60}\n")
 
     # Manual-first daily backup (P0): snapshots the books whenever the system

@@ -408,7 +408,6 @@ def _serialize_state(state):
         "num_positions": state.num_positions,
         "config": state.config,
         "stale_alerts": state.stale_alerts,
-        "paper_mode": state.paper_mode,
         "ai_driven": bool(state.config.get("ai_driven", False)),
         "price_failures": state.price_failures,
         "day_pnl": day_pnl,

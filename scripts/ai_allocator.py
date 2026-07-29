@@ -1349,7 +1349,8 @@ def _build_allocation_prompt(
     # ($899k / 8 names)" for a book that has never held a share. Say it.
     _incubation_block = ""
     try:
-        if bool((state.config or {}).get("incubating")):
+        from portfolio_registry import get_portfolio_status
+        if get_portfolio_status(portfolio_id) == "incubating":
             _incubation_block = (
                 "\nINCUBATING DESK — YOUR PROPOSALS CANNOT EXECUTE:\n"
                 "This desk is in incubation (analyze-only until promoted). Execution is "

@@ -200,7 +200,7 @@ Eight variants. Pick by *semantic action*, not by color:
 | `outline` | Restraint. Bordered, no fill. Good for "Reset", "Skip". |
 | `danger` | Destructive: Sell, Delete, Close-All. Red treatment. |
 | `success` | Affirmative for trading: Buy, Confirm Order. Green treatment. |
-| `warning` | Caution: switch to paper mode, dismiss with risk. Amber treatment. |
+| `warning` | Caution: consequential or degraded state that needs review. Amber treatment. |
 | `info` | Informational: View details, neutral confirms. Sky blue treatment. |
 
 Sizes: `sm` (default, 12px text) for compact toolbars, `md` (13px) for

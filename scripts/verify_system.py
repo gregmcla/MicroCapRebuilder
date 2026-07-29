@@ -33,22 +33,14 @@ def check(name: str):
 
 
 def _portfolio_ids() -> list[str]:
-    reg = DATA_DIR / "portfolios.json"
-    if not reg.exists():
-        return []
-    data = json.loads(reg.read_text())
-    return [p for p in data.get("portfolios", {})]
+    from portfolio_registry import list_portfolios
+    return [p.id for p in list_portfolios(active_only=False)]
 
 
 def _active_ids() -> list[str]:
-    """Active desks per the registry (portfolios.json), where pause is recorded
-    as active=False / status=paused — NOT in the per-desk config."""
-    reg = DATA_DIR / "portfolios.json"
-    data = json.loads(reg.read_text())
-    return [
-        pid for pid, meta in data.get("portfolios", {}).items()
-        if meta.get("active", True) and meta.get("status") != "paused"
-    ]
+    """Execution-active desks per the canonical lifecycle registry."""
+    from portfolio_registry import list_portfolios
+    return [p.id for p in list_portfolios(active_only=False) if p.can_execute]
 
 
 # ─── Phase 0: ledger reconciliation ──────────────────────────────────────────

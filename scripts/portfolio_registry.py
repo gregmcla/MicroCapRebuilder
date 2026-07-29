@@ -8,7 +8,8 @@ config.json, positions, transactions, snapshots, and watchlist files.
 
 import json
 import os
-from dataclasses import dataclass, asdict
+import uuid
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
@@ -328,6 +329,33 @@ TRADING_STYLES = {
 
 
 # ─── Data Classes ─────────────────────────────────────────────────────────────
+VALID_STATUSES = ("active", "incubating", "paused", "retired")
+REGISTRY_SCHEMA_VERSION = 2
+ALLOWED_TRANSITIONS = {
+    "active": {"paused", "retired"},
+    "incubating": {"active", "retired"},
+    "paused": {"active", "retired"},
+    "retired": set(),
+}
+
+
+class RegistryError(RuntimeError):
+    """The lifecycle registry is missing, malformed, or internally invalid."""
+
+
+def _legacy_status(meta: dict) -> str:
+    """Read pre-v2 entries without letting legacy booleans remain authoritative."""
+    status = meta.get("status")
+    if status is None:
+        status = "active" if meta.get("active", True) else "paused"
+    status = str(status).lower()
+    if status not in VALID_STATUSES:
+        raise RegistryError(
+            f"invalid portfolio status {status!r}; expected one of {VALID_STATUSES}"
+        )
+    return status
+
+
 @dataclass
 class PortfolioMeta:
     id: str
@@ -335,25 +363,70 @@ class PortfolioMeta:
     universe: str
     created: str
     starting_capital: float
-    active: bool = True
-    exclude_from_aggregates: bool = False
-    # Lifecycle (portfolio_factory): active | incubating | paused | retired.
-    # `active` bool stays authoritative for old filters; factory keeps them
-    # in sync (active/incubating → True, paused/retired → False).
     status: str = "active"
+    exclude_from_aggregates: bool = False
+    # API fields. These are always derived from `status`; they are never stored
+    # in portfolios.json and cannot become a second source of lifecycle truth.
+    in_rotation: bool = field(init=False)
+    can_execute: bool = field(init=False)
+    counts_toward_aggregates: bool = field(init=False)
+
+    def __post_init__(self) -> None:
+        if self.status not in VALID_STATUSES:
+            raise RegistryError(
+                f"invalid portfolio status {self.status!r}; expected one of {VALID_STATUSES}"
+            )
+        self._stored_exclude_from_aggregates = self.exclude_from_aggregates
+        self.in_rotation = self.status in ("active", "incubating")
+        self.can_execute = self.status == "active"
+        self.counts_toward_aggregates = (
+            self.status == "active" and not self._stored_exclude_from_aggregates
+        )
+        # Preserve the long-standing API meaning: this is the effective
+        # exclusion, including lifecycle-derived exclusion. The stored opt-out
+        # remains private and is what round-trips to portfolios.json.
+        self.exclude_from_aggregates = not self.counts_toward_aggregates
+    def to_registry_dict(self) -> dict:
+        """Persistent representation: lifecycle source fields only."""
+        return {
+            "id": self.id,
+            "name": self.name,
+            "universe": self.universe,
+            "created": self.created,
+            "starting_capital": self.starting_capital,
+            "status": self.status,
+            "exclude_from_aggregates": self._stored_exclude_from_aggregates,
+        }
 
 
 # ─── Registry I/O ─────────────────────────────────────────────────────────────
-def load_registry() -> dict:
-    """Load the portfolio registry from disk. Returns default if not exists."""
+def load_registry(*, strict: bool = False) -> dict:
+    """Load the registry.
+
+    Read-only/display callers may use the historical empty fallback. Any path
+    that can analyze, execute, or mutate state must request ``strict=True`` so
+    a missing or corrupt registry fails closed instead of silently treating a
+    desk as active.
+    """
     path = registry_file()
-    if path.exists():
-        try:
-            with open(path) as f:
-                return json.load(f)
-        except Exception as e:
-            print(f"Warning: failed to load registry: {e}")
-    return {"default_portfolio": None, "portfolios": {}}
+    if not path.exists():
+        if strict:
+            raise RegistryError(f"portfolio registry is missing: {path}")
+        return {"default_portfolio": None, "portfolios": {}}
+    try:
+        with open(path) as f:
+            registry = json.load(f)
+        if not isinstance(registry, dict) or not isinstance(
+                registry.get("portfolios"), dict):
+            raise RegistryError("portfolio registry must contain a portfolios object")
+        return registry
+    except RegistryError:
+        raise
+    except Exception as e:
+        if strict:
+            raise RegistryError(f"failed to load portfolio registry: {e}") from e
+        print(f"Warning: failed to load registry: {e}")
+        return {"default_portfolio": None, "portfolios": {}}
 
 
 def save_registry(registry: dict) -> None:
@@ -370,11 +443,81 @@ def save_registry(registry: dict) -> None:
     The path is resolved per call, so a save follows whatever root is current
     rather than the one that happened to be in effect at import.
     """
+    registry["schema_version"] = REGISTRY_SCHEMA_VERSION
     path = registry_file()
     path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "w") as f:
-        json.dump(registry, f, indent=2)
-        f.write("\n")
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.{uuid.uuid4().hex}.tmp")
+    try:
+        tmp.write_text(json.dumps(registry, indent=2) + "\n")
+        tmp.replace(path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def _meta_from_record(portfolio_id: str, meta: dict) -> PortfolioMeta:
+    if not isinstance(meta, dict):
+        raise RegistryError(f"registry entry for {portfolio_id!r} is not an object")
+    return PortfolioMeta(
+        id=portfolio_id,
+        name=meta.get("name", portfolio_id),
+        universe=meta.get("universe", "microcap"),
+        created=meta.get("created", ""),
+        starting_capital=float(meta.get("starting_capital", 50000.0)),
+        status=_legacy_status(meta),
+        exclude_from_aggregates=bool(meta.get("exclude_from_aggregates", False)),
+    )
+
+
+def get_portfolio_meta(portfolio_id: str) -> PortfolioMeta:
+    """Return validated metadata for a state-affecting caller (fail closed)."""
+    registry = load_registry(strict=True)
+    meta = registry["portfolios"].get(portfolio_id)
+    if meta is None:
+        raise RegistryError(f"portfolio {portfolio_id!r} is not registered")
+    return _meta_from_record(portfolio_id, meta)
+
+
+def get_portfolio_status(portfolio_id: str) -> str:
+    return get_portfolio_meta(portfolio_id).status
+
+
+def is_rotation_member(portfolio_id: str) -> bool:
+    return get_portfolio_meta(portfolio_id).in_rotation
+
+
+def can_execute(portfolio_id: str) -> bool:
+    return get_portfolio_meta(portfolio_id).can_execute
+
+
+def counts_toward_aggregates(portfolio_id: str) -> bool:
+    return get_portfolio_meta(portfolio_id).counts_toward_aggregates
+
+
+def set_portfolio_status(portfolio_id: str, status: str) -> tuple[str, PortfolioMeta]:
+    """Atomically persist the canonical lifecycle status in the registry."""
+    if status not in VALID_STATUSES:
+        raise RegistryError(f"invalid status {status!r}; expected one of {VALID_STATUSES}")
+    registry = load_registry(strict=True)
+    record = registry["portfolios"].get(portfolio_id)
+    if record is None:
+        raise RegistryError(f"portfolio {portfolio_id!r} is not registered")
+    previous = _legacy_status(record)
+    if status != previous and status not in ALLOWED_TRANSITIONS[previous]:
+        raise RegistryError(f"cannot transition portfolio from {previous} to {status}")
+    record.pop("active", None)
+    record["status"] = status
+    meta = _meta_from_record(portfolio_id, record)
+    registry["portfolios"][portfolio_id] = meta.to_registry_dict()
+    if status in ("paused", "retired") and registry.get("default_portfolio") == portfolio_id:
+        registry["default_portfolio"] = next(
+            (pid for pid, raw in registry["portfolios"].items()
+             if pid != portfolio_id and _legacy_status(raw) in ("active", "incubating")),
+            None,
+        )
+    elif status in ("active", "incubating") and registry.get("default_portfolio") is None:
+        registry["default_portfolio"] = portfolio_id
+    save_registry(registry)
+    return previous, meta
 
 
 def list_portfolios(active_only: bool = True) -> list[PortfolioMeta]:
@@ -382,33 +525,8 @@ def list_portfolios(active_only: bool = True) -> list[PortfolioMeta]:
     registry = load_registry()
     result = []
     for pid, meta in registry.get("portfolios", {}).items():
-        # Legacy entries with active:false but no status (e.g. manualbuy,
-        # deliberately out of the cron rotation) read as PAUSED — books
-        # live, desk out of rotation. "retired" is only ever explicit.
-        status = meta.get("status", "active" if meta.get("active", True) else "paused")
-        pm = PortfolioMeta(
-            id=pid,
-            name=meta.get("name", pid),
-            universe=meta.get("universe", "microcap"),
-            created=meta.get("created", ""),
-            starting_capital=meta.get("starting_capital", 50000.0),
-            active=meta.get("active", True),
-            # ONLY a status:active desk counts toward fleet aggregates.
-            # Derived, not trusted from the stored flag: `set_status` writes
-            # `exclude_from_aggregates` for `incubating` only and leaves it
-            # alone on pause/retire, so paused/retired desks carried a stale
-            # False and contributed their equity/P&L to fleet totals on any
-            # `all=true` surface (the Manage view). Deriving here fixes every
-            # consumer at once — overview, digest, model-experiment A/B, and
-            # the dashboard (which reads the flag off the API payload).
-            # The stored flag still stands on its own as an explicit opt-out
-            # for a live desk that shouldn't aggregate (replicas, paper).
-            exclude_from_aggregates=(
-                meta.get("exclude_from_aggregates", False) or status != "active"
-            ),
-            status=status,
-        )
-        if active_only and not pm.active:
+        pm = _meta_from_record(pid, meta)
+        if active_only and not pm.in_rotation:
             continue
         result.append(pm)
     return result
@@ -465,6 +583,7 @@ def create_portfolio(
     sector_weights: dict = None,
     ai_driven: bool = False,
     strategy_dna: str = None,
+    initial_status: str = "active",
 ) -> PortfolioMeta:
     """Create a new portfolio: directory, config, and registry entry.
 
@@ -479,6 +598,14 @@ def create_portfolio(
             f"Unknown universe '{universe}'. "
             f"Valid options: {', '.join(UNIVERSE_PRESETS.keys())}"
         )
+    if initial_status not in ("active", "incubating"):
+        raise ValueError("new portfolios must start active or incubating")
+
+    # Validate before writing any desk files. A corrupt existing registry must
+    # never be treated as an empty fleet and overwritten by a create request.
+    registry = load_registry(strict=registry_file().exists())
+    if portfolio_id in registry.get("portfolios", {}):
+        raise ValueError(f"Portfolio '{portfolio_id}' already exists in registry")
 
     portfolio_dir = get_portfolio_dir(portfolio_id)
     portfolio_dir.mkdir(parents=True, exist_ok=True)
@@ -694,10 +821,9 @@ def create_portfolio(
         universe=universe,
         created=datetime.now().isoformat(timespec="seconds"),
         starting_capital=starting_capital,
-        active=True,
+        status=initial_status,
     )
-    registry = load_registry()
-    registry["portfolios"][portfolio_id] = asdict(meta)
+    registry["portfolios"][portfolio_id] = meta.to_registry_dict()
     if registry.get("default_portfolio") is None:
         registry["default_portfolio"] = portfolio_id
     save_registry(registry)
@@ -707,7 +833,7 @@ def create_portfolio(
 
 def rename_portfolio(portfolio_id: str, new_name: str) -> None:
     """Update the display name for a portfolio in the registry."""
-    registry = load_registry()
+    registry = load_registry(strict=True)
     portfolios = registry.get("portfolios", {})
     if portfolio_id not in portfolios:
         raise ValueError(f"Portfolio '{portfolio_id}' not found in registry")
@@ -716,22 +842,8 @@ def rename_portfolio(portfolio_id: str, new_name: str) -> None:
 
 
 def archive_portfolio(portfolio_id: str) -> None:
-    """Archive a portfolio by setting active=False in the registry."""
-    registry = load_registry()
-    portfolios = registry.get("portfolios", {})
-    if portfolio_id not in portfolios:
-        raise ValueError(f"Portfolio '{portfolio_id}' not found in registry")
-    portfolios[portfolio_id]["active"] = False
-
-    # If this was the default, clear or pick another active one
-    if registry.get("default_portfolio") == portfolio_id:
-        active_ids = [
-            pid for pid, p in portfolios.items()
-            if p.get("active", True) and pid != portfolio_id
-        ]
-        registry["default_portfolio"] = active_ids[0] if active_ids else None
-
-    save_registry(registry)
+    """Backward-compatible alias for explicit retirement."""
+    set_portfolio_status(portfolio_id, "retired")
 
 
 if __name__ == "__main__":
@@ -743,5 +855,4 @@ if __name__ == "__main__":
         default_id = get_default_portfolio_id()
         for p in portfolios:
             marker = " (default)" if p.id == default_id else ""
-            status = "active" if p.active else "archived"
-            print(f"  {p.id}: {p.name} [{p.universe}] ${p.starting_capital:,.0f} — {status}{marker}")
+            print(f"  {p.id}: {p.name} [{p.universe}] ${p.starting_capital:,.0f} — {p.status}{marker}")

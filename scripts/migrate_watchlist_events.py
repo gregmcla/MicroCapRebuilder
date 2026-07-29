@@ -79,15 +79,10 @@ def main():
         return
 
     # All active
-    registry_path = Path(__file__).parent.parent / "data" / "portfolios.json"
-    if not registry_path.exists():
-        print("no portfolios.json — abort")
-        return
-    data = json.loads(registry_path.read_text())
+    from portfolio_registry import list_portfolios
     total = 0
-    for pid, meta in (data.get("portfolios") or {}).items():
-        if not meta.get("active"):
-            continue
+    for portfolio in list_portfolios(active_only=True):
+        pid = portfolio.id
         total += backfill_portfolio(pid)
     print(f"backfilled {total} total events across active portfolios")
 

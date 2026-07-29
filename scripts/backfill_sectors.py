@@ -119,15 +119,10 @@ def main():
         print(json.dumps(result, indent=2))
         return
 
-    registry_path = _DATA_DIR / "portfolios.json"
-    if not registry_path.exists():
-        print("no portfolios.json — abort")
-        return
-    data = json.loads(registry_path.read_text())
+    from portfolio_registry import list_portfolios
     results: list[dict] = []
-    for pid, meta in (data.get("portfolios") or {}).items():
-        if not meta.get("active"):
-            continue
+    for portfolio in list_portfolios(active_only=True):
+        pid = portfolio.id
         result = backfill_portfolio(pid, dry_run=args.dry_run)
         results.append(result)
         print(json.dumps(result, indent=2))

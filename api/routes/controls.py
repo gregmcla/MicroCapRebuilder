@@ -1,4 +1,4 @@
-"""Control endpoints for mode toggling and emergency actions."""
+"""Manual emergency-action endpoints."""
 
 import math
 import uuid
@@ -8,7 +8,7 @@ from typing import Optional
 from datetime import date, datetime
 
 from api.deps import validate_portfolio_id
-from data_files import is_paper_mode, set_paper_mode, load_config
+from data_files import load_config
 from portfolio_state import (
     load_portfolio_state,
     save_transactions_batch,
@@ -32,25 +32,6 @@ class BuyRequest(BaseModel):
     take_profit_pct: Optional[float] = None
 
 router = APIRouter(prefix="/api/{portfolio_id}")
-
-
-@router.get("/mode")
-def get_mode(portfolio_id: str = Depends(validate_portfolio_id)):
-    """Get current mode (paper/live)."""
-    return {"paper_mode": is_paper_mode(portfolio_id)}
-
-
-@router.post("/mode/toggle")
-def toggle_mode(portfolio_id: str = Depends(validate_portfolio_id)):
-    """Toggle between paper and live mode."""
-    current = is_paper_mode(portfolio_id)
-    new_mode = not current
-    set_paper_mode(new_mode, portfolio_id)
-
-    return {
-        "paper_mode": new_mode,
-        "message": f"Switched to {'PAPER' if new_mode else 'LIVE'} mode"
-    }
 
 
 @router.post("/sell/{ticker}")

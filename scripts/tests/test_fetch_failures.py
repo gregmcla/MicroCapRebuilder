@@ -112,7 +112,6 @@ def test_fast_state_load_filters_tracker_to_current_positions(monkeypatch):
     monkeypatch.setattr(
         ps, "_load_config_from_file", lambda portfolio_id: {"starting_capital": 1000},
     )
-    monkeypatch.setattr(ps, "is_paper_mode", lambda portfolio_id: False)
     monkeypatch.setattr(ps, "calculate_cash", lambda transactions, capital: capital)
     monkeypatch.setattr(
         ps,

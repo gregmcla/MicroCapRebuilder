@@ -37,13 +37,19 @@ copies and historical documentation remain available for recovery and audit.
 
 ## 2. Operating Mode
 
-- **LIVE mode** (`mode` key in config.json). `paper_trading.enabled` is a legacy
-  field — ignore it.
+- Each desk has one canonical simulated ledger (`positions.csv`,
+  `transactions.csv`, `daily_snapshots.csv`). The retired paper/live toggle,
+  suffixed paper ledgers, and config mode fields were removed 2026-07-29.
+- Lifecycle lives only in `data/portfolios.json`. On the canonical
+  analyze/approve path, active desks analyze, execute, and aggregate;
+  incubating desks analyze but cannot execute or aggregate; paused/retired
+  desks are out of rotation and cannot execute. The unused legacy manual
+  Buy/Sell/Close-All controls remain a deferred operator-only exception.
 - **Analyze and execute are MANUAL**, initiated through the dashboard or the `mcr`
   CLI. `analyze.sh` is disabled and absent from crontab; `execute.sh` stays disabled
   deliberately. Approval happens via dashboard/CLI cherry-pick (`analysis_service`,
   `selected_tickers`), **not** Telegram.
-- **No live broker order path.** The recorded price *is* the simulated fill;
+- **No broker order path.** The recorded price *is* the simulated fill;
   slippage stays gated off. Public.com is a *quote cross-check* only, not an
   execution venue — see §6 for its unverified status.
 - All active desks run the `ai_driven` path: `mcr analyze` → `analysis_service` →

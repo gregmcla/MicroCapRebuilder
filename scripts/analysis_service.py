@@ -51,6 +51,10 @@ class ExecuteConflict(Exception):
     """Another execute already claimed this (portfolio, mode) slot."""
 
 
+class LifecycleConflict(Exception):
+    """The desk lifecycle does not permit the requested operation."""
+
+
 def _validate_mode(mode: str) -> str:
     if mode not in VALID_MODES:
         raise ValueError(f"invalid mode '{mode}' (allowed: {sorted(VALID_MODES)})")
@@ -160,13 +164,8 @@ def _write_slot(portfolio_id: str, mode: str, serialized: dict) -> None:
 
 
 def _is_incubating(portfolio_id: str) -> bool:
-    try:
-        cfg = PORTFOLIOS_DIR / portfolio_id / "config.json"
-        if cfg.exists():
-            return bool(json.loads(cfg.read_text()).get("incubating"))
-    except Exception:
-        pass
-    return False
+    from portfolio_registry import get_portfolio_status
+    return get_portfolio_status(portfolio_id) == "incubating"
 
 
 def _record_superseded_slot(portfolio_id: str, mode: str) -> None:
@@ -263,6 +262,15 @@ def analyze(
     Raises AnalyzeInProgress when another analyze holds the lock.
     """
     _validate_mode(mode)
+    from portfolio_registry import get_portfolio_meta, RegistryError
+    try:
+        lifecycle = get_portfolio_meta(portfolio_id)
+    except RegistryError as exc:
+        raise LifecycleConflict(str(exc)) from exc
+    if not lifecycle.in_rotation:
+        raise LifecycleConflict(
+            f"'{portfolio_id}' is {lifecycle.status}; only active or incubating desks can analyze"
+        )
     if serializer is None:
         from serialization import serialize as serializer
 
@@ -362,18 +370,18 @@ def execute_slot(
     if serializer is None:
         from serialization import serialize as serializer
 
-    # Incubation gate: an incubating desk analyzes and journals daily, but its
-    # proposals never execute — through ANY surface — until promoted.
+    # Lifecycle is registry-authoritative and fail-closed. Only ACTIVE desks
+    # can execute; incubation remains analyze-only and paused/retired desks are
+    # frozen regardless of anything left in a config file.
+    from portfolio_registry import get_portfolio_meta, RegistryError
     try:
-        cfg_file = PORTFOLIOS_DIR / portfolio_id / "config.json"
-        if cfg_file.exists() and json.loads(cfg_file.read_text()).get("incubating"):
-            raise ExecuteConflict(
-                f"'{portfolio_id}' is incubating (analyze-only). Promote it to live first."
-            )
-    except ExecuteConflict:
-        raise
-    except Exception:
-        pass  # unreadable config → don't block on the gate itself
+        lifecycle = get_portfolio_meta(portfolio_id)
+    except RegistryError as exc:
+        raise ExecuteConflict(str(exc)) from exc
+    if not lifecycle.can_execute:
+        raise ExecuteConflict(
+            f"'{portfolio_id}' is {lifecycle.status}; only active desks can execute."
+        )
 
     analysis_file = slot_path(portfolio_id, mode)
     if not analysis_file.exists():

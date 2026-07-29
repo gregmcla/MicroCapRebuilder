@@ -2,8 +2,8 @@
 """Aggregation logic for the Daily Digest home screen.
 
 Composes existing PortfolioState data into a single payload for GET /api/digest.
-Scopes to ACTIVE + LIVE-mode portfolios (filtering happens in build_digest);
-respects exclude_from_aggregates for book totals.
+Scopes to registry rotation members; aggregate totals include only desks whose
+derived lifecycle policy permits aggregation.
 """
 import math
 import pandas as pd
@@ -252,7 +252,7 @@ def _book_regime() -> dict:
 
 
 def build_digest(range_key: str = "3M") -> dict:
-    """Top-level: load active+live portfolios, assemble book + portfolios + recap.
+    """Top-level: load rotation-member portfolios and assemble the digest.
 
     Lazy-imports portfolio_state/registry so unit tests of helpers don't require yfinance.
     """
@@ -286,9 +286,6 @@ def build_digest(range_key: str = "3M") -> dict:
     for p in portfolios:
         try:
             state = load_portfolio_state(fetch_prices=needs_live_prices, portfolio_id=p.id)
-            # Live-mode only: paper-mode portfolios excluded entirely (not shown, not summed).
-            if state.paper_mode:
-                continue
             snaps = state.snapshots
             spark = [float(v) for v in snaps["total_equity"].tail(30).tolist()] if (snaps is not None and len(snaps) >= 2) else []
             day_pnl = 0.0

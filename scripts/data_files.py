@@ -1,9 +1,6 @@
 #!/usr/bin/env python3
 """
-Shared data file path management with paper trading mode support.
-
-All scripts should import from this module to get the correct file paths
-based on whether paper trading mode is enabled.
+Shared canonical data-file path management.
 
 Supports multi-portfolio mode: pass portfolio_id to resolve paths under
 data/portfolios/{id}/ instead of data/. When portfolio_id is None (default),
@@ -33,7 +30,7 @@ def load_config(portfolio_id: Optional[str] = None) -> dict:
     if config_path.exists():
         with open(config_path) as f:
             return json.load(f)
-    return {"starting_capital": 50000.0, "mode": "live"}
+    return {"starting_capital": 50000.0}
 
 
 def save_config(config: dict, portfolio_id: Optional[str] = None) -> None:
@@ -43,43 +40,17 @@ def save_config(config: dict, portfolio_id: Optional[str] = None) -> None:
         json.dump(config, f, indent=2)
 
 
-def is_paper_mode(portfolio_id: Optional[str] = None) -> bool:
-    """Check if system is in paper trading mode."""
-    config = load_config(portfolio_id)
-    return config.get("mode", "live") == "paper"
-
-
-def set_paper_mode(enabled: bool, portfolio_id: Optional[str] = None) -> None:
-    """Enable or disable paper trading mode."""
-    config = load_config(portfolio_id)
-    config["mode"] = "paper" if enabled else "live"
-    save_config(config, portfolio_id)
-    mode = "PAPER" if enabled else "LIVE"
-    print(f"📝 Trading mode set to: {mode}")
-
-
-def get_file_suffix(portfolio_id: Optional[str] = None) -> str:
-    """Get the file suffix based on current mode."""
-    return "_paper" if is_paper_mode(portfolio_id) else ""
-
-
 # ─── Data File Paths ──────────────────────────────────────────────────────────
 def get_positions_file(portfolio_id: Optional[str] = None) -> Path:
-    """Get the positions file path for current mode."""
-    suffix = get_file_suffix(portfolio_id)
-    return _resolve_data_dir(portfolio_id) / f"positions{suffix}.csv"
+    return _resolve_data_dir(portfolio_id) / "positions.csv"
 
 
 def get_transactions_file(portfolio_id: Optional[str] = None) -> Path:
-    """Get the transactions file path for current mode."""
-    suffix = get_file_suffix(portfolio_id)
-    return _resolve_data_dir(portfolio_id) / f"transactions{suffix}.csv"
+    return _resolve_data_dir(portfolio_id) / "transactions.csv"
 
 
 def get_daily_snapshots_file(portfolio_id: Optional[str] = None) -> Path:
-    """Get the daily snapshots file path for current mode."""
-    suffix = get_file_suffix(portfolio_id)
-    return _resolve_data_dir(portfolio_id) / f"daily_snapshots{suffix}.csv"
+    return _resolve_data_dir(portfolio_id) / "daily_snapshots.csv"
 
 
 # Alias for compatibility
@@ -112,13 +83,12 @@ def get_factor_performance_file(portfolio_id: Optional[str] = None) -> Path:
 
 
 def get_all_data_files(portfolio_id: Optional[str] = None) -> dict:
-    """Get all data file paths for current mode."""
-    suffix = get_file_suffix(portfolio_id)
+    """Get the canonical ledger and snapshot paths."""
     data_dir = _resolve_data_dir(portfolio_id)
     return {
-        "positions": data_dir / f"positions{suffix}.csv",
-        "transactions": data_dir / f"transactions{suffix}.csv",
-        "snapshots": data_dir / f"daily_snapshots{suffix}.csv",
+        "positions": data_dir / "positions.csv",
+        "transactions": data_dir / "transactions.csv",
+        "snapshots": data_dir / "daily_snapshots.csv",
     }
 
 
@@ -127,25 +97,3 @@ def get_all_data_files(portfolio_id: Optional[str] = None) -> dict:
 POSITIONS_FILE = property(lambda self: get_positions_file())
 TRANSACTIONS_FILE = property(lambda self: get_transactions_file())
 DAILY_SNAPSHOTS_FILE = property(lambda self: get_daily_snapshots_file())
-
-
-def get_mode_indicator() -> str:
-    """Get a string indicator for the current mode (for logging)."""
-    if is_paper_mode():
-        return "📝 [PAPER]"
-    return "💰 [LIVE]"
-
-
-def print_mode_status() -> None:
-    """Print the current trading mode status."""
-    mode = "PAPER TRADING" if is_paper_mode() else "LIVE TRADING"
-    indicator = "📝" if is_paper_mode() else "💰"
-    print(f"\n{indicator} Mode: {mode}")
-    print(f"   Positions: {get_positions_file().name}")
-    print(f"   Transactions: {get_transactions_file().name}")
-    print(f"   Snapshots: {get_daily_snapshots_file().name}")
-
-
-if __name__ == "__main__":
-    # Show current mode status when run directly
-    print_mode_status()

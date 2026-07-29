@@ -28,10 +28,11 @@ export interface PortfolioMeta {
   universe: string;
   created: string;
   starting_capital: number;
-  active: boolean;
-  exclude_from_aggregates?: boolean;
-  /** Lifecycle: active | incubating | paused | retired (portfolio_factory). */
-  status?: string;
+  exclude_from_aggregates: boolean;
+  status: "active" | "incubating" | "paused" | "retired";
+  in_rotation: boolean;
+  can_execute: boolean;
+  counts_toward_aggregates: boolean;
 }
 
 /** The desk's reading of a mandate — every param with its reasoning. */
@@ -73,7 +74,6 @@ export interface PortfolioSummary {
   positions_value: number;
   num_positions: number;
   regime: string | null;
-  paper_mode: boolean;
   unrealized_pnl: number;
   day_pnl: number;
   session_status?: SessionStatus;
@@ -86,6 +86,7 @@ export interface PortfolioSummary {
   equity_curve?: number[];
   error?: string;
   exclude_from_aggregates?: boolean;
+  status?: "active" | "incubating" | "paused" | "retired";
 }
 
 export interface CrossPortfolioMover {
@@ -371,7 +372,6 @@ export interface PortfolioState {
   ai_driven?: boolean;
   /** Current holdings only: {ticker: consecutive_failed_quote_refreshes}. */
   stale_alerts: Record<string, number>;
-  paper_mode: boolean;
   price_failures: string[];
   day_pnl: number;
   day_pnl_pct: number;

@@ -28,8 +28,8 @@ export function usePortfolioActions() {
 
   const activeIds = (): string[] =>
     (portfolioList?.portfolios ?? [])
-      .filter((p: { id: string; active: boolean }) => p.active)
-      .map((p: { id: string; active: boolean }) => p.id);
+      .filter((p) => p.in_rotation)
+      .map((p) => p.id);
 
   const nameOf = (id: string): string =>
     (portfolioList?.portfolios ?? []).find((p) => p.id === id)?.name ?? id;
