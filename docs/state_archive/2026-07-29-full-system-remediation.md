@@ -203,6 +203,12 @@ missed maintenance after sleep. It can back up books, ingest missing market-stor
 sessions, refresh stale watchlists, and repair missing snapshots. Catch-up does not
 start an analysis, approve a trade, or execute one.
 
+The final restart exposed one more failure mode: the old bare `mkdir` overlap lock
+could survive a killed scan forever, while each catch-up skipped with exit 0 and
+reported the skipped work as healthy. Scan/ingest locks now record their owner PID,
+recover dead or old ownerless locks safely, defer live overlap with a distinct
+nonzero code, and surface that deferral as degraded operator health.
+
 ### 10. Operator surfaces became truthful
 
 The dashboard now derives counts and states from backend facts, removed fake or

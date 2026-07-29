@@ -88,3 +88,21 @@ def test_run_records_each_result_and_continues_after_failure(tmp_path):
     assert status["status"] == "degraded"
     assert [r["name"] for r in status["results"]] == calls
     assert next(r for r in status["results"] if r["name"] == "ingest")["returncode"] == 9
+
+
+def test_overlap_deferral_is_visible_and_not_reported_healthy(tmp_path):
+    _desk(tmp_path, "desk", watchlist_age_s=3 * 3600, snapshot=True)
+    _ingest(tmp_path, "2026-07-29T17:30:00")
+
+    def runner(task):
+        return 75 if task.name == "scan" else 0
+
+    assert mc.run(_now(18), tmp_path, ["desk"], runner=runner) == 1
+    status = json.loads(mc.status_path(tmp_path).read_text())
+    assert status["status"] == "degraded"
+    scan = next(row for row in status["results"] if row["name"] == "scan")
+    assert scan == {
+        "name": "scan",
+        "returncode": 75,
+        "detail": "deferred: maintenance job already owns its lock",
+    }

@@ -222,7 +222,11 @@ def run(now: Optional[datetime] = None, root: Optional[Path] = None,
             rc = 1
             detail = f"{type(exc).__name__}: {exc}"
         else:
-            detail = "ok" if rc == 0 else f"exit {rc}"
+            detail = (
+                "ok" if rc == 0 else
+                "deferred: maintenance job already owns its lock" if rc == 75 else
+                f"exit {rc}"
+            )
         payload["results"].append({"name": task.name, "returncode": rc, "detail": detail})
         failed = failed or rc != 0
         _write_status(payload, root)

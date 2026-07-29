@@ -23,19 +23,24 @@ if [ "$DOW" -ge 6 ]; then
     exit 0
 fi
 
-# Overlap guard: prevent a second concurrent scan if the prior one is still running.
-# mkdir is atomic on POSIX — if dir already exists, it fails instantly.
+# Overlap guard: prevent a second concurrent scan while recovering a lock left
+# behind by a killed/crashed wrapper. A bare mkdir lock used to live forever;
+# catch-up then skipped every scan while falsely reporting success.
 LOCKDIR="/tmp/mcr_scan.lock"
-if ! mkdir "$LOCKDIR" 2>/dev/null; then
-    log "Another scan is already running ($LOCKDIR exists) -- skipping this run"
-    exit 0
+source "$DIR/cron/lockdir.sh"
+if mcr_acquire_lockdir "$LOCKDIR" "scan" 3600; then
+    log "$MCR_LOCK_MESSAGE"
+else
+    LOCK_RC=$?
+    log "$MCR_LOCK_MESSAGE"
+    exit "$LOCK_RC"
 fi
-trap "rmdir '$LOCKDIR' 2>/dev/null || true" EXIT INT TERM
+trap "mcr_release_lockdir '$LOCKDIR' '$$'" EXIT INT TERM
 
 # Keep Mac awake for the duration of this script (no-op if already on AC power).
 caffeinate -i &
 CAFF_PID=$!
-trap "kill $CAFF_PID 2>/dev/null || true; rmdir '$LOCKDIR' 2>/dev/null || true" EXIT INT TERM
+trap "kill $CAFF_PID 2>/dev/null || true; mcr_release_lockdir '$LOCKDIR' '$$'" EXIT INT TERM
 
 log "=========================================="
 log "PRE-MARKET SCAN START"
@@ -54,8 +59,10 @@ fi
 log "=== PRE-MARKET SCAN START ==="
 # P1 (2026-07-05): one mcr call — serial per-portfolio scans inside,
 # watchlist freshness stamped for the 9:35 analyze.
+set +e
 "$DIR/mcr" fetch --scan --scan-only >> "$LOG" 2>&1
 RC=$?
+set -e
 log "=== SCAN COMPLETE (rc=$RC) ==="
 
 # Telegram scan summary (non-fatal)

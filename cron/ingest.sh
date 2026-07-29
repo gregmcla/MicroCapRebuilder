@@ -26,22 +26,25 @@ if [ "$DOW" -ge 6 ]; then
     exit 0
 fi
 
-# Overlap guard: prevent a second concurrent ingest if the prior one is still
-# running. mkdir is atomic on POSIX (no flock on macOS). Own lock dir, kept
-# DISTINCT from scan.sh's lock -- sharing a lock would make the two jobs
-# silently no-op each other on any overlap.
+# Overlap guard: prevent a second concurrent ingest while recovering a lock
+# left behind by a killed/crashed wrapper. Keep this lock DISTINCT from the
+# scan lock -- sharing one would make the two jobs block unrelated work.
 LOCKDIR="/tmp/mcr_ingest.lock"
-if ! mkdir "$LOCKDIR" 2>/dev/null; then
-    log "Another ingest is already running ($LOCKDIR exists) -- skipping this run"
-    exit 0
+source "$DIR/cron/lockdir.sh"
+if mcr_acquire_lockdir "$LOCKDIR" "ingest" 3600; then
+    log "$MCR_LOCK_MESSAGE"
+else
+    LOCK_RC=$?
+    log "$MCR_LOCK_MESSAGE"
+    exit "$LOCK_RC"
 fi
-trap "rmdir '$LOCKDIR' 2>/dev/null || true" EXIT INT TERM
+trap "mcr_release_lockdir '$LOCKDIR' '$$'" EXIT INT TERM
 
 # Keep the Mac awake for the duration of this script (no-op if already on AC
 # power).
 caffeinate -i &
 CAFF_PID=$!
-trap "kill $CAFF_PID 2>/dev/null || true; rmdir '$LOCKDIR' 2>/dev/null || true" EXIT INT TERM
+trap "kill $CAFF_PID 2>/dev/null || true; mcr_release_lockdir '$LOCKDIR' '$$'" EXIT INT TERM
 
 log "=========================================="
 log "NIGHTLY BAR-STORE INGEST START"

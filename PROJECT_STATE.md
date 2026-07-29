@@ -171,6 +171,13 @@ missed backups, market-store sessions, stale watchlists, and missing snapshots. 
 does not analyze, propose, approve, or execute trades. Cron should remain installed;
 catch-up complements it rather than replacing it.
 
+Scan and ingest wrappers use PID-owned, crash-recoverable lock directories. A live
+owner defers with exit 75 and makes catch-up report degraded rather than healthy; a
+dead owner is reclaimed, while a young ownerless lock is left alone for one hour to
+avoid stealing the mkdir-before-PID race. Never replace this with a bare persistent
+`mkdir` lock—the abandoned `/tmp/mcr_scan.lock` incident on 2026-07-29 silently
+suppressed every catch-up scan until this guard was added.
+
 Scan path: `watchlist_manager.update_watchlist(run_discovery=True)` -> score-all
 discovery. The old five-scan block remains dead for registered desks. Warm scans use
 the local store and cached fundamentals; cold Yahoo fetches remain the slow path.
@@ -222,7 +229,7 @@ cd dashboard && npm run lint && npm run build && npm ls --depth=0
 git diff --check
 ```
 
-Final remediation gate on 2026-07-29: **1,850 backend tests passed**; dashboard
+Final remediation gate on 2026-07-29: **1,857 backend tests passed**; dashboard
 lint/build/dependency-tree checks passed; `verify_system.py` reported all 32 desk
 checks green; all 8 configs validated; and the production-data fingerprint was
 byte-identical before and after the full suite (6,931 non-backup files).
