@@ -15,6 +15,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import scan_health as sh
+from watchlist_manager import _legacy_scan_reasons
 
 
 # ── gate evaluation (pure) ─────────────────────────────────────────────────────
@@ -108,6 +109,23 @@ def test_healthy_when_all_gates_pass():
     status, reasons = sh.evaluate_gates(health, medians, _cfg(), elapsed=30)
     assert status == sh.STATUS_HEALTHY
     assert reasons == []
+
+
+def test_intentionally_narrow_universe_is_not_a_legacy_failure():
+    # quiet-strength's mandate produces an 89-name universe. A complete scan
+    # with a healthy 39-name board must not fail a generic 150-name threshold.
+    assert _legacy_scan_reasons({"universe": 89, "total_active": 39}) == []
+
+
+def test_still_valid_legacy_failures_remain_visible():
+    reasons = _legacy_scan_reasons({
+        "discovery_error": "provider unavailable",
+        "degraded_scan": True,
+        "total_active": 12,
+    })
+    assert any("discovery error" in reason for reason in reasons)
+    assert any("board preserved" in reason for reason in reasons)
+    assert any("watchlist thin (12)" in reason for reason in reasons)
 
 
 # ── lifecycle: begin / heartbeat / finish (writes files) ───────────────────────

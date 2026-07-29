@@ -78,6 +78,27 @@ def stage3_enabled(config: Optional[dict] = None) -> bool:
                 f"config discovery.watchlist.{STAGE3_CONFIG_KEY}")
     return False
 
+
+def _legacy_scan_reasons(stats: dict) -> list[str]:
+    """Return still-valid pre-contract warnings.
+
+    Do not use an absolute minimum discovery-universe size here. Strategy DNA
+    may intentionally define a small universe (quiet-strength currently has
+    89 names), so the former generic ``min_healthy_universe=150`` marked a
+    complete 92% coverage scan degraded. The Scan Contract's desk-relative
+    coverage/scored baselines and absolute coverage catastrophe floor detect
+    actual data loss without confusing narrow mandate with failure.
+    """
+    reasons: list[str] = []
+    if stats.get("discovery_error"):
+        reasons.append(f"discovery error: {str(stats['discovery_error'])[:120]}")
+    if stats.get("degraded_scan"):
+        reasons.append("degraded scan (few stocks discovered) — board preserved")
+    if int(stats.get("total_active") or 0) < 30:
+        reasons.append(f"watchlist thin ({stats.get('total_active')})")
+    return reasons
+
+
 # ─── Paths ────────────────────────────────────────────────────────────────────
 SCRIPT_DIR = Path(__file__).parent
 DATA_DIR = SCRIPT_DIR.parent / "data"
@@ -1547,25 +1568,15 @@ class WatchlistManager:
         # Scan Contract (Phase 1) — verdict. finish() merges the board_after
         # onto the real coverage the discovery pass heartbeat-ed, rules on the
         # gates (G1 coverage vs this desk's median, G3 board delta, G4 wall
-        # clock, G6 thread leak), and folds in the legacy signals below so
-        # nothing regresses. A degraded verdict forfeits the watchlist's
-        # freshness grace (data_freshness re-triggers).
+        # clock, G6 thread leak), and folds in the still-valid legacy signals
+        # below. The old absolute universe-size signal is deliberately retired:
+        # it confused intentionally narrow DNA with a failed scan. A degraded
+        # verdict forfeits the watchlist's freshness grace (data_freshness
+        # re-triggers).
         if run_discovery and self.portfolio_id:
             try:
                 import scan_health
-                min_universe = int(
-                    (self.config.get("discovery", {}) or {}).get("min_healthy_universe", 150))
-                legacy_reasons = []
-                if stats.get("discovery_error"):
-                    legacy_reasons.append(f"discovery error: {str(stats['discovery_error'])[:120]}")
-                if stats.get("degraded_scan"):
-                    legacy_reasons.append("degraded scan (few stocks discovered) — board preserved")
-                _cur = scan_health.read(self.portfolio_id) or {}
-                u = _cur.get("universe")
-                if isinstance(u, int) and 0 < u < min_universe:
-                    legacy_reasons.append(f"universe {u} < {min_universe}")
-                if int(stats.get("total_active") or 0) < 30:
-                    legacy_reasons.append(f"watchlist thin ({stats.get('total_active')})")
+                legacy_reasons = _legacy_scan_reasons(stats)
 
                 # Stage 3: carry this run's classified-pct into the health
                 # record so it lands in history and can seed the trailing

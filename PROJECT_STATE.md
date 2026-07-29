@@ -212,6 +212,9 @@ Current operational edges:
 - No learning claim is promoted at cutover. Evidence must accumulate naturally.
 - Catch-up needs the app/repo services to start after sleep; it cannot run while the
   laptop is powered off.
+- Scan health is calibrated to each desk's coverage/scoring history. An intentionally
+  narrow strategy universe is not itself degradation; the retired generic
+  `min_healthy_universe: 150` check falsely flagged `quiet-strength` at 89 names.
 - Pre-cutover journals may contain unverified transactional prose; consult the
   machine execution record and ledger.
 - The two old `system-overhaul` and `ui-redesign` worktrees are quarantined legacy
@@ -229,7 +232,7 @@ cd dashboard && npm run lint && npm run build && npm ls --depth=0
 git diff --check
 ```
 
-Final remediation gate on 2026-07-29: **1,857 backend tests passed**; dashboard
+Final remediation gate on 2026-07-29: **1,859 backend tests passed**; dashboard
 lint/build/dependency-tree checks passed; `verify_system.py` reported all 32 desk
 checks green; all 8 configs validated; and the production-data fingerprint was
 byte-identical before and after the full suite (6,931 non-backup files).

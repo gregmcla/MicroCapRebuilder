@@ -217,6 +217,13 @@ Digest “GScott’s Read” narrative was removed. Portfolio journals, decision
 the Intelligence Brief, and operational logs remain because they serve different
 purposes.
 
+The final fleet scan also retired the generic `universe < 150` degradation reason.
+It treated an intentionally narrow strategy (quiet-strength: 89 names, 92% bar
+coverage) as a data outage. Health now relies on the Scan Contract's absolute
+coverage catastrophe floor plus each desk's own trailing coverage/scoring norms;
+real discovery errors, board preservation, thin active boards, stalls, and coverage
+collapses remain visible.
+
 ## Deliberate non-goals
 
 The following were explicitly left out of this remediation:
