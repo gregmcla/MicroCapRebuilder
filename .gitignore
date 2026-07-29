@@ -30,6 +30,8 @@ data/portfolios/*/decisions/
 # state. Needs its own rule: `data/portfolios/*/*.json` above only matches one
 # level, so these nested files would otherwise show up in git status.
 data/portfolios/*/journal_pending/
+# Append-only evaluation evidence and derived grading records (Stage 4).
+data/portfolios/*/evaluation/
 data/pipeline_status/
 data/telegram/
 data/yf_cache/

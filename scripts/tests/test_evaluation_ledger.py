@@ -1,0 +1,311 @@
+import json
+import multiprocessing
+from pathlib import Path
+
+import pytest
+
+from evaluation_ledger import (
+    Cohort,
+    EventDraft,
+    EventType,
+    LedgerError,
+    append_event,
+    cohort_snapshot,
+    extract_trace_events,
+    ledger_path,
+    read_events,
+    validate_draft,
+    verify_ledger,
+)
+
+
+NOW = "2026-07-29T14:30:00+00:00"
+
+
+def _draft(index: int, *, event_id: str | None = None) -> EventDraft:
+    return EventDraft(
+        portfolio_id="desk",
+        trace_id="trace-1",
+        event_type=EventType.CYCLE_CLOSED,
+        occurred_at=NOW,
+        event_id=event_id,
+        source="test",
+        payload={"disposition": f"test-{index}"},
+    )
+
+
+def _append_worker(path: str, start: int, count: int) -> None:
+    for index in range(start, start + count):
+        append_event(_draft(index, event_id=f"event-{index}"), path)
+
+
+def test_append_is_hash_chained_and_queryable_by_trace_and_proposal(tmp_path):
+    path = tmp_path / "ledger.jsonl"
+    first = append_event(_draft(1, event_id="cycle-close"), path)
+    second = append_event(
+        EventDraft(
+            portfolio_id="desk",
+            trace_id="trace-1",
+            proposal_id="proposal-7",
+            event_type=EventType.HUMAN_DECISION,
+            occurred_at=NOW,
+            event_id="human-7",
+            payload={"decision": "APPROVE", "operator": "dashboard"},
+        ),
+        path,
+    )
+
+    verified = verify_ledger(path)
+    assert verified.ok
+    assert verified.event_count == 2
+    assert second.previous_hash == first.event_hash
+    assert read_events(path, proposal_id="proposal-7") == [second]
+    assert len(read_events(path, trace_id="trace-1")) == 2
+
+
+def test_retry_with_same_event_id_and_content_is_idempotent(tmp_path):
+    path = tmp_path / "ledger.jsonl"
+    draft = _draft(1, event_id="stable")
+    first = append_event(draft, path)
+    second = append_event(draft, path)
+    assert first == second
+    assert verify_ledger(path).event_count == 1
+
+
+def test_reusing_event_id_for_different_fact_fails_closed(tmp_path):
+    path = tmp_path / "ledger.jsonl"
+    append_event(_draft(1, event_id="stable"), path)
+    with pytest.raises(LedgerError, match="different data"):
+        append_event(_draft(2, event_id="stable"), path)
+
+
+def test_tamper_is_detected_and_further_append_refused(tmp_path):
+    path = tmp_path / "ledger.jsonl"
+    append_event(_draft(1), path)
+    raw = json.loads(path.read_text())
+    raw["payload"]["disposition"] = "tampered"
+    path.write_text(json.dumps(raw) + "\n")
+
+    assert not verify_ledger(path).ok
+    with pytest.raises(LedgerError, match="invalid ledger"):
+        append_event(_draft(2), path)
+
+
+def test_genuine_multiprocess_contention_preserves_every_writer(tmp_path):
+    path = tmp_path / "ledger.jsonl"
+    context = multiprocessing.get_context("spawn")
+    workers = [
+        context.Process(target=_append_worker, args=(str(path), worker * 10, 10))
+        for worker in range(4)
+    ]
+    for worker in workers:
+        worker.start()
+    for worker in workers:
+        worker.join(timeout=15)
+        assert worker.exitcode == 0
+
+    result = verify_ledger(path)
+    assert result.ok, result.errors
+    assert result.event_count == 40
+    events = read_events(path)
+    assert [event.sequence for event in events] == list(range(1, 41))
+    assert len({event.event_id for event in events}) == 40
+
+
+def test_cohort_contract_represents_every_required_attribution_stage():
+    for cohort in Cohort:
+        symbol = "CASH" if cohort is Cohort.CASH else ("SPY" if cohort is Cohort.BENCHMARK else "ABC")
+        draft = cohort_snapshot(
+            portfolio_id="desk",
+            trace_id="trace-1",
+            cohort=cohort,
+            decision_session_date="2026-07-29",
+            members=[{"member_id": f"{cohort.value}-1", "symbol": symbol, "weight": 1.0}],
+            occurred_at=NOW,
+        )
+        assert draft.payload["cohort"] == cohort.value
+
+
+def test_cash_cohort_cannot_smuggle_an_equity_member():
+    with pytest.raises(LedgerError, match="symbol CASH"):
+        cohort_snapshot(
+            portfolio_id="desk",
+            trace_id="trace-1",
+            cohort=Cohort.CASH,
+            decision_session_date="2026-07-29",
+            members=[{"member_id": "bad", "symbol": "AAPL"}],
+        )
+
+
+@pytest.mark.parametrize(
+    "event_type",
+    [
+        EventType.MODEL_PROPOSAL,
+        EventType.VALIDATOR_DECISION,
+        EventType.HUMAN_DECISION,
+        EventType.EXECUTION_DECISION,
+        EventType.FILL_RECORDED,
+    ],
+)
+def test_proposal_level_events_require_proposal_identity(event_type):
+    payloads = {
+        EventType.MODEL_PROPOSAL: {
+            "ticker": "ABC", "action_type": "BUY", "requested_shares": 1, "decision_price": 10,
+        },
+        EventType.VALIDATOR_DECISION: {"decision": "ACCEPT", "reason_codes": []},
+        EventType.HUMAN_DECISION: {"decision": "APPROVE"},
+        EventType.EXECUTION_DECISION: {"decision": "ACCEPT", "reason_codes": []},
+        EventType.FILL_RECORDED: {
+            "transaction_id": "tx", "ticker": "ABC", "action_type": "BUY", "shares": 1, "price": 10,
+        },
+    }
+    with pytest.raises(LedgerError, match="proposal_id"):
+        validate_draft(
+            EventDraft(
+                portfolio_id="desk",
+                trace_id="trace-1",
+                event_type=event_type,
+                payload=payloads[event_type],
+            )
+        )
+
+
+def test_complete_board_count_must_be_truthful():
+    with pytest.raises(LedgerError, match="complete board"):
+        validate_draft(
+            EventDraft(
+                portfolio_id="desk",
+                trace_id="trace-1",
+                event_type=EventType.BOARD_CAPTURED,
+                payload={
+                    "expected_count": 2,
+                    "complete": True,
+                    "candidates": [{"candidate_id": "c1", "ticker": "ABC"}],
+                },
+            )
+        )
+
+
+def test_gate_event_must_account_for_every_candidate_and_survivor():
+    valid = EventDraft(
+        portfolio_id="desk",
+        trace_id="trace-1",
+        event_type=EventType.GATES_EVALUATED,
+        payload={
+            "input_count": 2,
+            "survivor_count": 1,
+            "outcomes": [
+                {"candidate_id": "c1", "passed": True, "reason_codes": []},
+                {"candidate_id": "c2", "passed": False, "reason_codes": ["MIN_SCORE"]},
+            ],
+        },
+    )
+    assert validate_draft(valid).payload["survivor_count"] == 1
+    with pytest.raises(LedgerError, match="equal passed"):
+        validate_draft(
+            EventDraft(
+                portfolio_id="desk",
+                trace_id="trace-1",
+                event_type=EventType.GATES_EVALUATED,
+                payload={**valid.payload, "survivor_count": 2},
+            )
+        )
+
+
+def test_data_root_is_resolved_per_call(monkeypatch, tmp_path):
+    first = tmp_path / "one"
+    second = tmp_path / "two"
+    monkeypatch.setenv("MCR_DATA_DIR", str(first))
+    assert ledger_path("desk").is_relative_to(first)
+    monkeypatch.setenv("MCR_DATA_DIR", str(second))
+    assert ledger_path("desk").is_relative_to(second)
+
+
+@pytest.mark.parametrize("unsafe", ["../outside", "a/b", "..", "."])
+def test_portfolio_id_cannot_escape_the_data_root(unsafe):
+    with pytest.raises(LedgerError, match="safe path component"):
+        ledger_path(unsafe)
+
+
+def test_extract_trace_reuses_current_trace_without_inventing_absent_facts():
+    trace = {
+        "trace_id": "trace-1",
+        "portfolio_id": "desk",
+        "portfolio_name": "Desk",
+        "analyze_mode": "full",
+        "branch": "ai_driven",
+        "started_at": NOW,
+        "steps": [
+            {
+                "step_type": "watchlist_scoring",
+                "started_at": NOW,
+                "total_scored": 1,
+                "threshold_applied": 50,
+                "threshold_enforced": False,
+                "candidates": [{"ticker": "ABC", "score": 72}],
+            },
+            {
+                "step_type": "ai_allocator_prompt",
+                "started_at": NOW,
+                "candidate_count": 1,
+                "prompt_text": "  ABC: score=72/100, $10.00",
+            },
+            {
+                "step_type": "ai_allocator_parse",
+                "started_at": NOW,
+                "parsed_buys": [
+                    {"_proposal_id": "p1", "ticker": "ABC", "shares": 5, "price": 10}
+                ],
+                "parsed_sells": [],
+                "parsed_trims": [],
+            },
+            {
+                "step_type": "ai_allocator_validate",
+                "started_at": NOW,
+                "validations": [
+                    {"proposal_id": "p1", "accepted": True, "modifications": []}
+                ],
+            },
+        ],
+        "execute_step": {
+            "started_at": NOW,
+            "transactions_written": [
+                {
+                    "proposal_id": "p1",
+                    "transaction_id": "tx1",
+                    "ticker": "ABC",
+                    "action": "BUY",
+                    "shares": 5,
+                    "price": 10.1,
+                }
+            ],
+        },
+    }
+    extracted = extract_trace_events(trace)
+    types = [event.event_type for event in extracted.events]
+    assert EventType.BOARD_CAPTURED in types
+    assert EventType.MENU_PRESENTED in types
+    assert EventType.MODEL_PROPOSAL in types
+    assert EventType.VALIDATOR_DECISION in types
+    assert EventType.FILL_RECORDED in types
+    assert EventType.HUMAN_DECISION not in types
+    board = next(event for event in extracted.events if event.event_type is EventType.BOARD_CAPTURED)
+    assert board.payload["complete"] is False
+    assert board.payload["capture_stage"] == "post_gate_legacy_trace"
+    assert any("human decisions require" in gap for gap in extracted.gaps)
+    assert any("post-gate board" in gap for gap in extracted.gaps)
+    assert any("candidate gate failures" in gap for gap in extracted.gaps)
+
+
+def test_nonfinite_payloads_are_refused_before_disk_write(tmp_path):
+    with pytest.raises(LedgerError, match="non-finite"):
+        append_event(
+            EventDraft(
+                portfolio_id="desk",
+                trace_id="trace-1",
+                event_type=EventType.CYCLE_CLOSED,
+                payload={"disposition": "done", "bad": float("nan")},
+            ),
+            tmp_path / "ledger.jsonl",
+        )
+    assert not (tmp_path / "ledger.jsonl").exists()
