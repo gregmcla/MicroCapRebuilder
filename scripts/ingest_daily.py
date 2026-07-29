@@ -51,6 +51,7 @@ supported way to build that scope: every ACTIVE desk's today's-scan universe,
 unioned with every book's currently-held tickers, so a name is never dropped
 from ingestion just because discovery rotated off it while it's still owned.
 """
+import contextlib
 import datetime as dt
 import json
 import logging
@@ -242,7 +243,7 @@ def _load_info_cache() -> dict:
     return metadata_cache.load_info_cache()
 
 
-def _save_info_cache(cache: dict) -> None:
+def _save_info_cache(cache: dict) -> bool:
     """Persist the fundamentals cache atomically, merged over the current
     on-disk contents under an interprocess lock.
 
@@ -250,8 +251,14 @@ def _save_info_cache(cache: dict) -> None:
     operator-invoked maintenance backfill both write this file, and before the
     lock existed the slower writer's whole-dict overwrite silently discarded
     the other's refreshed entries.
+
+    Returns `save_info_cache`'s success flag rather than discarding it. That
+    flag is the ONLY signal distinguishing "400 records refreshed and durably
+    stored" from "400 records fetched and then dropped on the floor because
+    the write failed" — `save_info_cache` logs and returns False rather than
+    raising, so a caller that ignores it reports a clean run either way.
     """
-    metadata_cache.save_info_cache(cache)
+    return metadata_cache.save_info_cache(cache)
 
 
 def _global_config() -> dict:
@@ -310,6 +317,58 @@ def _last_successful_ingest_ts() -> Optional[float]:
 #: schedule is auditable after the fact rather than only from stdout.
 _LAST_FUNDAMENTALS_DEBT = None
 
+#: Did the most recent `fundamentals_slice` call DURABLY store what it
+#: fetched? True/False after an attempted write, None when nothing was dirty
+#: (no fetch succeeded, so there was nothing to persist and no failure
+#: either). Kept separate from the refreshed COUNT because the two answer
+#: different questions: the count is what came back from the provider, this is
+#: what survived to disk.
+_LAST_FUNDAMENTALS_PERSISTED = None
+
+#: The SAME lock directory `cron/ingest.sh` creates before running this
+#: module. Reused rather than reinvented: a second, different lock would let a
+#: maintenance run and the nightly cron ingest proceed concurrently and
+#: interleave their writes to the one shared `stock_info_cache.pkl`. mkdir is
+#: atomic on POSIX, which is why the shell picked it (no flock on macOS).
+DEFAULT_INGEST_LOCKDIR = "/tmp/mcr_ingest.lock"
+
+
+class IngestLockBusy(RuntimeError):
+    """Another ingest already holds the lock; this run must not proceed."""
+
+
+def _ingest_lock_dir() -> Path:
+    """Resolved per call, never cached at import — matches how every other
+    path in this codebase resolves so tests can redirect it."""
+    return Path(os.environ.get("MCR_INGEST_LOCKDIR") or DEFAULT_INGEST_LOCKDIR)
+
+
+@contextlib.contextmanager
+def ingest_lock():
+    """Hold the shared ingest lock, or refuse to run.
+
+    Fails CLOSED on contention: raises `IngestLockBusy` rather than waiting or
+    proceeding anyway. Waiting would stack maintenance runs behind a 40-minute
+    nightly ingest; proceeding anyway is the lost-update bug the interprocess
+    cache lock exists to prevent, one layer up.
+
+    Release is best-effort and never masks the body's own exception.
+    """
+    lockdir = _ingest_lock_dir()
+    try:
+        lockdir.mkdir(parents=True, exist_ok=False)
+    except FileExistsError:
+        raise IngestLockBusy(
+            f"another ingest is already running ({lockdir} exists)")
+    try:
+        yield lockdir
+    finally:
+        try:
+            lockdir.rmdir()
+        except OSError as e:
+            logger.warning("ingest_daily: could not release lock %s (%s)",
+                           lockdir, e)
+
 
 def _default_fetch_info(ticker: str, timeout: float = 5.0) -> dict:
     """Real `.info` fetch: a raw, uncached network call, deliberately NOT
@@ -359,8 +418,9 @@ def fundamentals_slice(universe: list, per_day: int = None, now_date=None,
     returned non-empty info) -- may be less than `per_day` if some fetches
     fail or come back empty.
     """
-    global _LAST_FUNDAMENTALS_DEBT
+    global _LAST_FUNDAMENTALS_DEBT, _LAST_FUNDAMENTALS_PERSISTED
     _LAST_FUNDAMENTALS_DEBT = None
+    _LAST_FUNDAMENTALS_PERSISTED = None
 
     universe = sorted({str(t).strip().upper() for t in universe if str(t).strip()})
     if not universe:
@@ -432,7 +492,10 @@ def fundamentals_slice(universe: list, per_day: int = None, now_date=None,
         refreshed += 1
 
     if dirty:
-        _save_info_cache(cache)
+        _LAST_FUNDAMENTALS_PERSISTED = _save_info_cache(cache)
+        if _LAST_FUNDAMENTALS_PERSISTED is False:
+            logger.error("ingest_daily: %d refreshed record(s) could NOT be "
+                         "persisted — the cache write failed", refreshed)
     if failures:
         logger.warning("ingest_daily: %d/%d fundamentals fetches returned nothing: %s",
                        len(failures), len(targets), ", ".join(sorted(failures)[:25]))
@@ -441,6 +504,7 @@ def fundamentals_slice(universe: list, per_day: int = None, now_date=None,
         _LAST_FUNDAMENTALS_DEBT["refreshed"] = refreshed
         _LAST_FUNDAMENTALS_DEBT["failed"] = len(failures)
         _LAST_FUNDAMENTALS_DEBT["failed_tickers"] = sorted(failures)[:50]
+        _LAST_FUNDAMENTALS_DEBT["persisted"] = _LAST_FUNDAMENTALS_PERSISTED
     return refreshed
 
 
@@ -665,6 +729,76 @@ def ingest(tickers: list = None, now_date=None, fetch=None, fetch_info=None) -> 
     return log
 
 
+#: Marks a maintenance record in `ingest_log.jsonl`. Present ONLY on this
+#: path, so a legacy/full-ingest line stays byte-identical and a reader can
+#: tell a bar-store run from a metadata-only one without inferring it from
+#: which keys happen to be missing.
+FUNDAMENTALS_ONLY_MODE = "fundamentals_only"
+
+
+def fundamentals_only(tickers: list = None, now_date=None, fetch_info=None) -> dict:
+    """Refresh the shared `.info` cache and NOTHING else.
+
+    Exists because draining the metadata backlog through `ingest()` costs a
+    full 4,895-ticker bar re-download (~40 min, ~4,900 provider requests) for
+    work that touches a different cache entirely. This is the same fundamentals
+    phase `ingest()` runs first, lifted out and callable on its own.
+
+    Deliberately reuses, rather than reimplements, every piece that carries a
+    correctness guarantee: `fleet_universe()` for scope, `fundamentals_slice()`
+    for the fetch loop, and through it `fundamentals_debt.compute_debt` /
+    `select_targets` for the bounded oldest-first batch and
+    `metadata_cache.save_info_cache` for the locked atomic merge-write. The
+    only new code here is the record it assembles.
+
+    What it does NOT do, by construction rather than by discipline: it never
+    calls `ingest()`, so `cached_download`, `market_store`, and
+    `corporate_actions.detect_adjustment` are never reached and not one bar is
+    downloaded or written. It reads positions.csv through `_held_tickers` to
+    learn which names the fleet owns — read-only, no network, no
+    `load_portfolio_state` (see that helper's docstring) — and writes no
+    portfolio file of any kind.
+
+    It is NOT, however, write-free outside the metadata cache. Resolving the
+    DEFAULT scope calls `fleet_universe()` -> `get_todays_scan_universe()`,
+    and `universe_provider` refreshes its own gitignored ticker-list cache,
+    `data/universe_cache.json`, as a side effect. That write is pre-existing
+    and shared — the nightly `ingest()` and every scan trigger exactly the
+    same refresh through the same call — and it holds only ticker lists and
+    counts, no portfolio, position or decision data. Stated here because
+    "metadata-only" would otherwise read as "touches one file". Passing an
+    explicit `tickers` list skips scope resolution and therefore that write
+    too.
+
+    The returned record deliberately OMITS `covered`/`healed`/`quarantined`/
+    `holes_filled` instead of reporting them as zero: a zero there would read
+    as a bar ingest that covered nothing, which is exactly the wrong
+    conclusion to hand a future reader.
+    """
+    t0 = time.monotonic()
+    if now_date is None:
+        now_date = dt.date.today()
+    if tickers is None:
+        tickers = fleet_universe()
+    tickers = sorted({str(t).strip().upper() for t in tickers if str(t).strip()})
+
+    refreshed = fundamentals_slice(tickers, now_date=now_date,
+                                   fetch_info=fetch_info)
+
+    log = {
+        "mode": FUNDAMENTALS_ONLY_MODE,
+        "requested": len(tickers),
+        "fundamentals_refreshed": refreshed,
+        "elapsed_s": round(time.monotonic() - t0, 2),
+    }
+    if _LAST_FUNDAMENTALS_DEBT is not None:
+        log["fundamentals_debt"] = _LAST_FUNDAMENTALS_DEBT
+    if _LAST_FUNDAMENTALS_PERSISTED is not None:
+        log["cache_persisted"] = _LAST_FUNDAMENTALS_PERSISTED
+    logger.info("ingest_daily: %s", log)
+    return log
+
+
 def _ingest_log_path() -> Path:
     """The `data/market_store/meta/ingest_log.jsonl` sidecar (one JSON line
     per run), resolved the same MCR_DATA_DIR-aware way market_store.py's
@@ -694,13 +828,48 @@ def _append_ingest_log(record: dict, now=None) -> None:
 
 
 if __name__ == "__main__":
+    import argparse
+
     logging.basicConfig(level=logging.INFO)
-    # ingest() isolates every per-ticker failure internally (see its
-    # docstring) and always returns a result dict on a normal run -- an
-    # exception escaping here means the ingest itself could not run (broken
-    # store, import error, etc.), which SHOULD propagate as a non-zero exit;
-    # a merely degraded run (high `quarantined`, low `covered`) is reported
-    # in the JSON line below, never a process failure.
-    _result = ingest()
-    _append_ingest_log(_result)
-    print(_result)
+    _parser = argparse.ArgumentParser(
+        description="Nightly bar-store ingest (default), or a metadata-only "
+                    "maintenance refresh.")
+    _parser.add_argument(
+        "--fundamentals-only", action="store_true",
+        help="refresh the shared .info cache ONLY — never downloads or writes "
+             "bars, never touches portfolio state. Resolving the fleet scope "
+             "does refresh the gitignored data/universe_cache.json ticker "
+             "list, exactly as the nightly ingest and every scan already do. "
+             "Takes the same lock as the nightly ingest and exits 75 if that "
+             "lock is held.")
+    _args = _parser.parse_args()
+
+    if _args.fundamentals_only:
+        # Fail CLOSED on contention. `cron/ingest.sh` exits 0 when it finds the
+        # lock because a skipped nightly run is routine; a skipped SUPERVISED
+        # run is not -- an operator draining a backlog in batches must be able
+        # to tell "did nothing" from "did the work", so this exits non-zero.
+        try:
+            with ingest_lock():
+                _result = fundamentals_only()
+                _append_ingest_log(_result)
+        except IngestLockBusy as e:
+            logger.error("ingest_daily: %s", e)
+            print({"mode": FUNDAMENTALS_ONLY_MODE, "error": "lock_busy"})
+            raise SystemExit(75)          # EX_TEMPFAIL — retry later
+        print(_result)
+        # Fetched-but-not-stored is a FAILURE, not a degraded success: the
+        # records are gone and the backlog did not move, so the caller must
+        # not treat this batch as progress.
+        if _result.get("cache_persisted") is False:
+            raise SystemExit(74)          # EX_IOERR
+    else:
+        # ingest() isolates every per-ticker failure internally (see its
+        # docstring) and always returns a result dict on a normal run -- an
+        # exception escaping here means the ingest itself could not run (broken
+        # store, import error, etc.), which SHOULD propagate as a non-zero exit;
+        # a merely degraded run (high `quarantined`, low `covered`) is reported
+        # in the JSON line below, never a process failure.
+        _result = ingest()
+        _append_ingest_log(_result)
+        print(_result)
