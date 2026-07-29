@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""`restart.sh` must launch three detached services and then EXIT.
+"""`restart.sh` must launch detached services/catch-up and then EXIT.
 
 Static assertions only — this never runs the script, because doing so would
 kill the operator's live API, Telegram bot and dashboard. What it pins are the
@@ -50,14 +50,16 @@ def test_background_services_do_not_inherit_stdin():
     """A child holding the caller's pipe keeps the reader waiting after exit."""
     launches = [ln for ln in _logical_lines(_src())
                 if "nohup" in ln and not ln.strip().startswith("#")]
-    assert len(launches) == 3, f"expected 3 nohup launches, got {len(launches)}"
+    assert len(launches) == 4, (
+        f"expected three services plus maintenance catch-up, got {len(launches)}"
+    )
     for ln in launches:
         assert "< /dev/null" in ln, f"stdin not detached: {ln.strip()}"
 
 
 def test_services_are_disowned():
     src = _src()
-    assert src.count("disown") >= 3, "each service must be disowned"
+    assert src.count("disown") >= 4, "each service and catch-up must be disowned"
 
 
 def test_script_exits_explicitly():
