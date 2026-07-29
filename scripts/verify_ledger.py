@@ -45,7 +45,19 @@ def verify_portfolio(pid: str) -> list[str]:
     tx_path = base / "transactions.csv"
     pos_path = base / "positions.csv"
     if not tx_path.exists():
-        return [f"{pid}: transactions.csv missing"]
+        # A newly-created/incubating desk has no transaction ledger until its
+        # first fill.  That is a truthful zero-trade state when positions.csv
+        # is also absent or contains no holdings.  A non-empty book without a
+        # ledger is still corruption and must fail loudly.
+        if not pos_path.exists():
+            return []
+        try:
+            positions = pd.read_csv(pos_path)
+        except (OSError, pd.errors.EmptyDataError) as exc:
+            return [f"{pid}: positions.csv unreadable while transactions.csv is missing ({exc})"]
+        if positions.empty:
+            return []
+        return [f"{pid}: transactions.csv missing for non-empty positions.csv"]
 
     derived = derive_holdings(pd.read_csv(tx_path))
     if pos_path.exists():
