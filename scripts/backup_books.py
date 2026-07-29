@@ -32,6 +32,10 @@ BOOK_FILES = (
     "post_mortems.csv",
     "config.json",
     "observations.json",  # audit 3.1: learned rules, gitignored, else unrecoverable
+    "learning",  # governed baselines, shadow candidates, and state history
+)
+SHARED_BOOK_FILES = (
+    "shared_observations.json",
 )
 RETENTION_DAYS = 30
 MIN_KEEP = 10  # never prune below this many snapshots, regardless of age
@@ -72,10 +76,27 @@ def backup_books(portfolio_id: Optional[str] = None) -> Optional[Path]:
             if f.exists():
                 try:
                     dest.mkdir(parents=True, exist_ok=True)
-                    shutil.copy2(f, dest / name)
+                    if f.is_dir():
+                        shutil.copytree(f, dest / name, dirs_exist_ok=True)
+                    else:
+                        shutil.copy2(f, dest / name)
                     copied += 1
                 except OSError as e:
                     print(f"[backup] warn: could not copy {f}: {e}")
+
+    # Shared learning evidence has the same no-git-history risk as each desk's
+    # observations. Include it in both fleet and pre-trade snapshots.
+    for name in SHARED_BOOK_FILES:
+        source = DATA_DIR / name
+        if not source.exists():
+            continue
+        try:
+            shared_dest = dest_root / "_shared"
+            shared_dest.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, shared_dest / name)
+            copied += 1
+        except OSError as e:
+            print(f"[backup] warn: could not copy {source}: {e}")
 
     if copied == 0:
         shutil.rmtree(dest_root, ignore_errors=True)

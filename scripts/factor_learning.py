@@ -31,8 +31,8 @@ CONFIG_FILE = DATA_DIR / "config.json"
 from data_files import (
     get_transactions_file, get_post_mortems_file,
     get_factor_performance_file, load_config as load_config_from_files,
-    save_config,
 )
+from learning_state import dna_fingerprint, ensure_weight_baseline, record_weight_candidate
 
 
 class PerformanceTrend(Enum):
@@ -342,14 +342,14 @@ class FactorLearner:
 
     def apply_weight_adjustments(self, portfolio_id: str = None) -> bool:
         """
-        Apply suggested weight adjustments to the portfolio's config.json.
+        Store suggested weight adjustments as a SHADOW candidate.
 
         Only proceeds when there are suggestions with at least MEDIUM confidence.
         Constraints enforced:
           - Each factor weight: min 5%, max 40%
           - All weights normalized to sum exactly 1.0
 
-        Returns True if any weights were actually changed, False otherwise.
+        Live config is never mutated. Returns True if a candidate was recorded.
         """
         effective_portfolio_id = portfolio_id or self.portfolio_id
 
@@ -362,7 +362,9 @@ class FactorLearner:
             print("[factor_learning] No actionable weight suggestions (need MEDIUM+ confidence).")
             return False
 
-        # Load fresh config for writing
+        # Load fresh config for comparison.  This path intentionally has no
+        # config writer: even this legacy/dead learner must be fail-safe if a
+        # caller revives it later.
         config = load_config_from_files(effective_portfolio_id)
         scoring = config.setdefault("scoring", {})
         current_defaults = dict(scoring.get("default_weights", {}))
@@ -399,10 +401,25 @@ class FactorLearner:
                 largest = max(updated_weights, key=updated_weights.get)
                 updated_weights[largest] = round(updated_weights[largest] + diff, 4)
 
-        scoring["default_weights"] = updated_weights
-        save_config(config, effective_portfolio_id)
+        if effective_portfolio_id is None:
+            print("[factor_learning] No portfolio id — cannot record governed candidate.")
+            return False
+        ensure_weight_baseline(effective_portfolio_id, current_defaults)
+        input_ids = []
+        if not self.post_mortems_df.empty:
+            for index, row in self.post_mortems_df.iterrows():
+                input_ids.append(str(row.get("transaction_id") or row.get("ticker") or index))
+        record_weight_candidate(
+            effective_portfolio_id,
+            current_weights=current_defaults,
+            proposed_weights=updated_weights,
+            algorithm="factor_learning_legacy",
+            input_ids=input_ids,
+            n_closed_trades=len(self.post_mortems_df),
+            dna_id=dna_fingerprint(config),
+        )
 
-        print("[factor_learning] Applied weight adjustments to config.json:")
+        print("[factor_learning] Recorded SHADOW weight candidate (live config unchanged):")
         for factor, old, new, conf, reason in changed:
             direction = "+" if new > old else ""
             print(f"  {factor}: {old:.1%} → {new:.1%} ({direction}{(new-old)*100:.1f}pp) [{conf}] {reason}")
@@ -578,10 +595,10 @@ def get_weight_suggestions(regime: str = None, portfolio_id: str = None) -> List
 
 def apply_weight_adjustments(portfolio_id: str = None) -> bool:
     """
-    Persist learned weight adjustments to config.json for the given portfolio.
+    Record learned weight adjustments as a SHADOW candidate.
 
     Call this after executing trades when there are 10+ completed trades.
-    Returns True if config was updated, False otherwise.
+    Returns True if a candidate was recorded, False otherwise.
     """
     learner = FactorLearner(portfolio_id=portfolio_id)
     return learner.apply_weight_adjustments(portfolio_id=portfolio_id)

@@ -67,3 +67,25 @@ def test_all_desks_fresh_skips(tmp_path, monkeypatch):
 def test_observations_json_is_backed_up(tmp_path, monkeypatch):
     """Audit 3.1: observations.json (learned rules) must be in BOOK_FILES."""
     assert "observations.json" in bb.BOOK_FILES
+
+
+def test_governed_learning_directory_is_backed_up(tmp_path, monkeypatch):
+    data = _setup(tmp_path, monkeypatch)
+    learning = data / "portfolios" / "deskA" / "learning"
+    learning.mkdir()
+    (learning / "baseline_weights.json").write_text('{"immutable": true}\n')
+
+    result = bb.backup_books(portfolio_id="deskA")
+
+    assert result is not None
+    assert (result / "deskA" / "learning" / "baseline_weights.json").exists()
+
+
+def test_shared_observation_history_is_backed_up(tmp_path, monkeypatch):
+    data = _setup(tmp_path, monkeypatch)
+    (data / "shared_observations.json").write_text('{"observations": []}\n')
+
+    result = bb.backup_books(portfolio_id="deskA")
+
+    assert result is not None
+    assert (result / "_shared" / "shared_observations.json").exists()

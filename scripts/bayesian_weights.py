@@ -1,4 +1,4 @@
-"""Regime-conditional Bayesian weight learner.
+"""Regime-conditional Bayesian weight candidate generator.
 
 Replaces factor_learning._apply_weight_adjustments. Tracks per-(factor, regime)
 Beta posteriors over win rate in the top-30% vs bottom-30% score bucket. The
@@ -10,17 +10,24 @@ Per-portfolio caps read from config.json under learning.weight_cap / learning.we
 Defaults: cap=0.40, floor=0.05. Strategy-concentrated portfolios (MAX, MAX2) override
 cap=0.55 so the learner can express momentum concentration without being flattened.
 
-Audit trail at data/portfolios/{id}/weight_history.jsonl (one JSON line per update).
+The learner never writes ``config.json``.  Current live weights are captured once
+as an immutable baseline and every result is stored as a SHADOW candidate under
+``data/portfolios/{id}/learning/``.  Promotion is a separate, explicit process.
+The legacy ``weight_history.jsonl`` remains untouched as historical evidence.
 """
+import hashlib
 import json
 import os
-from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional
 
 import pandas as pd
 
-from portfolio_config import atomic_write_config
+from learning_state import (
+    dna_fingerprint,
+    ensure_weight_baseline,
+    record_weight_candidate,
+)
 
 FACTORS = ["price_momentum", "earnings_growth", "quality", "volume", "volatility", "value_timing"]
 REGIMES = ["BULL", "BEAR", "SIDEWAYS"]
@@ -179,18 +186,33 @@ def learn_weights_for_regime(portfolio_id: str, regime: str,
     return powers_to_weights(powers, cap=cap, floor=floor)
 
 
-def update_weights_for_portfolio(portfolio_id: str) -> bool:
-    """Recompute regime-conditional weights and persist to config.json. Append audit.
+def create_shadow_weight_candidate(portfolio_id: str) -> bool:
+    """Compute a candidate while keeping live ``config.json`` byte-identical.
 
-    Returns False if too few closed trades (per config.learning.min_trades_for_adjustment).
-    Returns True on successful update.
+    Returns False when learning is disabled or there are too few closed trades.
+    Returns True when an eligible SHADOW candidate exists (new or deduplicated).
     """
     pdir = _data_dir() / "portfolios" / portfolio_id
     cfg_file = pdir / "config.json"
     if not cfg_file.exists():
         return False
-    cfg = json.loads(cfg_file.read_text())
+    cfg_bytes = cfg_file.read_bytes()
+    cfg = json.loads(cfg_bytes)
     learning = cfg.get("learning", {}) or {}
+    if not learning.get("enabled", True):
+        return False
+    if learning.get("mode", "shadow") != "shadow":
+        # Fail closed.  No live/automatic mode exists in this module.
+        print(f"  [bayesian_weights] unsupported learning mode for {portfolio_id}; skipped")
+        return False
+    current_weights = dict((cfg.get("scoring", {}) or {}).get("default_weights", {}) or {})
+    if not current_weights:
+        return False
+    ensure_weight_baseline(
+        portfolio_id,
+        current_weights,
+        config_sha256=hashlib.sha256(cfg_bytes).hexdigest(),
+    )
     min_trades = learning.get("min_trades_for_adjustment", 10)
     cap = float(learning.get("weight_cap", DEFAULT_WEIGHT_CAP))
     floor = float(learning.get("weight_floor", DEFAULT_WEIGHT_FLOOR))
@@ -208,7 +230,7 @@ def update_weights_for_portfolio(portfolio_id: str) -> bool:
     # is honored HERE. Default None = unlimited (existing behavior preserved —
     # opt-in per the new-behavior-is-opt-in rule); set it to enforce the cap.
     _max_change = learning.get("max_weight_change_pct")
-    _prev_weights = (cfg.get("scoring", {}) or {}).get("default_weights", {}) or {}
+    _prev_weights = current_weights
     if _max_change is not None and _prev_weights:
         _cap_delta = float(_max_change) / 100.0
         _clamped = {}
@@ -219,29 +241,23 @@ def update_weights_for_portfolio(portfolio_id: str) -> bool:
         if _s > 0:
             default_weights = {_k: _v / _s for _k, _v in _clamped.items()}
 
-    scoring = cfg.setdefault("scoring", {})
-    scoring["default_weights"] = default_weights
-    # regime_weights deliberately NOT written to config (2026-07-10 audit):
-    # the scorer reads only default_weights (stock_scorer._load_weights) and
-    # nothing else consumes the config copy — writing it implied a live
-    # regime-switch that doesn't exist. The per-regime learning is still
-    # computed and logged to weight_history.jsonl below for analytics.
-    scoring.pop("regime_weights", None)
-    # This is a live config writer, so it shares the same validation and
-    # atomic-replacement contract as API/factory writes.
-    atomic_write_config(cfg_file, cfg, migrate=True)
-
-    audit_entry = {
-        "timestamp": datetime.utcnow().isoformat() + "Z",
-        "portfolio_id": portfolio_id,
-        "n_closed_trades": len(closed),
-        "weight_cap": cap,
-        "weight_floor": floor,
-        "default_weights": default_weights,
-        "regime_weights": regime_weights,
-        "regime_counts": {r: sum(1 for t in closed if t["regime"] == r) for r in REGIMES},
-    }
-    audit_file = pdir / "weight_history.jsonl"
-    with audit_file.open("a") as f:
-        f.write(json.dumps(audit_entry) + "\n")
+    record_weight_candidate(
+        portfolio_id,
+        current_weights=current_weights,
+        proposed_weights=default_weights,
+        algorithm="bayesian_weights",
+        input_ids=[str(t.get("buy_id") or "") for t in closed],
+        n_closed_trades=len(closed),
+        regime_weights=regime_weights,
+        dna_id=dna_fingerprint(cfg),
+    )
+    # Defensive assertion: a future refactor must not accidentally reintroduce
+    # config mutation anywhere above.
+    if cfg_file.read_bytes() != cfg_bytes:
+        raise RuntimeError("learning violated config immutability")
     return True
+
+
+def update_weights_for_portfolio(portfolio_id: str) -> bool:
+    """Compatibility entrypoint; now creates a SHADOW candidate only."""
+    return create_shadow_weight_candidate(portfolio_id)

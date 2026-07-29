@@ -10,6 +10,7 @@ from bayesian_weights import (
     update_weights_for_portfolio,
     FACTORS,
 )
+from learning_state import read_weight_candidates
 
 
 def test_beta_posterior_mean_centers_at_prior():
@@ -105,7 +106,7 @@ def test_learn_falls_back_to_global_when_regime_sparse(tmp_path, monkeypatch):
     assert bear_weights["price_momentum"] > 0.25
 
 
-def test_update_weights_writes_config_and_audit(tmp_path, monkeypatch):
+def test_update_weights_freezes_config_and_writes_shadow_candidate(tmp_path, monkeypatch):
     monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
     pdir = tmp_path / "portfolios" / "p1"
     pdir.mkdir(parents=True)
@@ -141,26 +142,30 @@ def test_update_weights_writes_config_and_audit(tmp_path, monkeypatch):
     pd.DataFrame(txs).to_csv(pdir / "transactions.csv", index=False)
     pd.DataFrame(pms).to_csv(pdir / "post_mortems.csv", index=False)
 
+    before = (pdir / "config.json").read_bytes()
     result = update_weights_for_portfolio("p1")
     assert result is True
 
-    # Config updated
-    cfg = json.loads((pdir / "config.json").read_text())
-    weights = cfg["scoring"]["default_weights"]
+    # Live config is a frozen input, never an output of learning.
+    assert (pdir / "config.json").read_bytes() == before
+    live_weights = json.loads(before)["scoring"]["default_weights"]
+
+    baseline = json.loads((pdir / "learning" / "baseline_weights.json").read_text())
+    assert baseline["immutable"] is True
+    assert baseline["weights"] == live_weights
+
+    candidates = read_weight_candidates("p1")
+    assert len(candidates) == 1
+    candidate = candidates[0]
+    assert candidate["state"] == "SHADOW"
+    weights = candidate["proposed_weights"]
     assert sum(weights.values()) == pytest.approx(1.0, abs=1e-3)
     assert all(0.05 - 1e-6 <= v <= 0.40 + 1e-6 for v in weights.values())
     # price_momentum should be the strongest signal in this synthetic data
     assert weights["price_momentum"] == max(weights.values())
 
-    # Audit trail exists
-    audit = pdir / "weight_history.jsonl"
-    assert audit.exists()
-    lines = audit.read_text().strip().splitlines()
-    assert len(lines) == 1
-    entry = json.loads(lines[0])
-    assert entry["portfolio_id"] == "p1"
-    assert "timestamp" in entry
-    assert entry["regime_weights"]["BULL"]["price_momentum"] > 0.25
+    assert candidate["regime_weights"]["BULL"]["price_momentum"] > 0.25
+    assert not (pdir / "weight_history.jsonl").exists(), "legacy history is not extended"
 
 
 def test_update_returns_false_when_too_few_trades(tmp_path, monkeypatch):
@@ -176,7 +181,10 @@ def test_update_returns_false_when_too_few_trades(tmp_path, monkeypatch):
     }))
     pd.DataFrame([]).to_csv(pdir / "transactions.csv", index=False)
     pd.DataFrame([]).to_csv(pdir / "post_mortems.csv", index=False)
+    before = (pdir / "config.json").read_bytes()
     assert update_weights_for_portfolio("p1") is False
+    assert (pdir / "config.json").read_bytes() == before
+    assert (pdir / "learning" / "baseline_weights.json").exists()
 
 
 def test_update_respects_per_portfolio_cap_override(tmp_path, monkeypatch):
@@ -225,9 +233,10 @@ def test_update_respects_per_portfolio_cap_override(tmp_path, monkeypatch):
     pd.DataFrame(txs).to_csv(pdir / "transactions.csv", index=False)
     pd.DataFrame(pms).to_csv(pdir / "post_mortems.csv", index=False)
 
+    before = (pdir / "config.json").read_bytes()
     assert update_weights_for_portfolio("max-like") is True
-    cfg = json.loads((pdir / "config.json").read_text())
-    weights = cfg["scoring"]["default_weights"]
+    assert (pdir / "config.json").read_bytes() == before
+    weights = read_weight_candidates("max-like")[0]["proposed_weights"]
     # With cap=0.55, dominant factor can exceed the default 0.40 ceiling
     assert weights["price_momentum"] == pytest.approx(0.55, abs=1e-4)
     assert max(weights.values()) <= 0.55 + 1e-6
@@ -257,7 +266,8 @@ def test_max_weight_change_pct_clamps_per_cycle_move(tmp_path, monkeypatch):
                                          "volume": 0.125, "earnings_growth": 0.125})
     ok = bw.update_weights_for_portfolio("capdesk")
     assert ok
-    new = json.loads((pdir / "config.json").read_text())["scoring"]["default_weights"]
+    assert json.loads((pdir / "config.json").read_text())["scoring"]["default_weights"] == prev
+    new = read_weight_candidates("capdesk")[0]["proposed_weights"]
     # price_momentum wanted 0.30→0.10 (20pp); clamp to ~5pp then renormalize.
     assert new["price_momentum"] >= 0.24, f"clamp failed: {new['price_momentum']}"
     assert abs(sum(new.values()) - 1.0) < 1e-6

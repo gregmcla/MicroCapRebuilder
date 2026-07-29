@@ -123,6 +123,17 @@
       "poor_performance_threshold": 0.5,
       "high_volatility_threshold": 3.0,
       "adjustment_magnitude": 5.0
+    },
+    "weight_cap": 0.4,
+    "weight_floor": 0.05,
+    "mode": "shadow",
+    "cross_dna_transfer": false,
+    "promotion": {
+      "min_independent_trades": 30,
+      "min_validation_cycles": 3,
+      "min_ledger_coverage_pct": 95.0,
+      "require_same_dna": true,
+      "require_operator_approval": true
     }
   },
   "enhanced_trading": {
@@ -296,7 +307,7 @@
   "ai_driven": true,
   "strategy_dna": "extreme aggressive approach, your only goal is to make the MAXIMUM amount of money. Hunt explosive momentum and strike HARD when a real setup appears \u2014 size with conviction. Let winners COMPOUND: your proven edge pays on multi-week holds, not 2-day flips. Cut losers fast, give winners room to run. GO!",
   "enforce_max_positions": false,
-  "schema_version": 4,
+  "schema_version": 5,
   "created_at": "2026-07-22T17:05:11",
   "birth": {
     "mandate_original": "extreme aggressive approach, your only goal is to make the MAXIMUM amount of money. Hunt explosive momentum and strike HARD when a real setup appears \u2014 size with conviction. Let winners COMPOUND: your proven edge pays on multi-week holds, not 2-day flips. Cut losers fast, give winners room to run. GO!",

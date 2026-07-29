@@ -123,6 +123,17 @@
       "poor_performance_threshold": 0.5,
       "high_volatility_threshold": 3.0,
       "adjustment_magnitude": 5.0
+    },
+    "weight_cap": 0.4,
+    "weight_floor": 0.05,
+    "mode": "shadow",
+    "cross_dna_transfer": false,
+    "promotion": {
+      "min_independent_trades": 30,
+      "min_validation_cycles": 3,
+      "min_ledger_coverage_pct": 95.0,
+      "require_same_dna": true,
+      "require_operator_approval": true
     }
   },
   "enhanced_trading": {
@@ -303,7 +314,7 @@
   "ai_driven": true,
   "strategy_dna": "I am a patient, concentrated investor in exceptional reinvestment engines: businesses that repeatedly turn retained earnings into substantially greater future cash flow. I seek high and durable incremental returns on capital, long organic growth runways, pricing power, recurring or repeat demand, disciplined management, and manageable debt. I care more about where the next dollar can be invested than about headline growth or a superficially cheap price. Build roughly 10\u201315 high-conviction positions, generally held for years, favoring small- and mid-caps whose compounding potential is under-appreciated. Buy when temporary controversy, cyclicality, or short-term disappointment creates an attractive long-term return\u2014not when the economics are permanently deteriorating. Add when business evidence strengthens and prospective returns stay attractive. Sell when incremental returns decline structurally, the runway closes, management becomes a poor allocator, leverage or dilution undermines shareholders, or valuation assumes an implausibly perfect future. Avoid thesis-free momentum, commodity bets, binary speculation, debt-fueled rollups, serial dilution, and 'cheap' businesses with no productive use for capital. Do not confuse high historical ROIC with a remaining reinvestment runway; require a credible path to attractive incremental returns and a reasonable prospective valuation. The defining question for every holding: how much value can this company create with its next dollar\u2014and for how many years can it keep doing that?",
   "enforce_max_positions": true,
-  "schema_version": 4,
+  "schema_version": 5,
   "created_at": "2026-07-29T11:46:34",
   "birth": {
     "mandate_original": "I am a patient, concentrated investor in exceptional reinvestment engines: businesses that can repeatedly turn retained earnings into substantially greater future cash flow.\n\nI seek companies with high and durable incremental returns on capital, long organic growth runways, pricing power, recurring or repeat customer demand, disciplined management, and manageable debt. I care more about where the next dollar can be invested than about headline growth or a superficially cheap valuation.\n\nBuild a portfolio of roughly 10\u201315 high-conviction positions, generally held for years. Favor small- and mid-cap businesses whose compounding potential remains underappreciated. Buy when temporary controversy, cyclicality, or short-term disappointment creates an attractive long-term return\u2014not when the underlying economics are permanently deteriorating.\n\nAdd when business evidence strengthens and the prospective return remains attractive. Sell when incremental returns decline structurally, the reinvestment runway closes, management becomes a poor allocator, leverage or dilution undermines shareholders, or valuation assumes an implausibly perfect future.\n\nAvoid thesis-free momentum, commodity price bets, binary-event speculation, debt-fueled rollups, serial dilution, and \u201ccheap\u201d businesses with no productive use for retained capital.\n\nThe defining question for every holding is:\n\n\u201cHow much value can this company create with its next dollar\u2014and for how many years can it keep doing that?\u201d",

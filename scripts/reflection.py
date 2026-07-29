@@ -1,17 +1,17 @@
-"""Self-curating observation memory + cross-portfolio signal pool.
+"""Governed observation-hypothesis generator.
 
 After every execute that produced trades, Opus reviews:
   - the portfolio's current observations.json
   - the global shared_observations.json
   - this cycle's recent trades, both per-trade and clustered by dominant entry factor
 
-…and emits curation operations: retire / update / add / add_shared. Operations
-are applied with a hard cap so the memory cannot grow unbounded; the oldest
-last_updated observation is dropped if the cap would be exceeded.
+…and emits curation proposals.  New or revised claims enter SHADOW state.  A
+reflection may request retirement, but it cannot delete, transition, validate,
+or promote any record.  Only explicitly promoted observations can influence an
+analysis prompt.
 
-The analyze prompt reads observations.json + shared_observations.json and
-injects only observations whose `regime` matches the current market regime
-(or are tagged "ALL").
+Cross-portfolio transfer is disabled by default.  Shared observations need an
+explicit same-DNA target and PROMOTED state before prompt use.
 
 Fails soft: any API / parse / IO error swallowed with a log line so execute
 never breaks because of reflection.
@@ -20,11 +20,21 @@ import json
 import os
 import re
 import uuid
-from datetime import datetime
+import fcntl
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from ai_review import get_ai_client
+from learning_state import (
+    LearningState,
+    _atomic_write_json,
+    _learning_lock,
+    dna_fingerprint,
+    observation_is_live,
+    observation_state,
+    utc_now,
+)
 _REFLECTION_MODEL = "claude-sonnet-4-6"
 
 MAX_OBSERVATIONS_PER_PORTFOLIO = 25
@@ -49,6 +59,18 @@ def _shared_file() -> Path:
     return _data_dir() / "shared_observations.json"
 
 
+@contextmanager
+def _shared_lock():
+    lock_path = _data_dir() / "shared_observations.json.lock"
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with lock_path.open("a+") as handle:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
+
 def _read_json_file(path: Path, default: Any) -> Any:
     if not path.exists():
         return default
@@ -64,16 +86,25 @@ def read_observations(portfolio_id: str) -> List[Dict[str, Any]]:
     return list(data.get("observations") or [])
 
 
-def write_observations(portfolio_id: str, observations: List[Dict[str, Any]]) -> None:
+def _write_observations_unlocked(
+    portfolio_id: str,
+    observations: List[Dict[str, Any]],
+) -> None:
     f = _obs_file(portfolio_id)
     f.parent.mkdir(parents=True, exist_ok=True)
     existing = _read_json_file(f, {"cycle_count": 0})
     payload = {
-        "updated": datetime.utcnow().isoformat() + "Z",
+        "updated": utc_now(),
         "cycle_count": int(existing.get("cycle_count") or 0) + 1,
         "observations": observations,
     }
-    f.write_text(json.dumps(payload, indent=2))
+    _atomic_write_json(f, payload)
+
+
+def write_observations(portfolio_id: str, observations: List[Dict[str, Any]]) -> None:
+    """Replace observations atomically under the desk's learning lock."""
+    with _learning_lock(portfolio_id):
+        _write_observations_unlocked(portfolio_id, observations)
 
 
 def read_shared_observations() -> List[Dict[str, Any]]:
@@ -85,14 +116,16 @@ def write_shared_observations(observations: List[Dict[str, Any]]) -> None:
     f = _shared_file()
     f.parent.mkdir(parents=True, exist_ok=True)
     payload = {
-        "updated": datetime.utcnow().isoformat() + "Z",
+        "updated": utc_now(),
         "observations": observations,
     }
-    f.write_text(json.dumps(payload, indent=2))
+    _atomic_write_json(f, payload)
 
 
 def format_observations_block(observations: List[Dict[str, Any]], regime: str,
-                              shared: Optional[List[Dict[str, Any]]] = None) -> str:
+                              shared: Optional[List[Dict[str, Any]]] = None,
+                              *, target_dna_id: Optional[str] = None,
+                              allow_cross_dna: bool = False) -> str:
     """Render observations for the prompt.
 
     Audit 4.4: the old code filtered to the current regime (+ ALL), but every
@@ -110,7 +143,17 @@ def format_observations_block(observations: List[Dict[str, Any]], regime: str,
     def _is_ledger(o):
         return o.get("stats_source") == "ledger"
 
-    matches = [o for o in observations if _regime_ok(o) or _is_ledger(o)]
+    # State is fail-closed: legacy records with no state are QUARANTINED.  New
+    # reflection output is SHADOW.  Neither reaches a PM prompt.
+    matches = [
+        o for o in observations
+        if observation_is_live(
+            o,
+            target_dna_id=o.get("source_dna_id"),
+            allow_cross_dna=False,
+        )
+        and (_regime_ok(o) or _is_ledger(o))
+    ]
     # Prioritize ledger-grounded, then sample size — so grounded rules are never
     # crowded out of the prompt by the OBSERVATIONS_IN_PROMPT cap.
     matches.sort(key=lambda o: (_is_ledger(o), o.get("sample_size") or 0), reverse=True)
@@ -134,7 +177,15 @@ def format_observations_block(observations: List[Dict[str, Any]], regime: str,
                 f"{o.get('claim','')}"
             )
     if shared:
-        s_matches = [o for o in shared if o.get("regime") in (regime, "ALL")]
+        s_matches = [
+            o for o in shared
+            if o.get("regime") in (regime, "ALL")
+            and observation_is_live(
+                o,
+                target_dna_id=target_dna_id,
+                allow_cross_dna=allow_cross_dna,
+            )
+        ]
         s_matches.sort(key=lambda o: -(o.get("sample_size") or 0))
         s_take = s_matches[:SHARED_IN_PROMPT]
         if s_take:
@@ -156,13 +207,31 @@ def build_reflection_prompt(portfolio_id: str, regime: str,
                             shared_observations: List[Dict[str, Any]],
                             clustered_history: str,
                             per_trade_history: str) -> str:
+    # Storage is append-only audit history; model context is deliberately not.
+    # Prefer currently promoted records, then the newest review candidates.
+    def _review_slice(records: List[Dict[str, Any]], limit: int) -> list[dict]:
+        return sorted(
+            records,
+            key=lambda item: (
+                observation_state(item) is LearningState.PROMOTED,
+                str(item.get("last_updated") or item.get("updated_at")
+                    or item.get("first_seen") or ""),
+            ),
+            reverse=True,
+        )[:limit]
+
+    portfolio_observations = _review_slice(
+        portfolio_observations,
+        MAX_OBSERVATIONS_PER_PORTFOLIO,
+    )
+    shared_observations = _review_slice(shared_observations, MAX_SHARED_OBSERVATIONS)
     obs_lines = "\n".join(
-        f"  [{o['id']}] regime={o.get('regime','?')} n={o.get('sample_size',0)} "
+        f"  [{o['id']}] state={observation_state(o).value} regime={o.get('regime','?')} n={o.get('sample_size',0)} "
         f"win={o.get('win_rate',0):.0%} stats={o.get('stats_source','model')} :: {o.get('claim','')}"
         for o in portfolio_observations
     ) or "  (none yet — first cycle)"
     shared_lines = "\n".join(
-        f"  [{o['id']}] regime={o.get('regime','?')} n={o.get('sample_size',0)} "
+        f"  [{o['id']}] state={observation_state(o).value} regime={o.get('regime','?')} n={o.get('sample_size',0)} "
         f"win={o.get('win_rate',0):.0%} from={','.join(o.get('portfolios',[]))} :: {o.get('claim','')}"
         for o in shared_observations
     ) or "  (none yet)"
@@ -198,6 +267,9 @@ EMIT CURATION OPERATIONS. Output ONLY valid JSON matching this schema:
 }}
 
 RULES FOR OBSERVATIONS:
+- You are proposing hypotheses only. Every add/update is stored as SHADOW and
+  cannot influence portfolio decisions until independent validation and explicit
+  promotion. You cannot change an observation's lifecycle state.
 - evidence_tickers is MANDATORY for every add / add_shared / update. sample_size and
   win_rate are NOT taken from you — they are recomputed mechanically from the closed-trade
   ledger over the evidence_tickers you cite. An add whose cited evidence has fewer than
@@ -208,7 +280,9 @@ RULES FOR OBSERVATIONS:
   BAD:  "Momentum trades work in BULL."  (no sample, no criterion, no falsifiable claim)
 - Tag each with the regime it was OBSERVED IN. Use "ALL" only when the pattern truly does not depend on regime.
 - An `add_shared` observation must be about factor behavior (e.g., "quality<30 had 28% win rate across 67 trades"), NOT about a specific business or sector strategy.
-- Retire any observation whose claim is no longer supported by the evidence you can see, or that has been superseded by a more specific update.
+- Request retirement for an observation whose claim is no longer supported. The
+  request is recorded for review; the observation is retained and its lifecycle
+  state is not changed by this reflection.
 - Update an existing observation when you have meaningfully more evidence — refresh the sample size, win rate, and (if the wording needs work) the claim.
 - Be conservative on adding. Prefer updating an existing observation to adding a duplicate.
 
@@ -298,10 +372,31 @@ def _clean_evidence(raw: Any) -> list:
     return [str(x) for x in raw if x][:MAX_EVIDENCE_TICKERS]
 
 
+def _source_context(portfolio_id: Optional[str]) -> tuple[Optional[str], Optional[str]]:
+    if not portfolio_id:
+        return None, None
+    cfg_file = _data_dir() / "portfolios" / portfolio_id / "config.json"
+    try:
+        config = json.loads(cfg_file.read_text())
+    except (OSError, json.JSONDecodeError):
+        return portfolio_id, None
+    return portfolio_id, dna_fingerprint(config)
+
+
+def _shadow_history(now: str, reason: str) -> list[dict]:
+    return [{
+        "from": None,
+        "to": LearningState.SHADOW.value,
+        "at": now,
+        "actor": "reflection",
+        "reason": reason,
+    }]
+
+
 def apply_curation_operations(existing: List[Dict[str, Any]], ops: Dict[str, list],
                               now: Optional[str] = None,
                               portfolio_id: Optional[str] = None) -> List[Dict[str, Any]]:
-    """Apply retire/update/add ops; enforce per-file cap by dropping oldest last_updated.
+    """Store model curation output without granting it lifecycle authority.
 
     When portfolio_id is given, stats are GROUNDED: sample_size / win_rate are
     recomputed from the ledger over the op's evidence_tickers via ledger_stats().
@@ -311,18 +406,25 @@ def apply_curation_operations(existing: List[Dict[str, Any]], ops: Dict[str, lis
     rejected outright. Without portfolio_id (legacy/test path) asserted stats
     are accepted as before.
     """
-    now = now or (datetime.utcnow().isoformat() + "Z")
+    now = now or utc_now()
+    source_portfolio_id, source_dna_id = _source_context(portfolio_id)
     by_id = {o["id"]: dict(o) for o in existing if "id" in o}
 
     for rid in ops.get("retire", []):
-        by_id.pop(rid, None)
+        if rid in by_id:
+            # A model can recommend retirement, not perform it.  Keeping the
+            # record makes the proposal reviewable and reversible.
+            by_id[rid]["retirement_proposed_at"] = now
+            by_id[rid]["retirement_proposed_by"] = "reflection"
 
     for upd in ops.get("update", []):
         oid = upd.get("id")
         if not oid or oid not in by_id:
             continue
-        target = by_id[oid]
-        if "claim" in upd:           target["claim"] = upd["claim"]
+        original = by_id[oid]
+        target = dict(original)
+        if "claim" in upd:
+            target["claim"] = upd["claim"]
         if "evidence_tickers" in upd:
             target["evidence_tickers"] = _clean_evidence(upd["evidence_tickers"])
         if portfolio_id:
@@ -339,6 +441,19 @@ def apply_curation_operations(existing: List[Dict[str, Any]], ops: Dict[str, lis
             if "win_rate" in upd:        target["win_rate"] = float(upd["win_rate"])
         target["last_updated"] = now
         target.setdefault("first_seen", target.get("first_seen") or now)
+        target.setdefault("source_portfolio_id", source_portfolio_id)
+        target.setdefault("source_dna_id", source_dna_id)
+        # Reflection never overwrites evidence, even in non-live states. Every
+        # revision is a distinct SHADOW proposal that points at its predecessor.
+        target["id"] = _new_id(now)
+        target["artifact_type"] = "observation"
+        target["state"] = LearningState.SHADOW.value
+        target["supersedes"] = oid
+        target["first_seen"] = now
+        target["state_history"] = _shadow_history(
+            now, "reflection proposed an observation revision",
+        )
+        by_id[target["id"]] = target
 
     for add in ops.get("add", []):
         evidence = _clean_evidence(add.get("evidence_tickers"))
@@ -359,24 +474,27 @@ def apply_curation_operations(existing: List[Dict[str, Any]], ops: Dict[str, lis
             stats_source = "model"
         new = {
             "id": _new_id(now),
+            "artifact_type": "observation",
             "regime": str(add.get("regime") or "ALL").upper(),
             "claim": str(add.get("claim") or "").strip(),
             "sample_size": n,
             "win_rate": win_rate,
             "stats_source": stats_source,
+            "state": LearningState.SHADOW.value,
+            "source_portfolio_id": source_portfolio_id,
+            "source_dna_id": source_dna_id,
             "first_seen": now,
             "last_updated": now,
             "evidence_tickers": evidence,
+            "state_history": _shadow_history(now, "reflection proposed a new hypothesis"),
         }
         if not new["claim"]:
             continue
         by_id[new["id"]] = new
 
-    merged = list(by_id.values())
-    if len(merged) > MAX_OBSERVATIONS_PER_PORTFOLIO:
-        merged.sort(key=lambda o: o.get("last_updated", ""), reverse=True)
-        merged = merged[:MAX_OBSERVATIONS_PER_PORTFOLIO]
-    return merged
+    # Do not truncate: RETIRED and QUARANTINED records are audit history.  The
+    # prompt has its own display cap, so retained history cannot pollute context.
+    return list(by_id.values())
 
 
 def _apply_shared_operations(existing: List[Dict[str, Any]], add_shared: list,
@@ -390,6 +508,7 @@ def _apply_shared_operations(existing: List[Dict[str, Any]], add_shared: list,
     Pass ground=False for the legacy asserted-stats behavior (tests).
     """
     by_id = {o["id"]: dict(o) for o in existing if "id" in o}
+    source_portfolio_id, source_dna_id = _source_context(portfolio_id)
     for add in add_shared or []:
         evidence = _clean_evidence(add.get("evidence_tickers"))
         if ground:
@@ -410,35 +529,77 @@ def _apply_shared_operations(existing: List[Dict[str, Any]], add_shared: list,
         claim = str(add.get("claim") or "").strip()
         if not claim:
             continue
-        # Best-effort merge: if an existing shared observation matches by claim, refresh + add this portfolio
-        match = next((o for o in by_id.values() if o.get("claim") == claim), None)
+        # Merge only within the same source DNA.  Similar prose from a different
+        # strategy is a different hypothesis, not cross-desk validation.
+        match = next((o for o in by_id.values()
+                      if o.get("claim") == claim
+                      and o.get("source_dna_id") == source_dna_id
+                      and observation_state(o) is not LearningState.PROMOTED), None)
         if match:
-            match["sample_size"] = max(int(match.get("sample_size") or 0), n)
-            match["win_rate"] = win_rate
-            match["stats_source"] = stats_source
-            match["last_updated"] = now
+            revision = dict(match)
+            revision["id"] = _new_id(now)
+            revision["artifact_type"] = "observation"
+            revision["supersedes"] = match["id"]
+            revision["state"] = LearningState.SHADOW.value
+            revision["sample_size"] = max(int(match.get("sample_size") or 0), n)
+            revision["win_rate"] = win_rate
+            revision["stats_source"] = stats_source
+            revision["first_seen"] = now
+            revision["last_updated"] = now
+            revision["state_history"] = _shadow_history(
+                now, "reflection proposed a shared-observation revision",
+            )
             ports = set(match.get("portfolios") or [])
             ports.add(portfolio_id)
-            match["portfolios"] = sorted(ports)
+            revision["portfolios"] = sorted(ports)
+            by_id[revision["id"]] = revision
             continue
         new = {
             "id": _new_id(now),
+            "artifact_type": "observation",
             "regime": str(add.get("regime") or "ALL").upper(),
             "claim": claim,
             "sample_size": n,
             "win_rate": win_rate,
             "stats_source": stats_source,
+            "state": LearningState.SHADOW.value,
+            "source_portfolio_id": source_portfolio_id,
+            "source_dna_id": source_dna_id,
             "first_seen": now,
             "last_updated": now,
             "evidence_tickers": evidence,
             "portfolios": [portfolio_id],
+            "state_history": _shadow_history(
+                now, "reflection proposed a shared factor hypothesis",
+            ),
         }
         by_id[new["id"]] = new
-    merged = list(by_id.values())
-    if len(merged) > MAX_SHARED_OBSERVATIONS:
-        merged.sort(key=lambda o: o.get("last_updated", ""), reverse=True)
-        merged = merged[:MAX_SHARED_OBSERVATIONS]
-    return merged
+    return list(by_id.values())
+
+
+def commit_shared_operations(add_shared: list, portfolio_id: str, now: str) -> None:
+    """Merge under a process lock so concurrent desk reflections cannot clobber."""
+    with _shared_lock():
+        latest = read_shared_observations()
+        updated = _apply_shared_operations(latest, add_shared, portfolio_id, now)
+        write_shared_observations(updated)
+
+
+def commit_portfolio_operations(
+    portfolio_id: str,
+    ops: Dict[str, list],
+    now: str,
+) -> None:
+    """Re-read and merge under one lock so concurrent reflections cannot clobber."""
+    with _learning_lock(portfolio_id):
+        latest = read_observations(portfolio_id)
+        updated = apply_curation_operations(
+            latest,
+            ops,
+            now=now,
+            portfolio_id=portfolio_id,
+        )
+        _write_observations_unlocked(portfolio_id, updated)
 
 
 def run_reflection(portfolio_id: str, regime: str,
@@ -480,14 +641,11 @@ def run_reflection(portfolio_id: str, regime: str,
         print("  [reflection] No operations parsed (non-fatal)")
         return False
 
-    now = datetime.utcnow().isoformat() + "Z"
-    new_obs = apply_curation_operations(portfolio_obs, ops, now=now,
-                                        portfolio_id=portfolio_id)
-    write_observations(portfolio_id, new_obs)
+    now = utc_now()
+    commit_portfolio_operations(portfolio_id, ops, now)
 
     if ops["add_shared"]:
-        new_shared = _apply_shared_operations(shared_obs, ops["add_shared"], portfolio_id, now)
-        write_shared_observations(new_shared)
+        commit_shared_operations(ops["add_shared"], portfolio_id, now)
 
     print(f"  [reflection] curated {portfolio_id}: -{len(ops['retire'])} +{len(ops['add'])} "
           f"~{len(ops['update'])} shared+{len(ops['add_shared'])}")

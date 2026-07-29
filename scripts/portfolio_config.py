@@ -7,9 +7,10 @@ strategy/discovery extensions during the transition.  Callers receive a
 normalized dict, but malformed critical controls never silently coerce.
 
 ``risk_per_trade_pct`` is a legacy name.  It has always meant a target
-allocation fraction in the sizing code, not portfolio loss at the stop.  V4
+allocation fraction in the sizing code, not portfolio loss at the stop.  V5
 makes that semantic explicit and projects only truthfully hard controls into
-the pure Stage-2 constraint engine.
+the pure Stage-2 constraint engine.  V5 also makes learning shadow-only:
+models can produce candidates, but cannot mutate live config or promote them.
 """
 
 from __future__ import annotations
@@ -27,7 +28,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 from portfolio_constraints import ConstraintPolicy, EnforcementMode
 
 
-CONFIG_SCHEMA_VERSION = 4
+CONFIG_SCHEMA_VERSION = 5
 FORBIDDEN_DESK_KEYS = frozenset({
     "active", "status", "incubating", "mode", "paper_trading",
 })
@@ -80,7 +81,42 @@ class EnhancedTradingConfig(BaseModel):
     layer3: Layer3Config = Field(default_factory=Layer3Config)
 
 
-class PortfolioConfigV4(BaseModel):
+class LearningPromotionConfig(BaseModel):
+    """Minimum gate for a future explicit promotion tool."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    min_independent_trades: int = Field(default=30, ge=10)
+    min_validation_cycles: int = Field(default=3, ge=1)
+    min_ledger_coverage_pct: float = Field(default=95.0, ge=90.0, le=100.0)
+    require_same_dna: Literal[True] = True
+    require_operator_approval: Literal[True] = True
+
+
+class LearningConfig(BaseModel):
+    """Legacy analytics settings plus the authoritative learning lifecycle."""
+
+    model_config = ConfigDict(extra="allow", strict=True)
+
+    enabled: bool = True
+    review_period_trades: int = Field(default=30, ge=1)
+    max_weight_change_pct: float = Field(default=5.0, gt=0.0, le=100.0)
+    min_trades_for_adjustment: int = Field(default=10, ge=0)
+    confidence_multiplier_enabled: bool = True
+    confidence_min: float = Field(default=0.5, gt=0.0)
+    confidence_max: float = Field(default=1.5, gt=0.0)
+    fast_pattern_learning: dict[str, Any] = Field(default_factory=dict)
+    conviction_calibration: dict[str, Any] = Field(default_factory=dict)
+    stop_optimization: dict[str, Any] = Field(default_factory=dict)
+    auto_tuning: dict[str, Any] = Field(default_factory=dict)
+    weight_cap: float = Field(default=0.40, gt=0.0, le=1.0)
+    weight_floor: float = Field(default=0.05, ge=0.0, lt=1.0)
+    mode: Literal["shadow"] = "shadow"
+    cross_dna_transfer: Literal[False] = False
+    promotion: LearningPromotionConfig = Field(default_factory=LearningPromotionConfig)
+
+
+class PortfolioConfigV5(BaseModel):
     """The typed core of a desk config; non-core strategy keys are preserved."""
 
     model_config = ConfigDict(extra="allow", strict=True)
@@ -108,6 +144,7 @@ class PortfolioConfigV4(BaseModel):
     enforce_max_positions: bool = False
     constraint_enforcement: ConstraintEnforcement
     enhanced_trading: EnhancedTradingConfig = Field(default_factory=EnhancedTradingConfig)
+    learning: LearningConfig = Field(default_factory=LearningConfig)
 
     @model_validator(mode="before")
     @classmethod
@@ -123,7 +160,7 @@ class PortfolioConfigV4(BaseModel):
         return value
 
     @model_validator(mode="after")
-    def enforcement_matches_values(self) -> "PortfolioConfigV4":
+    def enforcement_matches_values(self) -> "PortfolioConfigV5":
         count_status = self.constraint_enforcement.max_positions
         finite_count = self.max_positions is not None and self.max_positions != 999
         if finite_count:
@@ -180,7 +217,7 @@ class PortfolioConfigV4(BaseModel):
         return self
 
 
-def _normalized_in_original_order(config: dict, model: PortfolioConfigV4) -> dict:
+def _normalized_in_original_order(config: dict, model: PortfolioConfigV5) -> dict:
     """Keep human-authored config ordering while replacing validated values."""
     dump = model.model_dump(mode="json", round_trip=True)
     ordered: dict = {}
@@ -226,7 +263,7 @@ def _migration_loss_limit(config: dict) -> float:
 
 
 def migrate_config_document(raw: dict) -> dict:
-    """Return an idempotent V4 document without mutating ``raw``.
+    """Return an idempotent V5 document without mutating ``raw``.
 
     Migration preserves current effective behavior:
     - the active path already imposes a 25% house position ceiling, so legacy
@@ -246,43 +283,55 @@ def migrate_config_document(raw: dict) -> dict:
         )
 
     version = config.get("schema_version")
-    if version not in (None, 1, 2, 3, CONFIG_SCHEMA_VERSION):
+    if version not in (None, 1, 2, 3, 4, CONFIG_SCHEMA_VERSION):
         raise ConfigContractError(f"unsupported config schema_version {version!r}")
 
     if version != CONFIG_SCHEMA_VERSION:
         config["schema_version"] = CONFIG_SCHEMA_VERSION
-        configured_max = _as_finite_float(config.get("max_position_pct", 15.0),
-                                           "max_position_pct")
-        config["max_position_pct"] = min(configured_max, 25.0)
+        if version != 4:
+            configured_max = _as_finite_float(config.get("max_position_pct", 15.0),
+                                               "max_position_pct")
+            config["max_position_pct"] = min(configured_max, 25.0)
 
-        positions = config.get("max_positions", 999)
-        if positions == 999:
-            config["max_positions"] = None if config.get("ai_driven", False) else 999
-        positions = config.get("max_positions")
-        enforce_count = positions is not None and positions != 999
-        config["enforce_max_positions"] = enforce_count
+            positions = config.get("max_positions", 999)
+            if positions == 999:
+                config["max_positions"] = None if config.get("ai_driven", False) else 999
+            positions = config.get("max_positions")
+            enforce_count = positions is not None and positions != 999
+            config["enforce_max_positions"] = enforce_count
 
-        config.setdefault("risk_per_trade_basis", "target_allocation_pct")
-        if "max_loss_at_stop_pct" not in config:
-            config["max_loss_at_stop_pct"] = _migration_loss_limit(config)
-            config["max_loss_at_stop_source"] = "derived_legacy_allocation_x_stop"
-        else:
-            config.setdefault("max_loss_at_stop_source", "explicit")
+            config.setdefault("risk_per_trade_basis", "target_allocation_pct")
+            if "max_loss_at_stop_pct" not in config:
+                config["max_loss_at_stop_pct"] = _migration_loss_limit(config)
+                config["max_loss_at_stop_source"] = "derived_legacy_allocation_x_stop"
+            else:
+                config.setdefault("max_loss_at_stop_source", "explicit")
 
-        config["max_invested_pct"] = 100.0
-        config["constraint_enforcement"] = {
-            "max_position_pct": "hard",
-            "max_positions": "hard" if enforce_count else "disabled",
-            "max_loss_at_stop_pct": "hard",
-            "max_invested_pct": "hard",
-            "sector_limit_pct": "disabled",
-            "top3_limit_pct": "disabled",
-            "max_correlated_positions": "disabled",
-            "evidence_mode": "observe",
+            config["max_invested_pct"] = 100.0
+            config["constraint_enforcement"] = {
+                "max_position_pct": "hard",
+                "max_positions": "hard" if enforce_count else "disabled",
+                "max_loss_at_stop_pct": "hard",
+                "max_invested_pct": "hard",
+                "sector_limit_pct": "disabled",
+                "top3_limit_pct": "disabled",
+                "max_correlated_positions": "disabled",
+                "evidence_mode": "observe",
+            }
+
+        learning = config.setdefault("learning", {})
+        learning["mode"] = "shadow"
+        learning["cross_dna_transfer"] = False
+        learning["promotion"] = {
+            "min_independent_trades": 30,
+            "min_validation_cycles": 3,
+            "min_ledger_coverage_pct": 95.0,
+            "require_same_dna": True,
+            "require_operator_approval": True,
         }
 
     try:
-        model = PortfolioConfigV4.model_validate(config)
+        model = PortfolioConfigV5.model_validate(config)
     except ValidationError as exc:
         raise ConfigContractError(str(exc)) from exc
     # round_trip keeps unknown extension keys and their JSON-native types.
@@ -290,13 +339,13 @@ def migrate_config_document(raw: dict) -> dict:
 
 
 def validate_config_document(raw: dict) -> dict:
-    """Validate an already-V4 document; never silently upgrades API input."""
+    """Validate an already-V5 document; never silently upgrades API input."""
     if not isinstance(raw, dict) or raw.get("schema_version") != CONFIG_SCHEMA_VERSION:
         raise ConfigContractError(
             f"config must declare schema_version={CONFIG_SCHEMA_VERSION}"
         )
     try:
-        model = PortfolioConfigV4.model_validate(raw)
+        model = PortfolioConfigV5.model_validate(raw)
         return _normalized_in_original_order(raw, model)
     except ValidationError as exc:
         raise ConfigContractError(str(exc)) from exc

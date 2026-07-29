@@ -695,7 +695,16 @@ def test_build_prompt_blocks_manifest_matches_prompt_content(tmp_path, monkeypat
         portfolio_id="_test_prompt",
         regime_analysis=None,
     )
-    with patch("ai_allocator.get_macro_context", return_value=""):
+    captured_observation_policy = {}
+
+    def _capture_observation_policy(*args, **kwargs):
+        captured_observation_policy.update(kwargs)
+        return ""
+
+    with (
+        patch("ai_allocator.get_macro_context", return_value=""),
+        patch("reflection.format_observations_block", side_effect=_capture_observation_policy),
+    ):
         prompt, blocks = _build_allocation_prompt(
             state=state,
             layer1_sells=[],
@@ -723,6 +732,9 @@ def test_build_prompt_blocks_manifest_matches_prompt_content(tmp_path, monkeypat
     assert ("macro" in blocks) == ("MACRO CONTEXT" in prompt)
     # macro was patched to "" — it must NOT be reported as included
     assert "macro" not in blocks
+    from learning_state import dna_fingerprint
+    assert captured_observation_policy["target_dna_id"] == dna_fingerprint(state.config)
+    assert captured_observation_policy["allow_cross_dna"] is False
 
 
 # ═══════════════════════════════════════════════════════════════════════════════

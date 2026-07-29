@@ -1,4 +1,6 @@
 import json
+import multiprocessing
+import os
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 import pytest
@@ -13,9 +15,35 @@ from reflection import (
     apply_curation_operations,
     ledger_stats,
     run_reflection,
+    commit_shared_operations,
+    commit_portfolio_operations,
     MAX_OBSERVATIONS_PER_PORTFOLIO,
     MIN_SAMPLE_FOR_NEW,
 )
+
+
+def _shared_writer_process(root: str, portfolio_id: str, claim: str) -> None:
+    os.environ["MCR_DATA_DIR"] = root
+    commit_shared_operations([{
+        "regime": "ALL", "claim": claim, "sample_size": 99,
+        "win_rate": .99, "evidence_tickers": [portfolio_id.upper()],
+    }], portfolio_id, "2026-05-27T12:00:00Z")
+
+
+def _portfolio_writer_process(root: str, ticker: str, claim: str) -> None:
+    os.environ["MCR_DATA_DIR"] = root
+    commit_portfolio_operations("p1", {
+        "retire": [],
+        "update": [],
+        "add": [{
+            "regime": "ALL",
+            "claim": claim,
+            "sample_size": 99,
+            "win_rate": .99,
+            "evidence_tickers": [ticker],
+        }],
+        "add_shared": [],
+    }, "2026-05-27T12:00:00Z")
 
 
 def _seed(tmp_path, portfolio_id, observations):
@@ -41,23 +69,66 @@ def test_read_observations_returns_empty_when_no_file(tmp_path, monkeypatch):
     assert read_observations("p1") == []
 
 
-def test_format_observations_block_filters_to_regime(tmp_path, monkeypatch):
+def test_promoted_label_alone_cannot_reach_prompt_before_ledger_binding(tmp_path, monkeypatch):
     monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
     obs = [
-        {"id": "o1", "regime": "BULL",     "claim": "BULL only claim", "sample_size": 12, "win_rate": 0.6, "last_updated": "2026-05-27T00:00:00Z"},
-        {"id": "o2", "regime": "BEAR",     "claim": "BEAR only claim", "sample_size": 8,  "win_rate": 0.3, "last_updated": "2026-05-27T00:00:00Z"},
-        {"id": "o3", "regime": "ALL",      "claim": "Universal claim", "sample_size": 30, "win_rate": 0.5, "last_updated": "2026-05-27T00:00:00Z"},
-        {"id": "o4", "regime": "SIDEWAYS", "claim": "Sideways claim",  "sample_size": 5,  "win_rate": 0.4, "last_updated": "2026-05-27T00:00:00Z"},
+        {"id": "o1", "state": "PROMOTED", "stats_source": "ledger", "regime": "BULL",     "claim": "BULL only claim", "sample_size": 12, "win_rate": 0.6, "last_updated": "2026-05-27T00:00:00Z"},
+        {"id": "o2", "state": "PROMOTED", "stats_source": "ledger", "regime": "BEAR",     "claim": "BEAR only claim", "sample_size": 8,  "win_rate": 0.3, "last_updated": "2026-05-27T00:00:00Z"},
+        {"id": "o3", "state": "PROMOTED", "stats_source": "ledger", "regime": "ALL",      "claim": "Universal claim", "sample_size": 30, "win_rate": 0.5, "last_updated": "2026-05-27T00:00:00Z"},
+        {"id": "o4", "state": "PROMOTED", "stats_source": "ledger", "regime": "SIDEWAYS", "claim": "Sideways claim",  "sample_size": 5,  "win_rate": 0.4, "last_updated": "2026-05-27T00:00:00Z"},
     ]
     text = format_observations_block(obs, regime="BULL")
-    assert "BULL only claim" in text
-    assert "Universal claim" in text
-    assert "BEAR only claim" not in text
-    assert "Sideways claim" not in text
+    assert text == ""
 
 
 def test_format_observations_block_empty():
     assert format_observations_block([], regime="BULL") == ""
+
+
+def test_legacy_quarantined_and_shadow_observations_never_reach_prompt():
+    observations = [
+        {"id": "legacy", "regime": "BULL", "claim": "legacy claim", "sample_size": 99, "win_rate": .99},
+        {"id": "shadow", "state": "SHADOW", "regime": "BULL", "claim": "shadow claim", "sample_size": 99, "win_rate": .99},
+        {"id": "forged-live", "state": "PROMOTED", "stats_source": "ledger", "regime": "BULL", "claim": "forged promoted claim", "sample_size": 30, "win_rate": .6},
+    ]
+    text = format_observations_block(observations, regime="BULL")
+    assert "forged promoted claim" not in text
+    assert "legacy claim" not in text
+    assert "shadow claim" not in text
+
+
+def test_shared_observation_requires_promoted_same_dna_by_default():
+    shared = [
+        {"id": "same", "state": "PROMOTED", "stats_source": "ledger", "source_portfolio_id": "a", "source_dna_id": "dna-a", "regime": "ALL", "claim": "same dna", "sample_size": 30, "win_rate": .6},
+        {"id": "other", "state": "PROMOTED", "stats_source": "ledger", "source_portfolio_id": "b", "source_dna_id": "dna-b", "regime": "ALL", "claim": "other dna", "sample_size": 30, "win_rate": .6},
+        {"id": "shadow", "state": "SHADOW", "source_portfolio_id": "a", "source_dna_id": "dna-a", "regime": "ALL", "claim": "shadow same dna", "sample_size": 30, "win_rate": .6},
+    ]
+    text = format_observations_block([], "BULL", shared, target_dna_id="dna-a")
+    assert "same dna" not in text
+    assert "other dna" not in text
+    assert "shadow same dna" not in text
+
+
+def test_reflection_cannot_rewrite_a_promoted_observation():
+    original = {
+        "id": "live", "state": "PROMOTED", "regime": "BULL",
+        "claim": "approved wording", "sample_size": 30, "win_rate": .6,
+        "stats_source": "ledger",
+    }
+    result = apply_curation_operations([original], {
+        "retire": [],
+        "update": [{"id": "live", "claim": "model rewrite", "sample_size": 40, "win_rate": .7}],
+        "add": [],
+    }, now="2026-05-27T12:00:00Z")
+
+    live = next(o for o in result if o["id"] == "live")
+    revision = next(o for o in result if o.get("supersedes") == "live")
+    assert live["claim"] == "approved wording"
+    assert live["state"] == "PROMOTED"
+    assert revision["claim"] == "model rewrite"
+    assert revision["state"] == "SHADOW"
+    assert revision["artifact_type"] == "observation"
+    assert isinstance(revision["artifact_type"], str)
 
 
 def test_build_reflection_prompt_includes_inputs():
@@ -79,6 +150,32 @@ def test_build_reflection_prompt_includes_inputs():
     assert "update" in prompt.lower()
     assert "add" in prompt.lower()
     assert "json" in prompt.lower()
+
+
+def test_reflection_prompt_caps_append_only_history_without_hiding_promoted():
+    records = [
+        {
+            "id": f"shadow-{index}",
+            "state": "SHADOW",
+            "regime": "ALL",
+            "claim": f"shadow claim {index}",
+            "last_updated": f"2026-05-{index + 1:02d}T00:00:00Z",
+        }
+        for index in range(MAX_OBSERVATIONS_PER_PORTFOLIO + 5)
+    ]
+    records.append({
+        "id": "promoted-old",
+        "state": "PROMOTED",
+        "regime": "ALL",
+        "claim": "promoted must remain reviewable",
+        "last_updated": "2020-01-01T00:00:00Z",
+    })
+    prompt = build_reflection_prompt(
+        "p1", "BULL", records, [], "cluster", "trades",
+    )
+    assert "promoted must remain reviewable" in prompt
+    assert "shadow claim 29" in prompt
+    assert ":: shadow claim 0" not in prompt
 
 
 def test_parse_reflection_response_extracts_operations():
@@ -130,12 +227,17 @@ def test_apply_curation_operations_retires_updates_adds():
     }
     result = apply_curation_operations(existing, ops, now="2026-05-27T12:00:00Z")
     ids = {o["id"] for o in result}
-    assert "o1" not in ids                          # retired
-    refreshed = next(o for o in result if o["id"] == "o2")
+    assert "o1" in ids                              # retained for audit
+    retired = next(o for o in result if o["id"] == "o1")
+    assert retired["retirement_proposed_by"] == "reflection"
+    original = next(o for o in result if o["id"] == "o2")
+    refreshed = next(o for o in result if o.get("supersedes") == "o2")
+    assert original["claim"] == "old2"
     assert refreshed["claim"] == "refreshed"         # updated
     assert refreshed["sample_size"] == 12
     assert refreshed["last_updated"] == "2026-05-27T12:00:00Z"
-    assert refreshed["first_seen"] == "2026-02-01T00:00:00Z"  # preserved
+    assert original["first_seen"] == "2026-02-01T00:00:00Z"   # audit preserved
+    assert refreshed["first_seen"] == "2026-05-27T12:00:00Z"  # revision born now
     assert any(o["claim"] == "brand new" for o in result)     # added
     new_obs = next(o for o in result if o["claim"] == "brand new")
     assert new_obs["first_seen"] == "2026-05-27T12:00:00Z"
@@ -151,7 +253,7 @@ def test_apply_curation_operations_rejects_low_sample_adds():
     assert result == []
 
 
-def test_apply_curation_operations_caps_at_max():
+def test_apply_curation_operations_never_drops_history_at_display_cap():
     existing = [
         {"id": f"o{i}", "regime": "BULL", "claim": f"c{i}", "sample_size": 5, "win_rate": 0.5,
          "first_seen": "2026-01-01T00:00:00Z", "last_updated": f"2026-05-{i+1:02d}T00:00:00Z"}
@@ -161,10 +263,10 @@ def test_apply_curation_operations_caps_at_max():
         {"regime": "BULL", "claim": "newest", "sample_size": 10, "win_rate": 0.8, "evidence_tickers": []}
     ]}
     result = apply_curation_operations(existing, ops, now="2026-05-27T12:00:00Z")
-    assert len(result) == MAX_OBSERVATIONS_PER_PORTFOLIO
-    # The newest add should be present; the oldest last_updated should be gone
+    assert len(result) == MAX_OBSERVATIONS_PER_PORTFOLIO + 1
+    # Prompt display is capped; storage is not. Audit history survives.
     assert any(o["claim"] == "newest" for o in result)
-    assert "o0" not in {o["id"] for o in result}  # oldest last_updated dropped
+    assert "o0" in {o["id"] for o in result}
 
 
 def test_run_reflection_full_flow(tmp_path, monkeypatch):
@@ -173,6 +275,13 @@ def test_run_reflection_full_flow(tmp_path, monkeypatch):
         {"id": "obs-existing-1", "regime": "BULL", "claim": "Existing", "sample_size": 10, "win_rate": 0.5,
          "first_seen": "2026-05-01T00:00:00Z", "last_updated": "2026-05-01T00:00:00Z"}
     ])
+    config_bytes = json.dumps({
+        "strategy_dna": "test dna",
+        "scoring": {"default_weights": {"price_momentum": .25, "earnings_growth": .15,
+                                            "quality": .15, "volume": .10,
+                                            "volatility": .15, "value_timing": .20}},
+    }, indent=2).encode()
+    (tmp_path / "portfolios" / "p1" / "config.json").write_bytes(config_bytes)
     # Grounding contract: stats come from the ledger, so the ledger must exist.
     _seed_ledger(tmp_path, "p1", [
         ("NVDA", "2026-05-10", 500.0, 5.0),
@@ -207,7 +316,9 @@ def test_run_reflection_full_flow(tmp_path, monkeypatch):
     assert ok is True
 
     obs = read_observations("p1")
-    refreshed = next(o for o in obs if o["id"] == "obs-existing-1")
+    original = next(o for o in obs if o["id"] == "obs-existing-1")
+    refreshed = next(o for o in obs if o.get("supersedes") == "obs-existing-1")
+    assert original["claim"] == "Existing"
     assert refreshed["claim"] == "Refreshed claim"
     # Model asserted n=15 win=0.6; the ledger says NVDA closed 3 times, 2 wins.
     assert refreshed["sample_size"] == 3
@@ -218,6 +329,7 @@ def test_run_reflection_full_flow(tmp_path, monkeypatch):
     assert new_obs["sample_size"] == 3
     assert new_obs["win_rate"] == pytest.approx(2 / 3)
     assert new_obs["stats_source"] == "ledger"
+    assert new_obs["state"] == "SHADOW"
 
     shared = read_shared_observations()
     cross = next(o for o in shared if o["claim"] == "Cross-portfolio factor pattern")
@@ -226,6 +338,8 @@ def test_run_reflection_full_flow(tmp_path, monkeypatch):
     assert cross["sample_size"] == 3
     assert cross["win_rate"] == pytest.approx(2 / 3)
     assert cross["stats_source"] == "ledger"
+    assert cross["state"] == "SHADOW"
+    assert (tmp_path / "portfolios" / "p1" / "config.json").read_bytes() == config_bytes
 
 
 def test_run_reflection_fails_soft_on_api_error(tmp_path, monkeypatch):
@@ -250,6 +364,62 @@ def test_run_reflection_skips_when_no_trades(tmp_path, monkeypatch):
         result = run_reflection(portfolio_id="p1", regime="BULL", recent_trades=[])
     assert result is False
     fake_client.messages.create.assert_not_called()
+
+
+def test_concurrent_shared_reflections_merge_instead_of_clobber(tmp_path, monkeypatch):
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    for portfolio_id in ("a", "b"):
+        pdir = tmp_path / "portfolios" / portfolio_id
+        pdir.mkdir(parents=True)
+        (pdir / "config.json").write_text(json.dumps({"strategy_dna": portfolio_id}))
+        _seed_ledger(tmp_path, portfolio_id, [
+            (portfolio_id.upper(), "2026-05-01", 1, 1),
+            (portfolio_id.upper(), "2026-05-02", 1, 1),
+            (portfolio_id.upper(), "2026-05-03", -1, -1),
+        ])
+
+    ctx = multiprocessing.get_context("spawn")
+    processes = [
+        ctx.Process(target=_shared_writer_process, args=(str(tmp_path), "a", "claim a")),
+        ctx.Process(target=_shared_writer_process, args=(str(tmp_path), "b", "claim b")),
+    ]
+    for process in processes:
+        process.start()
+    for process in processes:
+        process.join(timeout=10)
+        assert process.exitcode == 0
+
+    claims = {item["claim"] for item in read_shared_observations()}
+    assert claims == {"claim a", "claim b"}
+
+
+def test_concurrent_same_desk_reflections_merge_instead_of_clobber(tmp_path, monkeypatch):
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    pdir = tmp_path / "portfolios" / "p1"
+    pdir.mkdir(parents=True)
+    (pdir / "config.json").write_text(json.dumps({"strategy_dna": "one desk"}))
+    _seed_ledger(tmp_path, "p1", [
+        ("A", "2026-05-01", 1, 1),
+        ("A", "2026-05-02", 1, 1),
+        ("A", "2026-05-03", -1, -1),
+        ("B", "2026-05-01", 1, 1),
+        ("B", "2026-05-02", 1, 1),
+        ("B", "2026-05-03", -1, -1),
+    ])
+
+    ctx = multiprocessing.get_context("spawn")
+    processes = [
+        ctx.Process(target=_portfolio_writer_process, args=(str(tmp_path), "A", "claim a")),
+        ctx.Process(target=_portfolio_writer_process, args=(str(tmp_path), "B", "claim b")),
+    ]
+    for process in processes:
+        process.start()
+    for process in processes:
+        process.join(timeout=10)
+        assert process.exitcode == 0
+
+    claims = {item["claim"] for item in read_observations("p1")}
+    assert claims == {"claim a", "claim b"}
 
 # ─── Grounding (2026-07-09 integrity audit): stats come from the ledger ────────
 
@@ -321,21 +491,21 @@ def test_grounded_update_keeps_prior_stats_without_ledger_backing(tmp_path, monk
     ], "add": []}
     result = apply_curation_operations(existing, ops, now="2026-07-09T12:00:00Z",
                                        portfolio_id="p1")
-    o1 = result[0]
-    assert o1["claim"] == "reworded"          # claim rewording still applies
-    assert o1["sample_size"] == 5             # asserted stats NOT taken
-    assert o1["win_rate"] == 0.4
+    original = next(o for o in result if o["id"] == "o1")
+    revision = next(o for o in result if o.get("supersedes") == "o1")
+    assert original["claim"] == "old"
+    assert revision["claim"] == "reworded"
+    assert revision["sample_size"] == 5        # asserted stats NOT taken
+    assert revision["win_rate"] == 0.4
 
 
-def test_format_observations_block_flags_unverified_stats():
+def test_format_observations_block_hides_unverified_even_if_state_is_corruptly_promoted():
     obs = [
         {"id": "a", "regime": "BULL", "claim": "grounded", "sample_size": 5,
-         "win_rate": 0.6, "stats_source": "ledger"},
+         "win_rate": 0.6, "stats_source": "ledger", "state": "PROMOTED"},
         {"id": "b", "regime": "BULL", "claim": "legacy asserted", "sample_size": 9,
-         "win_rate": 0.9},
+         "win_rate": 0.9, "state": "PROMOTED"},
     ]
     block = format_observations_block(obs, "BULL")
-    grounded_line = next(l for l in block.splitlines() if "[a]" in l)
-    legacy_line = next(l for l in block.splitlines() if "[b]" in l)
-    assert "UNVERIFIED" not in grounded_line
-    assert "UNVERIFIED" in legacy_line
+    assert "[a]" not in block
+    assert "[b]" not in block

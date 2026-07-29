@@ -1,4 +1,4 @@
-"""Portfolio config V4: migration, validation, and atomic persistence."""
+"""Portfolio config V5: migration, validation, and atomic persistence."""
 
 import json
 import sys
@@ -93,7 +93,7 @@ def test_lifecycle_and_paper_fields_are_rejected(key):
         migrate_config_document(_legacy(**{key: "bad"}))
 
 
-@pytest.mark.parametrize("version", [0, 5, "4"])
+@pytest.mark.parametrize("version", [0, 6, "5"])
 def test_unsupported_schema_versions_are_rejected(version):
     with pytest.raises(ConfigContractError, match="schema_version"):
         migrate_config_document(_legacy(schema_version=version))
@@ -144,6 +144,54 @@ def test_generic_observation_controls_cannot_claim_to_be_hard():
     config = migrate_config_document(_legacy())
     config["constraint_enforcement"]["sector_limit_pct"] = "hard"
     with pytest.raises(ConfigContractError, match="observe-only"):
+        validate_config_document(config)
+
+
+def test_learning_migrates_to_shadow_only_with_explicit_promotion_gate():
+    migrated = migrate_config_document(_legacy())
+    learning = migrated["learning"]
+    assert learning["mode"] == "shadow"
+    assert learning["cross_dna_transfer"] is False
+    assert learning["promotion"] == {
+        "min_independent_trades": 30,
+        "min_validation_cycles": 3,
+        "min_ledger_coverage_pct": 95.0,
+        "require_same_dna": True,
+        "require_operator_approval": True,
+    }
+
+
+def test_v4_to_v5_preserves_every_non_learning_value_and_fundamentals_catchup():
+    v5_seed = migrate_config_document(_legacy(fundamentals_catchup=True))
+    v4 = json.loads(json.dumps(v5_seed))
+    v4["schema_version"] = 4
+    for key in ("mode", "cross_dna_transfer", "promotion"):
+        v4["learning"].pop(key, None)
+    before_non_learning = {
+        key: value for key, value in v4.items()
+        if key not in ("learning", "schema_version")
+    }
+    before_learning = json.loads(json.dumps(v4["learning"]))
+
+    migrated = migrate_config_document(v4)
+
+    assert {
+        key: value for key, value in migrated.items()
+        if key not in ("learning", "schema_version")
+    } == before_non_learning
+    assert migrated["fundamentals_catchup"] is True
+    for key, value in before_learning.items():
+        assert migrated["learning"][key] == value
+
+
+def test_config_cannot_enable_automatic_or_cross_dna_learning():
+    config = migrate_config_document(_legacy())
+    config["learning"]["mode"] = "live"
+    with pytest.raises(ConfigContractError, match="learning.mode"):
+        validate_config_document(config)
+    config = migrate_config_document(_legacy())
+    config["learning"]["cross_dna_transfer"] = True
+    with pytest.raises(ConfigContractError, match="cross_dna_transfer"):
         validate_config_document(config)
 
 

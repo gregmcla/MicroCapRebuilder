@@ -93,6 +93,17 @@
       "poor_performance_threshold": 0.5,
       "high_volatility_threshold": 3.0,
       "adjustment_magnitude": 5.0
+    },
+    "weight_cap": 0.4,
+    "weight_floor": 0.05,
+    "mode": "shadow",
+    "cross_dna_transfer": false,
+    "promotion": {
+      "min_independent_trades": 30,
+      "min_validation_cycles": 3,
+      "min_ledger_coverage_pct": 95.0,
+      "require_same_dna": true,
+      "require_operator_approval": true
     }
   },
   "enhanced_trading": {
@@ -290,7 +301,7 @@
   "execution": {
     "allow_closed_market": true
   },
-  "schema_version": 4,
+  "schema_version": 5,
   "enforce_max_positions": true,
   "risk_per_trade_basis": "target_allocation_pct",
   "max_loss_at_stop_pct": 0.7,

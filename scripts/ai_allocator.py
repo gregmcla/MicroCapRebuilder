@@ -1402,11 +1402,14 @@ def _build_allocation_prompt(
     if portfolio_id:
         try:
             from reflection import read_observations, read_shared_observations, format_observations_block
+            from learning_state import dna_fingerprint
             _portfolio_obs = read_observations(portfolio_id)
             _shared_obs = read_shared_observations()
             _observations_block = format_observations_block(
                 _portfolio_obs, regime=(state.regime.value if state.regime else "UNKNOWN"),
                 shared=_shared_obs,
+                target_dna_id=dna_fingerprint(state.config),
+                allow_cross_dna=False,
             )
         except Exception as e:
             print(f"  [AI Allocator] Observations load failed (non-fatal): {e}")
