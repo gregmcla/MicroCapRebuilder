@@ -60,7 +60,10 @@ def _stamp_proposal_ids(allocation_data: dict) -> None:
     """
     for key in ("allocation_plan", "sells", "trims"):
         for item in (allocation_data.get(key) or []):
-            if isinstance(item, dict) and not item.get("_proposal_id"):
+            if isinstance(item, dict):
+                # Never trust or preserve an identity emitted by the model.
+                # Proposal IDs authorize individual trades downstream, so the
+                # application—not untrusted model output—must mint them.
                 item["_proposal_id"] = _uuid.uuid4().hex
 
 

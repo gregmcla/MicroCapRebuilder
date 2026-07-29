@@ -12,7 +12,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from ai_allocator import _parse_json, _validate_allocation
+from ai_allocator import _parse_json, _stamp_proposal_ids, _validate_allocation
 
 
 # ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -137,6 +137,28 @@ class TestParseJson:
 # ═══════════════════════════════════════════════════════════════════════════════
 # _validate_allocation — buys
 # ═══════════════════════════════════════════════════════════════════════════════
+
+def test_proposal_ids_are_system_owned_unique_and_replace_model_values():
+    parsed = {
+        "allocation_plan": [
+            {"ticker": "AAPL", "_proposal_id": "model-controlled"},
+            {"ticker": "AAPL", "_proposal_id": "model-controlled"},
+        ],
+        "sells": [{"ticker": "MSFT", "_proposal_id": "model-controlled"}],
+        "trims": [{"ticker": "NVDA"}],
+    }
+
+    _stamp_proposal_ids(parsed)
+
+    ids = [
+        item["_proposal_id"]
+        for key in ("allocation_plan", "sells", "trims")
+        for item in parsed[key]
+    ]
+    assert all(len(proposal_id) == 32 for proposal_id in ids)
+    assert len(ids) == len(set(ids))
+    assert "model-controlled" not in ids
+
 
 class TestValidateAllocationBuys:
 
