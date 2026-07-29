@@ -6,7 +6,7 @@
  *   3. Diff mode → side-by-side structural diff between any two traces.
  */
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../../lib/api";
 import type {
@@ -30,9 +30,18 @@ export default function DecisionsTab({
   initialProposalId = null,
   initialTraceId = null,
 }: Props) {
-  const [selectedTraceId, setSelectedTraceId] = useState<string | null>(
-    initialTraceId,
+  return (
+    <DecisionsTabView
+      key={`${portfolioId}:${initialProposalId ?? ""}:${initialTraceId ?? ""}`}
+      portfolioId={portfolioId}
+      initialProposalId={initialProposalId}
+      initialTraceId={initialTraceId}
+    />
   );
+}
+
+function DecisionsTabView({ portfolioId, initialProposalId, initialTraceId }: Props) {
+  const [userSelectedTraceId, setSelectedTraceId] = useState<string | null>(null);
   const [diffOtherId, setDiffOtherId] = useState<string | null>(null);
 
   // If a proposal_id was passed in, resolve it to a trace_id (one-shot).
@@ -42,11 +51,7 @@ export default function DecisionsTab({
     enabled: !!initialProposalId && !initialTraceId,
     retry: false,
   });
-  useEffect(() => {
-    if (resolved?.trace_id && !selectedTraceId) {
-      setSelectedTraceId(resolved.trace_id);
-    }
-  }, [resolved, selectedTraceId]);
+  const selectedTraceId = userSelectedTraceId ?? initialTraceId ?? resolved?.trace_id ?? null;
 
   // Recent list — always fetched (used in browse + as the "pick second" picker for diff).
   const { data: recent } = useQuery({

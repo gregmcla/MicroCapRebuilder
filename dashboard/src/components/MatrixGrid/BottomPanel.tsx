@@ -48,8 +48,13 @@ interface BottomPanelProps {
 }
 
 export default function BottomPanel({ pos, onClose, portfolioId, watchlistCandidates = [], rationale = null, buyTx = null, sellReasoning = null }: BottomPanelProps) {
-  const [info,      setInfo]      = useState<TickerInfo | null>(null);
-  const [chartPts,  setChartPts]  = useState<ChartDataPoint[]>([]);
+  const requestTicker = pos?.ticker ?? null;
+  const requestPortfolio = pos ? (portfolioId ?? pos.portfolioId) : null;
+  const requestKey = requestTicker && requestPortfolio ? `${requestPortfolio}:${requestTicker}` : null;
+  const [infoResult, setInfoResult] = useState<{ key: string; value: TickerInfo | null } | null>(null);
+  const [chartResult, setChartResult] = useState<{ key: string; value: ChartDataPoint[] } | null>(null);
+  const info = infoResult?.key === requestKey ? infoResult.value : null;
+  const chartPts = chartResult?.key === requestKey ? chartResult.value : [];
   const [isMobile,  setIsMobile]  = useState(() => window.innerWidth < 640);
   const [showSell,  setShowSell]  = useState(false);
   useEffect(() => {
@@ -65,15 +70,22 @@ export default function BottomPanel({ pos, onClose, portfolioId, watchlistCandid
   }, [onClose]);
 
   useEffect(() => {
-    if (!pos) { setInfo(null); setChartPts([]); return; }
-    const pid = portfolioId ?? pos.portfolioId;
-    api.getTickerInfo(pid, pos.ticker)
-      .then(setInfo)
-      .catch((e) => { console.warn(`[BottomPanel] ticker info for ${pos.ticker} failed:`, e); setInfo(null); });
-    api.getChartData(pos.ticker, "3M")
-      .then(d => setChartPts(d.data ?? []))
-      .catch((e) => { console.warn(`[BottomPanel] chart for ${pos.ticker} failed:`, e); setChartPts([]); });
-  }, [pos?.ticker, pos?.portfolioId, portfolioId]);
+    if (!requestKey || !requestPortfolio || !requestTicker) return;
+    let cancelled = false;
+    api.getTickerInfo(requestPortfolio, requestTicker)
+      .then((value) => { if (!cancelled) setInfoResult({ key: requestKey, value }); })
+      .catch((e) => {
+        console.warn(`[BottomPanel] ticker info for ${requestTicker} failed:`, e);
+        if (!cancelled) setInfoResult({ key: requestKey, value: null });
+      });
+    api.getChartData(requestTicker, "3M")
+      .then((d) => { if (!cancelled) setChartResult({ key: requestKey, value: d.data ?? [] }); })
+      .catch((e) => {
+        console.warn(`[BottomPanel] chart for ${requestTicker} failed:`, e);
+        if (!cancelled) setChartResult({ key: requestKey, value: [] });
+      });
+    return () => { cancelled = true; };
+  }, [requestKey, requestPortfolio, requestTicker]);
 
   if (!pos) return null;
   const col = pos.portfolioColor;

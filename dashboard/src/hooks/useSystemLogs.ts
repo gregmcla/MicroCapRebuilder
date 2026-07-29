@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
-import type { SystemLogsResponse, NarrativeResponse } from "../lib/types";
+import type { SystemLogsResponse, NarrativeResponse, OperatorHealthResponse } from "../lib/types";
 
 export function useSystemLogs() {
   return useQuery<SystemLogsResponse>({
@@ -10,6 +10,15 @@ export function useSystemLogs() {
     queryFn: () => api.getSystemLogs(),
     refetchInterval: 60_000,
     staleTime: 30_000,
+  });
+}
+
+export function useOperatorHealth() {
+  return useQuery<OperatorHealthResponse>({
+    queryKey: ["operator-health"],
+    queryFn: () => api.getOperatorHealth(),
+    refetchInterval: 30_000,
+    staleTime: 15_000,
   });
 }
 

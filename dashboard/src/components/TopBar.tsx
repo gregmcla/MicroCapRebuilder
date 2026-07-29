@@ -348,12 +348,15 @@ export default function TopBar({
           title="Current holdings with at least 2 consecutive failed quote refreshes"
           style={{ fontSize: "9px", color: "var(--color-warning)", letterSpacing: "0.04em", fontWeight: 600 }}
         >
-          ⚠ {Object.keys(state!.stale_alerts).length}
+          ⚠ {Object.keys(state!.stale_alerts).length} stale quote{Object.keys(state!.stale_alerts).length === 1 ? "" : "s"}
         </span>
       )}
       {(state?.price_failures.length ?? 0) > 0 && (
-        <span style={{ fontSize: "9px", color: "var(--color-loss)", letterSpacing: "0.04em" }}>
-          {state!.price_failures.length} failed
+        <span
+          title="Quotes unavailable during the latest price refresh"
+          style={{ fontSize: "9px", color: "var(--color-loss)", letterSpacing: "0.04em" }}
+        >
+          {state!.price_failures.length} quote failure{state!.price_failures.length === 1 ? "" : "s"}
         </span>
       )}
       {isLoading && (
@@ -551,7 +554,7 @@ export default function TopBar({
       </div>
 
       {showSettings && state?.ai_driven && (
-        <PortfolioSettingsModal onClose={() => setShowSettings(false)} />
+        <PortfolioSettingsModal key={activePortfolioId} onClose={() => setShowSettings(false)} />
       )}
       {briefOpen && activePortfolioId && !isOverviewOrLogs && (
         <IntelligenceBrief

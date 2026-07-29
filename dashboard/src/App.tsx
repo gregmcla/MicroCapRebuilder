@@ -88,12 +88,12 @@ export default function App() {
     if (!base) return null;
     const equityCurve = state?.snapshots?.map((s) => s.day_pnl_pct) ?? [];
     return equityCurve.length >= 3 ? { ...base, equityCurve } : base;
-  }, [isOverview, portfolioId, overview, state?.snapshots]);
+  }, [isOverview, isLogs, portfolioId, overview, state?.snapshots]);
 
   const matrixPositions = useMemo(() => {
     if (!activeMatrixPortfolio || !state?.positions) return [];
     return state.positions.map((pos) => positionToMatrix(pos, activeMatrixPortfolio));
-  }, [state?.positions, activeMatrixPortfolio]);
+  }, [state, activeMatrixPortfolio]);
 
   const { data: watchlistData } = useQuery({
     queryKey: ["watchlist", portfolioId],

@@ -1,0 +1,63 @@
+"""Truthful, read-only operator-health API surface."""
+import json
+from types import SimpleNamespace
+
+
+def test_pipeline_health_separates_maintenance_from_portfolios(tmp_path, monkeypatch):
+    import api.routes.system as system
+
+    status_dir = tmp_path / "pipeline_status"
+    status_dir.mkdir()
+    (status_dir / "desk.json").write_text(json.dumps({
+        "portfolio_id": "desk", "ai_mode": "claude",
+        "proposed": {"buys": 0}, "executed": {"buys": 0},
+    }))
+    maintenance = {"status": "healthy", "tasks": [{"name": "backup"}], "results": []}
+    (status_dir / "maintenance_catchup.json").write_text(json.dumps(maintenance))
+    monkeypatch.setattr(system, "PIPELINE_STATUS_DIR", status_dir)
+
+    result = system.pipeline_health()
+
+    assert [row["portfolio_id"] for row in result["portfolios"]] == ["desk"]
+    assert result["maintenance"] == maintenance
+
+
+def test_operator_health_surfaces_pending_journals_without_retrying(tmp_path, monkeypatch):
+    import api.routes.system as system
+    import journal_finalizer
+    import portfolio_registry
+
+    status_dir = tmp_path / "pipeline_status"
+    status_dir.mkdir()
+    (status_dir / "maintenance_catchup.json").write_text(json.dumps({
+        "status": "degraded", "started_at": "2026-07-29T10:00:00-04:00",
+        "finished_at": "2026-07-29T10:01:00-04:00", "tasks": [],
+        "results": [{"name": "scan", "returncode": 1, "detail": "exit 1"}],
+    }))
+    monkeypatch.setattr(system, "PIPELINE_STATUS_DIR", status_dir)
+    monkeypatch.setattr(portfolio_registry, "list_portfolios", lambda active_only=True: [SimpleNamespace(id="max")])
+    monkeypatch.setattr(journal_finalizer, "pending_health", lambda _pid: {
+        "pending": 2, "degraded": 1, "oldest_created_at": "2026-07-28T12:00:00",
+    })
+
+    result = system.operator_health()
+
+    assert result["needs_attention"] is True
+    assert result["maintenance"]["status"] == "degraded"
+    assert result["journal_finalizations"]["pending"] == 2
+    assert result["journal_finalizations"]["desks"][0]["portfolio_id"] == "max"
+
+
+def test_missing_catchup_status_is_not_reported_healthy(tmp_path, monkeypatch):
+    import api.routes.system as system
+    import journal_finalizer
+    import portfolio_registry
+
+    monkeypatch.setattr(system, "PIPELINE_STATUS_DIR", tmp_path / "missing")
+    monkeypatch.setattr(portfolio_registry, "list_portfolios", lambda active_only=True: [])
+    monkeypatch.setattr(journal_finalizer, "pending_health", lambda _pid: {})
+
+    result = system.operator_health()
+
+    assert result["maintenance"]["status"] == "missing"
+    assert result["needs_attention"] is True

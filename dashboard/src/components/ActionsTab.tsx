@@ -133,6 +133,7 @@ function ActionCard({ action }: { action: ReviewedAction }) {
   const { data: state } = usePortfolioState();
   const openBrief = useBriefStore(s => s.openBrief);
   const proposalId = original.proposal_id;
+  const [renderedAt] = useState(() => Date.now());
 
   // For sell proposals: look up position to compute P/L and days held
   const position = !isBuy ? (state?.positions.find(p => p.ticker === original.ticker) ?? null) : null;
@@ -141,7 +142,7 @@ function ActionCard({ action }: { action: ReviewedAction }) {
     : null;
   const isProfit = pnlPct != null ? pnlPct >= 0 : null;
   const daysHeld = position?.entry_date
-    ? Math.floor((Date.now() - new Date(position.entry_date).getTime()) / (1000 * 60 * 60 * 24))
+    ? Math.floor((renderedAt - new Date(position.entry_date).getTime()) / (1000 * 60 * 60 * 24))
     : null;
 
   return (
@@ -361,6 +362,7 @@ function PreFlightDashboard({ onAnalyze, lastAnalyzedAt, error }: {
     staleTime: Infinity,
     retry: false,
   });
+  const [renderedAt] = useState(() => Date.now());
 
   const regime = state?.regime ?? null;
   const cash = state?.cash ?? 0;
@@ -376,7 +378,7 @@ function PreFlightDashboard({ onAnalyze, lastAnalyzedAt, error }: {
 
   function relTime(iso: string | null | undefined): string {
     if (!iso) return "";
-    const sec = (Date.now() - new Date(iso).getTime()) / 1000;
+    const sec = (renderedAt - new Date(iso).getTime()) / 1000;
     if (sec < 90) return "just now";
     if (sec < 3600) return `${Math.floor(sec / 60)}m ago`;
     if (sec < 86400) return `${Math.floor(sec / 3600)}h ago`;
@@ -447,7 +449,7 @@ function PreFlightDashboard({ onAnalyze, lastAnalyzedAt, error }: {
                 background: "rgba(251,191,36,0.12)", color: "var(--amber)",
                 fontFamily: "var(--font-mono)", fontWeight: 600,
               }}>
-                {ticker} {failures}x failed
+                {ticker} {failures}× failed refreshes
               </span>
             ))}
           </div>

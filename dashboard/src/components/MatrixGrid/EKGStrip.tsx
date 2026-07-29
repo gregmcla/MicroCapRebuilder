@@ -216,7 +216,7 @@ export default function EKGStrip({ portfolios }: EKGStripProps) {
       cancelAnimationFrame(frameRef.current);
       window.removeEventListener("resize", resize);
     };
-  }, []);
+  }, [portfolios]);
 
   return (
     <canvas ref={ref} style={{ width: "100%", height: "100%", display: "block" }} />

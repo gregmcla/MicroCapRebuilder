@@ -3,7 +3,7 @@
  * Shows the strategy_dna textarea; saves via PUT /api/{id}/config.
  */
 
-import { useState, useEffect } from "react";
+import { useMemo, useState, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import { toast } from "../lib/toast";
@@ -12,7 +12,7 @@ import { usePortfolioStore } from "../lib/store";
 export default function PortfolioSettingsModal({ onClose }: { onClose: () => void }) {
   const portfolioId = usePortfolioStore(s => s.activePortfolioId);
   const queryClient = useQueryClient();
-  const [dna, setDna] = useState<string>("");
+  const [editedDna, setEditedDna] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
 
   const { data: rawConfig, isLoading } = useQuery({
@@ -21,17 +21,11 @@ export default function PortfolioSettingsModal({ onClose }: { onClose: () => voi
     staleTime: 0,
   });
 
-  useEffect(() => {
-    if (rawConfig) {
-      // strategy_dna may live at top level or nested under strategy
-      const cfg = rawConfig as { strategy_dna?: string; strategy?: { strategy_dna?: string } };
-      const d =
-        cfg.strategy_dna ??
-        cfg.strategy?.strategy_dna ??
-        "";
-      setDna(d);
-    }
+  const savedDna = useMemo(() => {
+    const cfg = rawConfig as { strategy_dna?: string; strategy?: { strategy_dna?: string } } | undefined;
+    return cfg?.strategy_dna ?? cfg?.strategy?.strategy_dna ?? "";
   }, [rawConfig]);
+  const dna = editedDna ?? savedDna;
 
   const mutation = useMutation({
     mutationFn: () => api.updatePortfolioConfig(portfolioId, { strategy_dna: dna }),
@@ -125,7 +119,7 @@ export default function PortfolioSettingsModal({ onClose }: { onClose: () => voi
             <>
               <textarea
                 value={dna}
-                onChange={e => setDna(e.target.value)}
+                onChange={e => setEditedDna(e.target.value)}
                 rows={10}
                 style={{
                   width: "100%",

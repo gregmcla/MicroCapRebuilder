@@ -1,5 +1,6 @@
 """System health and logs endpoints."""
 import csv
+import json
 import logging
 from datetime import date as _date, datetime, timedelta
 from pathlib import Path
@@ -13,6 +14,7 @@ router = APIRouter(prefix="/api/system")
 
 CRON_LOGS_DIR = Path(__file__).parent.parent.parent / "cron" / "logs"
 PORTFOLIOS_DIR = Path(__file__).parent.parent.parent / "data" / "portfolios"
+PIPELINE_STATUS_DIR = Path(__file__).parent.parent.parent / "data" / "pipeline_status"
 
 _MISSING_JOB = {"status": "missing", "ok": 0, "failed": 0, "ran_at": None}
 
@@ -33,16 +35,25 @@ def _empty_day(date_str: str) -> dict:
 @router.get("/pipeline-health")
 def pipeline_health():
     """Return latest pipeline execution status for all portfolios."""
-    import json
-    status_dir = Path(__file__).parent.parent.parent / "data" / "pipeline_status"
+    status_dir = PIPELINE_STATUS_DIR
     if not status_dir.exists():
-        return {"portfolios": [], "anomalies": []}
+        return {"portfolios": [], "anomalies": [], "maintenance": None}
 
     results = []
     anomalies = []
+    maintenance = None
     for f in sorted(status_dir.glob("*.json")):
         try:
             data = json.loads(f.read_text())
+            # Catch-up status is a fleet maintenance record, not a portfolio
+            # execution. Keeping it out of `portfolios` prevents consumers from
+            # silently treating tasks such as backup/scan as a desk.
+            if f.name == "maintenance_catchup.json":
+                maintenance = data
+                continue
+            if not data.get("portfolio_id"):
+                anomalies.append(f"{f.name}: unrecognized pipeline status record")
+                continue
             results.append(data)
             # Check for anomalies
             if data.get("ai_mode") == "mechanical_fallback":
@@ -52,7 +63,83 @@ def pipeline_health():
         except Exception:
             pass
 
-    return {"portfolios": results, "anomalies": anomalies}
+    return {"portfolios": results, "anomalies": anomalies, "maintenance": maintenance}
+
+
+@router.get("/operator-health")
+def operator_health():
+    """Read-only health for maintenance catch-up and journal finalization.
+
+    This endpoint never runs catch-up and never retries a finalization. It only
+    exposes durable status that otherwise lives in local JSON files, so the
+    dashboard cannot imply that working memory and maintenance are healthy when
+    they are pending, degraded, unreadable, or have never reported.
+    """
+    maintenance_path = PIPELINE_STATUS_DIR / "maintenance_catchup.json"
+    maintenance: dict
+    if not maintenance_path.exists():
+        maintenance = {
+            "status": "missing", "started_at": None, "finished_at": None,
+            "tasks": [], "results": [], "error": None,
+        }
+    else:
+        try:
+            raw = json.loads(maintenance_path.read_text())
+            maintenance = {
+                "status": raw.get("status") or "unknown",
+                "started_at": raw.get("started_at"),
+                "finished_at": raw.get("finished_at"),
+                "tasks": list(raw.get("tasks") or []),
+                "results": list(raw.get("results") or []),
+                "error": None,
+            }
+        except (OSError, ValueError, TypeError) as exc:
+            maintenance = {
+                "status": "unreadable", "started_at": None, "finished_at": None,
+                "tasks": [], "results": [], "error": str(exc),
+            }
+
+    journal_rows = []
+    journal_error = None
+    try:
+        from journal_finalizer import pending_health
+        from portfolio_registry import list_portfolios
+
+        for meta in list_portfolios(active_only=True):
+            pid = getattr(meta, "portfolio_id", None) or getattr(meta, "id", None) or str(meta)
+            health = pending_health(pid)
+            if health.get("pending"):
+                journal_rows.append({
+                    "portfolio_id": pid,
+                    "pending": int(health.get("pending") or 0),
+                    "degraded": int(health.get("degraded") or 0),
+                    "oldest_created_at": health.get("oldest_created_at"),
+                })
+    except Exception as exc:
+        logging.warning("Journal finalization health unavailable: %s", exc)
+        journal_error = str(exc)
+
+    pending = sum(row["pending"] for row in journal_rows)
+    degraded = sum(row["degraded"] for row in journal_rows)
+    result_failed = any(
+        int(result.get("returncode") or 0) != 0
+        for result in maintenance.get("results", [])
+        if isinstance(result, dict)
+    )
+    maintenance_problem = (
+        maintenance["status"] in {"missing", "degraded", "unreadable", "unknown"}
+        or result_failed
+    )
+    return {
+        "maintenance": maintenance,
+        "journal_finalizations": {
+            "pending": pending,
+            "degraded": degraded,
+            "desks": journal_rows,
+            "error": journal_error,
+        },
+        "needs_attention": maintenance_problem or pending > 0 or journal_error is not None,
+    }
 
 
 @router.get("/fleet-health")

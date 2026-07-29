@@ -20,6 +20,7 @@ import type {
   TickerInfo,
   TradeRationale,
   SystemLogsResponse,
+  OperatorHealthResponse,
   NarrativeResponse,
   ModelComparisonResponse,
   IntelligenceBriefData,
@@ -251,6 +252,9 @@ export const api = {
   // System logs
   getSystemLogs: (): Promise<SystemLogsResponse> =>
     get<SystemLogsResponse>("/system/logs"),
+
+  getOperatorHealth: (): Promise<OperatorHealthResponse> =>
+    get<OperatorHealthResponse>("/system/operator-health"),
 
   generateNarrative: (logDate?: string, regenerate?: boolean): Promise<NarrativeResponse> => {
     const params = new URLSearchParams();

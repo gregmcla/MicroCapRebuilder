@@ -764,6 +764,29 @@ export interface SystemLogsResponse {
   days: DayLog[];
 }
 
+export interface OperatorHealthResponse {
+  maintenance: {
+    status: "missing" | "running" | "healthy" | "degraded" | "unreadable" | "unknown";
+    started_at: string | null;
+    finished_at: string | null;
+    tasks: { name: string; reason: string; command?: string[] }[];
+    results: { name: string; returncode: number; detail: string }[];
+    error: string | null;
+  };
+  journal_finalizations: {
+    pending: number;
+    degraded: number;
+    desks: {
+      portfolio_id: string;
+      pending: number;
+      degraded: number;
+      oldest_created_at: string | null;
+    }[];
+    error: string | null;
+  };
+  needs_attention: boolean;
+}
+
 export interface NarrativeResponse {
   date: string;
   narrative: string | null;

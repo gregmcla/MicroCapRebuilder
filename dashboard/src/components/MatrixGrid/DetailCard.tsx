@@ -19,9 +19,17 @@ interface DetailCardProps {
 }
 
 export default function DetailCard({ pos, onClose, portfolioId, watchlistCandidates = [] }: DetailCardProps) {
-  const [info, setInfo] = useState<TickerInfo | null>(null);
+  const requestTicker = pos?.ticker ?? null;
+  const requestPortfolio = pos ? (portfolioId ?? pos.portfolioId) : null;
+  const requestKey = requestTicker && requestPortfolio ? `${requestPortfolio}:${requestTicker}` : null;
+  const [infoResult, setInfoResult] = useState<{ key: string; value: TickerInfo | null } | null>(null);
   // undefined = loading, null = loaded but no data
-  const [rationale, setRationale] = useState<TradeRationale | null | undefined>(undefined);
+  const [rationaleResult, setRationaleResult] = useState<{
+    key: string;
+    value: TradeRationale | null;
+  } | null>(null);
+  const info = infoResult?.key === requestKey ? infoResult.value : null;
+  const rationale = rationaleResult?.key === requestKey ? rationaleResult.value : undefined;
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
@@ -30,15 +38,27 @@ export default function DetailCard({ pos, onClose, portfolioId, watchlistCandida
   }, [onClose]);
 
   useEffect(() => {
-    if (!pos) { setInfo(null); setRationale(undefined); return; }
-    const pid = portfolioId ?? pos.portfolioId;
-    api.getTickerInfo(pid, pos.ticker)
-      .then(setInfo)
-      .catch((e) => { console.warn(`[DetailCard] ticker info for ${pos.ticker} failed:`, e); setInfo(null); });
-    api.getPositionRationale(pid, pos.ticker)
-      .then(r => setRationale(Object.keys(r).length > 0 ? r as TradeRationale : null))
-      .catch((e) => { console.warn(`[DetailCard] rationale for ${pos.ticker} failed:`, e); setRationale(null); });
-  }, [pos?.ticker, pos?.portfolioId, portfolioId]);
+    if (!requestKey || !requestPortfolio || !requestTicker) return;
+    let cancelled = false;
+    api.getTickerInfo(requestPortfolio, requestTicker)
+      .then((value) => { if (!cancelled) setInfoResult({ key: requestKey, value }); })
+      .catch((e) => {
+        console.warn(`[DetailCard] ticker info for ${requestTicker} failed:`, e);
+        if (!cancelled) setInfoResult({ key: requestKey, value: null });
+      });
+    api.getPositionRationale(requestPortfolio, requestTicker)
+      .then((value) => {
+        if (!cancelled) setRationaleResult({
+          key: requestKey,
+          value: Object.keys(value).length > 0 ? value as TradeRationale : null,
+        });
+      })
+      .catch((e) => {
+        console.warn(`[DetailCard] rationale for ${requestTicker} failed:`, e);
+        if (!cancelled) setRationaleResult({ key: requestKey, value: null });
+      });
+    return () => { cancelled = true; };
+  }, [requestKey, requestPortfolio, requestTicker]);
 
   if (!pos) return null;
   const col = pos.portfolioColor;

@@ -269,9 +269,6 @@ export default function PerformanceChart({ portfolios, height = 340 }: Performan
   const [pulseTick, setPulseTick] = useState(0); // incremented to trigger redraws
 
   useEffect(() => {
-    // Reset on series change
-    setAnimProgress(0);
-    setEndpointsAlpha(0);
     startTimeRef.current = null;
     endStartRef.current  = null;
     if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
@@ -307,12 +304,18 @@ export default function PerformanceChart({ portfolios, height = 340 }: Performan
       }
     }
 
-    rafRef.current = requestAnimationFrame(tick);
+    // Reset within the animation callback so the effect only schedules work;
+    // React never sees a synchronous effect-driven render cascade.
+    rafRef.current = requestAnimationFrame((now) => {
+      setAnimProgress(0);
+      setEndpointsAlpha(0);
+      tick(now);
+    });
 
     return () => {
       if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
     };
-  }, [series.length]); // reset and replay when portfolio count changes
+  }, [seriesKey]); // reset and replay when portfolio identities or returns change
 
   // ECG pulse RAF loop — fires independently of mount animation
   useEffect(() => {
@@ -354,7 +357,7 @@ export default function PerformanceChart({ portfolios, height = 340 }: Performan
     return () => {
       if (pulseRafRef.current !== null) cancelAnimationFrame(pulseRafRef.current);
     };
-  }, [seriesKey]); // restart when portfolio identities or returns change
+  }, [seriesKey, series]); // restart when portfolio identities or returns change
 
   // ResizeObserver
   useEffect(() => {
@@ -653,7 +656,7 @@ export default function PerformanceChart({ portfolios, height = 340 }: Performan
 
       ctx.restore();
     },
-    [series, scale, fieldScale, leaderIdx, dims, chartW, maxLen]
+    [series, scale, fieldScale, leaderIdx, chartW, maxLen]
   );
 
   const drawLines = useCallback(

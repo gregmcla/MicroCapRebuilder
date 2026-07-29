@@ -1083,7 +1083,7 @@ export default function OverviewPage() {
   const [sortKey, setSortKey] = useState<SortKey>("day_pnl");
   const [viewMode, setViewMode] = useState<ViewMode>("grid");
   const queryClient = useQueryClient();
-  const { data: overview, isLoading } = useOverview();
+  const { data: overview, isLoading, isError, error, refetch } = useOverview();
   const { data: portfolioList } = usePortfolios();
   const setPortfolio = usePortfolioStore((s) => s.setPortfolio);
 
@@ -1145,7 +1145,7 @@ export default function OverviewPage() {
         )
       );
       queryClient.invalidateQueries({ queryKey: ["overview"] });
-      setUpdateResult(`${ids.length} updated`);
+      setUpdateResult(`${ids.length - failed}/${ids.length} updated${failed ? ` · ${failed} failed` : ""}`);
       if (failed > 0) {
         toast.warning("Prices updated with errors", `${ids.length - failed} of ${ids.length} portfolios updated · ${failed} failed`);
       } else {
@@ -1309,7 +1309,10 @@ export default function OverviewPage() {
     };
   }, []);
 
-  const names = new Map((portfolioList?.portfolios ?? []).map((p) => [p.id, p.name]));
+  const names = useMemo(
+    () => new Map((portfolioList?.portfolios ?? []).map((p) => [p.id, p.name])),
+    [portfolioList?.portfolios],
+  );
 
   // sorted MUST stay above the isLoading early return — hooks can't be called after a conditional return
   const sorted = useMemo(() => {
@@ -1329,9 +1332,11 @@ export default function OverviewPage() {
 
   const scanAllLabel = useMemo(() => {
     if (!scanAll.running && Object.keys(scanAll.results).length > 0) {
-      const totalAdded = Object.values(scanAll.results).reduce((sum, r) => sum + r.added, 0);
-      const n = Object.keys(scanAll.results).length;
-      return `+${totalAdded} added · ${n} scanned`;
+      const results = Object.values(scanAll.results);
+      const totalAdded = results.reduce((sum, r) => sum + r.added, 0);
+      const completed = results.filter((result) => result.status === "complete").length;
+      const failed = results.filter((result) => result.status === "error").length;
+      return `+${totalAdded} added · ${completed}/${results.length} completed${failed ? ` · ${failed} failed` : ""}`;
     }
     if (scanAll.running && scanAll.currentId) {
       const name = names.get(scanAll.currentId) ?? scanAll.currentId;
@@ -1390,6 +1395,20 @@ export default function OverviewPage() {
               <SkeletonBlock key={i} width="100%" height={160} />
             ))}
           </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (isError || !overview) {
+    return (
+      <div style={{ flex: 1, display: "grid", placeItems: "center", background: "#040608", textAlign: "center" }}>
+        <div>
+          <div style={{ color: "var(--red)", fontWeight: 700, marginBottom: 8 }}>Portfolio overview unavailable</div>
+          <div style={{ color: "var(--text-1)", fontSize: 12, marginBottom: 14 }}>
+            {isError ? errMessage(error) : "The overview API returned no data."}
+          </div>
+          <button className="dbtn" onClick={() => void refetch()}>Retry</button>
         </div>
       </div>
     );

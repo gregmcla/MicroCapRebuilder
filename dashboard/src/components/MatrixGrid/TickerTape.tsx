@@ -7,8 +7,12 @@ interface TickerTapeProps {
 
 export default function TickerTape({ positions }: TickerTapeProps) {
   const items = useMemo(() => {
+    const stableRank = (ticker: string) => [...ticker].reduce(
+      (rank, char) => ((rank * 31) + char.charCodeAt(0)) >>> 0,
+      0,
+    );
     return [...positions]
-      .sort(() => Math.random() - 0.5)
+      .sort((a, b) => stableRank(a.ticker) - stableRank(b.ticker))
       .slice(0, 40)
       .map((p) => ({ ticker: p.ticker, day: p.day, perf: p.perf, color: p.portfolioColor }));
   }, [positions]);

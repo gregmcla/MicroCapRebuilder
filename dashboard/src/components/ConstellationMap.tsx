@@ -695,6 +695,7 @@ export default function ConstellationMap({ positions, portfolios, onPositionClic
   const lanesRef       = useRef<Lane[]>([]);
   const dimsRef        = useRef({ w: 0, h: 0 });
   const rafRef         = useRef<number>(0);
+  const [dimensions, setDimensions] = useState({ w: 0, h: 0 });
 
   const [hoveredBar, setHoveredBar]               = useState<HoveredBar | null>(null);
   const [, setSelectedKey]             = useState<string | null>(null);
@@ -734,6 +735,9 @@ export default function ConstellationMap({ positions, portfolios, onPositionClic
       canvas.style.height = `${h}px`;
     }
     dimsRef.current = { w: containerW, h };
+    setDimensions((current) => current.w === containerW && current.h === h
+      ? current
+      : { w: containerW, h });
     lanesRef.current = buildLanes(positions, portfolios, containerW, h, selPid);
   }, [positions, portfolios, numActivePortfolios, portIds]);
 
@@ -910,8 +914,8 @@ export default function ConstellationMap({ positions, portfolios, onPositionClic
       {hoveredBar && (
         <Tooltip
           hovered={hoveredBar}
-          canvasW={dimsRef.current.w}
-          canvasH={dimsRef.current.h}
+          canvasW={dimensions.w}
+          canvasH={dimensions.h}
         />
       )}
     </div>

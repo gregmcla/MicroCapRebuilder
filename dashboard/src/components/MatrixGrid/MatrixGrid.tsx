@@ -124,10 +124,12 @@ export default function MatrixGrid({
   const actionsNav = useUIStore((s) => s.actionsNav);
   const prevActionsNav = useRef(actionsNav);
   useEffect(() => {
+    let cancelled = false;
     if (actionsNav !== prevActionsNav.current) {
       prevActionsNav.current = actionsNav;
-      setViewTab("actions");
+      queueMicrotask(() => { if (!cancelled) setViewTab("actions"); });
     }
+    return () => { cancelled = true; };
   }, [actionsNav]);
   const analysisResult = useAnalysisStore((s) => s.result);
   const isAnalyzing = useAnalysisStore((s) => s.isAnalyzing);
@@ -148,8 +150,12 @@ export default function MatrixGrid({
   // Auto-switch to ACTIONS tab only when analysis transitions from running → done
   const wasAnalyzing = useRef(false);
   useEffect(() => {
-    if (wasAnalyzing.current && !isAnalyzing && analysisResult) setViewTab("actions");
+    let cancelled = false;
+    if (wasAnalyzing.current && !isAnalyzing && analysisResult) {
+      queueMicrotask(() => { if (!cancelled) setViewTab("actions"); });
+    }
     wasAnalyzing.current = isAnalyzing;
+    return () => { cancelled = true; };
   }, [analysisResult, isAnalyzing]);
   const [hovIdx, setHovIdx] = useState<number | null>(null);
   const [sortBy, setSortBy] = useState<"entry" | "value" | "perf" | "day" | "alpha" | "portfolio">("perf");
@@ -157,6 +163,7 @@ export default function MatrixGrid({
   const [mounted, setMounted] = useState(false);
   const [boot, setBoot] = useState(0);
   const [clock, setClock] = useState("");
+  const [now, setNow] = useState(() => Date.now());
   const [selectedPos, setSelectedPos] = useState<MatrixPosition | null>(null);
   const [bootLines, setBootLines] = useState<string[]>([]);
   const mouseXRef = useRef(-1000);
@@ -179,7 +186,11 @@ export default function MatrixGrid({
 
   // Clock — seconds only; millisecond precision was high-frequency noise
   useEffect(() => {
-    const tick = () => setClock(new Date().toLocaleTimeString("en-US", { hour12: false }));
+    const tick = () => {
+      const current = new Date();
+      setClock(current.toLocaleTimeString("en-US", { hour12: false }));
+      setNow(current.getTime());
+    };
     tick();
     const i = setInterval(tick, 1000);
     return () => clearInterval(i);
@@ -657,7 +668,7 @@ export default function MatrixGrid({
 
               // Days held
               const held = pos.entryDate
-                ? Math.floor((Date.now() - new Date(pos.entryDate).getTime()) / 864e5)
+                ? Math.floor((now - new Date(pos.entryDate).getTime()) / 864e5)
                 : null;
 
               return (

@@ -33,20 +33,22 @@ export default function GScottLogo({
   height?:  number;
   animKey?: number;
 }) {
-  const [chars,  setChars]  = useState(FULL_TEXT.length); // start fully typed
-  const [typing, setTyping] = useState(false);
+  return (
+    <AnimatedLogo
+      key={animKey === undefined ? "static" : animKey}
+      height={height}
+      animate={animKey !== undefined}
+    />
+  );
+}
 
-  // When animKey changes → reset and replay
-  useEffect(() => {
-    if (animKey === undefined) return;
-    setChars(0);
-    setTyping(true);
-  }, [animKey]);
+function AnimatedLogo({ height, animate }: { height: number; animate: boolean }) {
+  const [chars, setChars] = useState(animate ? 0 : FULL_TEXT.length);
+  const typing = chars < FULL_TEXT.length;
 
   // Advance one character every 65 ms
   useEffect(() => {
     if (!typing) return;
-    if (chars >= FULL_TEXT.length) { setTyping(false); return; }
     const t = setTimeout(() => setChars(c => c + 1), 65);
     return () => clearTimeout(t);
   }, [typing, chars]);

@@ -8,14 +8,13 @@ export function useCountUp(target: number, duration = 1200, decimals = 0): strin
   const [value, setValue] = useState(0);
   const startTimeRef = useRef<number | null>(null);
   const rafRef = useRef<number | null>(null);
-  const prevTargetRef = useRef<number>(target);
+  const valueRef = useRef<number>(0);
 
   useEffect(() => {
     // Reset on target change
-    const startFrom = value; // animate from current value
+    const startFrom = valueRef.current; // animate from current value
     const diff = target - startFrom;
     startTimeRef.current = null;
-    prevTargetRef.current = target;
 
     function tick(ts: number) {
       if (startTimeRef.current === null) startTimeRef.current = ts;
@@ -23,7 +22,9 @@ export function useCountUp(target: number, duration = 1200, decimals = 0): strin
       const progress = Math.min(elapsed / duration, 1);
       // Cubic ease-out: 1 - (1 - t)^3
       const eased = 1 - Math.pow(1 - progress, 3);
-      setValue(startFrom + diff * eased);
+      const next = startFrom + diff * eased;
+      valueRef.current = next;
+      setValue(next);
       if (progress < 1) {
         rafRef.current = requestAnimationFrame(tick);
       }

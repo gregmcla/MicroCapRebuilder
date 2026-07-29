@@ -5,7 +5,7 @@
 
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { useSystemLogs, useSystemNarrative, useRegenerateNarrative } from "../hooks/useSystemLogs";
+import { useSystemLogs, useSystemNarrative, useRegenerateNarrative, useOperatorHealth } from "../hooks/useSystemLogs";
 import { api } from "../lib/api";
 import type { DayLog, PipelineJob, LogEvent, ModelComparisonResponse, ModelCohortStats, PerPortfolioModelStats } from "../lib/types";
 
@@ -41,7 +41,10 @@ function StatusCell({ job }: { job: PipelineJob }) {
   const color = hasFailures ? "text-amber-400" : "text-green-400";
   const icon = hasFailures ? "⚠" : "✓";
   return (
-    <span className={`${color} font-mono text-xs`}>
+    <span
+      className={`${color} font-mono text-xs`}
+      title={job.ran_at ? `Ran at ${job.ran_at}` : "Run time unavailable"}
+    >
       {icon} {job.ok}/{total}
     </span>
   );
@@ -98,6 +101,63 @@ function NarrativeSection() {
   );
 }
 
+function OperatorHealthSection() {
+  const { data, isLoading, isError } = useOperatorHealth();
+  if (isLoading) {
+    return <section className="mb-6 h-16 rounded-lg bg-zinc-900/40 animate-pulse" />;
+  }
+  if (isError || !data) {
+    return (
+      <section className="mb-6 border border-red-900/60 rounded-lg p-4 bg-red-950/20 text-red-300 text-xs font-mono">
+        ⚠ Operator health unavailable — maintenance and journal recovery status could not be verified.
+      </section>
+    );
+  }
+
+  const maintenance = data.maintenance;
+  const maintenanceOk = maintenance.status === "healthy";
+  const maintenanceRunning = maintenance.status === "running";
+  const journal = data.journal_finalizations;
+  return (
+    <section className={`mb-6 border rounded-lg p-4 bg-zinc-900/40 ${data.needs_attention ? "border-amber-800/70" : "border-zinc-800"}`}>
+      <h2 className="text-xs font-mono tracking-widest text-zinc-500 uppercase mb-3">Operator Health</h2>
+      <div className="grid gap-3 md:grid-cols-2 text-xs font-mono">
+        <div>
+          <div className={maintenanceOk ? "text-green-400" : maintenanceRunning ? "text-blue-300" : "text-amber-300"}>
+            {maintenanceOk ? "✓" : maintenanceRunning ? "●" : "⚠"} Maintenance catch-up: {maintenance.status}
+          </div>
+          <div className="text-zinc-600 mt-1">
+            {maintenance.finished_at
+              ? `last finished ${new Date(maintenance.finished_at).toLocaleString()}`
+              : maintenance.status === "missing"
+                ? "no catch-up run has reported yet"
+                : "no completed run timestamp"}
+          </div>
+          {maintenance.results.filter((result) => result.returncode !== 0).map((result) => (
+            <div key={result.name} className="text-red-300 mt-1">{result.name}: {result.detail}</div>
+          ))}
+        </div>
+        <div>
+          <div className={journal.pending ? "text-amber-300" : "text-green-400"}>
+            {journal.pending ? "⚠" : "✓"} Journal write-ups: {journal.pending ? `${journal.pending} pending (${journal.degraded} degraded)` : "current"}
+          </div>
+          <div className="text-zinc-600 mt-1">
+            {journal.pending
+              ? "Trades are recorded; portfolio working-memory prose is behind."
+              : "No executed cycles are waiting for journal finalization."}
+          </div>
+          {journal.desks.map((desk) => (
+            <div key={desk.portfolio_id} className="text-amber-200 mt-1">
+              {desk.portfolio_id}: {desk.pending} pending{desk.degraded ? `, ${desk.degraded} degraded` : ""}
+            </div>
+          ))}
+          {journal.error && <div className="text-red-300 mt-1">Health check failed: {journal.error}</div>}
+        </div>
+      </div>
+    </section>
+  );
+}
+
 function PipelineGrid({ days }: { days: DayLog[] }) {
   const today = new Date().toISOString().slice(0, 10);
   const visible = days.slice(0, 14);
@@ -112,10 +172,10 @@ function PipelineGrid({ days }: { days: DayLog[] }) {
           <thead>
             <tr className="text-zinc-600 border-b border-zinc-800">
               <th className="text-left py-2 pr-6 font-normal">DATE</th>
-              <th className="text-center py-2 px-3 font-normal">SCAN 6:30</th>
-              <th className="text-center py-2 px-3 font-normal">EXECUTE 9:35</th>
-              <th className="text-center py-2 px-3 font-normal">UPDATE 12:00</th>
-              <th className="text-center py-2 px-3 font-normal">UPDATE 4:15</th>
+              <th className="text-center py-2 px-3 font-normal">SCAN</th>
+              <th className="text-center py-2 px-3 font-normal">EXECUTE</th>
+              <th className="text-center py-2 px-3 font-normal">UPDATE MIDDAY</th>
+              <th className="text-center py-2 px-3 font-normal">UPDATE CLOSE</th>
               <th className="text-center py-2 px-3 font-normal">WATCHDOG</th>
             </tr>
           </thead>
@@ -441,10 +501,10 @@ function ModelExperimentSection() {
 }
 
 export default function LogsPage() {
-  const { data, isLoading } = useSystemLogs();
-  const updatedAt = new Date().toLocaleTimeString("en-US", {
-    hour: "numeric", minute: "2-digit",
-  });
+  const { data, isLoading, isError, error, refetch, dataUpdatedAt } = useSystemLogs();
+  const updatedAt = dataUpdatedAt
+    ? new Date(dataUpdatedAt).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })
+    : "not loaded";
 
   return (
     <main className="flex-1 overflow-y-auto p-6 min-w-0">
@@ -458,17 +518,25 @@ export default function LogsPage() {
         </span>
       </div>
 
+      <OperatorHealthSection />
+
       {isLoading ? (
         <div className="space-y-4 animate-pulse">
           {[...Array(6)].map((_, i) => (
             <div key={i} className="h-6 bg-zinc-800 rounded w-full" />
           ))}
         </div>
+      ) : isError ? (
+        <div className="flex flex-col items-center justify-center h-64 text-center">
+          <p className="text-red-400 font-mono text-sm mb-2">System logs unavailable</p>
+          <p className="text-zinc-600 font-mono text-xs mb-4">{String(error)}</p>
+          <button className="dbtn" onClick={() => void refetch()}>Retry</button>
+        </div>
       ) : !data || data.days.every((d) => d.events.length === 0 && d.watchdog_restarts === 0) ? (
         <div className="flex flex-col items-center justify-center h-64 text-center">
           <p className="text-zinc-500 font-mono text-sm mb-1">No logs yet</p>
           <p className="text-zinc-700 font-mono text-xs">
-            Pipeline activity will appear here after the first cron run (6:30 AM tomorrow).
+            Pipeline activity will appear after a scheduled run or the next laptop-wake catch-up.
           </p>
         </div>
       ) : (

@@ -5,7 +5,7 @@
  * Events with a trace_id deep-link into DecisionsTab via openBrief("decisions", ...).
  */
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../../lib/api";
 import { useBriefStore } from "../../lib/store";
@@ -22,29 +22,24 @@ interface Props {
 }
 
 export default function LineageTab({ portfolioId, initialTicker = null }: Props) {
+  return (
+    <LineageTabView
+      key={`${portfolioId}:${initialTicker ?? "default"}`}
+      portfolioId={portfolioId}
+      initialTicker={initialTicker}
+    />
+  );
+}
+
+function LineageTabView({ portfolioId, initialTicker = null }: Props) {
   const { data: state } = usePortfolioState();
   const heldTickers = useMemo(
     () => (state?.positions ?? []).map((p) => p.ticker),
     [state?.positions],
   );
 
-  const [selectedTicker, setSelectedTicker] = useState<string | null>(
-    initialTicker ?? (heldTickers[0] ?? null),
-  );
-
-  // If initialTicker arrives later (e.g., props update on deep-link), honor it.
-  useEffect(() => {
-    if (initialTicker && initialTicker !== selectedTicker) {
-      setSelectedTicker(initialTicker);
-    }
-  }, [initialTicker, selectedTicker]);
-
-  // If no selection yet and held tickers loaded, pick the first.
-  useEffect(() => {
-    if (!selectedTicker && heldTickers.length > 0) {
-      setSelectedTicker(heldTickers[0]);
-    }
-  }, [selectedTicker, heldTickers]);
+  const [userSelectedTicker, setSelectedTicker] = useState<string | null>(null);
+  const selectedTicker = userSelectedTicker ?? initialTicker ?? heldTickers[0] ?? null;
 
   return (
     <div style={{ display: "flex", flex: 1, overflow: "hidden", fontFamily: FONT }}>

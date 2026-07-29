@@ -58,7 +58,7 @@ export function usePortfolioActions() {
           setTimeout(() => rej(new Error("timeout")), ms),
         ),
       ]);
-    await Promise.allSettled(
+    const results = await Promise.allSettled(
       ids.map((pid) =>
         withTimeout(api.updatePrices(pid), 30_000).finally(() => {
           done += 1;
@@ -67,7 +67,17 @@ export function usePortfolioActions() {
       ),
     );
     invalidate();
-    setStatus({ kind: "update", running: false, current: null, done: ids.length, total: ids.length, summary: `${ids.length} portfolios updated`, error: null });
+    const succeeded = results.filter((result) => result.status === "fulfilled").length;
+    const failed = ids.length - succeeded;
+    setStatus({
+      kind: "update",
+      running: false,
+      current: null,
+      done: ids.length,
+      total: ids.length,
+      summary: `Updated ${succeeded}/${ids.length}${failed ? ` · ${failed} failed` : ""}`,
+      error: failed ? `Update incomplete: ${succeeded}/${ids.length} succeeded · ${failed} failed` : null,
+    });
     clearLater(6000);
   };
 
@@ -78,29 +88,43 @@ export function usePortfolioActions() {
     play("scan");
     setStatus({ kind: "scan", running: true, current: nameOf(ids[0]), done: 0, total: ids.length, summary: null, error: null });
     let added = 0;
+    let succeeded = 0;
     for (let i = 0; i < ids.length; i++) {
       const id = ids[i];
       setStatus((s) => (s ? { ...s, current: nameOf(id), done: i } : s));
       try {
         await api.scan(id);
         const deadline = Date.now() + 9 * 60 * 1000;
+        let terminal = false;
         while (Date.now() < deadline) {
           await sleep(3000);
           const st = await api.scanStatus(id);
           if (st.status !== "running") {
             if (st.status === "complete" && st.result) {
               added += (st.result.added ?? 0);
+              succeeded += 1;
             }
+            terminal = true;
             break;
           }
         }
+        if (!terminal) console.error("scanAll: scan timed out for", id);
       } catch (e) {
         console.error("scanAll: scan failed for", id, e);
       }
     }
     invalidate();
     play("scanComplete");
-    setStatus({ kind: "scan", running: false, current: null, done: ids.length, total: ids.length, summary: `Scanned ${ids.length} · ${added} candidates added`, error: null });
+    const failed = ids.length - succeeded;
+    setStatus({
+      kind: "scan",
+      running: false,
+      current: null,
+      done: ids.length,
+      total: ids.length,
+      summary: `Scanned ${succeeded}/${ids.length} · ${added} candidates added${failed ? ` · ${failed} failed` : ""}`,
+      error: failed ? `Scan incomplete: ${succeeded}/${ids.length} succeeded · ${failed} failed` : null,
+    });
     clearLater(8000);
   };
 
@@ -111,6 +135,7 @@ export function usePortfolioActions() {
     setStatus({ kind: "analyze", running: true, current: nameOf(ids[0]), done: 0, total: ids.length, summary: null, error: null });
     clearAllAnalyses();
     let proposed = 0;
+    let succeeded = 0;
     for (let i = 0; i < ids.length; i++) {
       const id = ids[i];
       setStatus((s) => (s ? { ...s, current: nameOf(id), done: i } : s));
@@ -119,6 +144,7 @@ export function usePortfolioActions() {
         const result = await api.analyze(id);
         // summary.total_proposed is the canonical field; fall back to approved array length
         proposed += (result?.summary?.total_proposed ?? result?.approved?.length ?? 0);
+        succeeded += 1;
         setPortfolioAnalysis(id, "full", {
           status: "complete",
           result,
@@ -133,7 +159,16 @@ export function usePortfolioActions() {
         });
       }
     }
-    setStatus({ kind: "analyze", running: false, current: null, done: ids.length, total: ids.length, summary: `Analyzed ${ids.length} · ${proposed} actions proposed — open a portfolio's Actions tab to review`, error: null });
+    const failed = ids.length - succeeded;
+    setStatus({
+      kind: "analyze",
+      running: false,
+      current: null,
+      done: ids.length,
+      total: ids.length,
+      summary: `Analyzed ${succeeded}/${ids.length} · ${proposed} actions proposed${failed ? ` · ${failed} failed` : ""} — open a portfolio's Actions tab to review`,
+      error: failed ? `Analysis incomplete: ${succeeded}/${ids.length} succeeded · ${failed} failed` : null,
+    });
     clearLater(12000);
   };
 

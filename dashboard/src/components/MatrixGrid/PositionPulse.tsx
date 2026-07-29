@@ -93,13 +93,15 @@ function MiniSparkline({
 function GlyphTooltip({
   pos,
   anchorRect,
+  now,
 }: {
   pos: MatrixPosition;
   anchorRect: DOMRect;
+  now: number;
 }) {
   const col   = pos.portfolioColor;
   const days  = pos.entryDate
-    ? Math.floor((Date.now() - new Date(pos.entryDate).getTime()) / 864e5)
+    ? Math.floor((now - new Date(pos.entryDate).getTime()) / 864e5)
     : null;
   // Distance to the operative stop (audit 0.7 / Phase 2.3) — the stop that
   // actually fires (max of fixed/trailing/volatility/regime), not just the
@@ -229,6 +231,7 @@ export default function PositionPulse({
   positions: MatrixPosition[];
 }) {
   const [clock,  setClock]  = useState("");
+  const [now, setNow] = useState(() => Date.now());
   const [mkt,    setMkt]    = useState(marketState);
   const [hovKey, setHovKey] = useState<string | null>(null);
   const [tipRect,setTipRect]= useState<DOMRect | null>(null);
@@ -237,6 +240,7 @@ export default function PositionPulse({
   // Clock — 1s interval, ET timezone
   useEffect(() => {
     const tick = () => {
+      setNow(Date.now());
       setClock(countdownToClose());
       setMkt(marketState());
     };
@@ -468,7 +472,7 @@ export default function PositionPulse({
 
       {/* Tooltip — rendered at fixed screen position, escapes overflow:hidden */}
       {hovPos && tipRect && (
-        <GlyphTooltip pos={hovPos} anchorRect={tipRect} />
+        <GlyphTooltip pos={hovPos} anchorRect={tipRect} now={now} />
       )}
     </>
   );
