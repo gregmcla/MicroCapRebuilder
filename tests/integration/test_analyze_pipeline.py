@@ -122,6 +122,9 @@ def test_analyze_ai_driven_path(
 
     # Reviewed actions should contain the 2 BUYs Claude proposed
     reviewed = result.get("reviewed_actions") or result.get("approved") or []
+    assert reviewed and all(a.confidence is None for a in reviewed), (
+        "AI allocator confidence must be unscored, not a hard-coded percentage"
+    )
     buy_tickers = []
     for a in reviewed:
         ticker = getattr(a, "ticker", None) or (a.get("ticker") if isinstance(a, dict) else None)
@@ -515,11 +518,9 @@ def test_sizing_block_in_prompt_when_enforce_flag_set(
     mock_news_off,
 ):
     """
-    With `enforce_max_positions: true`, the AI allocator prompt must include
-    a SIZING TARGETS block that surfaces initial_deployment_target_pct and
-    max_position_pct so Claude has an anchor for sizing. Without this anchor,
-    Claude undersizes (cluster-ignition deployed only 24% of book on 2026-05-06
-    despite a 90% deployment target in config).
+    Portfolio limits are hard rails, not a generic deployment quota. The
+    configured position/count maximums are visible, while the legacy 90%
+    initial target must not be translated into "deploy this cycle" pressure.
     """
     from fixtures.mock_responses import ai_allocator_buy_basket
     mock_yfinance.prices = {}
@@ -547,9 +548,12 @@ def test_sizing_block_in_prompt_when_enforce_flag_set(
     # Inspect the prompt that was actually sent to Claude
     assert mock_anthropic.calls, "AI allocator was not called"
     prompt = mock_anthropic.calls[0]["messages"][0]["content"]
-    assert "SIZING TARGETS" in prompt, "sizing block missing from enforced prompt"
-    assert "Deployment target" in prompt and "90%" in prompt, "deployment target % not in prompt"
-    assert "Standard position size" in prompt and "8%" in prompt, "max_position_pct not in prompt"
+    assert "PORTFOLIO LIMITS (hard rails, not targets)" in prompt
+    assert "Maximum resulting size" in prompt and "8.0%" in prompt
+    assert "Maximum total positions: 6" in prompt
+    assert "NO per-cycle deployment quota" in prompt
+    assert "deploy ~90%" not in prompt
+    assert "Holding large idle cash without justification is misalignment" not in prompt
 
 
 def test_sizing_block_absent_when_flag_not_set(
@@ -560,9 +564,8 @@ def test_sizing_block_absent_when_flag_not_set(
     mock_news_off,
 ):
     """
-    Without `enforce_max_positions: true`, the prompt MUST NOT include the
-    SIZING TARGETS block — preserves the prompt shape for the 35 existing
-    portfolios that were running before this change.
+    Without the count-cap opt-in, the prompt still states the concentration
+    maximum and no-deployment-quota rule; only the count rail stays absent.
     """
     from fixtures.mock_responses import ai_allocator_buy_basket
     mock_yfinance.prices = {}
@@ -586,10 +589,9 @@ def test_sizing_block_absent_when_flag_not_set(
     run_unified_analysis(dry_run=True, portfolio_id=sp.portfolio_id)
 
     prompt = mock_anthropic.calls[0]["messages"][0]["content"]
-    assert "SIZING TARGETS" not in prompt, (
-        "sizing block leaked into prompt for a non-opted-in portfolio — "
-        "would change behavior for the 35 existing AI-driven portfolios"
-    )
+    assert "PORTFOLIO LIMITS (hard rails, not targets)" in prompt
+    assert "Maximum total positions" not in prompt
+    assert "NO per-cycle deployment quota" in prompt
 
 
 def test_assemble_buys_only_drops_sells_from_all_lists():

@@ -74,6 +74,29 @@ def _analysis_result(approved: list[dict], ai_mode: str = "claude") -> dict:
     return {"approved": approved, "modified": [], "ai_mode": ai_mode}
 
 
+def test_execute_rechecks_configured_max_position_on_live_book(
+    seed_portfolio, mock_yfinance, mock_public_com,
+):
+    """A stale pending slot cannot bypass the configured concentration max."""
+    mock_yfinance.prices = {"AAPL": 100.0}
+    mock_public_com.prices = {"AAPL": 100.0}
+    sp = seed_portfolio(
+        starting_capital=100_000.0,
+        config_overrides={
+            "ai_driven": True,
+            "max_position_pct": 10.0,
+            "guard_decision_drift": False,
+        },
+    )
+    from unified_analysis import execute_approved_actions
+    execute_approved_actions(
+        _analysis_result([_proposed_buy("AAPL", 250, 100.0, 90.0, 125.0)]),
+        portfolio_id=sp.portfolio_id,
+    )
+    row = pd.read_csv(sp.transactions_path())
+    assert int(row[row["ticker"] == "AAPL"].iloc[-1]["shares"]) == 100
+
+
 def _wl_entry(ticker: str, score: float, sector: str = "Technology") -> dict:
     """Helper: build a watchlist.jsonl entry."""
     return {

@@ -342,9 +342,12 @@ function ReviewQueueRow({ action }: { action: ReviewedAction }) {
       <span style={{ color: "var(--text-1)", fontSize: "9px" }}>
         {a.shares.toLocaleString()} @ ${a.price.toFixed(2)} · score {a.quant_score.toFixed(0)}
       </span>
-      <span style={{ color: "var(--text-0)", fontSize: "9px" }}>
-        {(action.confidence * 100).toFixed(0)}%
-      </span>
+      {action.confidence != null && (
+        <span style={{ color: "var(--text-0)", fontSize: "9px" }}
+              title="Model self-rating; not a calibrated probability">
+          {(action.confidence * 100).toFixed(0)}%
+        </span>
+      )}
       <span style={{
         color: "var(--text-1)",
         fontSize: "9px",
@@ -1554,4 +1557,3 @@ export default function OverviewPage() {
     </div>
   );
 }
-

@@ -55,7 +55,9 @@ class ReviewedAction:
     original: ProposedAction
     decision: str  # APPROVE, MODIFY, VETO
     ai_reasoning: str
-    confidence: float  # 0.0 - 1.0
+    # Optional model self-assessment, NOT a calibrated probability. AI-driven
+    # allocation leaves this unset instead of fabricating a fixed score.
+    confidence: Optional[float]
     # Modified values (only if decision == MODIFY)
     modified_shares: Optional[int] = None
     modified_stop: Optional[float] = None

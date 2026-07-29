@@ -84,7 +84,8 @@ function executeLabel(mode: AnalysisMode, count: number, totalCount: number, isE
   }
 }
 
-function ConfidenceDot({ confidence }: { confidence: number }) {
+function ConfidenceDot({ confidence }: { confidence: number | null }) {
+  if (confidence == null) return null;
   const color =
     confidence >= 0.8
       ? "var(--green)"
@@ -95,7 +96,7 @@ function ConfidenceDot({ confidence }: { confidence: number }) {
     <span
       style={{ background: color }}
       className="inline-block w-2 h-2 rounded-full"
-      title={`${(confidence * 100).toFixed(0)}% confidence`}
+      title={`${(confidence * 100).toFixed(0)}% model self-rating (not a calibrated probability)`}
     />
   );
 }
@@ -257,6 +258,26 @@ function ActionCard({ action }: { action: ReviewedAction }) {
               ${(action.modified_target ?? original.take_profit).toFixed(2)}
             </span>
           </span>
+        </div>
+      )}
+
+      {/* The evidence used to prove this BUY belongs in this portfolio. */}
+      {isBuy && original.mandate_fit && (
+        <div
+          className="mb-2 rounded px-2 py-1.5 text-[10px] leading-relaxed"
+          style={{
+            background: "rgba(52,211,153,0.05)",
+            border: "1px solid rgba(52,211,153,0.16)",
+            color: "var(--text-1)",
+          }}
+        >
+          <div className="mb-1 font-semibold tracking-wider" style={{ color: "var(--green)" }}>
+            DNA FIT — “{original.mandate_fit.dna_quote}”
+          </div>
+          <div>{original.mandate_fit.reasoning}</div>
+          <div className="mt-1 font-mono" style={{ color: "var(--text-0)" }}>
+            Evidence: {original.mandate_fit.evidence_fields.join(", ")}
+          </div>
         </div>
       )}
 

@@ -66,6 +66,11 @@ def ai_allocator_buy_basket(
             "stop_loss": round(price_each * (1 + stop_loss_pct), 2),
             "take_profit": round(price_each * (1 + take_profit_pct), 2),
             "reasoning": f"Test buy {t}",
+            "mandate_fit": {
+                "dna_quote": "Focused small-cap momentum",
+                "evidence_fields": ["price_momentum"],
+                "reasoning": "The supplied momentum factor is the test evidence.",
+            },
         })
     return _wrap(json.dumps({
         "allocation_plan": plan,

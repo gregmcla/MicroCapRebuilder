@@ -12,6 +12,7 @@ import json
 import shutil
 import uuid
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -98,6 +99,9 @@ def test_birth_writes_certificate_and_guards(factory_pid):
     assert config["default_stop_loss_pct"] == 8.0
     assert config["max_positions"] == 10
     assert config["strategy_dna"].startswith("Hunt catalysts")
+    assert "fundamentals_catchup" not in config, (
+        "global fundamentals job flag must not be cloned into a desk"
+    )
 
     # registry entry with status
     meta = load_registry()["portfolios"][pid]
@@ -160,6 +164,26 @@ def test_incubating_desk_cannot_execute_until_promoted(factory_pid):
     meta = load_registry()["portfolios"][pid]
     assert meta["status"] == "active"
     assert meta["exclude_from_aggregates"] is False, "promoted capital must enter aggregates"
+
+
+def test_day_zero_reports_seed_survival_instead_of_promising_all_seeds(factory_pid):
+    pid = factory_pid()
+    pdir = _data_portfolios() / pid
+    pdir.mkdir(parents=True, exist_ok=True)
+    (pdir / "curated_universe.json").write_text(json.dumps({
+        "Technology": {"tier_1_core": ["AAA", "BBB"], "tier_2_extended": []},
+    }))
+    (pdir / "watchlist.jsonl").write_text(
+        json.dumps({"ticker": "AAA", "status": "ACTIVE"}) + "\n"
+    )
+    with patch("watchlist_manager.update_watchlist",
+               return_value={"discovered": 20, "total_active": 1}), \
+         patch("analysis_service.analyze",
+               return_value={"ai_mode": "claude", "summary": {"total_proposed": 0}}):
+        result = factory.day_zero(pid)
+    assert result["scan"]["creation_seeds"] == 2
+    assert result["scan"]["creation_seeds_survived"] == 1
+    assert result["scan"]["surviving_seed_tickers"] == ["AAA"]
 
 
 def test_fork_inherits_learned_weights_and_journal(factory_pid):

@@ -32,7 +32,8 @@ def test_execute_blocked_when_market_not_open(seed_portfolio, mock_yfinance,
                                               mock_public_com, status):
     mock_yfinance.prices = {"AAPL": 175.0}
     mock_public_com.prices = {"AAPL": 175.0}
-    sp = seed_portfolio(starting_capital=100_000.0, config_overrides={"ai_driven": True})
+    sp = seed_portfolio(starting_capital=100_000.0,
+                        config_overrides={"ai_driven": True})
     analysis = _analysis([_proposed_buy("AAPL", 10, 175.0, 160.0, 200.0)])
 
     import data_freshness
@@ -136,16 +137,16 @@ def test_lone_public_quote_is_not_trusted(seed_portfolio, mock_public_com):
     assert txns.empty or "AAPL" not in set(txns.get("ticker", [])), "lone Public quote should not fill"
 
 
-def test_decision_price_recorded_and_drift_defers_when_guarded(seed_portfolio,
-                                                               mock_yfinance, mock_public_com):
-    """decision_price is recorded; with guard_decision_drift on, a >2% drift defers."""
+def test_decision_drift_guard_is_on_by_default(seed_portfolio,
+                                                mock_yfinance, mock_public_com):
+    """A >2% drift defers even when the desk never added an opt-in flag."""
     import pandas as pd
     # Decided at 150, fills at 160 → 6.7% drift.
     mock_yfinance.prices = {"AAPL": 160.0}
     mock_yfinance.prev_closes = {"AAPL": 160.0}
     mock_public_com.prices = {"AAPL": 160.0}
     sp = seed_portfolio(starting_capital=1_000_000.0,
-                        config_overrides={"ai_driven": True, "guard_decision_drift": True})
+                        config_overrides={"ai_driven": True})
     analysis = _analysis([_proposed_buy("AAPL", 10, 150.0, 138.0, 180.0)])
     from unified_analysis import execute_approved_actions
     result = execute_approved_actions(analysis, portfolio_id=sp.portfolio_id)
@@ -367,7 +368,10 @@ def test_missing_extended_quote_drops_instead_of_falling_back(seed_portfolio,
 def test_in_session_fill_is_not_marked(seed_portfolio, mock_yfinance, mock_public_com):
     mock_yfinance.prices = {"AAPL": 175.0}
     mock_public_com.prices = {"AAPL": 175.0}
-    sp = seed_portfolio(starting_capital=100_000.0, config_overrides={"ai_driven": True})
+    sp = seed_portfolio(
+        starting_capital=100_000.0,
+        config_overrides={"ai_driven": True, "guard_decision_drift": False},
+    )
     analysis = _analysis([_proposed_buy("AAPL", 10, 150.0, 138.0, 180.0)])
 
     import data_freshness

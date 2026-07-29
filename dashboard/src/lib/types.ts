@@ -163,8 +163,13 @@ export type SessionStatus = "regular_hours" | "after_hours" | "pre_market" | "cl
 
 export interface TradeRationale {
   ai_decision: "APPROVE" | "MODIFY" | "VETO" | string;
-  ai_confidence: number;
+  ai_confidence?: number | null;
   ai_reasoning: string;
+  mandate_fit?: {
+    dna_quote: string;
+    evidence_fields: string[];
+    reasoning: string;
+  } | null;
   quant_reason: string;
   regime: string;
   top_factors: Array<{ name: string; score: number }>;
@@ -628,13 +633,18 @@ export interface ProposedAction {
   regime: string;
   reason: string;
   proposal_id?: string | null;
+  mandate_fit?: {
+    dna_quote: string;
+    evidence_fields: string[];
+    reasoning: string;
+  } | null;
 }
 
 export interface ReviewedAction {
   original: ProposedAction;
   decision: "APPROVE" | "MODIFY" | "VETO";
   ai_reasoning: string;
-  confidence: number;
+  confidence: number | null;
   modified_shares: number | null;
   modified_stop: number | null;
   modified_target: number | null;

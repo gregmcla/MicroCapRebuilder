@@ -113,6 +113,82 @@ def _build_sector_map(state) -> dict:
     return sector_map
 
 
+def _refresh_ai_candidate_prices(scored_candidates: list) -> list:
+    """Put a session-appropriate decision price in every AI candidate.
+
+    Scan scores can remain useful for hours, but the price used to size a
+    proposed trade cannot. During an active session, candidates without a
+    trustworthy current quote are removed rather than shown with an old price.
+    Closed/weekend analyses retain the last regular bar and label it honestly;
+    execution will still require a fresh quote later.
+    """
+    if not scored_candidates:
+        return scored_candidates
+
+    from data_freshness import market_status
+
+    status = market_status()
+    now_iso = datetime.now().astimezone().isoformat(timespec="seconds")
+    tickers = [str(c.get("ticker") or "").upper() for c in scored_candidates]
+
+    if status in {"CLOSED", "WEEKEND"}:
+        for candidate in scored_candidates:
+            candidate["decision_price_source"] = "last_regular_bar"
+            candidate["decision_price_as_of"] = None
+            candidate["decision_price_fresh"] = False
+        return scored_candidates
+
+    trusted: dict[str, float] = {}
+    source: dict[str, str] = {}
+    quote_at: dict[str, str] = {}
+
+    if status in {"PRE_MARKET", "AFTER_HOURS"}:
+        trusted, _, quote_at = fetch_extended_hours_prices(
+            tickers, session_status=status,
+        )
+        source = {ticker: "yfinance_extended_1m" for ticker in trusted}
+    else:
+        yf_prices, _, _, _ = fetch_prices_batch(tickers)
+        pub_prices: dict[str, float] = {}
+        if public_api_configured():
+            pub_prices, _ = fetch_live_quotes(tickers)
+        for ticker in tickers:
+            yf_price = yf_prices.get(ticker)
+            pub_price = pub_prices.get(ticker)
+            if yf_price and yf_price > 0:
+                if pub_price and pub_price > 0:
+                    disagreement = abs(pub_price - yf_price) / yf_price
+                    if disagreement <= 0.02:
+                        trusted[ticker] = pub_price
+                        source[ticker] = "public.com+yfinance"
+                    else:
+                        trusted[ticker] = yf_price
+                        source[ticker] = "yfinance_crosscheck_won"
+                else:
+                    trusted[ticker] = yf_price
+                    source[ticker] = "yfinance"
+                quote_at[ticker] = now_iso
+
+    refreshed = []
+    for candidate in scored_candidates:
+        ticker = str(candidate.get("ticker") or "").upper()
+        price = trusted.get(ticker)
+        if not price or price <= 0:
+            continue
+        candidate["scan_price"] = candidate.get("current_price")
+        candidate["current_price"] = round(float(price), 4)
+        candidate["decision_price_source"] = source.get(ticker, "current_quote")
+        candidate["decision_price_as_of"] = quote_at.get(ticker, now_iso)
+        candidate["decision_price_fresh"] = True
+        refreshed.append(candidate)
+
+    print(
+        f"  Decision-price refresh ({status}): {len(refreshed)}/"
+        f"{len(scored_candidates)} candidates have trusted current quotes"
+    )
+    return refreshed
+
+
 # ─── AI-Driven Analysis Helper ────────────────────────────────────────────────
 
 def _run_ai_driven_analysis(
@@ -167,10 +243,34 @@ def _run_ai_driven_analysis(
 
         # Pre-warm info cache for fundamentals
         info_cache = {}
+        _fundamentals_as_of: dict[str, str | None] = {}
+        _fundamentals_age_days: dict[str, float | None] = {}
         if candidates:
             try:
+                _prewarm_at = datetime.now().astimezone()
                 info_cache = prewarm_info_for_tickers(candidates,
                                                       config=state.config)
+                # Network-mode records were fetched in this call. Local-only
+                # mode preserves the cache record's true timestamp instead of
+                # presenting an older quarterly snapshot as "current".
+                import metadata_cache as _mc
+                if _mc.hydrate_all_enabled(state.config):
+                    _cache = _mc.load_info_cache()
+                    for _ticker in candidates:
+                        _ts = _mc.record_ts(_cache.get(_ticker))
+                        if _ts >= 0:
+                            _dt = datetime.fromtimestamp(_ts).astimezone()
+                            _fundamentals_as_of[_ticker] = _dt.isoformat(timespec="seconds")
+                            _fundamentals_age_days[_ticker] = round(
+                                max(0.0, (_prewarm_at.timestamp() - _ts) / 86400), 2)
+                        else:
+                            _fundamentals_as_of[_ticker] = None
+                            _fundamentals_age_days[_ticker] = None
+                else:
+                    for _ticker, _info in info_cache.items():
+                        if _info:
+                            _fundamentals_as_of[_ticker] = _prewarm_at.isoformat(timespec="seconds")
+                            _fundamentals_age_days[_ticker] = 0.0
             except Exception as e:
                 print(f"  [AI-Driven] Info pre-warm failed (non-fatal): {e}")
 
@@ -196,6 +296,25 @@ def _run_ai_driven_analysis(
                         "current_price": s.current_price,
                         "factor_scores": current_scores,
                         "data_completeness": s.data_completeness,
+                        "fundamentals_as_of": _fundamentals_as_of.get(s.ticker),
+                        "fundamentals_age_days": _fundamentals_age_days.get(s.ticker),
+                        "evidence": {
+                            "sector": (info_cache.get(s.ticker) or {}).get("sector"),
+                            "industry": (info_cache.get(s.ticker) or {}).get("industry"),
+                            "business_summary": s.company_description or None,
+                            "revenue_growth": s.revenue_growth,
+                            "earnings_growth": s.earnings_growth_pct,
+                            "gross_margin": s.gross_margins,
+                            "roe": s.roe,
+                            "debt_to_equity": s.debt_to_equity,
+                            "forward_pe": s.forward_pe,
+                            "trailing_pe": s.trailing_pe,
+                            "composite_score": s.composite_score,
+                            "price_momentum": s.price_momentum_score,
+                            "value_timing": s.value_timing_score,
+                            "volume_score": s.volume_score,
+                            "volatility_score": s.volatility_score,
+                        },
                         "reentry_context": None,
                     }
                     if rg_enabled:
@@ -235,6 +354,10 @@ def _run_ai_driven_analysis(
                     print(f"  {_gate_note}")
             except Exception as e:
                 logging.warning("candidate_gates failed (fail-open, full board): %s", e)
+
+            # Refresh the price the PM actually decides on. During an active
+            # session an unpriced name is not eligible for a BUY.
+            scored_candidates = _refresh_ai_candidate_prices(scored_candidates)
 
     if trace is not None:
         from decision_trace import WatchlistScoringStep as _WSStep
@@ -1325,6 +1448,7 @@ def _normalize_reviewed_action(r):
                 regime=orig_dict.get("regime", ""),
                 reason=orig_dict.get("reason", ""),
                 proposal_id=orig_dict.get("proposal_id"),
+                mandate_fit=orig_dict.get("mandate_fit"),
             )
         else:
             original = orig_dict  # already an object
@@ -1332,7 +1456,7 @@ def _normalize_reviewed_action(r):
             original=original,
             decision=r.get("decision", "APPROVE"),
             ai_reasoning=r.get("ai_reasoning", ""),
-            confidence=r.get("confidence", 0.9),
+            confidence=r.get("confidence"),
             modified_shares=r.get("modified_shares"),
             modified_stop=r.get("modified_stop"),
             modified_target=r.get("modified_target"),
@@ -1724,7 +1848,10 @@ def execute_approved_actions(
         # Extended-hours decisions always get the guard. A model may have seen
         # a quote minutes earlier; silently filling after a >2% move changes the
         # trade it approved. Regular-hours behaviour remains configurable.
-        _drift_guard_on = bool(_exec_cfg.get("guard_decision_drift", False)) or _off_session
+        # Default ON. A >2% move means the price/size premise the PM approved
+        # has changed; silently rescaling it is a different trade. Desks may
+        # explicitly opt out, but absence is no longer an unsafe opt-out.
+        _drift_guard_on = bool(_exec_cfg.get("guard_decision_drift", True)) or _off_session
         # Slippage model (audit 3.7). Default 0 = OFF: the recorded fill equals
         # the fetched quote, unchanged. Set slippage_bps (per side) to book BUYs
         # above / SELLs below the quote — makes recorded P&L reflect real market
@@ -1868,6 +1995,32 @@ def execute_approved_actions(
         available_cash = state.cash
         validated = []  # list of (reviewed, tx) pairs that passed cash check
 
+        # Last-mile portfolio-limit guard. Analyze-time validation can be
+        # minutes old and another write can land before execute acquires this
+        # lock. Re-evaluate concentration/count against the locked, current
+        # book and the fresh fill prices rather than trusting the pending slot.
+        try:
+            from data_files import load_config as _limit_load
+            _limit_cfg = _limit_load(portfolio_id) or {}
+        except Exception:
+            _limit_cfg = {}
+        _cfg_max_pct = float(_limit_cfg.get("max_position_pct", 25.0) or 25.0)
+        _effective_max_pct = min(max(_cfg_max_pct, 0.0), 25.0)
+        _max_position_value = state.total_equity * _effective_max_pct / 100.0
+        _enforce_count = bool(_limit_cfg.get("enforce_max_positions", False))
+        _max_positions = int(_limit_cfg.get("max_positions", 999999) or 0)
+        _projected_shares: dict[str, int] = {}
+        _projected_values: dict[str, float] = {}
+        if not state.positions.empty:
+            for _, _pos in state.positions.iterrows():
+                _ticker = str(_pos.get("ticker") or "")
+                if not _ticker:
+                    continue
+                _shares = int(float(_pos.get("shares") or 0))
+                _value = float(_pos.get("market_value") or 0)
+                _projected_shares[_ticker] = _shares
+                _projected_values[_ticker] = _value
+
         for reviewed in actions_to_execute:
             action = reviewed.original
             shares = reviewed.modified_shares or action.shares
@@ -1876,7 +2029,50 @@ def execute_approved_actions(
 
             if action.action_type == "SELL":
                 available_cash += shares * action.price
+                _remaining = max(0, _projected_shares.get(action.ticker, 0) - shares)
+                if _remaining:
+                    _projected_shares[action.ticker] = _remaining
+                    _projected_values[action.ticker] = _remaining * action.price
+                else:
+                    _projected_shares.pop(action.ticker, None)
+                    _projected_values.pop(action.ticker, None)
             else:
+                if (_enforce_count and action.ticker not in _projected_shares
+                        and len(_projected_shares) >= _max_positions):
+                    print(
+                        f"  ⏭️  Skipping BUY {action.ticker}: live book is already "
+                        f"at max_positions={_max_positions}"
+                    )
+                    dropped_actions.append({
+                        "ticker": action.ticker,
+                        "reason": f"live max_positions={_max_positions}",
+                        "proposal_id": action.proposal_id,
+                        "dropped_at": "portfolio_limits",
+                    })
+                    continue
+
+                _existing_value = _projected_values.get(action.ticker, 0.0)
+                _headroom = _max_position_value - _existing_value
+                _allowed_shares = int(_headroom / action.price) if action.price > 0 else 0
+                if _allowed_shares < 1:
+                    print(
+                        f"  ⏭️  Skipping BUY {action.ticker}: live resulting position "
+                        f"would exceed {_effective_max_pct:.1f}%"
+                    )
+                    dropped_actions.append({
+                        "ticker": action.ticker,
+                        "reason": f"live max_position_pct={_effective_max_pct:.1f}",
+                        "proposal_id": action.proposal_id,
+                        "dropped_at": "portfolio_limits",
+                    })
+                    continue
+                if shares > _allowed_shares:
+                    print(
+                        f"  ⚠️  {action.ticker}: Capping shares {shares} → "
+                        f"{_allowed_shares} (live {_effective_max_pct:.1f}% max position)"
+                    )
+                    shares = _allowed_shares
+
                 # BUY: reject micro-positions (AI may modify shares to tiny numbers)
                 min_notional = max(action.price * 5, 250.0)  # at least 5 shares or $250
                 if shares * action.price < min_notional:
@@ -1898,6 +2094,10 @@ def execute_approved_actions(
                     print(f"  ⚠️  {action.ticker}: Capping shares {shares} → {max_affordable} (cash constraint)")
                     shares = max_affordable
                 available_cash -= shares * action.price
+                _projected_shares[action.ticker] = (
+                    _projected_shares.get(action.ticker, 0) + shares
+                )
+                _projected_values[action.ticker] = _existing_value + shares * action.price
 
             # Apply the (default-off) slippage model to the booked fill price.
             _booked_price = action.price
@@ -1915,8 +2115,12 @@ def execute_approved_actions(
             _ai_decision = reviewed.decision.value if hasattr(reviewed.decision, "value") else str(reviewed.decision)
             _trade_rationale = json.dumps({
                 "ai_decision": _ai_decision,
-                "ai_confidence": round(float(reviewed.confidence or 0), 3),
+                "ai_confidence": (
+                    round(float(reviewed.confidence), 3)
+                    if reviewed.confidence is not None else None
+                ),
                 "ai_reasoning": (reviewed.ai_reasoning or "")[:500],
+                "mandate_fit": action.mandate_fit,
                 "ai_model": getattr(reviewed, "ai_model", None) or "",
                 "quant_reason": action.reason or "",
                 "regime": action.regime or "",

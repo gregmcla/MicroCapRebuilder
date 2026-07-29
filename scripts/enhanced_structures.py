@@ -165,6 +165,9 @@ class ProposedAction:
     # Persisted into .last_analysis.json and transactions.csv (source_proposal_id)
     # so a trade can be linked back to the decision trace that created it.
     proposal_id: Optional[str] = None
+    # Grounding contract for AI-driven BUYs. The model quotes a real DNA
+    # requirement and cites only evidence fields supplied in its prompt.
+    mandate_fit: Optional[dict] = None
 
 
 @dataclass

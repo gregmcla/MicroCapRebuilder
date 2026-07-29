@@ -163,7 +163,7 @@ def run_ai_allocation(
                 original=sell_action,
                 decision=ReviewDecision.APPROVE,
                 ai_reasoning=sell_action.reason,
-                confidence=1.0,
+                confidence=None,
             ))
         # Structured return on EVERY exit — this outage branch returned a bare
         # list after the contract-2 refactor, which would have crashed the
@@ -414,6 +414,9 @@ def run_ai_allocation(
             held_stop_map={**held_stop_map, **effective_stop_map},
             triggered_stop_tickers=triggered_stop_tickers,
             max_positions=state.config.get("max_positions") if enforce_cap else None,
+            max_position_pct=state.config.get("max_position_pct"),
+            strategy_dna=strategy_dna,
+            require_mandate_evidence=True,
             mode=mode,
             halt_new_buys=_halt_buys,
             size_multiplier=_size_mult,
@@ -485,7 +488,7 @@ def run_ai_allocation(
                 original=sell_action,
                 decision=ReviewDecision.APPROVE,
                 ai_reasoning=sell_action.reason,
-                confidence=1.0,
+                confidence=None,
             ))
 
     return AllocationResult(
@@ -929,7 +932,10 @@ def _build_allocation_prompt(
             # `volm`, not `vol` — `vol` reads as volatility and was misread as
             # exactly that (2026-07-22). Volume and volatility are different
             # factors and must not share a prefix in the same line.
-            factor_part = f"pm={pm:.0f} vt={vt:.0f} volm={vol:.0f} vlty={vlty:.0f} data={data_comp}/6"
+            factor_part = (
+                f"pm={pm:.0f} vt={vt:.0f} volm={vol:.0f} vlty={vlty:.0f} "
+                f"factor_coverage={data_comp}/6"
+            )
 
             fund_part = ""
             if info_cache:
@@ -938,10 +944,34 @@ def _build_allocation_prompt(
                     rg = _pct(info.get("revenueGrowth"))
                     gm = _pct(info.get("grossMargins"))
                     pe = _num(info.get("trailingPE"))
-                    fund_part = f" | revG={rg} gm={gm} P/E={pe}"
+                    _asof = c.get("fundamentals_as_of") or "unknown"
+                    fund_part = (
+                        f" | revG={rg} gm={gm} P/E={pe} "
+                        f"| fundamentals_as_of={_asof}"
+                    )
+
+            _ev = c.get("evidence") or {}
+            _business = str(_ev.get("business_summary") or "")[:140]
+            _industry = str(_ev.get("industry") or "Unknown")
+            _available_fields = ",".join(
+                key for key, value in _ev.items()
+                if value is not None and value != ""
+            ) or "none"
+            _evidence_values = ";".join(
+                f"{key}={value}" for key, value in _ev.items()
+                if key != "business_summary" and value is not None and value != ""
+            ) or "none"
+            evidence_part = (
+                f" | industry={_industry} | business_summary={_business or 'N/A'} "
+                f"| evidence_values={_evidence_values} "
+                f"| evidence_fields_available={_available_fields}"
+            )
 
             cand_lines.append(
-                f"\n  {ticker} | {score:.0f} | now ${price:.2f} | {sector} | {factor_part}{fund_part}{_overlap_str(sector)}"
+                f"\n  {ticker} | {score:.0f} | decision_price ${price:.2f} "
+                f"({c.get('decision_price_source', 'scan_bar')}, "
+                f"as_of={c.get('decision_price_as_of') or 'last regular bar'}) "
+                f"| {sector} | {factor_part}{fund_part}{evidence_part}{_overlap_str(sector)}"
             )
 
             rc = c.get("reentry_context")
@@ -978,7 +1008,14 @@ def _build_allocation_prompt(
                 for k, v in factors.items()
             )
             cand_lines.append(f"\n  {ticker}: score={score:.0f}/100, now ${price:.2f}, sector={sector}")
-            cand_lines.append(f"    factors: [{factor_str}] data_quality={data_comp}/6")
+            cand_lines.append(
+                f"    factors: [{factor_str}] factor_coverage={data_comp}/6 "
+                "(coverage, not accuracy or confidence)"
+            )
+            cand_lines.append(
+                f"    decision_price: source={c.get('decision_price_source', 'scan_bar')} "
+                f"as_of={c.get('decision_price_as_of') or 'last regular bar'}"
+            )
             cand_lines.append(f"   {_overlap_str(sector).lstrip(' |')}")
 
             if info_cache:
@@ -994,10 +1031,31 @@ def _build_allocation_prompt(
                     d2e = info.get("debtToEquity")
                     d2e_ratio = (d2e / 100.0) if isinstance(d2e, (int, float)) else d2e
                     cand_lines.append(
-                        f"    fundamentals: rev_growth={_pct(rev_growth)}, "
-                        f"gross_margin={_pct(gross_margin)}, P/E={_num(t_pe)}, "
-                        f"ROE={_pct(roe)}, D/E={_num(d2e_ratio)}"
+                        f"    fundamentals: revenue_growth={_pct(rev_growth)}, "
+                        f"gross_margin={_pct(gross_margin)}, trailing_pe={_num(t_pe)}, "
+                        f"roe={_pct(roe)}, debt_to_equity={_num(d2e_ratio)}"
                     )
+                    cand_lines.append(
+                        f"    fundamentals_provenance: yfinance .info as_of="
+                        f"{c.get('fundamentals_as_of') or 'unknown'} "
+                        f"age_days={c.get('fundamentals_age_days') if c.get('fundamentals_age_days') is not None else 'unknown'}"
+                    )
+
+            _ev = c.get("evidence") or {}
+            _available_fields = ",".join(
+                key for key, value in _ev.items()
+                if value is not None and value != ""
+            ) or "none"
+            _evidence_values = ";".join(
+                f"{key}={value}" for key, value in _ev.items()
+                if key != "business_summary" and value is not None and value != ""
+            ) or "none"
+            cand_lines.append(
+                f"    company: industry={_ev.get('industry') or 'Unknown'}; "
+                f"business_summary={_ev.get('business_summary') or 'N/A'}; "
+                f"evidence_values={_evidence_values}; "
+                f"evidence_fields_available=[{_available_fields}]"
+            )
 
             rc = c.get("reentry_context")
             if rc is not None:
@@ -1062,42 +1120,29 @@ def _build_allocation_prompt(
     else:
         regime_block = f"MARKET REGIME: {regime.value}\n"
 
-    # ─── Sizing authority phrasing (rephrased when sizing targets are enforced) ──
-    if state.config.get("enforce_max_positions", False):
-        _authority_sizing_line = (
-            "You set position sizes based on conviction, but ANCHORED on the "
-            "SIZING TARGETS above. Standard names land at the standard size; "
-            "high-conviction setups can flex up. Don't drift small as a default."
-        )
-    else:
-        _authority_sizing_line = "You determine position sizes based on conviction, not config percentages"
-
-    # ─── Sizing-target block (opt-in via enforce_max_positions) ────────────────
-    # Without this block, Claude has no anchor between the 25% safety ceiling and
-    # zero — it tends to undersize at 4-5% per position and under-deploys
-    # capital. When enforced, surface the actual config intent so Claude sizes
-    # within the user's design rather than defaulting to its own conservatism.
-    _sizing_block = ""
-    if state.config.get("enforce_max_positions", False):
-        deployment_target_pct = state.config.get("initial_deployment_target_pct", 90.0)
-        # Audit 5.1: the enforced hard ceiling is 25% of equity. A config
-        # max_position_pct above that (e.g. manualbuy's 35%) can't be the
-        # "standard" size — it would exceed the ceiling and every standard-size
-        # proposal would be silently truncated. Clamp the standard to the ceiling.
-        CEILING_PCT = 25.0
-        max_position_pct = min(state.config.get("max_position_pct", 8.0), CEILING_PCT)
-        deploy_target_cash = available_cash * deployment_target_pct / 100
-        std_pos_value = state.total_equity * max_position_pct / 100
-        max_pos_value = state.total_equity * CEILING_PCT / 100
-        _sizing_block = (
-            "SIZING TARGETS (config-driven, this portfolio):\n"
-            f"  - Deployment target: deploy ~{deployment_target_pct:.0f}% of available cash this cycle "
-            f"(~${deploy_target_cash:,.0f}). Holding large idle cash without justification is misalignment.\n"
-            f"  - Standard position size: ~{max_position_pct:.0f}% of equity (~${std_pos_value:,.0f}) for normal-conviction names.\n"
-            f"  - Hard ceiling: {CEILING_PCT:.0f}% of equity (${max_pos_value:,.0f}), enforced by validation on the "
-            f"RESULTING position — only for the strongest setups.\n"
-            "  - These are anchors. Your conviction modulates around them; don't hold cash by default.\n"
-        )
+    # Portfolio limits are rails, not deployment instructions. The old block
+    # converted `initial_deployment_target_pct=90` into "deploy 90% THIS CYCLE"
+    # and called cash misalignment. That generic quota overrode patient DNA.
+    _configured_max_pct = float(state.config.get("max_position_pct", 25.0) or 25.0)
+    _effective_max_pct = min(max(_configured_max_pct, 0.0), 25.0)
+    _max_positions = state.config.get("max_positions")
+    _count_line = (
+        f"  - Maximum total positions: {int(_max_positions)} (enforced).\n"
+        if state.config.get("enforce_max_positions", False) and _max_positions is not None
+        else ""
+    )
+    _sizing_block = (
+        "PORTFOLIO LIMITS (hard rails, not targets):\n"
+        f"  - Maximum resulting size in any one name: {_effective_max_pct:.1f}% of equity. "
+        f"The desk config says {_configured_max_pct:.1f}%; the house safety ceiling is 25%.\n"
+        f"{_count_line}"
+        "  - There is NO per-cycle deployment quota. Cash is a valid position when the "
+        "shown evidence does not support a DNA-fit trade.\n"
+    )
+    _authority_sizing_line = (
+        "You determine position sizes from the strategy DNA and evidenced conviction, "
+        "within the hard limits above. You may hold any amount of cash; never deploy merely to hit a target."
+    )
 
     # ─── Cash idle time note ────────────────────────────────────────────────────
     _cash_idle_note = ""
@@ -1450,9 +1495,10 @@ PORTFOLIO STATE:
 HARD CONSTRAINTS (non-negotiable):
 1. Total cost of ALL buys MUST NOT exceed available cash: ${available_cash:,.2f}
 2. Every BUY entry in allocation_plan MUST include stop_loss and take_profit. NOTE: your stop_loss is a STARTING point — from the next cycle on, the risk layer sets the OPERATIVE stop as the TIGHTEST of your fixed stop, a trailing stop, a volatility stop, and a regime stop, so the position is usually protected TIGHTER than the number you set (currently the regime stop governs every position). Set an honest stop; the system will not run it looser than you asked.
-3. No single position may exceed 25% of total equity (${state.total_equity * 0.25:,.0f})
+3. No resulting position may exceed {_effective_max_pct:.1f}% of total equity (${state.total_equity * _effective_max_pct / 100:,.0f})
 4. "shares" must be positive integers (whole shares only)
-5. Use candidate list prices as reference (up to 4 hours old — may differ slightly from live)
+5. Use each candidate's decision_price. During an active session, candidates without a trusted current quote have already been removed.
+6. Every BUY must include mandate_fit. Copy a short, exact dna_quote from YOUR MANDATE and cite one or more evidence_fields shown for that candidate. Do not use memory or unstated facts. If the shown facts cannot establish fit, do not buy it.
 
 YOUR AUTHORITY:
 - Quant scores are DATA INPUTS to inform your reasoning — they are NOT constraints
@@ -1489,7 +1535,12 @@ Respond ONLY with valid JSON in this exact format (no markdown, no extra text):
       "price": 150.00,
       "stop_loss": 138.00,
       "take_profit": 180.00,
-      "reasoning": "Why this fits the strategy DNA and current conditions"
+      "reasoning": "Why this fits the strategy DNA and current conditions",
+      "mandate_fit": {{
+        "dna_quote": "an exact phrase copied from YOUR MANDATE",
+        "evidence_fields": ["business_summary", "revenue_growth"],
+        "reasoning": "How those supplied facts satisfy that quoted requirement; identify uncertainty"
+      }}
     }}
   ],
   "sells": [
@@ -1641,6 +1692,9 @@ def _validate_allocation(
     held_stop_map: dict | None = None,
     triggered_stop_tickers: set | None = None,
     max_positions: int | None = None,
+    max_position_pct: float | None = None,
+    strategy_dna: str = "",
+    require_mandate_evidence: bool = False,
     mode: str = "full",
     halt_new_buys: bool = False,
     size_multiplier: float = 1.0,
@@ -1686,7 +1740,9 @@ def _validate_allocation(
     price_map = {c["ticker"]: c.get("current_price", 0) for c in scored_candidates}
     factor_scores_map = {c["ticker"]: c.get("factor_scores", {}) for c in scored_candidates}
     composite_map = {c["ticker"]: c.get("composite_score", 0.0) for c in scored_candidates}
-    max_position = total_equity * 0.25
+    configured_max_pct = 25.0 if max_position_pct is None else float(max_position_pct)
+    effective_max_pct = min(max(configured_max_pct, 0.0), 25.0)
+    max_position = total_equity * effective_max_pct / 100.0
     if held_tickers is None:
         held_tickers = set()
     if held_shares_map is None:
@@ -1740,6 +1796,37 @@ def _validate_allocation(
         stop_loss = buy.get("stop_loss")
         take_profit = buy.get("take_profit")
         reasoning = buy.get("reasoning", "AI allocation")
+
+        mandate_fit = buy.get("mandate_fit")
+        if require_mandate_evidence:
+            candidate = next(
+                (c for c in scored_candidates if c.get("ticker") == ticker), {}
+            )
+            available_evidence = {
+                key for key, value in (candidate.get("evidence") or {}).items()
+                if value is not None and value != ""
+            }
+            fit_ok = isinstance(mandate_fit, dict)
+            dna_quote = str((mandate_fit or {}).get("dna_quote") or "").strip()
+            cited = (mandate_fit or {}).get("evidence_fields") or []
+            if not isinstance(cited, list):
+                cited = []
+            cited = [str(field).strip() for field in cited if str(field).strip()]
+            normalized_dna = " ".join(str(strategy_dna or "").lower().split())
+            normalized_quote = " ".join(dna_quote.lower().split())
+            fit_ok = bool(
+                fit_ok
+                and normalized_quote
+                and normalized_quote in normalized_dna
+                and cited
+                and all(field in available_evidence for field in cited)
+            )
+            if not fit_ok:
+                print(
+                    f"  [Validate] Skipping {ticker}: mandate_fit must quote "
+                    "the DNA and cite only supplied, non-empty evidence fields"
+                )
+                continue
 
         # Shares must be positive integer
         try:
@@ -1805,7 +1892,8 @@ def _validate_allocation(
                 print(f"  [Validate] {ticker}: price corrected ${claude_price:.2f} → ${price:.2f} "
                       f"(stop ${stop_loss:.2f}, target ${take_profit:.2f}, {shares} sh)")
 
-        # Cap to 25% equity limit — on the RESULTING position, not just the new
+        # Cap to the configured max (and never above the 25% house ceiling) on
+        # the RESULTING position, not just the new
         # buy (audit 5.1 / 2.2). Pressing a winner could otherwise reach ~45%: an
         # existing 20% holding + a fresh 25% buy. Subtract any existing holding's
         # value from the headroom.
@@ -1813,12 +1901,16 @@ def _validate_allocation(
         existing_value = float(held_shares_map.get(ticker, 0) or 0) * float(held_price_map.get(ticker, 0) or 0)
         headroom = max_position - existing_value
         if headroom <= 0:
-            print(f"  [Validate] Skipping {ticker}: already at/over 25% equity (${existing_value:,.0f}) — no room to add")
+            print(f"  [Validate] Skipping {ticker}: already at/over {effective_max_pct:.1f}% equity (${existing_value:,.0f}) — no room to add")
             continue
         if cost > headroom:
-            shares = max(1, int(headroom / price))
+            allowed_shares = int(headroom / price)
+            if allowed_shares < 1:
+                print(f"  [Validate] Skipping {ticker}: less than one share of concentration headroom")
+                continue
+            shares = allowed_shares
             cost = shares * price
-            print(f"  [Validate] {ticker}: capped so resulting position ≤ 25% equity → {shares} shares "
+            print(f"  [Validate] {ticker}: capped so resulting position ≤ {effective_max_pct:.1f}% equity → {shares} shares "
                   f"(existing ${existing_value:,.0f} + new ${cost:,.0f})")
 
         # Cap to remaining budget (cash + validated sell proceeds).
@@ -1841,6 +1933,7 @@ def _validate_allocation(
             "reasoning": reasoning,
             "factor_scores": factor_scores_map.get(ticker, {}),
             "composite_score": composite_map.get(ticker, 0.0),
+            "mandate_fit": mandate_fit,
             # Same carry-through as the sell path above — new dict, so the
             # parse-time ID has to be threaded explicitly. Pinned by test.
             "_proposal_id": buy.get("_proposal_id"),
@@ -1904,12 +1997,13 @@ def _convert_to_reviewed_actions(
             # identity too, and full uuid4 (not an 8-hex truncation) because
             # this is the reconciliation key for money movements.
             proposal_id=buy.get("_proposal_id") or _uuid.uuid4().hex,
+            mandate_fit=buy.get("mandate_fit"),
         )
         result.append(ReviewedAction(
             original=action,
             decision=ReviewDecision.APPROVE,
             ai_reasoning=buy["reasoning"],
-            confidence=0.9,
+            confidence=None,
             ai_model=ai_model,
         ))
 
@@ -1931,7 +2025,7 @@ def _convert_to_reviewed_actions(
             original=action,
             decision=ReviewDecision.APPROVE,
             ai_reasoning=sell["reasoning"],
-            confidence=0.9,
+            confidence=None,
             ai_model=ai_model,
         ))
 

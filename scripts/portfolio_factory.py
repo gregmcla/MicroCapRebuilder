@@ -130,9 +130,10 @@ Return ONLY strict JSON (no markdown fences):
   "watchlist_note": "one sentence on what the discovery scan should favor"
 }}
 
-curated_tickers: 5-15 real, liquid, currently-listed names that fit the mandate — they
-seed the day-zero watchlist so the PM's first read isn't an empty sky. Only include
-names you are confident exist."""
+curated_tickers: 5-15 plausible creation seeds for the day-zero SCAN UNIVERSE.
+They receive no special score and do not bypass live listing, liquidity, price,
+metadata, or mandate filters; some or all may be absent from the resulting watchlist.
+Only include names you are confident currently exist and trade."""
 
 
 def interview_mandate(mandate: str, starting_capital: float) -> dict:
@@ -373,8 +374,33 @@ def day_zero(portfolio_id: str) -> dict:
         # First look is always the FULL universe — never a rotation slice.
         stats = update_watchlist(run_discovery=True, portfolio_id=portfolio_id,
                                  full_universe=True) or {}
-        out["scan"] = {"discovered": stats.get("discovered"),
-                       "active": stats.get("total_active")}
+        _seed_path = portfolios_dir() / portfolio_id / "curated_universe.json"
+        _seeds: set[str] = set()
+        if _seed_path.exists():
+            _curated = json.loads(_seed_path.read_text())
+            _seeds = {
+                str(t).upper()
+                for section in _curated.values() if isinstance(section, dict)
+                for tier in ("tier_1_core", "tier_2_extended")
+                for t in section.get(tier, [])
+            }
+        _active: set[str] = set()
+        _watchlist_path = portfolios_dir() / portfolio_id / "watchlist.jsonl"
+        if _watchlist_path.exists():
+            for _line in _watchlist_path.read_text().splitlines():
+                try:
+                    _row = json.loads(_line)
+                except ValueError:
+                    continue
+                if _row.get("status") == "ACTIVE" and _row.get("ticker"):
+                    _active.add(str(_row["ticker"]).upper())
+        out["scan"] = {
+            "discovered": stats.get("discovered"),
+            "active": stats.get("total_active"),
+            "creation_seeds": len(_seeds),
+            "creation_seeds_survived": len(_seeds & _active),
+            "surviving_seed_tickers": sorted(_seeds & _active),
+        }
     except Exception as e:
         out["scan"] = {"error": str(e)[:200]}
     try:

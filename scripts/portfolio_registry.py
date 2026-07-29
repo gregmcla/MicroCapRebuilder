@@ -432,8 +432,10 @@ def get_portfolio_dir(portfolio_id: str) -> Path:
 def _save_curated_universe(portfolio_dir: Path, curated_tickers: list):
     """Save AI-curated tickers as the portfolio's curated universe file.
 
-    Groups tickers by sector into tier_1_core format matching
-    the structure of data/curated_universe.json.
+    Groups creation seeds by sector into tier_1_core format matching the
+    structure of data/curated_universe.json. These seed the scan universe; they
+    do not bypass liquidity, price, metadata, or score filters and are not
+    guaranteed to survive onto the watchlist.
     """
     if not curated_tickers:
         return
@@ -488,6 +490,11 @@ def create_portfolio(
             config = json.load(f)
     else:
         config = {}
+
+    # Fleet-owned switches describe one shared resource/job and cannot be a
+    # desk preference. Cloning this into every newborn config made the new desk
+    # falsely claim ownership of the global fundamentals catch-up process.
+    config.pop("fundamentals_catchup", None)
 
     # --- Layer 1: Universe preset (cap size) ---
     preset = UNIVERSE_PRESETS[universe]

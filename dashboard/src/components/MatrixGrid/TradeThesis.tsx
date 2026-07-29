@@ -86,7 +86,7 @@ export default function TradeThesis({ rationale, accentColor = "#4ade80", sellRe
       )}
 
       {/* Regime + confidence row */}
-      {(rationale.regime || rationale.ai_confidence > 0) && (
+      {(rationale.regime || (rationale.ai_confidence != null && rationale.ai_confidence > 0)) && (
         <div style={{ display: "flex", gap: 14 }}>
           {rationale.regime && (
             <div>
@@ -94,12 +94,30 @@ export default function TradeThesis({ rationale, accentColor = "#4ade80", sellRe
               <div style={{ fontSize: 10, color: "#888" }}>{rationale.regime}</div>
             </div>
           )}
-          {rationale.ai_confidence > 0 && (
+          {rationale.ai_confidence != null && rationale.ai_confidence > 0 && (
             <div>
-              <div style={{ fontSize: 9, color: "#555", letterSpacing: "0.08em", marginBottom: 2 }}>AI CONF</div>
+              <div style={{ fontSize: 9, color: "#555", letterSpacing: "0.08em", marginBottom: 2 }}>MODEL SELF-RATING</div>
               <div style={{ fontSize: 10, color: "#888" }}>{(rationale.ai_confidence * 100).toFixed(0)}%</div>
             </div>
           )}
+        </div>
+      )}
+
+      {/* Persist the mandate proof alongside the executed trade rationale. */}
+      {rationale.mandate_fit && (
+        <div style={{
+          fontSize: 10, color: "#999", lineHeight: 1.55,
+          padding: "6px 8px",
+          background: "rgba(74,222,128,0.04)",
+          border: "1px solid rgba(74,222,128,0.14)",
+        }}>
+          <div style={{ color: "#4ade80", fontWeight: 700, letterSpacing: "0.07em", marginBottom: 3 }}>
+            DNA FIT — “{rationale.mandate_fit.dna_quote}”
+          </div>
+          <div>{rationale.mandate_fit.reasoning}</div>
+          <div style={{ color: "#555", marginTop: 3 }}>
+            EVIDENCE: {rationale.mandate_fit.evidence_fields.join(", ")}
+          </div>
         </div>
       )}
 
