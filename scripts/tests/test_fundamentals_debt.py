@@ -252,12 +252,39 @@ def test_catchup_defaults_off_and_coerces_strictly(monkeypatch):
     assert fd.catchup_enabled({}) is True
 
 
-def test_production_global_config_has_catchup_off():
-    """Stage 2 ships dormant — assert against the REAL fleet config."""
+def test_production_global_config_enables_catchup_at_validated_bounds(monkeypatch):
+    """Stage 2 is intentionally ACTIVE in production — assert the REAL fleet
+    config carries exactly the activation that was canaried on 2026-07-28.
+
+    Narrow on purpose. It pins the three things the canary actually validated:
+
+      * the flag is ON, and ON *from the config* — the env var is cleared
+        first, so a stray `MCR_FUNDAMENTALS_CATCHUP` in the runner's
+        environment cannot make this pass while the persisted config is off;
+      * the operational batch resolves to 400, i.e. no `fundamentals_batch`
+        override was added alongside the flag (the canary measured 400
+        attempted / 400 refreshed / 0 failed at exactly this size);
+      * the hard ceiling is still 600, so any future override stays clamped.
+
+    This test deliberately PINS production catch-up ON. That is a statement of
+    policy, not just of fact: an accidental disabling — a bad merge, a reverted
+    config, a hand-edit — must fail the suite rather than pass quietly and let
+    the refresh schedule silently fall back to the under-rate legacy slice.
+
+    The corollary is that a DELIBERATE rollback is expected to fail this test,
+    and the fix is to update this assertion as part of that decision, not to
+    work around it. Turning Stage 2 off is a production-policy change and this
+    is where that policy is written down.
+    """
+    monkeypatch.delenv(fd.CATCHUP_ENV, raising=False)
     repo = Path(__file__).resolve().parent.parent.parent
     path = repo / "data" / "config.json"
     cfg = json.loads(path.read_text()) if path.exists() else {}
-    assert fd.catchup_enabled(cfg) is False
+    assert fd.catchup_enabled(cfg) is True, "stage 2 activation missing from config"
+    assert fd.resolve_configured_batch(cfg.get("fundamentals_batch")) == 400
+    assert fd.HARD_MAX_BATCH == 600
+    # An override, were one ever added, must still be clamped by the ceiling.
+    assert fd.resolve_configured_batch(fd.HARD_MAX_BATCH + 1) == 600
 
 
 def test_failed_fetches_are_counted_and_logged_never_persisted(tmp_path, monkeypatch):

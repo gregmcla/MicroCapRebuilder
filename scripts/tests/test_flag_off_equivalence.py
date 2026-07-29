@@ -72,9 +72,23 @@ def _desk_configs():
     return out
 
 
-# ── every new flag is off in production ────────────────────────────────────
+# ── every UNACTIVATED flag is off in production ────────────────────────────
 
-def test_all_stage_flags_are_off_on_every_desk(monkeypatch):
+def test_unactivated_stage_flags_are_off_and_stage2_is_global_only(monkeypatch):
+    """Stage 1 and Stage 3 stay dormant fleet-wide; Stage 2 is on GLOBALLY only.
+
+    Stage 2 was activated deliberately in `data/config.json` after the
+    2026-07-28 canary, so the blanket "every stage flag is off" premise is
+    obsolete. The guard is narrowed rather than dropped, and it now pins one
+    thing it did not before: Stage 2 is a GLOBAL flag by design — one shared
+    `stock_info_cache.pkl`, one ingest writing it — so a desk that set it
+    locally would be expressing a preference it cannot actually have. Both the
+    key's absence and the resolved value are checked, so neither a
+    `fundamentals_catchup: false` nor a truthy string slips in per-desk.
+
+    Stage 1 and Stage 3 remain per-desk opt-ins nested under `discovery`, and
+    every desk must still resolve both to False.
+    """
     monkeypatch.delenv(sr.DETERMINISTIC_ENV, raising=False)
     monkeypatch.delenv(fd.CATCHUP_ENV, raising=False)
     configs = _desk_configs()
@@ -82,9 +96,13 @@ def test_all_stage_flags_are_off_on_every_desk(monkeypatch):
     for desk, cfg in configs.items():
         assert name_screen.word_boundary_enabled(cfg) is False, f"{desk}: stage 1"
         assert sr.deterministic_enabled(cfg) is False, f"{desk}: stage 3"
+        assert fd.CATCHUP_CONFIG_KEY not in cfg, \
+            f"{desk}: stage 2 is global — no desk may declare it"
+        assert fd.catchup_enabled(cfg) is False, f"{desk}: stage 2 per-desk"
     global_cfg_path = REPO / "data" / "config.json"
     global_cfg = json.loads(global_cfg_path.read_text()) if global_cfg_path.exists() else {}
-    assert fd.catchup_enabled(global_cfg) is False, "stage 2 global flag"
+    assert fd.catchup_enabled(global_cfg) is True, \
+        "stage 2 global flag (intentionally activated 2026-07-28)"
 
 
 # ── Stage 1: the name screen decides identically on every real name ────────

@@ -17,6 +17,7 @@
   "benchmark_symbol": "^RUT",
   "fallback_benchmark": "IWM",
   "chart_days": 30,
+  "fundamentals_catchup": true,
   "scoring": {
     "default_weights": {
       "price_momentum": 0.25,
