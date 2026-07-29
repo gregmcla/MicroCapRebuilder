@@ -891,8 +891,21 @@ def test_c1_the_stage3_flag_is_strictly_coerced(isolated):
     assert wm.stage3_enabled({"discovery": {}}) is False
 
 
-def test_c1_no_live_desk_enables_either_flag(isolated):
-    """Reads the real configs. Stage 3 must be inert on the fleet."""
+#: See test_resolution_audit.STAGE_ACTIVATED — same roster, mirrored.
+STAGE_ACTIVATED = frozenset({
+    "maxfork", "asymmetric-catalyst-hunters", "unloved-microcap-cash-cows",
+    "quiet-strength", "consensus-lag",
+})
+
+
+def test_c1_stage3_is_live_only_on_the_approved_desks(isolated):
+    """Reads the real configs. Stage 3 is on exactly where it was approved.
+
+    Was "Stage 3 must be inert on the fleet" — true until the rollout was
+    approved. The half of it that still matters is that the two flags move
+    TOGETHER and only where intended: `stage3_enabled` without enforcement (or
+    the reverse) is a half-activated desk nobody decided on.
+    """
     import json as _json
     import watchlist_manager as wm
 
@@ -900,8 +913,13 @@ def test_c1_no_live_desk_enables_either_flag(isolated):
     registry = _json.loads((repo / "data" / "portfolios.json").read_text())
     for desk in registry["portfolios"]:
         cfg = _json.loads((repo / "data" / "portfolios" / desk / "config.json").read_text())
-        assert wm.stage3_enabled(cfg) is False, f"{desk} has Stage 3 enabled"
-        assert cov.enforcement_requested(cfg) is False, f"{desk} enforces coverage"
+        expected = desk in STAGE_ACTIVATED
+        assert wm.stage3_enabled(cfg) is expected, (
+            f"{desk}: Stage 3 is "
+            f"{'off but should be on' if expected else 'ON but was never approved'}")
+        assert cov.enforcement_requested(cfg) is expected, (
+            f"{desk}: coverage enforcement is "
+            f"{'off but should be on' if expected else 'ON but was never approved'}")
 
 
 # ══════════════════════════════════════════════════════════════════════════

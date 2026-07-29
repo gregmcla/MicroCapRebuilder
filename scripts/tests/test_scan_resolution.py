@@ -46,8 +46,21 @@ def test_flag_defaults_off_and_coerces_strictly(monkeypatch):
         {"discovery": {sr.DETERMINISTIC_CONFIG_KEY: True}}) is True
 
 
-def test_no_live_desk_enables_deterministic_resolution():
-    """Stage 3 ships dormant. Assert against the REAL configs."""
+#: See test_resolution_audit.STAGE_ACTIVATED — same roster, mirrored so each
+#: policy file stands alone. `max`/`max2` are absent by decision, not oversight.
+STAGE_ACTIVATED = frozenset({
+    "maxfork", "asymmetric-catalyst-hunters", "unloved-microcap-cash-cows",
+    "quiet-strength", "consensus-lag",
+})
+
+
+def test_deterministic_resolution_is_on_only_where_intended():
+    """Stage 3's resolver is active on the approved desks and nowhere else.
+
+    "Ships dormant" expired with the approved rollout; an UNAPPROVED desk
+    turning it on is the error still worth catching, so both directions are
+    asserted against the REAL configs.
+    """
     import json
     repo = Path(__file__).resolve().parent.parent.parent
     registry = json.loads((repo / "data" / "portfolios.json").read_text())
@@ -57,7 +70,10 @@ def test_no_live_desk_enables_deterministic_resolution():
         if not path.exists():
             continue
         checked += 1
-        assert sr.deterministic_enabled(json.loads(path.read_text())) is False, desk
+        expected = desk in STAGE_ACTIVATED
+        assert sr.deterministic_enabled(json.loads(path.read_text())) is expected, (
+            f"{desk}: deterministic resolution is "
+            f"{'off but should be on' if expected else 'ON but was never approved'}")
     assert checked >= 1
 
 

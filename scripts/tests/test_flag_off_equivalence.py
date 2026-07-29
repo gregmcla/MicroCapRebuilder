@@ -28,6 +28,14 @@ import scan_resolution as sr
 
 REPO = Path(__file__).resolve().parent.parent.parent
 
+#: See test_resolution_audit.STAGE_ACTIVATED — same roster, mirrored. `max` and
+#: `max2` are absent by decision: activation swung their boards past their own
+#: 25% health limit, so they were left fail-closed pending review.
+STAGE_ACTIVATED = frozenset({
+    "maxfork", "asymmetric-catalyst-hunters", "unloved-microcap-cash-cows",
+    "quiet-strength", "consensus-lag",
+})
+
 
 @pytest.fixture(scope="module")
 def real_cache():
@@ -86,16 +94,23 @@ def test_unactivated_stage_flags_are_off_and_stage2_is_global_only(monkeypatch):
     key's absence and the resolved value are checked, so neither a
     `fundamentals_catchup: false` nor a truthy string slips in per-desk.
 
-    Stage 1 and Stage 3 remain per-desk opt-ins nested under `discovery`, and
-    every desk must still resolve both to False.
+    Stage 1 and Stage 3 are per-desk opt-ins nested under `discovery`. They are
+    now ON for the approved desks in `STAGE_ACTIVATED` and must be off
+    everywhere else — the direction still worth policing is a desk picking one
+    up that nobody approved.
     """
     monkeypatch.delenv(sr.DETERMINISTIC_ENV, raising=False)
     monkeypatch.delenv(fd.CATCHUP_ENV, raising=False)
     configs = _desk_configs()
     assert configs, "no desk configs found — guard would pass vacuously"
     for desk, cfg in configs.items():
-        assert name_screen.word_boundary_enabled(cfg) is False, f"{desk}: stage 1"
-        assert sr.deterministic_enabled(cfg) is False, f"{desk}: stage 3"
+        expected = desk in STAGE_ACTIVATED
+        assert name_screen.word_boundary_enabled(cfg) is expected, (
+            f"{desk}: stage 1 is "
+            f"{'off but should be on' if expected else 'ON but was never approved'}")
+        assert sr.deterministic_enabled(cfg) is expected, (
+            f"{desk}: stage 3 is "
+            f"{'off but should be on' if expected else 'ON but was never approved'}")
         assert fd.CATCHUP_CONFIG_KEY not in cfg, \
             f"{desk}: stage 2 is global — no desk may declare it"
         assert fd.catchup_enabled(cfg) is False, f"{desk}: stage 2 per-desk"
@@ -226,8 +241,16 @@ def test_catchup_path_engages_only_with_the_flag(tmp_path, monkeypatch):
 
 # ── Stage 3: the scan path routes to the legacy prewarm ────────────────────
 
-def test_prewarm_takes_the_legacy_branch_for_every_real_desk(monkeypatch):
-    """With production configs, `_deterministic_prewarm` is never reached."""
+def test_prewarm_branch_follows_each_desks_own_flag(monkeypatch):
+    """Each desk routes to the branch its OWN config selects.
+
+    Was "`_deterministic_prewarm` is never reached" — true while Stage 3 was
+    dormant fleet-wide. The property that survives the rollout is that the
+    branch is chosen by the desk's flag and nothing else: an approved desk
+    reaches the deterministic prewarm, an unapproved one still takes the legacy
+    path untouched. Asserting only the second half would let a silent failure
+    to route the activated desks pass unnoticed.
+    """
     monkeypatch.delenv(sr.DETERMINISTIC_ENV, raising=False)
     import stock_discovery as sdm
 
@@ -243,7 +266,10 @@ def test_prewarm_takes_the_legacy_branch_for_every_real_desk(monkeypatch):
              patch.object(sd, "_get_stock_info", return_value={}), \
              patch.object(sd, "_save_disk_info_cache"):
             sd._prewarm_info_cache(["AAA"])
-            det.assert_not_called(), desk
+            if desk in STAGE_ACTIVATED:
+                assert det.called, f"{desk}: approved for Stage 3 but took the legacy prewarm"
+            else:
+                assert not det.called, f"{desk}: took the deterministic prewarm unapproved"
 
 
 def test_degraded_map_is_empty_on_every_legacy_path():
@@ -289,12 +315,28 @@ def test_discover_stocks_signature_is_backward_compatible():
     assert sig.parameters["full_universe"].default is False
 
 
-def test_the_write_barrier_is_disarmed_for_every_real_desk(monkeypatch):
-    """No production desk arms either gate, so Step 1 keeps its old position."""
+def test_the_write_barrier_arms_exactly_on_the_approved_desks(monkeypatch):
+    """The barrier is armed on approved desks and disarmed on the rest.
+
+    Was "no production desk arms either gate". Post-rollout the load-bearing
+    property is that the barrier state tracks approval in BOTH directions: an
+    approved desk must defer `remove_poor_performers` below the gates (that
+    deferral is the whole fail-closed guarantee), and an unapproved desk must
+    keep Step 1 exactly where it was.
+
+    The gate is `stage3 or deterministic`, so this also catches a desk left
+    half-activated — either flag alone arms it, and a desk carrying only one is
+    a configuration nobody chose.
+    """
     import scan_resolution as sr_mod
     import watchlist_manager as wm
     monkeypatch.delenv(sr_mod.DETERMINISTIC_ENV, raising=False)
     monkeypatch.delenv(wm.STAGE3_ENV, raising=False)
     for desk, cfg in _desk_configs().items():
-        gated = wm.stage3_enabled(cfg) or sr_mod.deterministic_enabled(cfg)
-        assert gated is False, f"{desk} would defer remove_poor_performers"
+        expected = desk in STAGE_ACTIVATED
+        s3, determ = wm.stage3_enabled(cfg), sr_mod.deterministic_enabled(cfg)
+        assert s3 is determ, \
+            f"{desk} is half-activated (stage3={s3}, deterministic={determ})"
+        assert (s3 or determ) is expected, (
+            f"{desk}: write barrier is "
+            f"{'disarmed but should be armed' if expected else 'ARMED but was never approved'}")

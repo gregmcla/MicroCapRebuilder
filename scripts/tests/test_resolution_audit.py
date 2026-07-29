@@ -178,8 +178,30 @@ def test_dispatch_defaults_to_legacy():
                 == name_screen.legacy_substring_match(name)), name
 
 
-def test_no_live_desk_enables_the_word_boundary_flag():
-    """Stage 1 ships dormant. Assert that against the REAL configs."""
+#: Desks where the Stage-1/Stage-3 sector-resolution rollout is INTENTIONALLY
+#: active (canaried on maxfork 2026-07-29, then rolled out). `max` and `max2`
+#: are deliberately absent: activation swung their boards past their own 25%
+#: health limit, so they were left fail-closed pending review.
+#:
+#: Mirrored in test_scan_resolution.py, test_coverage_capture.py,
+#: test_metadata_hydration_stage3.py and test_flag_off_equivalence.py. A desk
+#: added to the configs but not to these rosters fails loudly — that is the
+#: tripwire, and it is the whole reason the roster is pinned rather than
+#: derived from the configs it is supposed to be policing.
+STAGE_ACTIVATED = frozenset({
+    "maxfork", "asymmetric-catalyst-hunters", "unloved-microcap-cash-cows",
+    "quiet-strength", "consensus-lag",
+})
+
+
+def test_word_boundary_flag_is_on_only_where_intended():
+    """Stage 1 is active on the approved desks and nowhere else.
+
+    The original premise — "Stage 1 ships dormant" — expired when the rollout
+    was approved. What still needs policing is the OPPOSITE error: a desk
+    picking the flag up without anybody deciding it should. So this asserts
+    both directions against the REAL configs.
+    """
     import json
     repo = Path(__file__).resolve().parent.parent.parent
     registry = json.loads((repo / "data" / "portfolios.json").read_text())
@@ -190,5 +212,8 @@ def test_no_live_desk_enables_the_word_boundary_flag():
             continue
         checked += 1
         cfg = json.loads(path.read_text())
-        assert name_screen.word_boundary_enabled(cfg) is False, desk
+        expected = desk in STAGE_ACTIVATED
+        assert name_screen.word_boundary_enabled(cfg) is expected, (
+            f"{desk}: stage 1 is "
+            f"{'off but should be on' if expected else 'ON but was never approved'}")
     assert checked >= 1, "no desk configs found — guard would pass vacuously"

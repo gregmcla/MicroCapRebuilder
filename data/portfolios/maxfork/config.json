@@ -223,8 +223,13 @@
     "cache_minutes": 15,
     "retry_count": 3
   },
+  "metadata": {
+    "sector_coverage_enforce": true,
+    "sector_coverage_abs_floor": 0.9
+  },
   "discovery": {
     "enabled": true,
+    "deterministic_resolution": true,
     "run_frequency": "weekly",
     "scan_types": {
       "momentum_breakouts": true,
@@ -237,7 +242,8 @@
       "max_market_cap_m": 999999,
       "min_avg_volume": 100000,
       "min_price": 2.0,
-      "max_price": 5000.0
+      "max_price": 5000.0,
+      "word_boundary_name_match": true
     },
     "watchlist": {
       "max_tickers": 150,
@@ -248,7 +254,8 @@
       "min_trades_for_removal": 3,
       "max_loss_rate_for_removal": 0.75,
       "total_watchlist_slots": 500,
-      "coverage_capture": true
+      "coverage_capture": true,
+      "stage3_enabled": true
     }
   },
   "universe": {

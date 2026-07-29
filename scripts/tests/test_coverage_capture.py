@@ -285,13 +285,27 @@ def test_only_the_named_canary_desk_enables_capture():
         f"capture should be enabled on {CAPTURE_CANARY_DESK} alone, got {enabled}")
 
 
-def test_no_live_desk_enables_stage3_or_enforcement():
+#: See test_resolution_audit.STAGE_ACTIVATED — same roster, mirrored.
+STAGE_ACTIVATED = frozenset({
+    "maxfork", "asymmetric-catalyst-hunters", "unloved-microcap-cash-cows",
+    "quiet-strength", "consensus-lag",
+})
+
+
+def test_capture_never_drags_an_unapproved_behaviour_flag_along():
     """Capture must never have dragged a BEHAVIOUR flag along with it.
 
-    The entire premise of Stage 4/5 is that telemetry can be collected without
-    changing a trade. That premise is only true while `stage3_enabled`,
-    `hydrate_all` and `sector_coverage_enforce` stay off fleet-wide — so the
-    canary being on makes this guard MORE load-bearing, not less.
+    Stage 3 and coverage enforcement are now approved and on for the desks in
+    `STAGE_ACTIVATED`, so the old fleet-wide "all off" premise is gone. Two
+    things it was really protecting are NOT gone, and are asserted here:
+
+      * `hydrate_all` was never part of this rollout and must still be off on
+        EVERY desk, activated or not. Nothing above approved it, and it is the
+        flag most likely to be picked up by accident alongside the others.
+      * enforcement must never be half-configured. A desk that asks to be
+        policed with an unusable floor fails closed and freezes its own board,
+        so an activated desk needs a REAL floor, and a dormant desk must carry
+        neither key.
     """
     import watchlist_manager as wm
 
@@ -307,10 +321,25 @@ def test_no_live_desk_enables_stage3_or_enforcement():
         meta = cfg.get("metadata") or {}
         if not isinstance(meta, dict):
             meta = {}
-        assert wm.stage3_enabled(cfg) is False, f"{desk} has stage3_enabled"
+        expected = desk in STAGE_ACTIVATED
+
+        # Never approved, anywhere — unchanged safeguard.
         assert mc.hydrate_all_enabled(cfg) is False, f"{desk} has hydrate_all"
-        assert not meta.get(cov.ENFORCE_KEY), f"{desk} has coverage enforcement"
-        assert meta.get(cov.ABS_FLOOR_KEY) is None, f"{desk} has an absolute floor"
+
+        assert wm.stage3_enabled(cfg) is expected, (
+            f"{desk}: stage3_enabled is "
+            f"{'off but should be on' if expected else 'ON but was never approved'}")
+        assert bool(meta.get(cov.ENFORCE_KEY)) is expected, (
+            f"{desk}: coverage enforcement is "
+            f"{'off but should be on' if expected else 'ON but was never approved'}")
+        if expected:
+            assert cov.absolute_floor(cfg) is not None, (
+                f"{desk} enforces coverage with no usable "
+                f"{cov.ABS_FLOOR_KEY} — it would fail closed on every scan")
+        else:
+            assert meta.get(cov.ABS_FLOOR_KEY) is None, \
+                f"{desk} has an absolute floor but does not enforce"
+    assert checked >= 1, "no desk configs found — guard would pass vacuously"
     assert checked >= 1, "no desk configs found — the guard would pass vacuously"
 
 
