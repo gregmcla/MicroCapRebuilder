@@ -63,6 +63,16 @@
       "active": true,
       "exclude_from_aggregates": false,
       "status": "active"
+    },
+    "reinvestment-engines": {
+      "id": "reinvestment-engines",
+      "name": "Reinvestment Engines",
+      "universe": "allcap",
+      "created": "2026-07-29T11:46:34",
+      "starting_capital": 3000000.0,
+      "active": true,
+      "exclude_from_aggregates": true,
+      "status": "incubating"
     }
   }
 }

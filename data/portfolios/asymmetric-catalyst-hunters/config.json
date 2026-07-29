@@ -19,12 +19,12 @@
   "chart_days": 30,
   "scoring": {
     "default_weights": {
-      "price_momentum": 0.1361,
-      "earnings_growth": 0.1361,
-      "quality": 0.1361,
-      "volume": 0.1361,
-      "volatility": 0.1968,
-      "value_timing": 0.2587
+      "price_momentum": 0.13678632136786323,
+      "earnings_growth": 0.13678632136786323,
+      "quality": 0.13678632136786323,
+      "volume": 0.13678632136786323,
+      "volatility": 0.19538046195380462,
+      "value_timing": 0.25747425257474255
     },
     "min_score_threshold": 35.0,
     "momentum": {

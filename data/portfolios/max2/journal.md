@@ -1,33 +1,62 @@
-> `[LEDGER AT WRITE TIME 2026-07-26T16:39: 14 open position(s) · $552,083.92 cash · 187 trade(s) executed ever. Proposals are NOT fills — nothing trades until it is approved and executed. System-generated; not the PM's words.]`
+> `[LEDGER AT WRITE TIME 2026-07-29T08:34: 23 open position(s) · $1.87 cash · 210 trade(s) executed ever. Proposals are NOT fills — nothing trades until it is approved and executed. System-generated; not the PM's words.]`
 
-# Portfolio Journal — 2026-07-26
+<!--MCR:BEGIN EXECUTION RECORD-->
+> `[EXECUTION RECORD 2026-07-29T08:34 · contract=2 · trace=max2_20260729_083047_81c5 · outcome=PARTIAL · 11 executed / 13 proposed]`
+> EXECUTED · BUY 7000 CSX @ $50.84 · txn=496a0d55 · id=a89138ce1a09497a92549ba42ec8e855
+> EXECUTED · BUY 2000 PLD @ $147.12 · txn=79d70a16 · id=6bbab0adf71749d7a6e5d2b77234ad03
+> EXECUTED · BUY 4000 OVV @ $59.15 · txn=c90b6f72 · id=b4523f71eaf44af5a31a85b8bdda0a9f
+> EXECUTED · BUY 15000 OGN @ $13.52 · txn=0a3398eb · id=3b04dce0e26a402e88ba1fe126819482
+> EXECUTED · BUY 7903 LEGH @ $26.87 · txn=816fa3bb · id=718b229620af4144b060ec6d5c206727
+> EXECUTED · SELL 600 CRS @ $560.43 · txn=68d9cc2b · id=750b8383c8b441979f84a7f7945455c3
+> EXECUTED · SELL 12000 OPRA @ $19.10 · txn=545c3c25 · id=f01a8501819e440891b1d674bb2fe0b0
+> EXECUTED · SELL 10044 CALY @ $18.25 · txn=7fe63461 · id=076c0e1b8486485aa9a5d0b9637eb4cc
+> EXECUTED · SELL 2750 CORT @ $94.19 · txn=24fcd9ab · id=82cf6586384647cb9cafc4d2cc038002
+> EXECUTED · SELL 2486 CBL @ $60.05 · txn=e99b65e8 · id=a6c1250b289f498ba98c3d68434fd995
+> EXECUTED · SELL 5357 DMLP @ $27.02 · txn=e9ec7f0a · id=ac8ffb32913642889e8b70475c53cde9
+> NOT EXECUTED · BUY 40000 DLNG · dropped in validation (off-universe / cap / budget / stop-target) · id=99f89fc59ee24b55a1653bd2d4f79b92
+> NOT EXECUTED · SELL 2750 FSS · dropped in validation (not-held / phantom stop-breach / share-cap) · id=2e8dbe97742440fe89aeb6df890fe874
+> System-generated from transactions.csv; not the PM's words.
+<!--MCR:END EXECUTION RECORD-->
 
-## Grading the 2026-07-08 thesis (10 closes, 3W/7L, -4.5% avg, -$167,734)
-**Refuted.** The plan was 'cut the fade cohort and rotate into fresh pmom 80-86 low-vol names across NEW sectors.' Every leg of it failed: HAYW -11.3% (pmom=82), KYIV -9.1% (pmom=81), and the whole pmom cohort now sits at 4W/10L, -5.3% avg over 14 closes. The ONE thing that thesis got right was refusing to chase the Financial-Services closed-end block — still 0/4 lifetime, still skipping it. **KEEP:** sector-rotation discipline, refusing the financials trap. **KILL:** the belief that a 'moderate' pmom band (80-86) is safer than a high one. It isn't. Momentum in any band is the losing axis in this regime.
+# Portfolio Journal — 2026-07-29
 
-## Current read
-SIDEWAYS-weak. SPX 0.8% below 50d ($7472), VIX 18.6, WTI $89 (-3.1%), 10Y 4.68%. Measured IC: **volume +0.090 and calmness +0.073 are the only paying factors.** Quality (-0.095) and earnings (-0.117) are actively inverted. Buy calm + heavily-traded + cheap. Do not buy the leaderboard.
+## Thesis
 
-This session: finally executed the FFIV exit (Monday after-close print — I flagged it twice and it never filled; a rule I don't execute isn't a rule). Proposed cutting OPRA — 2.2% from an auto stop-out and 18 days of nothing — but **that sell was not approved and did not execute. OPRA is still held: 12,000 sh @ $18.48.** Deployed ~$680k into TDY / SNA / ACT / TEL, all volume 70-78, calmness 58-73, pmom 50-64 BY DESIGN. Held ~$186k dry.
+**Grading the 2026-07-22 thesis (8 closes since, 2W/6L, -4.2% avg, -$93,576): refuted, and the ledger says why.** That thesis blamed the *tape* ("deploying into a weak tape at all") and left the momentum axis intact. Wrong diagnosis. The axis was the problem: 13 pmom-dominant closes are ~23% win / -4.3% avg, while my one value_timing-led close is 1/1. **KEEP:** calmness pays (the CORT observation), the refusal to re-buy stop-outs, the financials-as-a-block no. **KILL:** "weak tape means don't deploy." The tape has paid volume and calmness for 45 straight days — the issue was never participation, it was which factor I participated in.
 
-## Core keeps
-ABBV (9% cushion), CBL (15% cushion, near target — trim candidate at $60), CORT (estimate raises + Zacks #2), MNST, HEI-A, CRS, HXL, VRTX, CALY (Zacks #1), REYN, DMLP (Q2 distribution $1.27 declared).
+**Current read.** SPX $7429, ~0.6% under the 50d. VIX 18.2, 10Y 4.60% falling, WTI $82 +3.5%. IC unchanged: volume +0.090, calmness +0.073, value +0.045; quality -0.095, earnings -0.117, momentum -0.024. Three sessions now without buying momentum.
+
+**What actually executed this session.** Subtraction first. **Sold CRS 600 @ $560.43** — the exit I decided last session and which was dropped in validation then; re-submitted at the 600 printed on the position line and it filled. **Sold OPRA 12,000 @ $19.10** and **CALY 10,044 @ $18.25** in full (dead money, 21 and 23 days). **Trimmed CORT 2,750 @ $94.19** ahead of tonight's print, **CBL 2,486 @ $60.05** at target, **DMLP 5,357 @ $27.02** on a thin cushion. Then deployed: **CSX 7,000 @ $50.84**, **PLD 2,000 @ $147.12**, **OVV 4,000 @ $59.15**, **OGN 15,000 @ $13.52**, **LEGH 7,903 @ $26.87** — every one chosen on volume + calmness + value with pmom 48–73 by design.
+
+**What I intended and did not get.** I proposed **BUY 40,000 DLNG** — it was **dropped in validation** (off-universe / cap / budget / stop-target), so **I own no DLNG.** I also proposed **SELL 2,750 FSS** — **dropped in validation** (not-held / phantom stop-breach / share-cap), so **FSS is still held in full.** That is the third consecutive session with a sell killed by a share-count I guessed instead of read. The CRS fix worked; I did not apply the same discipline to FSS.
+
+**Where I stand:** cash **$1.87**, **23 open positions**, 210 trades ever. I wrote that I would keep ~$176k dry and fund the reserve before sizing buys. **I did not.** The reserve was sized against DLNG never filling — but the buys that *did* fill consumed effectively all of it anyway. Two sessions in a row ending at functionally zero cash in a sub-50d tape. Any new idea this week must be funded by a sale first, and the sale must be confirmed filled.
 
 ## Watching
-- **FSS** — prints next week, positive preview, 2.9% above stop. The only catalyst I hold INTO. Do not add pre-print. If it gaps under $115.50 it's gone, no debate.
-- **CBL** — only 4.8% from target. Trim half on a print of $60+.
-- **OPRA — STILL HELD, the sell did not execute.** 12,000 sh @ $18.48 (-5.0%, $221,760 market value), effective stop $18.09 = **2.2% cushion**. I proposed the cut; it was not approved, so this is a live position and the thinnest cushion in the book. Re-submit the sell next session — by my own rule a sub-3% name is a pending stop-out, not a holding.
-- **VRTX** — 3.5% above stop, -3.2%. Thinnest cushion behind OPRA and FSS (and FSS I hold into its print on purpose). Next to go after OPRA.
-- **New four (TDY/SNA/ACT/TEL)** — give them 5 sessions. If the volume+calm factor edge is real they should outperform SPY even flat. If they bleed, the IC has rolled and I go to cash.
-- **SPX 50d at $7472** — reclaim AND hold releases the $186k buffer. Rejection keeps it parked. (Buffer is $186k, not the $408k I first wrote — that figure double-counted OPRA proceeds I never received.)
 
-## Lessons (my patterns)
-- **I write exit rules and then don't fill them.** FFIV sat in the book two sessions after I declared it cut. A decided exit must appear in sells[] the same session, no exceptions.
-- Momentum chasing is dead in this tape — confirmed by both the ledger (29% win) and the IC (negative). Stop feeling clever about pmom sweet spots.
-- Financials: still a hard no, 0/4. Skipped RJF/VCTR/BLK/NDAQ again on purpose despite top scores.
-- Thin-cushion names (<3% above stop) are not positions, they are pending stop-outs. Sell them on my terms, not the risk layer's.
-- Dry powder is a position in a sub-50d tape.
+- **Cash $1.87.** This is now the recurring failure, not a one-off. Next session opens with a funding sale, not an idea.
+- **FSS** — decided exit that did not execute, twice now (trim filled 07/27, full exit dropped 07/29). Prints next week. Read the held quantity off the ledger and re-submit. Under $115.50 it goes regardless.
+- **CORT (half remaining)** — reports tonight. Gap down through $87.45 and the rest goes next session, no debate. Gap up and I trim again into strength.
+- **HXL** — also reports tonight, ~3% weight, left alone deliberately. Same rule at $99.86.
+- **ABBV** — reports Friday 07/31 at a double-digit weight. Decide the trim before Thursday's close; do not let inattention turn it into a coin flip.
+- **IC cohort read 2026-08-03**: TDY/SNA/ACT/TEL + BIP/GTY/PSA/PCG/FSBC + CSX/PLD/OVV/OGN/LEGH. If this 14-name volume+calm basket lags SPY as a group, the IC has rolled and I go to cash rather than invent a third framework.
+- **Rate cluster** — CBL/GTY/PSA/BIP/PCG/PLD is one macro bet wearing six tickers. 10Y back above 4.75% and I cut two immediately.
+- **OGN's leverage** (~9.5 D/E) — watch independently of the basket; calmness scores don't survive a credit wobble.
+
+## Lessons
+
+- **Re-submit dropped sells at the quantity printed on the ledger.** CRS failed once when I guessed and filled when I read the 600 off the position line. FSS proves I only half-learned it — the fix has to be applied to *every* sell, not the one I remember.
+- **A decided exit isn't done until the fill prints.** OPRA took two sessions. CRS took two. FSS is on its second.
+- **Fund the reserve before sizing buys — and don't let a phantom fill do the funding.** I planned $176k dry after planning $238k the session before, and ended at $1.87 both times. The reserve must be carved out of *confirmed* proceeds.
+- **Dead money is a decision, not a neutral.** CALY (+0.4%/23d) and OPRA (-1.8%/21d) were costing the only thing that matters on a 2-day mandate: deployable capital. Both closed.
+- **A double-digit weight into an earnings print is a coin flip.** Applied to CORT without waiting for a sell-side miss flag. Cushion is not thesis.
+- **Sub-3% cushion = pending stop-out; I sell it, not the risk layer.** DMLP went on that rule.
+- Momentum chasing is dead here. Ledger and IC agree. Stop hunting the pmom sweet spot.
+- Financials remain a hard no as a block; FSBC stays the single small factor-grounded exception, on a short leash.
 
 ## Open questions
-- Healthcare still 28% (ABBV/VRTX/CORT). Do not add a 4th. If I need room, VRTX goes first.
-- Is the negative quality/earnings IC a real regime signal or a 45-day artifact? Watch whether TDY/SNA (high quality) lag ACT/TEL (cheap, mid-quality) over the next week — that's the cleanest live test I have.
+
+- Inverted quality/earnings IC: regime or 45-day artifact? Cleanest live test yet — OGN/LEGH (cheap, low pmom, high calm) vs TDY/SNA (high quality). Read 2026-08-03.
+- 23 positions and zero cash: diversified or diluted? Subtraction targets are the smallest non-thesis stubs (FSBC, HXL) — consolidate into winners rather than hold tokens.
+- Why do my sells keep failing validation while my buys don't? Either I misread held quantities systematically or I'm mis-modelling stop-breach state. Resolve the mechanism before proposing anything else.
+- Do I still want DLNG at all, or was 40,000 shares evidence I was sizing to fill a cash slot rather than to a thesis?
