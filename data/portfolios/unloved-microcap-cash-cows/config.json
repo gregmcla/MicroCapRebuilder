@@ -2,10 +2,10 @@
   "ai_model": "claude-opus-5",
   "starting_capital": 1000000.0,
   "initial_deployment_target_pct": 90.0,
-  "risk_per_trade_pct": 20,
-  "max_position_pct": 60,
+  "risk_per_trade_pct": 20.0,
+  "max_position_pct": 25.0,
   "max_positions": 8,
-  "default_stop_loss_pct": 12,
+  "default_stop_loss_pct": 12.0,
   "default_take_profit_pct": 200,
   "volatility_lookback_days": 20,
   "benchmark_symbol": "^RUT",
@@ -307,5 +307,18 @@
   "strategy_dna": "Thesis: Buy unloved, cash-flowing micro-caps that insiders are aggressively buying into despite analyst silence and short interest. The edge is exploiting the research desert below institutional minimums\u2014clinical biotech companies post-Phase 2 with non-dilutive SBIR funding, semiconductor fabs with 28nm+ tech facing margin compression but real cash generation, and energy infrastructure with 10-15 year contracts that the ESG crowd has abandoned. Patient capital in illiquid markets where sentiment extremes create 3-5x asymmetric returns.",
   "execution": {
     "allow_closed_market": true
+  },
+  "schema_version": 3,
+  "enforce_max_positions": false,
+  "risk_per_trade_basis": "target_allocation_pct",
+  "max_loss_at_stop_pct": 2.4,
+  "max_loss_at_stop_source": "derived_legacy_allocation_x_stop",
+  "constraint_enforcement": {
+    "max_position_pct": "hard",
+    "max_positions": "disabled",
+    "max_loss_at_stop_pct": "disabled",
+    "sector_limit_pct": "disabled",
+    "top3_limit_pct": "disabled",
+    "max_correlated_positions": "disabled"
   }
 }

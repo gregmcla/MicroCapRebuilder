@@ -310,11 +310,15 @@ def get_journal(portfolio_id: str = Depends(validate_portfolio_id)):
 
 @router.get("/{portfolio_id}/config")
 def get_portfolio_config(portfolio_id: str = Depends(validate_portfolio_id)):
-    """Return the raw config.json for a portfolio."""
+    """Return the validated config contract for a portfolio."""
     path = _config_path(portfolio_id)
     if not path.exists():
         raise HTTPException(status_code=404, detail=f"Portfolio '{portfolio_id}' not found")
-    return json.loads(path.read_text())
+    from portfolio_config import ConfigContractError, validate_config_document
+    try:
+        return validate_config_document(json.loads(path.read_text()))
+    except (OSError, json.JSONDecodeError, ConfigContractError) as exc:
+        raise HTTPException(status_code=500, detail=f"invalid portfolio config: {exc}")
 
 
 class UpdateConfigRequest(BaseModel):
@@ -360,7 +364,25 @@ def update_portfolio_config(
         raise HTTPException(status_code=404, detail=f"Portfolio '{portfolio_id}' not found")
     current = json.loads(path.read_text())
     updated = _deep_merge(current, req.changes)
-    path.write_text(json.dumps(updated, indent=2))
+    # Preserve the declared derivation when the dashboard changes either input.
+    # An explicit loss-limit edit must also explicitly select its source and is
+    # left for the contract validator to accept or reject.
+    if (
+        current.get("max_loss_at_stop_source") == "derived_legacy_allocation_x_stop"
+        and "max_loss_at_stop_pct" not in req.changes
+        and "max_loss_at_stop_source" not in req.changes
+        and {"risk_per_trade_pct", "default_stop_loss_pct"}.intersection(req.changes)
+    ):
+        updated["max_loss_at_stop_pct"] = round(
+            float(updated["risk_per_trade_pct"])
+            * float(updated["default_stop_loss_pct"]) / 100.0,
+            4,
+        )
+    from portfolio_config import ConfigContractError, atomic_write_config
+    try:
+        atomic_write_config(path, updated)
+    except ConfigContractError as exc:
+        raise HTTPException(status_code=400, detail=f"invalid config update: {exc}")
     background_tasks.add_task(_trigger_scan, portfolio_id)
     return {"success": True, "message": "Config updated. Rescanning watchlist in background."}
 

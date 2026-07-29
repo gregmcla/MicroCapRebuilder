@@ -16,34 +16,34 @@
       "price_momentum": 0.25,
       "earnings_growth": 0.15,
       "quality": 0.15,
-      "volume": 0.10,
+      "volume": 0.1,
       "volatility": 0.15,
-      "value_timing": 0.20
+      "value_timing": 0.2
     },
     "regime_weights": {
       "BULL": {
-        "price_momentum": 0.30,
+        "price_momentum": 0.3,
         "earnings_growth": 0.15,
-        "quality": 0.10,
-        "volume": 0.10,
-        "volatility": 0.10,
+        "quality": 0.1,
+        "volume": 0.1,
+        "volatility": 0.1,
         "value_timing": 0.25
       },
       "SIDEWAYS": {
         "price_momentum": 0.15,
         "earnings_growth": 0.15,
-        "quality": 0.20,
-        "volume": 0.10,
-        "volatility": 0.20,
-        "value_timing": 0.20
+        "quality": 0.2,
+        "volume": 0.1,
+        "volatility": 0.2,
+        "value_timing": 0.2
       },
       "BEAR": {
-        "price_momentum": 0.10,
-        "earnings_growth": 0.10,
+        "price_momentum": 0.1,
+        "earnings_growth": 0.1,
         "quality": 0.25,
-        "volume": 0.10,
+        "volume": 0.1,
         "volatility": 0.25,
-        "value_timing": 0.20
+        "value_timing": 0.2
       }
     },
     "min_score_threshold": {
@@ -272,5 +272,19 @@
       "min_price": 5.0,
       "max_price": 1000.0
     }
-  }
+  },
+  "schema_version": 3,
+  "enforce_max_positions": false,
+  "risk_per_trade_basis": "target_allocation_pct",
+  "max_loss_at_stop_pct": 0.8,
+  "max_loss_at_stop_source": "derived_legacy_allocation_x_stop",
+  "constraint_enforcement": {
+    "max_position_pct": "hard",
+    "max_positions": "disabled",
+    "max_loss_at_stop_pct": "disabled",
+    "sector_limit_pct": "disabled",
+    "top3_limit_pct": "disabled",
+    "max_correlated_positions": "disabled"
+  },
+  "ai_driven": false
 }

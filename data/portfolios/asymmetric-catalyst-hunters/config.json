@@ -1,10 +1,10 @@
 {
   "starting_capital": 1000000.0,
   "initial_deployment_target_pct": 90.0,
-  "risk_per_trade_pct": 10,
-  "max_position_pct": 15,
-  "max_positions": 999,
-  "default_stop_loss_pct": 7,
+  "risk_per_trade_pct": 10.0,
+  "max_position_pct": 15.0,
+  "max_positions": null,
+  "default_stop_loss_pct": 7.0,
   "default_take_profit_pct": 20.0,
   "volatility_lookback_days": 20,
   "benchmark_symbol": "^RUT",
@@ -289,5 +289,18 @@
   "strategy_dna": "Asymmetric dislocation hunters \u2014 small-float stocks undergoing violent re-ratings. Target companies with market caps under $300M that have just reported a fundamental inflection: first profitable quarter after years of losses, surprise contract win with a defense/government buyer, or FDA fast-track designation on a pipeline asset. Enter only after a confirmed breakout above 6-month resistance on volume 3x the 30-day average \u2014 the breakout IS the signal, not the anticipation. No diversification pretense: max 4-6 positions, each sized to hurt if wrong. Bias hard toward defense-tech subcontractors, clinical-stage biotech with binary catalysts in the next 90 days, and uranium/critical minerals plays riding the nuclear renaissance. Ignore valuation entirely \u2014 this is momentum and catalyst, not DCF. Stop losses tight at 7%, but if a position doubles, let it run to 5x or stop out at cost. $10K is the stake; the goal is to turn it into $100K or zero trying.",
   "execution": {
     "allow_closed_market": true
+  },
+  "schema_version": 3,
+  "enforce_max_positions": false,
+  "risk_per_trade_basis": "target_allocation_pct",
+  "max_loss_at_stop_pct": 0.7,
+  "max_loss_at_stop_source": "derived_legacy_allocation_x_stop",
+  "constraint_enforcement": {
+    "max_position_pct": "hard",
+    "max_positions": "disabled",
+    "max_loss_at_stop_pct": "disabled",
+    "sector_limit_pct": "disabled",
+    "top3_limit_pct": "disabled",
+    "max_correlated_positions": "disabled"
   }
 }

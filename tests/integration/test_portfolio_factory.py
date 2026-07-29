@@ -97,6 +97,9 @@ def test_birth_writes_certificate_and_guards(factory_pid):
     assert "incubating" not in config and "status" not in config
     # interview-derived rails applied
     assert config["default_stop_loss_pct"] == 8.0
+    assert config["risk_per_trade_basis"] == "target_allocation_pct"
+    assert config["max_loss_at_stop_pct"] == pytest.approx(0.12)
+    assert config["max_loss_at_stop_source"] == "derived_legacy_allocation_x_stop"
     assert config["max_positions"] == 10
     assert config["strategy_dna"].startswith("Hunt catalysts")
     assert "fundamentals_catchup" not in config, (

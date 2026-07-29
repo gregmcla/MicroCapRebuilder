@@ -60,7 +60,11 @@ def portfolios_dir() -> Path:
 # Opus for decisions that shape real money; local constant, not CLAUDE_MODEL).
 _INTERVIEW_MODEL = "claude-opus-4-8"
 
-SCHEMA_VERSION = 2
+from portfolio_config import (
+    CONFIG_SCHEMA_VERSION, atomic_write_config, migrate_config_document,
+)
+
+SCHEMA_VERSION = CONFIG_SCHEMA_VERSION
 
 # Leading underscore allowed (the integration suite's _test_pipeline_ ids);
 # still no dots/slashes — ids build filesystem paths.
@@ -85,14 +89,11 @@ def _config_path(portfolio_id: str) -> Path:
 
 def _load_config(portfolio_id: str) -> dict:
     with open(_config_path(portfolio_id)) as f:
-        return json.load(f)
+        return migrate_config_document(json.load(f))
 
 
 def _save_config(portfolio_id: str, config: dict) -> None:
-    p = _config_path(portfolio_id)
-    tmp = p.with_name(p.name + ".tmp")
-    tmp.write_text(json.dumps(config, indent=2))
-    tmp.replace(p)
+    atomic_write_config(_config_path(portfolio_id), config, migrate=True)
 
 
 # ── the interview ─────────────────────────────────────────────────────────────
@@ -118,7 +119,8 @@ Return ONLY strict JSON (no markdown fences):
   "universe_why": "...",
   "params": {{
     "stop_loss_pct": {{"value": 15.0, "why": "..."}},
-    "risk_per_trade_pct": {{"value": 2.0, "why": "..."}},
+    "risk_per_trade_pct": {{"value": 2.0, "why": "target allocation percentage; not loss-at-stop"}},
+    "max_loss_at_stop_pct": {{"value": 0.5, "why": "maximum portfolio loss if the stop fills"}},
     "max_position_pct": {{"value": 20.0, "why": "..."}},
     "max_positions": {{"value": 12, "why": "..."}}
   }},
@@ -276,11 +278,22 @@ def birth(
             interview, "stop_loss_pct", float(config.get("default_stop_loss_pct", 15.0)))
         config["risk_per_trade_pct"] = _param(
             interview, "risk_per_trade_pct", float(config.get("risk_per_trade_pct", 2.0)))
+        config["risk_per_trade_basis"] = "target_allocation_pct"
+        _explicit_loss_limit = "max_loss_at_stop_pct" in (interview.get("params") or {})
+        config["max_loss_at_stop_pct"] = _param(
+            interview, "max_loss_at_stop_pct",
+            config["risk_per_trade_pct"] * config["default_stop_loss_pct"] / 100.0,
+        )
+        config["max_loss_at_stop_source"] = (
+            "explicit" if _explicit_loss_limit
+            else "derived_legacy_allocation_x_stop"
+        )
         config["max_position_pct"] = _param(
             interview, "max_position_pct", float(config.get("max_position_pct", 20.0)))
         config["max_positions"] = int(_param(interview, "max_positions",
                                              float(config.get("max_positions", 12))))
         config["enforce_max_positions"] = True  # every new book gets the rail
+        config.setdefault("constraint_enforcement", {})["max_positions"] = "hard"
         # New desks scan their FULL universe daily. The 3-day rotation is a
         # fossil of the scan-timeout era (pre-2026-06-26 overhaul); it slices
         # the universe and makes the score-store recency filter churn the
@@ -441,9 +454,11 @@ def fork(
                               "why": f"inherited from {parent_id}"},
             "risk_per_trade_pct": {"value": float(parent_config.get("risk_per_trade_pct", 2.0)),
                                    "why": f"inherited from {parent_id}"},
+            "max_loss_at_stop_pct": {"value": float(parent_config["max_loss_at_stop_pct"]),
+                                      "why": f"inherited from {parent_id}"},
             "max_position_pct": {"value": float(parent_config.get("max_position_pct", 20.0)),
                                  "why": f"inherited from {parent_id}"},
-            "max_positions": {"value": int(parent_config.get("max_positions", 12)),
+            "max_positions": {"value": int(parent_config.get("max_positions") or 12),
                               "why": f"inherited from {parent_id}"},
         },
         "curated_tickers": [],

@@ -804,11 +804,40 @@ def create_portfolio(
         # New portfolios opt in by default; cap is enforced in
         # ai_allocator._validate_allocation when this flag is true.
         config["enforce_max_positions"] = True
+        # The V3 contract uses null only for an explicitly unbounded, disabled
+        # count rail.  A newborn AI desk is count-capped from creation, before
+        # portfolio_factory can replace this default with its interview result.
+        if config.get("max_positions") is None:
+            config["max_positions"] = 12
+
+    # Finalize the V3 risk contract. risk_per_trade_pct remains the legacy
+    # target-allocation input; loss-at-stop is a separate explicit declaration.
+    from portfolio_config import CONFIG_SCHEMA_VERSION, atomic_write_config
+    config["schema_version"] = CONFIG_SCHEMA_VERSION
+    config["risk_per_trade_basis"] = "target_allocation_pct"
+    if ai_config and "max_loss_at_stop_pct" in ai_config:
+        config["max_loss_at_stop_pct"] = ai_config["max_loss_at_stop_pct"]
+        config["max_loss_at_stop_source"] = "explicit"
+    else:
+        config["max_loss_at_stop_pct"] = round(
+            float(config["risk_per_trade_pct"])
+            * float(config["default_stop_loss_pct"]) / 100.0,
+            4,
+        )
+        config["max_loss_at_stop_source"] = "derived_legacy_allocation_x_stop"
+    _constraint_status = config.setdefault("constraint_enforcement", {})
+    _constraint_status["max_position_pct"] = "hard"
+    _constraint_status["max_positions"] = (
+        "hard" if config.get("enforce_max_positions") else "disabled"
+    )
+    _constraint_status.setdefault("max_loss_at_stop_pct", "disabled")
+    _constraint_status.setdefault("sector_limit_pct", "disabled")
+    _constraint_status.setdefault("top3_limit_pct", "disabled")
+    _constraint_status.setdefault("max_correlated_positions", "disabled")
 
     # Write config
     config_path = portfolio_dir / "config.json"
-    with open(config_path, "w") as f:
-        json.dump(config, f, indent=2)
+    atomic_write_config(config_path, config, migrate=True)
 
     # Save AI-curated universe if provided
     if ai_config and ai_config.get("curated_tickers"):

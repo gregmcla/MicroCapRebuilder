@@ -112,6 +112,7 @@ def test_update_weights_writes_config_and_audit(tmp_path, monkeypatch):
     # Seed minimal config
     (pdir / "config.json").write_text(json.dumps({
         "id": "p1",
+        "starting_capital": 1_000_000.0,
         "scoring": {"default_weights": {f: 1 / 6 for f in FACTORS}, "regime_weights": {}},
         "learning": {"min_trades_for_adjustment": 5},
     }))
@@ -169,6 +170,7 @@ def test_update_returns_false_when_too_few_trades(tmp_path, monkeypatch):
     pdir.mkdir(parents=True)
     (pdir / "config.json").write_text(json.dumps({
         "id": "p1",
+        "starting_capital": 1_000_000.0,
         "scoring": {"default_weights": {f: 1 / 6 for f in FACTORS}},
         "learning": {"min_trades_for_adjustment": 10},
     }))
@@ -190,6 +192,7 @@ def test_update_respects_per_portfolio_cap_override(tmp_path, monkeypatch):
     pdir.mkdir(parents=True)
     (pdir / "config.json").write_text(json.dumps({
         "id": "max-like",
+        "starting_capital": 1_000_000.0,
         "scoring": {"default_weights": {f: 1 / 6 for f in FACTORS}, "regime_weights": {}},
         "learning": {"min_trades_for_adjustment": 5, "weight_cap": 0.55, "weight_floor": 0.05},
     }))
@@ -242,6 +245,7 @@ def test_max_weight_change_pct_clamps_per_cycle_move(tmp_path, monkeypatch):
     prev = {"price_momentum": 0.30, "value_timing": 0.20, "quality": 0.125,
             "volatility": 0.125, "volume": 0.125, "earnings_growth": 0.125}
     (pdir / "config.json").write_text(json.dumps({
+        "starting_capital": 1_000_000.0,
         "scoring": {"default_weights": dict(prev)},
         "learning": {"min_trades_for_adjustment": 0, "max_weight_change_pct": 5.0},
     }))

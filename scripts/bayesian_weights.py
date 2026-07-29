@@ -20,6 +20,8 @@ from typing import Dict, List, Optional
 
 import pandas as pd
 
+from portfolio_config import atomic_write_config
+
 FACTORS = ["price_momentum", "earnings_growth", "quality", "volume", "volatility", "value_timing"]
 REGIMES = ["BULL", "BEAR", "SIDEWAYS"]
 PRIOR_ALPHA = 10.0
@@ -225,7 +227,9 @@ def update_weights_for_portfolio(portfolio_id: str) -> bool:
     # regime-switch that doesn't exist. The per-regime learning is still
     # computed and logged to weight_history.jsonl below for analytics.
     scoring.pop("regime_weights", None)
-    cfg_file.write_text(json.dumps(cfg, indent=2))
+    # This is a live config writer, so it shares the same validation and
+    # atomic-replacement contract as API/factory writes.
+    atomic_write_config(cfg_file, cfg, migrate=True)
 
     audit_entry = {
         "timestamp": datetime.utcnow().isoformat() + "Z",

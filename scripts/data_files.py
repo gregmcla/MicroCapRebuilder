@@ -11,6 +11,8 @@ import json
 from pathlib import Path
 from typing import Optional
 
+from portfolio_config import atomic_write_config, migrate_config_document
+
 # ─── Base Paths ───────────────────────────────────────────────────────────────
 DATA_DIR = Path(__file__).parent.parent / "data"
 PORTFOLIOS_DIR = DATA_DIR / "portfolios"
@@ -25,19 +27,20 @@ def _resolve_data_dir(portfolio_id: Optional[str] = None) -> Path:
 
 
 def load_config(portfolio_id: Optional[str] = None) -> dict:
-    """Load configuration from config.json."""
+    """Load and validate configuration, upgrading legacy documents in memory."""
     config_path = _resolve_data_dir(portfolio_id) / "config.json"
     if config_path.exists():
         with open(config_path) as f:
-            return json.load(f)
-    return {"starting_capital": 50000.0}
+            return migrate_config_document(json.load(f))
+    if portfolio_id is not None:
+        raise FileNotFoundError(f"portfolio config not found: {config_path}")
+    return migrate_config_document({"starting_capital": 50000.0})
 
 
 def save_config(config: dict, portfolio_id: Optional[str] = None) -> None:
-    """Save configuration to config.json."""
+    """Validate and atomically save configuration to config.json."""
     config_path = _resolve_data_dir(portfolio_id) / "config.json"
-    with open(config_path, "w") as f:
-        json.dump(config, f, indent=2)
+    atomic_write_config(config_path, config, migrate=True)
 
 
 # ─── Data File Paths ──────────────────────────────────────────────────────────
