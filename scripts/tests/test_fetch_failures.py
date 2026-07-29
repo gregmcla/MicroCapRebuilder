@@ -16,6 +16,7 @@ the full request, with no overlap.
 
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pandas as pd
@@ -76,9 +77,11 @@ def test_update_stale_tracker_survives_a_total_outage(tmp_path, monkeypatch):
     """E1a: a total-batch failure must NOT clear an accumulated stale tracker."""
     monkeypatch.setattr(ps, "_get_stale_tracker_file",
                         lambda portfolio_id="": tmp_path / "stale.json")
-    # 3 prior days of real per-ticker failures build a tracker.
+    # 3 prior failed refreshes build a tracker.
     for _ in range(3):
-        ps.update_stale_tracker(list(TICKERS), [], portfolio_id="x")
+        ps.update_stale_tracker(
+            list(TICKERS), [], active_tickers=list(TICKERS), portfolio_id="x",
+        )
     tracker = ps._load_stale_tracker("x")
     assert tracker == {"AAA": 3, "BBB": 3, "CCC": 3}, tracker
 
@@ -86,6 +89,59 @@ def test_update_stale_tracker_survives_a_total_outage(tmp_path, monkeypatch):
     # `successful` list is empty and nothing is popped.
     failures = list(TICKERS)
     successful = [t for t in TICKERS if t not in failures]  # == [] post-fix
-    alerts = ps.update_stale_tracker(failures, successful, portfolio_id="x")
+    alerts = ps.update_stale_tracker(
+        failures, successful, active_tickers=list(TICKERS), portfolio_id="x",
+    )
     assert ps._load_stale_tracker("x") == {"AAA": 4, "BBB": 4, "CCC": 4}
     assert set(alerts) == set(TICKERS)
+
+
+def test_stale_alerts_exclude_positions_no_longer_held():
+    """A stale counter for a sold ticker must never reach state or the UI."""
+    tracker = {"HELD": 3, "SOLD": 99, "ONE_FAILURE": 1}
+    assert ps._stale_alerts_for_active_tickers(
+        tracker, ["HELD", "ONE_FAILURE"],
+    ) == {"HELD": 3}
+
+
+def test_fast_state_load_filters_tracker_to_current_positions(monkeypatch):
+    """The dashboard's no-fetch state route must hide sold ticker remnants."""
+    positions = pd.DataFrame({"ticker": ["HELD"], "market_value": [100.0]})
+    frames = iter([positions, pd.DataFrame(), pd.DataFrame()])
+    monkeypatch.setattr(ps, "_load_csv", lambda *args, **kwargs: next(frames))
+    monkeypatch.setattr(
+        ps, "_load_config_from_file", lambda portfolio_id: {"starting_capital": 1000},
+    )
+    monkeypatch.setattr(ps, "is_paper_mode", lambda portfolio_id: False)
+    monkeypatch.setattr(ps, "calculate_cash", lambda transactions, capital: capital)
+    monkeypatch.setattr(
+        ps,
+        "_get_cached_regime_analysis",
+        lambda config: SimpleNamespace(regime="SIDEWAYS"),
+    )
+    monkeypatch.setattr(
+        ps, "_load_stale_tracker", lambda portfolio_id: {"HELD": 2, "SOLD": 40},
+    )
+
+    state = ps.load_portfolio_state(fetch_prices=False, portfolio_id="desk")
+
+    assert state.stale_alerts == {"HELD": 2}
+
+
+def test_update_stale_tracker_prunes_sold_tickers(tmp_path, monkeypatch):
+    """The next real refresh physically removes exited names from the tracker."""
+    tracker_file = tmp_path / "stale.json"
+    tracker_file.write_text('{"HELD": 2, "SOLD": 17}')
+    monkeypatch.setattr(
+        ps, "_get_stale_tracker_file", lambda portfolio_id="": tracker_file,
+    )
+
+    alerts = ps.update_stale_tracker(
+        ["HELD", "SOLD"],
+        [],
+        active_tickers=["HELD"],
+        portfolio_id="x",
+    )
+
+    assert ps._load_stale_tracker("x") == {"HELD": 3}
+    assert alerts == {"HELD": 3}

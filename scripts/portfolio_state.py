@@ -229,7 +229,9 @@ class PortfolioState:
     timestamp: datetime
     price_cache: dict = field(default_factory=dict)
     price_failures: list = field(default_factory=list)
-    stale_alerts: dict = field(default_factory=dict)  # ticker -> consecutive_days (>= 2)
+    # Current holdings with >=2 consecutive quote-refresh failures.
+    # Values are failure counts, not elapsed days.
+    stale_alerts: dict = field(default_factory=dict)  # ticker -> consecutive_failures
     paper_mode: bool = False
     portfolio_id: str = ""
 
@@ -283,12 +285,15 @@ def load_portfolio_state(fetch_prices: bool = True, portfolio_id: str | None = N
     price_cache = {}
     price_failures = []
 
-    # Always load stale alerts from tracker (even without fresh price fetch)
+    # Always load stale alerts from the tracker (even without a fresh price
+    # fetch), but never surface entries for positions the desk no longer owns.
+    # A sold ticker will never be requested again, so relying on a later
+    # successful fetch to clear it leaves a permanent phantom warning.
+    tickers = positions["ticker"].dropna().astype(str).tolist() if not positions.empty else []
     stale_tracker = _load_stale_tracker(portfolio_id)
-    stale_alerts = {t: days for t, days in stale_tracker.items() if days >= 2}
+    stale_alerts = _stale_alerts_for_active_tickers(stale_tracker, tickers)
 
     if fetch_prices and not positions.empty:
-        tickers = positions["ticker"].tolist()
         price_cache, price_failures, prev_close_cache, today_close_cache = _fetch_current_prices(tickers, portfolio_id)
 
         # Update positions with fetched prices and day change
@@ -300,7 +305,18 @@ def load_portfolio_state(fetch_prices: bool = True, portfolio_id: str | None = N
         # failures set from fetch_prices_batch: on a total outage price_cache is
         # empty, so successful is empty, and the stale tracker is NOT cleared.
         successful = [t for t in tickers if t in price_cache]
-        stale_alerts = update_stale_tracker(price_failures, successful, portfolio_id)
+        stale_alerts = update_stale_tracker(
+            price_failures,
+            successful,
+            active_tickers=tickers,
+            portfolio_id=portfolio_id,
+        )
+    elif fetch_prices:
+        # A desk with no positions has no valid stale-price entries. Prune any
+        # remnants from positions sold since the previous refresh.
+        stale_alerts = update_stale_tracker(
+            [], [], active_tickers=[], portfolio_id=portfolio_id,
+        )
 
     # Calculate derived values
     positions_value = float(positions["market_value"].sum()) if not positions.empty else 0.0
@@ -781,24 +797,58 @@ def _save_stale_tracker(tracker: dict, portfolio_id: str = "") -> None:
         json.dump(tracker, f, indent=2)
 
 
-def update_stale_tracker(price_failures: list, successful_tickers: list, portfolio_id: str = "") -> dict:
+def _stale_alerts_for_active_tickers(tracker: dict, active_tickers: list) -> dict:
+    """Return alert-worthy consecutive failures for current holdings only."""
+    active = set(active_tickers)
+    alerts = {}
+    for ticker, failures in tracker.items():
+        if ticker not in active:
+            continue
+        try:
+            failure_count = int(failures)
+        except (TypeError, ValueError):
+            continue
+        if failure_count >= 2:
+            alerts[ticker] = failure_count
+    return alerts
+
+
+def update_stale_tracker(
+    price_failures: list,
+    successful_tickers: list,
+    active_tickers: list,
+    portfolio_id: str = "",
+) -> dict:
     """
     Update stale price tracker after a price fetch.
 
-    Returns dict of {ticker: consecutive_days} for tickers stale >= 2 days.
+    The counter measures consecutive failed refreshes, not elapsed days.
+    Entries for tickers no longer held are pruned because they will never be
+    fetched successfully again.
+
+    Returns {ticker: consecutive_failures} for current holdings with >=2.
     """
-    tracker = _load_stale_tracker(portfolio_id)
+    active = set(active_tickers)
+    tracker = {
+        ticker: failures
+        for ticker, failures in _load_stale_tracker(portfolio_id).items()
+        if ticker in active
+    }
 
     # Reset successful fetches
     for t in successful_tickers:
         tracker.pop(t, None)
 
-    # Increment failures
+    # Increment failures for current holdings only. The fetch path should
+    # already satisfy this, but enforcing it here keeps the persisted file
+    # truthful if a caller hands us an obsolete ticker.
     for t in price_failures:
+        if t not in active:
+            continue
         tracker[t] = tracker.get(t, 0) + 1
 
     _save_stale_tracker(tracker, portfolio_id)
-    return {t: days for t, days in tracker.items() if days >= 2}
+    return _stale_alerts_for_active_tickers(tracker, active_tickers)
 
 
 # ─── Benchmark ──────────────────────────────────────────────────────────────

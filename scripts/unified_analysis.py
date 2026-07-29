@@ -928,14 +928,14 @@ def _build_portfolio_context(
 
     stale_positions = state.stale_alerts
     if stale_positions:
-        print(f"\n  ⚠️  {len(stale_positions)} position(s) have stale prices (no update for 2+ days):")
-        for ticker, days in stale_positions.items():
-            print(f"     {ticker}: {days} consecutive day(s) without a price update")
+        print(f"\n  ⚠️  {len(stale_positions)} position(s) have repeated quote failures (2+ consecutive refreshes):")
+        for ticker, failures in stale_positions.items():
+            print(f"     {ticker}: {failures} consecutive failed price refresh(es)")
 
     stale_note = (
         f"Note: the following positions have stale prices and may not reflect current market "
-        f"values (days without update): "
-        + ", ".join(f"{t} ({d}d)" for t, d in stale_positions.items())
+        f"values (consecutive failed refreshes): "
+        + ", ".join(f"{t} ({n}x)" for t, n in stale_positions.items())
     ) if stale_positions else ""
 
     try:

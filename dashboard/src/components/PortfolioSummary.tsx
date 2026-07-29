@@ -243,13 +243,14 @@ export default function PortfolioSummary() {
 
           {Object.keys(state?.stale_alerts ?? {}).length > 0 && (
             <span
+              title="Current holdings with at least 2 consecutive failed quote refreshes"
               style={{
                 fontSize: "10px",
                 color: "var(--amber)",
                 fontWeight: 600,
               }}
             >
-              ⚠ {Object.keys(state!.stale_alerts).length} stale
+              ⚠ {Object.keys(state!.stale_alerts).length} stale quote{Object.keys(state!.stale_alerts).length === 1 ? "" : "s"}
             </span>
           )}
         </div>

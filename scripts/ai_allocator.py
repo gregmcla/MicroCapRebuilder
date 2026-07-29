@@ -1117,15 +1117,16 @@ def _build_allocation_prompt(
     _factor_block = ""
     _freshness_block = ""
 
-    # STALE PRICE block (audit 4.9). state.stale_alerts (a {ticker: days} dict)
+    # STALE PRICE block (audit 4.9). state.stale_alerts is a
+    # {ticker: consecutive_failed_refreshes} dict.
     # was computed and then hardcoded to "" in the AI path — the PM never saw
     # which positions were pricing on old data. Surface it.
     _stale_block = ""
     _stale = getattr(state, "stale_alerts", None) or {}
     if isinstance(_stale, dict) and _stale:
-        _items = ", ".join(f"{t} ({d}d)" for t, d in sorted(_stale.items(), key=lambda kv: -kv[1]))
+        _items = ", ".join(f"{t} ({n}x failed)" for t, n in sorted(_stale.items(), key=lambda kv: -kv[1]))
         _stale_block = (
-            "⚠️ STALE PRICES — these held positions have failed to price for ≥2 days; "
+            "⚠️ STALE PRICES — these held positions failed at least 2 consecutive quote refreshes; "
             "their P&L, weight, and stop distance may be unreliable. Do NOT act on a "
             "stop/target for these without a fresh price:\n  " + _items + "\n\n"
         )

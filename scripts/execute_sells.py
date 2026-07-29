@@ -218,8 +218,8 @@ def main(portfolio_id: str = None):
                 print(f"    [warn] No price for {ticker} - using last known price")
 
         if state.stale_alerts:
-            for ticker, days in state.stale_alerts.items():
-                print(f"    ⚠️  STALE PRICE: {ticker} - no price for {days} consecutive days")
+            for ticker, failures in state.stale_alerts.items():
+                print(f"    ⚠️  STALE PRICE: {ticker} - {failures} consecutive failed refreshes")
 
         # Check for sell signals using price cache
         rm = RiskManager()

@@ -427,7 +427,10 @@ export default function TopBar({
   const actionButtons = (
     <>
       {Object.keys(state?.stale_alerts ?? {}).length > 0 && (
-        <span style={{ fontSize: "9px", color: "var(--color-warning)", letterSpacing: "0.04em", fontWeight: 600 }}>
+        <span
+          title="Current holdings with at least 2 consecutive failed quote refreshes"
+          style={{ fontSize: "9px", color: "var(--color-warning)", letterSpacing: "0.04em", fontWeight: 600 }}
+        >
           ⚠ {Object.keys(state!.stale_alerts).length}
         </span>
       )}

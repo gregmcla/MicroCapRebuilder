@@ -420,13 +420,13 @@ function PreFlightDashboard({ onAnalyze, lastAnalyzedAt, error }: {
         </div>
         {staleAlerts.length > 0 && (
           <div style={{ marginTop: "8px", display: "flex", flexWrap: "wrap", gap: "4px" }}>
-            {staleAlerts.slice(0, 6).map(([ticker, days]) => (
+            {staleAlerts.slice(0, 6).map(([ticker, failures]) => (
               <span key={ticker} style={{
                 fontSize: "9px", padding: "2px 6px", borderRadius: "3px",
                 background: "rgba(251,191,36,0.12)", color: "var(--amber)",
                 fontFamily: "var(--font-mono)", fontWeight: 600,
               }}>
-                {ticker} {days}d stale
+                {ticker} {failures}x failed
               </span>
             ))}
           </div>
