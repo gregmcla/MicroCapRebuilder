@@ -5,6 +5,7 @@ Reuses the MagicMock pattern from tests/test_suggest_config.py:
 mock_resp.content = [MagicMock(text=...)]
 """
 import json
+import re
 from unittest.mock import MagicMock
 
 
@@ -50,33 +51,57 @@ def ai_allocator_buy_basket(
     price_each: float = 50.0,
     stop_loss_pct: float = -0.10,
     take_profit_pct: float = 0.20,
-) -> MagicMock:
+) -> object:
     """
     AI allocator returns a basket of BUYs. Used for ai_driven path tests.
 
     Schema matches what `_validate_allocation` in ai_allocator.py expects:
     `allocation_plan` (BUYs) and `sells` (SELLs).
     """
-    plan = []
-    for t in tickers:
-        plan.append({
-            "ticker": t,
-            "shares": shares_each,
-            "price": price_each,
-            "stop_loss": round(price_each * (1 + stop_loss_pct), 2),
-            "take_profit": round(price_each * (1 + take_profit_pct), 2),
-            "reasoning": f"Test buy {t}",
-            "mandate_fit": {
-                "dna_quote": "Focused small-cap momentum",
-                "evidence_fields": ["price_momentum"],
-                "reasoning": "The supplied momentum factor is the test evidence.",
-            },
-        })
-    return _wrap(json.dumps({
-        "allocation_plan": plan,
-        "sells": [],
-        "portfolio_thesis": "test thesis",
-    }))
+    def _from_prompt(**kwargs):
+        prompt = " ".join(
+            str(message.get("content") or "")
+            for message in (kwargs.get("messages") or [])
+            if isinstance(message, dict)
+        )
+        plan = []
+        for t in tickers:
+            match = re.search(
+                rf"\n\s*{re.escape(t)}(?:\s*\||:).*?"
+                r"price_momentum\[DERIVED_SCORE/DERIVED_RANKING\]=([^;\s|]+)",
+                prompt,
+                re.DOTALL,
+            )
+            # Some execution-path tests deliberately queue an off-universe BUY
+            # only to seed a last-analysis file. It will be rejected by H3, but
+            # the allocator call itself must still complete as Claude mode.
+            exact_value = json.loads(match.group(1)) if match else 0.0
+            plan.append({
+                "ticker": t,
+                "shares": shares_each,
+                "price": price_each,
+                "stop_loss": round(price_each * (1 + stop_loss_pct), 2),
+                "take_profit": round(price_each * (1 + take_profit_pct), 2),
+                "reasoning": f"Test buy {t}",
+                "mandate_fit": {
+                    "dna_quote": "Focused small-cap momentum",
+                    "citations": [{
+                        "field": "price_momentum",
+                        "value": exact_value,
+                        "kind": "DERIVED_SCORE",
+                        "semantic": "DERIVED_RANKING",
+                    }],
+                    "reasoning": "The exact displayed score is cited, not called proof.",
+                },
+            })
+        return _wrap(json.dumps({
+            "allocation_plan": plan,
+            "sells": [],
+            "portfolio_thesis": "test thesis",
+        }))
+
+    _from_prompt._mcr_prompt_factory = True
+    return _from_prompt
 
 
 def ai_allocator_phantom_sell(unheld_ticker: str = "GHOST") -> MagicMock:

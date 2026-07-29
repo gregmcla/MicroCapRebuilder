@@ -768,6 +768,16 @@ def _candidate_prompt(full_watchlist: bool) -> str:
         "factor_scores": {"price_momentum": 86.4, "earnings_growth": 70.0,
                           "quality": 67.0, "volume": 46.0,
                           "volatility": 59.0, "value_timing": 66.0},
+        "evidence_facts": [
+            {"field": "volume_score", "value": 46.0,
+             "kind": "DERIVED_SCORE", "semantics": ["DERIVED_RANKING"],
+             "source": "stock_scorer", "as_of": "2026-07-29T12:00:00+00:00",
+             "age_days": 0.0, "status": "CURRENT"},
+            {"field": "volatility_score", "value": 59.0,
+             "kind": "DERIVED_SCORE", "semantics": ["DERIVED_RANKING"],
+             "source": "stock_scorer", "as_of": "2026-07-29T12:00:00+00:00",
+             "age_days": 0.0, "status": "CURRENT"},
+        ],
     }]
     with patch("ai_allocator.get_macro_context", return_value=""):
         prompt, _ = _build_allocation_prompt(
@@ -800,8 +810,8 @@ def test_compact_line_does_not_abbreviate_volume_as_vol():
     prompt = _candidate_prompt(full_watchlist=True)
     line = next(ln for ln in prompt.splitlines() if ln.strip().startswith("GPN |"))
     assert "vol=" not in line, f"ambiguous 'vol=' still in candidate line: {line}"
-    assert "volm=46" in line, f"volume not rendered unambiguously: {line}"
-    assert "vlty=59" in line, f"volatility not rendered: {line}"
+    assert "volume_score[DERIVED_SCORE/DERIVED_RANKING]=46.0" in line
+    assert "volatility_score[DERIVED_SCORE/DERIVED_RANKING]=59.0" in line
 
 
 # ═══════════════════════════════════════════════════════════════════════════════

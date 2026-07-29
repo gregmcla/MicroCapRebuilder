@@ -21,6 +21,7 @@ Usage:
 
 import json
 import logging
+import math
 import os
 import time
 import uuid
@@ -70,9 +71,122 @@ from data_files import get_watchlist_file
 from trade_analyzer import TradeAnalyzer
 from ai_allocator import run_ai_allocation
 from reentry_guard import get_reentry_context
+from mandate_evidence import (
+    EvidenceFact,
+    EvidenceKind,
+    EvidenceSemantic,
+    EvidenceStatus,
+    evidence_fact_to_dict,
+)
 
 
 # ─── Shared Helpers ───────────────────────────────────────────────────────────
+
+_RAW_EVIDENCE_FIELDS = (
+    ("industry", EvidenceSemantic.INDUSTRY_CLASSIFICATION),
+    ("business_summary", EvidenceSemantic.BUSINESS_IDENTITY),
+    ("revenue_growth", EvidenceSemantic.GROWTH),
+    ("earnings_growth", EvidenceSemantic.GROWTH),
+    ("gross_margin", EvidenceSemantic.PROFITABILITY),
+    ("roe", EvidenceSemantic.PROFITABILITY),
+    ("debt_to_equity", EvidenceSemantic.BALANCE_SHEET),
+    ("forward_pe", EvidenceSemantic.VALUATION),
+    ("trailing_pe", EvidenceSemantic.VALUATION),
+)
+
+
+def _evidence_scalar(value):
+    """Normalize numpy-ish values to exact JSON scalars; omit NaN/inf."""
+    if value is None:
+        return None
+    if isinstance(value, str):
+        return value
+    if isinstance(value, bool):
+        return value
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return str(value)
+    return number if math.isfinite(number) else None
+
+
+def _candidate_evidence_facts(score, *, info: dict, as_of: str | None,
+                              age_days: float | None,
+                              built_at: datetime) -> list[dict]:
+    """Build the one typed fact catalog that the prompt and validator share."""
+    raw_values = {
+        "industry": info.get("industry"),
+        # One restrained value in every prompt mode; never ship a full company
+        # description across an entire watchlist.
+        "business_summary": (score.company_description or "")[:140] or None,
+        "revenue_growth": score.revenue_growth,
+        "earnings_growth": score.earnings_growth_pct,
+        "gross_margin": score.gross_margins,
+        "roe": score.roe,
+        # yfinance debtToEquity is percentage-scaled (50 means a 0.5 ratio).
+        "debt_to_equity": (score.debt_to_equity / 100.0
+                           if isinstance(score.debt_to_equity, (int, float))
+                           else score.debt_to_equity),
+        "forward_pe": score.forward_pe,
+        "trailing_pe": score.trailing_pe,
+    }
+    try:
+        parsed_as_of = datetime.fromisoformat(as_of) if as_of else None
+        if parsed_as_of is not None and parsed_as_of.tzinfo is None:
+            parsed_as_of = None
+    except (TypeError, ValueError):
+        parsed_as_of = None
+    if parsed_as_of is None or age_days is None:
+        raw_status = EvidenceStatus.UNKNOWN
+    else:
+        import metadata_cache as _metadata_cache
+        raw_status = (EvidenceStatus.CURRENT
+                      if float(age_days) * 86400 < _metadata_cache.FUNDAMENTALS_TTL_SECONDS
+                      else EvidenceStatus.STALE)
+
+    facts: list[EvidenceFact] = []
+    for field, semantic in _RAW_EVIDENCE_FIELDS:
+        value = _evidence_scalar(raw_values[field])
+        if value is None or value == "":
+            continue
+        facts.append(EvidenceFact(
+            field=field, value=value, kind=EvidenceKind.RAW_VALUE,
+            semantics=frozenset({semantic}), source="yfinance.info",
+            as_of=parsed_as_of, age_days=age_days, status=raw_status,
+        ))
+
+    derived = {
+        "composite_score": score.composite_score,
+        "price_momentum": score.price_momentum_score,
+        "earnings_growth_score": score.earnings_growth_score,
+        "quality_score": score.quality_score,
+        "value_timing": score.value_timing_score,
+        "volume_score": score.volume_score,
+        "volatility_score": score.volatility_score,
+    }
+    for field, value in derived.items():
+        facts.append(EvidenceFact(
+            field=field, value=_evidence_scalar(value),
+            kind=EvidenceKind.DERIVED_SCORE,
+            semantics=frozenset({EvidenceSemantic.DERIVED_RANKING}),
+            source="stock_scorer", as_of=built_at, age_days=0.0,
+            status=EvidenceStatus.CURRENT,
+        ))
+    return [evidence_fact_to_dict(fact) for fact in facts]
+
+
+def _upsert_sector_evidence(candidate: dict, sector: str | None) -> None:
+    """Make the typed sector fact exactly match the sector shown in the prompt."""
+    facts = [fact for fact in (candidate.get("evidence_facts") or [])
+             if fact.get("field") != "sector"]
+    value = str(sector or "Unknown")
+    facts.append(evidence_fact_to_dict(EvidenceFact(
+        field="sector", value=value, kind=EvidenceKind.RAW_VALUE,
+        semantics=frozenset({EvidenceSemantic.SECTOR_CLASSIFICATION}),
+        source="portfolio_sector_map", as_of=None, age_days=None,
+        status=EvidenceStatus.UNKNOWN,
+    )))
+    candidate["evidence_facts"] = facts
 
 def _build_sector_map(state) -> dict:
     """Build a ticker→sector dict from positions CSV then watchlist.
@@ -277,6 +391,7 @@ def _run_ai_driven_analysis(
         scored_candidates = []
         if candidates:
             print(f"  Scoring {len(candidates)} watchlist candidate(s) for AI input...")
+            _scored_at = datetime.now().astimezone()
             scorer = StockScorer(config=state.config)
             scored_results = scorer.score_watchlist(candidates, info_cache=info_cache)
             for s in scored_results:
@@ -314,6 +429,13 @@ def _run_ai_driven_analysis(
                             "volume_score": s.volume_score,
                             "volatility_score": s.volatility_score,
                         },
+                        "evidence_facts": _candidate_evidence_facts(
+                            s,
+                            info=(info_cache.get(s.ticker) or {}),
+                            as_of=_fundamentals_as_of.get(s.ticker),
+                            age_days=_fundamentals_age_days.get(s.ticker),
+                            built_at=_scored_at,
+                        ),
                         "reentry_context": None,
                     }
                     if rg_enabled:
@@ -461,6 +583,12 @@ def _run_ai_driven_analysis(
 
     # Build sector map from positions + watchlist
     sector_map = _build_sector_map(state)
+    for _candidate in scored_candidates:
+        _ticker = str(_candidate.get("ticker") or "")
+        _upsert_sector_evidence(
+            _candidate,
+            sector_map.get(_ticker, _candidate.get("sector", "Unknown")),
+        )
 
     # Run AI allocation
     print("\n  🤖 AI-DRIVEN MODE — Claude is the portfolio manager")

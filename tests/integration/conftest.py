@@ -132,7 +132,8 @@ class MockAnthropicClient:
     """
     Stand-in for an anthropic.Anthropic client.
 
-    Tests assign `.next_response` (a single MagicMock or a list to round-robin)
+    Tests assign `.next_response` (a single MagicMock, a prompt-aware callable,
+    or a list to round-robin)
     or `.side_effect` (a callable raised/returned on each call) before exercising
     the pipeline. messages.create() consumes from these.
     """
@@ -180,6 +181,8 @@ class MockAnthropicClient:
             if not self.next_response:
                 raise AssertionError("MockAnthropicClient ran out of canned responses")
             return self.next_response.pop(0)
+        if getattr(self.next_response, "_mcr_prompt_factory", None) is True:
+            return self.next_response(**kwargs)
         if self.next_response is None:
             # Reflection prompts (contain "EMIT CURATION OPERATIONS") get a no-op default
             # so execute tests don't have to queue a reflection response.

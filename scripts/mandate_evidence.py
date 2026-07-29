@@ -80,9 +80,11 @@ class MandateEvidenceStatus(str, Enum):
 
 
 class ReasonCode(str, Enum):
+    SUBMISSION_MALFORMED = "SUBMISSION_MALFORMED"
     DNA_QUOTE_MISSING = "DNA_QUOTE_MISSING"
     DNA_QUOTE_NOT_FOUND = "DNA_QUOTE_NOT_FOUND"
     CITATIONS_MISSING = "CITATIONS_MISSING"
+    CURRENT_PROVENANCED_CITATION_MISSING = "CURRENT_PROVENANCED_CITATION_MISSING"
     EVIDENCE_FIELD_MISSING = "EVIDENCE_FIELD_MISSING"
     CITED_VALUE_MISMATCH = "CITED_VALUE_MISMATCH"
     EVIDENCE_KIND_MISMATCH = "EVIDENCE_KIND_MISMATCH"
@@ -233,6 +235,93 @@ class MandateEvidenceResult:
     reason_codes: tuple[ReasonCode, ...]
     citations: tuple[CitationResult, ...]
     matched_requirement: MandateRequirement | None
+
+
+def evidence_fact_to_dict(fact: EvidenceFact) -> dict:
+    """JSON-safe representation shared by candidate construction and traces."""
+    if not isinstance(fact, EvidenceFact):
+        raise ValueError("fact must be an EvidenceFact")
+    return {
+        "field": fact.field,
+        "value": fact.value,
+        "kind": fact.kind.value,
+        "semantics": sorted(item.value for item in fact.semantics),
+        "source": fact.source,
+        "as_of": fact.as_of.isoformat() if fact.as_of is not None else None,
+        "age_days": fact.age_days,
+        "status": fact.status.value,
+    }
+
+
+def evidence_fact_from_dict(payload: dict) -> EvidenceFact:
+    """Strictly reconstruct a system-authored fact from its JSON payload."""
+    if not isinstance(payload, dict):
+        raise ValueError("evidence fact must be an object")
+    raw_as_of = payload.get("as_of")
+    try:
+        as_of = datetime.fromisoformat(str(raw_as_of)) if raw_as_of else None
+        return EvidenceFact(
+            field=str(payload["field"]),
+            value=payload.get("value"),
+            kind=EvidenceKind(payload["kind"]),
+            semantics=frozenset(EvidenceSemantic(item) for item in payload["semantics"]),
+            source=str(payload.get("source") or ""),
+            as_of=as_of,
+            age_days=payload.get("age_days"),
+            status=EvidenceStatus(payload["status"]),
+        )
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValueError(f"malformed evidence fact: {exc}") from exc
+
+
+def evidence_submission_from_dict(payload: dict) -> MandateEvidenceSubmission:
+    """Parse the typed model contract; legacy ``evidence_fields`` fails closed."""
+    if not isinstance(payload, dict):
+        raise ValueError("mandate_fit must be an object")
+    raw_citations = payload.get("citations")
+    if not isinstance(raw_citations, list):
+        raise ValueError("mandate_fit.citations must be a list")
+    citations: list[EvidenceCitation] = []
+    try:
+        for item in raw_citations:
+            if not isinstance(item, dict):
+                raise ValueError("citation must be an object")
+            citations.append(EvidenceCitation(
+                field=str(item["field"]),
+                value=item.get("value"),
+                kind=EvidenceKind(item["kind"]),
+                semantic=EvidenceSemantic(item["semantic"]),
+            ))
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValueError(f"malformed mandate citation: {exc}") from exc
+    return MandateEvidenceSubmission(
+        dna_quote=str(payload.get("dna_quote") or ""),
+        citations=tuple(citations),
+        reasoning=str(payload.get("reasoning") or ""),
+        model_confidence=payload.get("model_confidence"),
+    )
+
+
+def mandate_evidence_result_to_dict(result: MandateEvidenceResult) -> dict:
+    """Stable audit payload; enum names remain machine-queryable reason codes."""
+    return {
+        "status": result.status.value,
+        "reason_codes": [reason.value for reason in result.reason_codes],
+        "citations": [
+            {
+                "field": item.citation.field,
+                "value": item.citation.value,
+                "kind": item.citation.kind.value,
+                "semantic": (item.citation.semantic.value
+                             if item.citation.semantic is not None else None),
+                "status": item.status.value,
+                "reason_codes": [reason.value for reason in item.reason_codes],
+                "effective_age_days": item.effective_age_days,
+            }
+            for item in result.citations
+        ],
+        "matched_requirement": result.matched_requirement is not None,
+    }
 
 
 def validate_mandate_evidence(

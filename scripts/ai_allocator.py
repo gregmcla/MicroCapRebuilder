@@ -18,7 +18,7 @@ import uuid as _uuid
 from dataclasses import dataclass, field
 from typing import Optional
 import pandas as pd
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 from enhanced_structures import ProposedAction
 from ai_review import ReviewedAction, ReviewDecision, get_ai_client
@@ -26,6 +26,19 @@ from market_regime import MarketRegime, RegimeAnalysis
 from schema import CLAUDE_MODEL, DEFAULT_AI_EFFORT
 from reentry_guard import _format_reentry_block
 from macro_context import get_macro_context
+from mandate_evidence import (
+    EvidenceFact,
+    EvidenceKind,
+    EvidenceSemantic,
+    EvidenceStatus,
+    MandateEvidenceStatus,
+    ReasonCode,
+    evidence_fact_to_dict,
+    evidence_fact_from_dict,
+    evidence_submission_from_dict,
+    mandate_evidence_result_to_dict,
+    validate_mandate_evidence,
+)
 
 
 @dataclass(frozen=True)
@@ -207,12 +220,15 @@ def run_ai_allocation(
     from datetime import datetime as _dt
     _pb_start = _time.time()
     _pb_started_at = _dt.now().isoformat()
+    _evidence_at = datetime.now(timezone.utc)
+    _held_evidence = _held_position_evidence(state, evaluated_at=_evidence_at)
     prompt, _blocks_included = _build_allocation_prompt(
         state=state,
         layer1_sells=layer1_sells,
         effective_stop_map=effective_stop_map,
         effective_stop_types=effective_stop_types,
         preservation=_pres,
+        held_evidence_map=_held_evidence,
         scored_candidates=scored_candidates,
         sector_map=sector_map,
         regime=regime,
@@ -422,6 +438,7 @@ def run_ai_allocation(
             mode=mode,
             halt_new_buys=_halt_buys,
             size_multiplier=_size_mult,
+            held_evidence_map=_held_evidence,
         )
 
         response_model = getattr(response, "model", model)
@@ -468,6 +485,8 @@ def run_ai_allocation(
                     )
                 if _decision is not None:
                     _mods.extend(reason.value for reason in _decision.reason_codes)
+                _mf_validation = ((r.original.mandate_fit or {}).get("validation")
+                                  if isinstance(r.original.mandate_fit, dict) else None)
                 _validations.append({
                     "proposal_id": r.original.proposal_id,
                     "ticker": r.original.ticker,
@@ -479,6 +498,7 @@ def run_ai_allocation(
                     "accepted": True,
                     "modifications": _mods,
                     "rejection_reason": None,
+                    "mandate_evidence": _mf_validation,
                 })
             # Audit 5.2: also record REJECTED proposals so the trace stops
             # claiming 100% acceptance. Matching is now by immutable
@@ -496,6 +516,7 @@ def run_ai_allocation(
                     "take_profit": _rej.get("take_profit"),
                     "accepted": False, "modifications": [],
                     "rejection_reason": _rej["validation_status"],
+                    "mandate_evidence": _rej.get("mandate_evidence"),
                 })
             trace.add_step(_AVStep(
                 step_name="ai_allocator_validate",
@@ -556,6 +577,16 @@ def _rejected_proposals(allocation_data: dict, ai_actions: list) -> list:
             pid = str(item.get("_proposal_id") or "")
             if pid and pid in accepted_ids:
                 continue
+            mandate_fit = item.get("mandate_fit")
+            mandate_validation = (
+                mandate_fit.get("validation")
+                if isinstance(mandate_fit, dict) else None
+            )
+            validation_status = reason
+            if (isinstance(mandate_validation, dict)
+                    and mandate_validation.get("status") == MandateEvidenceStatus.REJECTED.value):
+                codes = mandate_validation.get("reason_codes") or []
+                validation_status = "mandate evidence rejected: " + ",".join(map(str, codes))
             out.append({
                 "proposal_id": pid or None,
                 "ticker": str(item.get("ticker", "")).strip().upper(),
@@ -564,7 +595,9 @@ def _rejected_proposals(allocation_data: dict, ai_actions: list) -> list:
                 "price": item.get("price"),
                 "stop_loss": item.get("stop_loss"),
                 "take_profit": item.get("take_profit"),
-                "validation_status": item.get("_validation_status") or reason,
+                "validation_status": item.get("_validation_status") or validation_status,
+                "mandate_fit": mandate_fit,
+                "mandate_evidence": mandate_validation,
             })
     return [r for r in out if r["ticker"]]
 
@@ -579,6 +612,11 @@ def _build_claim_set(allocation_data: dict, ai_actions: list) -> list:
             "shares": a.original.shares,
             "price": a.original.price,
             "validation_status": None,
+            "mandate_fit": a.original.mandate_fit,
+            "mandate_evidence": (
+                a.original.mandate_fit.get("validation")
+                if isinstance(a.original.mandate_fit, dict) else None
+            ),
         }
         for a in ai_actions
     ]
@@ -704,6 +742,70 @@ def _claims_stop_breach(reasoning: str) -> bool:
     return False
 
 
+def _format_typed_evidence(candidate: dict) -> tuple[str, str]:
+    """Render the exact fact catalog compactly, grouping shared provenance."""
+    values: list[str] = []
+    provenance: dict[tuple, list[str]] = {}
+    for fact in candidate.get("evidence_facts") or []:
+        if not isinstance(fact, dict) or fact.get("value") is None:
+            continue
+        semantics = fact.get("semantics") or []
+        semantic = semantics[0] if len(semantics) == 1 else "+".join(semantics)
+        values.append(
+            f"{fact.get('field')}[{fact.get('kind')}/{semantic}]="
+            f"{json.dumps(fact.get('value'), ensure_ascii=False, separators=(',', ':'))}"
+        )
+        provenance.setdefault((
+            fact.get("kind"), fact.get("source"), fact.get("as_of"),
+            fact.get("age_days"), fact.get("status"),
+        ), []).append(str(fact.get("field")))
+    provenance_parts = [
+        f"{kind}@{source or 'unknown'}(as_of={as_of or 'unknown'},"
+        f"age_days={age if age is not None else 'unknown'},status={status})="
+        f"{','.join(fields)}"
+        for (kind, source, as_of, age, status), fields in provenance.items()
+    ]
+    return (";".join(values) or "none", ";".join(provenance_parts) or "none")
+
+
+def _held_position_evidence(state, *, evaluated_at: datetime) -> dict[str, list[dict]]:
+    """Current, prompt-visible facts for safe press-a-winner proposals.
+
+    Held names are intentionally absent from the watchlist candidate catalog.
+    Without this separate catalog every press would fail evidence validation;
+    accepting it without evidence would be a bypass. These are modest ledger
+    facts, not a claim that current performance proves mandate fit.
+    """
+    out: dict[str, list[dict]] = {}
+    if state.positions is None or state.positions.empty:
+        return out
+    for _, pos in state.positions.iterrows():
+        ticker = str(pos.get("ticker") or "").strip().upper()
+        if not ticker:
+            continue
+        shares = int(_pos_float(pos, "shares"))
+        pnl_pct = round(_pos_float(pos, "unrealized_pnl_pct"), 1)
+        market_value = _pos_float(pos, "market_value")
+        weight_pct = round(
+            market_value / state.total_equity * 100 if state.total_equity > 0 else 0.0,
+            1,
+        )
+        facts = []
+        for field, value in (
+            ("held_shares", shares),
+            ("held_unrealized_pnl_pct", pnl_pct),
+            ("held_weight_pct", weight_pct),
+        ):
+            facts.append(evidence_fact_to_dict(EvidenceFact(
+                field=field, value=value, kind=EvidenceKind.RAW_VALUE,
+                semantics=frozenset({EvidenceSemantic.MARKET_BEHAVIOR}),
+                source="portfolio_state", as_of=evaluated_at, age_days=0.0,
+                status=EvidenceStatus.CURRENT,
+            )))
+        out[ticker] = facts
+    return out
+
+
 def _build_allocation_prompt(
     state,
     layer1_sells: list,
@@ -722,6 +824,7 @@ def _build_allocation_prompt(
     effective_stop_map: Optional[dict] = None,
     effective_stop_types: Optional[dict] = None,
     preservation=None,
+    held_evidence_map: Optional[dict] = None,
 ) -> "tuple[str, list[str]]":
     """Build the full allocation prompt for Claude.
 
@@ -791,6 +894,9 @@ def _build_allocation_prompt(
             sector = sector_map.get(ticker, "Unknown")
             stop = pos.get("stop_loss", 0) or 0
             target = pos.get("take_profit", 0) or 0
+            held_facts, held_provenance = _format_typed_evidence({
+                "evidence_facts": (held_evidence_map or {}).get(ticker, [])
+            })
             # Days held
             days_held = ""
             try:
@@ -861,6 +967,7 @@ def _build_allocation_prompt(
                 f"  {ticker}: {shares_n} sh | {entry_part}NOW ${now_px:.2f} "
                 f"(P&L {pnl_pct:+.1f}%) | {stop_part} | {target_part} | "
                 f"weight {weight:.1f}% | sector: {sector}{days_held}"
+                f" | typed_facts={held_facts} | fact_provenance={held_provenance}"
             )
         positions_block = (
             "CURRENT POSITIONS (NOW = live market price; the stop comparison is "
@@ -921,18 +1028,6 @@ def _build_allocation_prompt(
     else:
         l1_block = ""
 
-    def _pct(v) -> str:
-        try:
-            return f"{float(v) * 100:+.1f}%" if v is not None else "N/A"
-        except (TypeError, ValueError):
-            return "N/A"
-
-    def _num(v) -> str:
-        try:
-            return f"{float(v):.1f}" if v is not None else "N/A"
-        except (TypeError, ValueError):
-            return "N/A"
-
     cand_lines = []
     recently_sold_summary: list = []  # (ticker, days_since_exit, exit_reason, meaningful_change)
 
@@ -951,65 +1046,24 @@ def _build_allocation_prompt(
         return f" | OVERLAP: {cnt} held in {sec} ({wt:.0f}% of book — {tag})"
 
     if full_watchlist:
-        # Compact mode: 1 line per stock, all candidates visible
-        # earnings_growth/quality factor scores omitted — raw fundamentals (revG/gm/P/E)
-        # are shown instead, which Claude reads better than derived 0-100 scores
-        # Format: TICKER | score | price | sector | pm=X vt=X vol=X vlty=X | revG=X gm=X P/E=X
+        # Compact mode: one typed fact catalog per stock, all candidates visible.
+        # Provenance is grouped instead of repeated per value, and the business
+        # summary was capped at construction, so full-watchlist desks do not
+        # ship hundreds of full company descriptions.
         candidates_to_show = scored_candidates  # ALL of them
         for c in candidates_to_show:
             ticker = c["ticker"]
-            score = c.get("composite_score", 0)
             price = c.get("current_price", 0)
             sector = sector_map.get(ticker, c.get("sector", "Unknown"))
-            factors = c.get("factor_scores", {})
-            pm = factors.get("price_momentum", 50)
-            vt = factors.get("value_timing", 50)
-            vol = factors.get("volume", 50)
-            vlty = factors.get("volatility", 50)
             data_comp = c.get("data_completeness", 6)
-            # `volm`, not `vol` — `vol` reads as volatility and was misread as
-            # exactly that (2026-07-22). Volume and volatility are different
-            # factors and must not share a prefix in the same line.
-            factor_part = (
-                f"pm={pm:.0f} vt={vt:.0f} volm={vol:.0f} vlty={vlty:.0f} "
-                f"factor_coverage={data_comp}/6"
-            )
-
-            fund_part = ""
-            if info_cache:
-                info = info_cache.get(ticker, {})
-                if info:
-                    rg = _pct(info.get("revenueGrowth"))
-                    gm = _pct(info.get("grossMargins"))
-                    pe = _num(info.get("trailingPE"))
-                    _asof = c.get("fundamentals_as_of") or "unknown"
-                    fund_part = (
-                        f" | revG={rg} gm={gm} P/E={pe} "
-                        f"| fundamentals_as_of={_asof}"
-                    )
-
-            _ev = c.get("evidence") or {}
-            _business = str(_ev.get("business_summary") or "")[:140]
-            _industry = str(_ev.get("industry") or "Unknown")
-            _available_fields = ",".join(
-                key for key, value in _ev.items()
-                if value is not None and value != ""
-            ) or "none"
-            _evidence_values = ";".join(
-                f"{key}={value}" for key, value in _ev.items()
-                if key != "business_summary" and value is not None and value != ""
-            ) or "none"
-            evidence_part = (
-                f" | industry={_industry} | business_summary={_business or 'N/A'} "
-                f"| evidence_values={_evidence_values} "
-                f"| evidence_fields_available={_available_fields}"
-            )
+            _typed_values, _typed_provenance = _format_typed_evidence(c)
 
             cand_lines.append(
-                f"\n  {ticker} | {score:.0f} | decision_price ${price:.2f} "
+                f"\n  {ticker} | decision_price ${price:.2f} "
                 f"({c.get('decision_price_source', 'scan_bar')}, "
                 f"as_of={c.get('decision_price_as_of') or 'last regular bar'}) "
-                f"| {sector} | {factor_part}{fund_part}{evidence_part}{_overlap_str(sector)}"
+                f"| factor_coverage={data_comp}/6 | typed_facts={_typed_values} "
+                f"| fact_provenance={_typed_provenance}{_overlap_str(sector)}"
             )
 
             rc = c.get("reentry_context")
@@ -1035,20 +1089,13 @@ def _build_allocation_prompt(
         candidates_to_show = scored_candidates[:top_n]
         for c in candidates_to_show:
             ticker = c["ticker"]
-            score = c.get("composite_score", 0)
             price = c.get("current_price", 0)
             sector = sector_map.get(ticker, c.get("sector", "Unknown"))
-            factors = c.get("factor_scores", {})
             data_comp = c.get("data_completeness", 6)
-            _FUNDAMENTAL_DEFAULTS = {"earnings_growth", "quality"}
-            factor_str = ", ".join(
-                f"{k}={'N/A' if k in _FUNDAMENTAL_DEFAULTS and v == 50.0 else f'{v:.0f}'}"
-                for k, v in factors.items()
-            )
-            cand_lines.append(f"\n  {ticker}: score={score:.0f}/100, now ${price:.2f}, sector={sector}")
+            _typed_values, _typed_provenance = _format_typed_evidence(c)
+            cand_lines.append(f"\n  {ticker}: now ${price:.2f}")
             cand_lines.append(
-                f"    factors: [{factor_str}] factor_coverage={data_comp}/6 "
-                "(coverage, not accuracy or confidence)"
+                f"    factor_coverage={data_comp}/6 (coverage, not accuracy or confidence)"
             )
             cand_lines.append(
                 f"    decision_price: source={c.get('decision_price_source', 'scan_bar')} "
@@ -1056,43 +1103,9 @@ def _build_allocation_prompt(
             )
             cand_lines.append(f"   {_overlap_str(sector).lstrip(' |')}")
 
-            if info_cache:
-                info = info_cache.get(ticker, {})
-                if info:
-                    rev_growth = info.get("revenueGrowth")
-                    gross_margin = info.get("grossMargins")
-                    t_pe = info.get("trailingPE")
-                    roe = info.get("returnOnEquity")
-                    # Audit 4.10: yfinance returns debtToEquity as a percentage
-                    # (×100), so a 0.5 ratio comes back as 50. The scorer divides
-                    # by 100; the prompt did not, printing "D/E=282.1". Normalize.
-                    d2e = info.get("debtToEquity")
-                    d2e_ratio = (d2e / 100.0) if isinstance(d2e, (int, float)) else d2e
-                    cand_lines.append(
-                        f"    fundamentals: revenue_growth={_pct(rev_growth)}, "
-                        f"gross_margin={_pct(gross_margin)}, trailing_pe={_num(t_pe)}, "
-                        f"roe={_pct(roe)}, debt_to_equity={_num(d2e_ratio)}"
-                    )
-                    cand_lines.append(
-                        f"    fundamentals_provenance: yfinance .info as_of="
-                        f"{c.get('fundamentals_as_of') or 'unknown'} "
-                        f"age_days={c.get('fundamentals_age_days') if c.get('fundamentals_age_days') is not None else 'unknown'}"
-                    )
-
-            _ev = c.get("evidence") or {}
-            _available_fields = ",".join(
-                key for key, value in _ev.items()
-                if value is not None and value != ""
-            ) or "none"
-            _evidence_values = ";".join(
-                f"{key}={value}" for key, value in _ev.items()
-                if key != "business_summary" and value is not None and value != ""
-            ) or "none"
             cand_lines.append(
-                f"    company: industry={_ev.get('industry') or 'Unknown'}; "
-                f"business_summary={_ev.get('business_summary') or 'N/A'}; "
-                f"evidence_values={_evidence_values}; "
-                f"evidence_fields_available=[{_available_fields}]"
+                f"    typed_facts: {_typed_values}\n"
+                f"    fact_provenance: {_typed_provenance}"
             )
 
             rc = c.get("reentry_context")
@@ -1552,7 +1565,7 @@ HARD CONSTRAINTS (non-negotiable):
 3. No resulting position may exceed {_effective_max_pct:.1f}% of total equity (${state.total_equity * _effective_max_pct / 100:,.0f})
 4. "shares" must be positive integers (whole shares only)
 5. Use each candidate's decision_price. During an active session, candidates without a trusted current quote have already been removed.
-6. Every BUY must include mandate_fit. Copy a short, exact dna_quote from YOUR MANDATE and cite one or more evidence_fields shown for that candidate. Do not use memory or unstated facts. If the shown facts cannot establish fit, do not buy it.
+6. Every BUY must include mandate_fit. Copy a short, exact dna_quote from YOUR MANDATE and cite one or more typed_facts shown for that candidate. Every citation must repeat the exact displayed field, JSON value, kind, and one displayed semantic. Do not use memory or unstated facts. Citations authenticate what you read; without an explicit system-authored requirement they are labeled CITED_NOT_PROVEN, never VERIFIED and never proof that the stock fits. If the displayed facts cannot support your claim, do not buy it.
 
 YOUR AUTHORITY:
 - Quant scores are DATA INPUTS to inform your reasoning — they are NOT constraints
@@ -1592,8 +1605,15 @@ Respond ONLY with valid JSON in this exact format (no markdown, no extra text):
       "reasoning": "Why this fits the strategy DNA and current conditions",
       "mandate_fit": {{
         "dna_quote": "an exact phrase copied from YOUR MANDATE",
-        "evidence_fields": ["business_summary", "revenue_growth"],
-        "reasoning": "How those supplied facts satisfy that quoted requirement; identify uncertainty"
+        "citations": [
+          {{
+            "field": "revenue_growth",
+            "value": 0.2,
+            "kind": "RAW_VALUE",
+            "semantic": "GROWTH"
+          }}
+        ],
+        "reasoning": "How the cited facts support the quoted mandate language; identify uncertainty and do not say the citation proves fit"
       }}
     }}
   ],
@@ -1752,6 +1772,7 @@ def _validate_allocation(
     mode: str = "full",
     halt_new_buys: bool = False,
     size_multiplier: float = 1.0,
+    held_evidence_map: dict | None = None,
 ) -> tuple[list, list]:
     """
     Enforce hard constraints on AI allocation output.
@@ -1856,29 +1877,49 @@ def _validate_allocation(
             candidate = next(
                 (c for c in scored_candidates if c.get("ticker") == ticker), {}
             )
-            available_evidence = {
-                key for key, value in (candidate.get("evidence") or {}).items()
-                if value is not None and value != ""
-            }
-            fit_ok = isinstance(mandate_fit, dict)
-            dna_quote = str((mandate_fit or {}).get("dna_quote") or "").strip()
-            cited = (mandate_fit or {}).get("evidence_fields") or []
-            if not isinstance(cited, list):
-                cited = []
-            cited = [str(field).strip() for field in cited if str(field).strip()]
-            normalized_dna = " ".join(str(strategy_dna or "").lower().split())
-            normalized_quote = " ".join(dna_quote.lower().split())
-            fit_ok = bool(
-                fit_ok
-                and normalized_quote
-                and normalized_quote in normalized_dna
-                and cited
-                and all(field in available_evidence for field in cited)
-            )
-            if not fit_ok:
+            normalized_fit = dict(mandate_fit) if isinstance(mandate_fit, dict) else {}
+            try:
+                submission = evidence_submission_from_dict(mandate_fit)
+                raw_facts = (candidate.get("evidence_facts") or
+                             (held_evidence_map or {}).get(ticker) or [])
+                facts = tuple(
+                    evidence_fact_from_dict(item)
+                    for item in raw_facts
+                )
+                # No desk currently supplies a trusted mechanical requirement.
+                # Exact current citations are therefore authentic support, not
+                # machine proof of arbitrary mandate prose.
+                fit_result = validate_mandate_evidence(
+                    mandate_text=strategy_dna,
+                    submission=submission,
+                    evidence=facts,
+                    requirements=(),
+                )
+                fit_validation = mandate_evidence_result_to_dict(fit_result)
+                if (fit_validation["status"] == MandateEvidenceStatus.CITED_NOT_PROVEN.value
+                        and not any(
+                            item.get("status") == MandateEvidenceStatus.VERIFIED.value
+                            for item in fit_validation.get("citations", [])
+                        )):
+                    fit_validation["status"] = MandateEvidenceStatus.REJECTED.value
+                    fit_validation["reason_codes"].append(
+                        ReasonCode.CURRENT_PROVENANCED_CITATION_MISSING.value
+                    )
+            except (TypeError, ValueError) as exc:
+                fit_validation = {
+                    "status": MandateEvidenceStatus.REJECTED.value,
+                    "reason_codes": [ReasonCode.SUBMISSION_MALFORMED.value],
+                    "citations": [],
+                    "matched_requirement": False,
+                    "detail": str(exc)[:300],
+                }
+            normalized_fit["validation"] = fit_validation
+            buy["mandate_fit"] = normalized_fit
+            mandate_fit = normalized_fit
+            if fit_validation["status"] == MandateEvidenceStatus.REJECTED.value:
                 print(
-                    f"  [Validate] Skipping {ticker}: mandate_fit must quote "
-                    "the DNA and cite only supplied, non-empty evidence fields"
+                    f"  [Validate] Skipping {ticker}: mandate evidence rejected "
+                    f"({','.join(fit_validation['reason_codes'])})"
                 )
                 continue
 
