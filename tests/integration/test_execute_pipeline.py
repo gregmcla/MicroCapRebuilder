@@ -96,7 +96,31 @@ def test_execute_rechecks_configured_max_position_on_live_book(
         portfolio_id=sp.portfolio_id,
     )
     row = pd.read_csv(sp.transactions_path())
-    assert int(row[row["ticker"] == "AAPL"].iloc[-1]["shares"]) == 100
+    # The 10% position cap permits 100 shares, but the independent hard
+    # loss-at-stop rail is tighter: default 10% allocation × 8% stop = 0.8%
+    # of equity, so a $10/share stop distance permits exactly 80 shares.
+    assert int(row[row["ticker"] == "AAPL"].iloc[-1]["shares"]) == 80
+
+
+def test_execute_never_expands_beyond_the_analyze_authorization(
+    seed_portfolio, mock_yfinance, mock_public_com,
+):
+    """A tampered/legacy modified overlay cannot enlarge an approved trade."""
+    mock_yfinance.prices = {"AAPL": 100.0}
+    mock_public_com.prices = {"AAPL": 100.0}
+    sp = seed_portfolio(starting_capital=100_000.0)
+    modified = _proposed_buy("AAPL", 5, 100.0, 99.0, 120.0)
+    modified["decision"] = "MODIFY"
+    modified["modified_shares"] = 50
+
+    from unified_analysis import execute_approved_actions
+    execute_approved_actions(
+        {"approved": [], "modified": [modified], "ai_mode": "claude"},
+        portfolio_id=sp.portfolio_id,
+    )
+
+    row = pd.read_csv(sp.transactions_path())
+    assert int(row[row["ticker"] == "AAPL"].iloc[-1]["shares"]) == 5
 
 
 def _wl_entry(ticker: str, score: float, sector: str = "Technology") -> dict:

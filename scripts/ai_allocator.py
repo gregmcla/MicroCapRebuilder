@@ -402,11 +402,6 @@ def run_ai_allocation(
         # (e.g. a phantom stop-breach) still funded buys that then got silently
         # share-capped at execute time.
 
-        # Opt-in only: pass max_positions when enforce_max_positions=true so
-        # existing AI-driven portfolios (which were running without this cap)
-        # aren't retroactively affected. New portfolios get the flag set to
-        # true at creation in portfolio_registry.create_portfolio().
-        enforce_cap = bool(state.config.get("enforce_max_positions", False))
         _val_start = _time.time()
         _val_started_at = _dt.now().isoformat()
         valid_buys, ai_sells = _validate_allocation(
@@ -416,7 +411,11 @@ def run_ai_allocation(
             held_price_map=held_price_map,
             held_stop_map={**held_stop_map, **effective_stop_map},
             triggered_stop_tickers=triggered_stop_tickers,
-            max_positions=state.config.get("max_positions") if enforce_cap else None,
+            # Position-count and all other portfolio math is owned by the
+            # canonical engine immediately below.  Passing the old count cap
+            # here would double-enforce its known-bad partial-sell/press math
+            # and could discard a proposal before the real engine sees it.
+            max_positions=None,
             max_position_pct=state.config.get("max_position_pct"),
             strategy_dna=strategy_dna,
             require_mandate_evidence=True,
@@ -427,12 +426,48 @@ def run_ai_allocation(
 
         response_model = getattr(response, "model", model)
         ai_actions = _convert_to_reviewed_actions(valid_buys, ai_sells, regime, ai_model=response_model)
+
+        # One deterministic portfolio-math engine is called here and again
+        # under the execution lock.  Analyze-time output is what the operator
+        # actually sees and approves; execution may only retain or reduce it.
+        from portfolio_config import constraint_policy_from_config
+        from portfolio_constraint_bridge import apply_constraints
+        _constraint_result = apply_constraints(
+            policy=constraint_policy_from_config(state.config),
+            state=state,
+            actions=ai_actions,
+            sector_map=sector_map,
+            operative_stops={**held_stop_map, **effective_stop_map},
+            execution_recheck=False,
+        )
+        ai_actions = list(_constraint_result.actions)
+        _constraint_decisions = {
+            decision.proposal_id: decision
+            for decision in _constraint_result.report.decisions
+        }
+        for _drop in _constraint_result.drops:
+            _reason = ", ".join(_drop.reason_codes) or "CONSTRAINT_REJECTED"
+            print(f"  [Constraints] REJECTED {_drop.action_type} {_drop.ticker}: {_reason}")
+            for _key in ("allocation_plan", "sells", "trims"):
+                for _item in (allocation_data.get(_key) or []):
+                    if isinstance(_item, dict) and _item.get("_proposal_id") == _drop.proposal_id:
+                        _item["_validation_status"] = f"constraint engine: {_reason}"
+                        break
         reviewed.extend(ai_actions)
 
         if trace is not None:
             from decision_trace import AiAllocatorValidateStep as _AVStep
             _validations: list[dict] = []
             for r in ai_actions:
+                _decision = _constraint_decisions.get(r.original.proposal_id)
+                _mods: list[str] = []
+                if (_decision is not None
+                        and _decision.authorized_shares != _decision.requested_shares):
+                    _mods.append(
+                        f"shares {_decision.requested_shares}→{_decision.authorized_shares}"
+                    )
+                if _decision is not None:
+                    _mods.extend(reason.value for reason in _decision.reason_codes)
                 _validations.append({
                     "proposal_id": r.original.proposal_id,
                     "ticker": r.original.ticker,
@@ -442,7 +477,7 @@ def run_ai_allocation(
                     "stop_loss": r.original.stop_loss,
                     "take_profit": r.original.take_profit,
                     "accepted": True,
-                    "modifications": [],
+                    "modifications": _mods,
                     "rejection_reason": None,
                 })
             # Audit 5.2: also record REJECTED proposals so the trace stops
@@ -529,7 +564,7 @@ def _rejected_proposals(allocation_data: dict, ai_actions: list) -> list:
                 "price": item.get("price"),
                 "stop_loss": item.get("stop_loss"),
                 "take_profit": item.get("take_profit"),
-                "validation_status": reason,
+                "validation_status": item.get("_validation_status") or reason,
             })
     return [r for r in out if r["ticker"]]
 
@@ -1129,9 +1164,22 @@ def _build_allocation_prompt(
     _configured_max_pct = float(state.config.get("max_position_pct", 25.0) or 25.0)
     _effective_max_pct = min(max(_configured_max_pct, 0.0), 25.0)
     _max_positions = state.config.get("max_positions")
+    _enforcement = state.config.get("constraint_enforcement", {}) or {}
     _count_line = (
         f"  - Maximum total positions: {int(_max_positions)} (enforced).\n"
-        if state.config.get("enforce_max_positions", False) and _max_positions is not None
+        if _enforcement.get("max_positions") == "hard" and _max_positions is not None
+        else ""
+    )
+    _loss_line = (
+        f"  - Maximum loss at the operative stop in any resulting name: "
+        f"{float(state.config['max_loss_at_stop_pct']):.2f}% of total equity (enforced).\n"
+        if _enforcement.get("max_loss_at_stop_pct") == "hard"
+        else ""
+    )
+    _invested_line = (
+        f"  - Maximum invested: {float(state.config['max_invested_pct']):.1f}% of equity "
+        "(enforced ceiling, never a deployment target).\n"
+        if _enforcement.get("max_invested_pct") == "hard"
         else ""
     )
     _sizing_block = (
@@ -1139,6 +1187,8 @@ def _build_allocation_prompt(
         f"  - Maximum resulting size in any one name: {_effective_max_pct:.1f}% of equity. "
         f"The desk config says {_configured_max_pct:.1f}%; the house safety ceiling is 25%.\n"
         f"{_count_line}"
+        f"{_loss_line}"
+        f"{_invested_line}"
         "  - There is NO per-cycle deployment quota. Cash is a valid position when the "
         "shown evidence does not support a DNA-fit trade.\n"
     )

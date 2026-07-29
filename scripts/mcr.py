@@ -24,6 +24,7 @@ pre-trade backup, post-write ledger verification).
 import argparse
 import json
 import sys
+import uuid
 from datetime import datetime
 from pathlib import Path
 
@@ -281,7 +282,9 @@ def cmd_trade(args) -> int:
             "action_type": "BUY", "ticker": ticker, "shares": shares,
             "price": float(price), "stop_loss": float(stop), "take_profit": float(target),
             "quant_score": 0.0, "factor_scores": {}, "regime": "",
-            "reason": "MANUAL BUY via mcr", "proposal_id": None,
+            # Manual orders bypass the AI proposal stage, so the application
+            # mints the same immutable identity at this system boundary.
+            "reason": "MANUAL BUY via mcr", "proposal_id": uuid.uuid4().hex,
         }
     else:  # sell
         held = 0
@@ -300,7 +303,7 @@ def cmd_trade(args) -> int:
             "action_type": "SELL", "ticker": ticker, "shares": shares,
             "price": float(price), "stop_loss": 0.0, "take_profit": 0.0,
             "quant_score": 0.0, "factor_scores": {}, "regime": "",
-            "reason": "MANUAL SELL via mcr", "proposal_id": None,
+            "reason": "MANUAL SELL via mcr", "proposal_id": uuid.uuid4().hex,
         }
 
     if not _confirm("Execute this order?", args.yes):

@@ -28,7 +28,7 @@ def _proposed_buy(ticker, shares, price, stop, target):
             "action_type": "BUY", "ticker": ticker, "shares": shares,
             "price": price, "stop_loss": stop, "take_profit": target,
             "quant_score": 70, "factor_scores": {}, "regime": "BULL",
-            "reason": "AI allocation",
+            "reason": "AI allocation", "proposal_id": f"proposal-buy-{ticker}",
         },
         "decision": "APPROVE", "confidence": 0.9, "ai_reasoning": "test",
     }

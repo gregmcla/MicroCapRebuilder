@@ -1987,38 +1987,47 @@ def execute_approved_actions(
         print("EXECUTING APPROVED ACTIONS")
         print(f"{'='*60}\n")
 
-        # Sort: sells first so freed cash is available for buy validation
+        # Re-run the exact analyze-time portfolio engine against the locked,
+        # current book and fresh execution prices.  The approved share count is
+        # an immutable ceiling: a changed book may shrink/reject, never enlarge.
+        from data_files import load_config as _limit_load
+        from portfolio_config import constraint_policy_from_config
+        from portfolio_constraint_bridge import apply_constraints
+        _limit_cfg = _limit_load(portfolio_id) or {}
+        _constraint_result = apply_constraints(
+            policy=constraint_policy_from_config(_limit_cfg),
+            state=state,
+            actions=actions_to_execute,
+            sector_map=(analysis_result.get("portfolio_context", {}) or {}).get(
+                "sector_map", {}
+            ),
+            execution_recheck=True,
+        )
+        for _drop in _constraint_result.drops:
+            _reason = ", ".join(_drop.reason_codes) or "CONSTRAINT_REJECTED"
+            print(f"  ⏭️  Skipping {_drop.action_type} {_drop.ticker}: {_reason}")
+            dropped_actions.append({
+                "ticker": _drop.ticker,
+                "reason": f"constraint engine: {_reason}",
+                "proposal_id": _drop.proposal_id,
+                "dropped_at": "portfolio_constraints",
+            })
+        for _decision in _constraint_result.report.decisions:
+            if (_decision.outcome.value == "RESIZE"
+                    and _decision.authorized_shares != _decision.requested_shares):
+                print(
+                    f"  ⚠️  {_decision.proposal.ticker}: Capping shares "
+                    f"{_decision.requested_shares} → {_decision.authorized_shares} "
+                    f"({', '.join(r.value for r in _decision.reason_codes)})"
+                )
+        actions_to_execute = list(_constraint_result.actions)
+
+        # Sort: sells first so freed cash is available for transaction writes.
         actions_to_execute.sort(key=lambda r: 0 if r.original.action_type == "SELL" else 1)
 
         # Build transactions with running cash validation — one clean pass
         available_cash = state.cash
         validated = []  # list of (reviewed, tx) pairs that passed cash check
-
-        # Last-mile portfolio-limit guard. Analyze-time validation can be
-        # minutes old and another write can land before execute acquires this
-        # lock. Re-evaluate concentration/count against the locked, current
-        # book and the fresh fill prices rather than trusting the pending slot.
-        try:
-            from data_files import load_config as _limit_load
-            _limit_cfg = _limit_load(portfolio_id) or {}
-        except Exception:
-            _limit_cfg = {}
-        _cfg_max_pct = float(_limit_cfg.get("max_position_pct", 25.0) or 25.0)
-        _effective_max_pct = min(max(_cfg_max_pct, 0.0), 25.0)
-        _max_position_value = state.total_equity * _effective_max_pct / 100.0
-        _enforce_count = bool(_limit_cfg.get("enforce_max_positions", False))
-        _max_positions = int(_limit_cfg.get("max_positions", 999999) or 0)
-        _projected_shares: dict[str, int] = {}
-        _projected_values: dict[str, float] = {}
-        if not state.positions.empty:
-            for _, _pos in state.positions.iterrows():
-                _ticker = str(_pos.get("ticker") or "")
-                if not _ticker:
-                    continue
-                _shares = int(float(_pos.get("shares") or 0))
-                _value = float(_pos.get("market_value") or 0)
-                _projected_shares[_ticker] = _shares
-                _projected_values[_ticker] = _value
 
         for reviewed in actions_to_execute:
             action = reviewed.original
@@ -2028,50 +2037,7 @@ def execute_approved_actions(
 
             if action.action_type == "SELL":
                 available_cash += shares * action.price
-                _remaining = max(0, _projected_shares.get(action.ticker, 0) - shares)
-                if _remaining:
-                    _projected_shares[action.ticker] = _remaining
-                    _projected_values[action.ticker] = _remaining * action.price
-                else:
-                    _projected_shares.pop(action.ticker, None)
-                    _projected_values.pop(action.ticker, None)
             else:
-                if (_enforce_count and action.ticker not in _projected_shares
-                        and len(_projected_shares) >= _max_positions):
-                    print(
-                        f"  ⏭️  Skipping BUY {action.ticker}: live book is already "
-                        f"at max_positions={_max_positions}"
-                    )
-                    dropped_actions.append({
-                        "ticker": action.ticker,
-                        "reason": f"live max_positions={_max_positions}",
-                        "proposal_id": action.proposal_id,
-                        "dropped_at": "portfolio_limits",
-                    })
-                    continue
-
-                _existing_value = _projected_values.get(action.ticker, 0.0)
-                _headroom = _max_position_value - _existing_value
-                _allowed_shares = int(_headroom / action.price) if action.price > 0 else 0
-                if _allowed_shares < 1:
-                    print(
-                        f"  ⏭️  Skipping BUY {action.ticker}: live resulting position "
-                        f"would exceed {_effective_max_pct:.1f}%"
-                    )
-                    dropped_actions.append({
-                        "ticker": action.ticker,
-                        "reason": f"live max_position_pct={_effective_max_pct:.1f}",
-                        "proposal_id": action.proposal_id,
-                        "dropped_at": "portfolio_limits",
-                    })
-                    continue
-                if shares > _allowed_shares:
-                    print(
-                        f"  ⚠️  {action.ticker}: Capping shares {shares} → "
-                        f"{_allowed_shares} (live {_effective_max_pct:.1f}% max position)"
-                    )
-                    shares = _allowed_shares
-
                 # BUY: reject micro-positions (AI may modify shares to tiny numbers)
                 min_notional = max(action.price * 5, 250.0)  # at least 5 shares or $250
                 if shares * action.price < min_notional:
@@ -2093,10 +2059,6 @@ def execute_approved_actions(
                     print(f"  ⚠️  {action.ticker}: Capping shares {shares} → {max_affordable} (cash constraint)")
                     shares = max_affordable
                 available_cash -= shares * action.price
-                _projected_shares[action.ticker] = (
-                    _projected_shares.get(action.ticker, 0) + shares
-                )
-                _projected_values[action.ticker] = _existing_value + shares * action.price
 
             # Apply the (default-off) slippage model to the booked fill price.
             _booked_price = action.price
