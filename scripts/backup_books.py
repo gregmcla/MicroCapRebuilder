@@ -33,6 +33,7 @@ BOOK_FILES = (
     "config.json",
     "observations.json",  # audit 3.1: learned rules, gitignored, else unrecoverable
     "learning",  # governed baselines, shadow candidates, and state history
+    "evaluation",  # hash-chained evidence + immutable promotion approvals
 )
 SHARED_BOOK_FILES = (
     "shared_observations.json",

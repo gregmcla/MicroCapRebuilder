@@ -36,22 +36,29 @@ propose a revision as another shadow record, or attach a retirement request.
 It cannot delete records or change their state. A promoted record is immutable
 to reflection.
 
-Promotion will accept only the typed `PromotionEvidence` produced by Stage 4. Its
-status must be exactly `ELIGIBLE_FOR_HUMAN_REVIEW`; its hypothesis ID must match
-the learning artifact; it must represent an independent post-freeze future
-sample; `auto_promote` must be false; and the effect must be established. Stage
-3 then independently rechecks the desk's configured floors: at least 30 graded
-future observations, at least three independent validation blocks, at least 95%
-outcome coverage, same-DNA provenance, and a named non-model human approval.
-A dict of caller-asserted counts cannot impersonate this evidence. A typed
-dataclass alone is still forgeable, however, because its discovery sets, event
-IDs, and metric values are caller inputs. Stage 4 does not yet expose a verifier
-that binds them to one verified evaluation-ledger path/hash chain. Therefore
-`VALIDATING -> PROMOTED` currently fails closed even with otherwise eligible
-typed evidence. Promotion remains inert until that ledger-bound verifier lands;
-there is intentionally no second, weaker validator in Stage 3. The thresholds
-remain explicit in every V5 config so the eventual binding cannot silently
-weaken them.
+Promotion accepts only `LedgerBoundPromotionEvidence` rebuilt from the source
+desk's actual `evaluation/ledger.jsonl`. The artifact binds the hypothesis and
+artifact IDs, frozen discovery facts, future validation event IDs, calculation
+settings, and the exact ledger-prefix sequence/hash. Stage 3 reproduces that
+artifact from the verified hash chain, then independently rechecks the desk's
+configured floors: at least 30 graded future observations, at least three
+independent validation blocks, at least 95% outcome coverage, same-DNA
+provenance, and a named non-model operator approval. A caller-authored dict or
+an unbound or tampered dataclass cannot authorize promotion.
+
+Approval appends a stable-ID `PROMOTION_EVIDENCE` event to that same ledger with
+`decision=APPROVE`, the approver, source DNA, observation fingerprint, artifact
+ID, bound prefix, and all evidence event IDs. The observation stores the event
+ID/hash as a convenience, not as authority. Every prompt assembly re-reads the
+real source config and semantically verified ledger, rebuilds the artifact,
+rechecks current thresholds and DNA, and requires that immutable approval event
+to match exactly. A hand-edited `PROMOTED` string or mutable authorization blob
+remains inert. Promotion never changes `config.json`, never happens
+automatically, and model/reflection actors cannot approve or transition records.
+
+Weight candidates retain their own ledger-input provenance and do not need an
+observation `stats_source` field. All other promoted observations must carry
+`stats_source=ledger` and name their source desk.
 
 ## Cross-desk evidence
 
@@ -77,5 +84,6 @@ Apply the reversible metadata migration and capture baselines:
 The migration never writes configs and never deletes an observation. Active or
 incubating ledger-grounded legacy observations become `SHADOW`; unverified
 observations and observations from absent/paused/retired desks become
-`QUARANTINED`. The `learning/` directory and `observations.json` are included in
-book backups.
+`QUARANTINED`. The `learning/` and `evaluation/` directories plus
+`observations.json` are included in book backups, preserving mutable lifecycle
+state and immutable promotion authority.

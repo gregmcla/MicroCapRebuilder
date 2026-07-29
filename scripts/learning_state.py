@@ -24,13 +24,19 @@ import tempfile
 import uuid
 from contextlib import contextmanager
 from copy import deepcopy
-from dataclasses import asdict
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path
 from typing import Any, Iterator, Mapping, Sequence
 
-from promotion_evidence import EvidenceStatus, PromotionEvidence
+from promotion_evidence import (
+    EvidenceStatus,
+    LedgerBoundPromotionEvidence,
+    build_ledger_bound_promotion_evidence,
+    validate_ledger_bound_promotion,
+)
+from evaluation_ledger import EventDraft, EventType, append_event, read_events
 
 
 class LearningState(str, Enum):
@@ -55,6 +61,15 @@ ALLOWED_TRANSITIONS: dict[LearningState, frozenset[LearningState]] = {
 LEARNING_SCHEMA_VERSION = 1
 BASELINE_FILE = "baseline_weights.json"
 WEIGHT_CANDIDATES_FILE = "weight_candidates.json"
+PROMOTION_AUTHORIZATION_SCHEMA_VERSION = 1
+PROMOTION_LEDGER_RELATIVE_PATH = "evaluation/ledger.jsonl"
+_VERIFIED_PROMOTION_TOKEN = object()
+
+
+@dataclass(frozen=True)
+class _VerifiedPromotionContext:
+    authorization: dict[str, Any]
+    token: object
 
 
 class LearningStateError(ValueError):
@@ -282,23 +297,11 @@ def promotion_requirements(config: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def validate_promotion_evidence(
-    artifact: Mapping[str, Any],
+def _promotion_threshold_failures(
+    evidence: Any,
     *,
     config: Mapping[str, Any],
-    evidence: PromotionEvidence,
-    approved_by: str,
-) -> None:
-    """Require the independent Stage-4 artifact plus explicit human approval.
-
-    This deliberately does not accept a caller-authored dict of counts.  The
-    typed object is necessary but not sufficient: Stage 4 does not yet expose a
-    verifier that binds its discovery set, future event IDs, and metric values
-    to one verified ledger/hash chain. Until that binding exists, promotion is
-    intentionally unavailable rather than trusting forgeable inputs.
-    """
-    if not isinstance(evidence, PromotionEvidence):
-        raise LearningStateError("promotion requires a typed Stage-4 PromotionEvidence artifact")
+) -> list[str]:
     req = promotion_requirements(config)
     failures: list[str] = []
     if evidence.status != EvidenceStatus.ELIGIBLE_FOR_HUMAN_REVIEW.value:
@@ -309,34 +312,157 @@ def validate_promotion_evidence(
         failures.append("auto_promote")
     if not evidence.evidence_sufficient:
         failures.append("evidence_sufficient")
-    if evidence.hypothesis_id != str(artifact.get("id") or ""):
-        failures.append("hypothesis_id")
     if evidence.graded_observations < req["min_independent_trades"]:
         failures.append("graded_observations")
     if evidence.independent_blocks < req["min_validation_cycles"]:
         failures.append("independent_blocks")
     if evidence.coverage * 100.0 + 1e-12 < req["min_ledger_coverage_pct"]:
         failures.append("coverage")
-    if req["require_operator_approval"]:
-        if not str(approved_by or "").strip():
-            failures.append("approved_by")
-        elif _is_model_authority(approved_by):
-            failures.append("approved_by_must_be_human")
-    if (artifact.get("artifact_type") != "weight_candidate"
-            and artifact.get("stats_source") != "ledger"):
+    return failures
+
+
+def _observation_fingerprint(record: Mapping[str, Any]) -> str:
+    """Bind approval to the hypothesis content, not only its mutable ID/state."""
+    excluded = {
+        "state",
+        "state_history",
+        "updated_at",
+        "promotion_authorization",
+        "retirement_proposed_at",
+        "retirement_proposed_by",
+    }
+    material = {key: value for key, value in record.items() if key not in excluded}
+    encoded = json.dumps(
+        material,
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+    ).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def _promotion_event_payload(
+    record: Mapping[str, Any],
+    artifact: LedgerBoundPromotionEvidence,
+    *,
+    approved_by: str,
+) -> dict[str, Any]:
+    return {
+        "hypothesis_id": artifact.evidence.hypothesis_id,
+        "decision": "APPROVE",
+        "status": artifact.evidence.status,
+        "independent_future_sample": artifact.evidence.independent_future_sample,
+        "auto_promote": artifact.evidence.auto_promote,
+        "artifact_id": artifact.artifact_id,
+        "approved_by": approved_by,
+        "source_dna_id": str(record.get("source_dna_id") or ""),
+        "observation_fingerprint": _observation_fingerprint(record),
+        "bound_ledger_sequence": artifact.ledger_sequence,
+        "bound_ledger_hash": artifact.ledger_hash,
+        "hypothesis_event_id": artifact.hypothesis_event_id,
+        "hypothesis_event_hash": artifact.hypothesis_event_hash,
+        "discovery_event_ids": list(artifact.discovery_event_ids),
+        "validation_event_ids": list(artifact.validation_event_ids),
+        "settings": [[key, value] for key, value in artifact.settings],
+    }
+
+
+def validate_promotion_evidence(
+    record: Mapping[str, Any],
+    *,
+    portfolio_id: str,
+    config: Mapping[str, Any],
+    evidence: LedgerBoundPromotionEvidence,
+    approved_by: str,
+    ledger: Path,
+) -> tuple[dict[str, Any], Any]:
+    """Verify a Stage-4 artifact against this desk's real ledger and bind approval."""
+    if not isinstance(evidence, LedgerBoundPromotionEvidence):
+        raise LearningStateError(
+            "promotion requires LedgerBoundPromotionEvidence rebuilt from the desk ledger"
+        )
+    approver = str(approved_by or "").strip()
+    failures: list[str] = []
+    if not approver:
+        failures.append("approved_by")
+    elif _is_model_authority(approver):
+        failures.append("approved_by_must_be_human")
+
+    authorization = validate_ledger_bound_promotion(evidence, ledger)
+    if not authorization.valid:
+        failures.extend(f"ledger:{reason}" for reason in authorization.reasons)
+    elif not authorization.eligible_for_human_review:
+        failures.append("not_eligible_for_human_review")
+
+    try:
+        events = read_events(ledger, verify=True)
+    except Exception as exc:
+        raise LearningStateError(f"promotion ledger is invalid: {exc}") from exc
+    if not events or {event.portfolio_id for event in events} != {portfolio_id}:
+        failures.append("wrong_desk_ledger")
+    if evidence.evidence.hypothesis_id != str(record.get("id") or ""):
+        failures.append("hypothesis_id")
+    if not evidence.discovery_event_ids:
+        failures.append("discovery_event_ids")
+    if not evidence.validation_event_ids:
+        failures.append("validation_event_ids")
+    event_by_id = {event.event_id: event for event in events}
+    frozen = event_by_id.get(evidence.hypothesis_event_id)
+    if (
+        frozen is None
+        or frozen.event_hash != evidence.hypothesis_event_hash
+        or frozen.portfolio_id != portfolio_id
+        or str(frozen.payload.get("hypothesis_id") or "") != str(record.get("id") or "")
+    ):
+        failures.append("hypothesis_event")
+    if any(
+        event_id not in event_by_id
+        for event_id in (*evidence.discovery_event_ids, *evidence.validation_event_ids)
+    ):
+        failures.append("evidence_event_ids")
+    failures.extend(_promotion_threshold_failures(evidence.evidence, config=config))
+    if (
+        record.get("artifact_type") != "weight_candidate"
+        and record.get("stats_source") != "ledger"
+    ):
         failures.append("ledger_grounded_provenance")
-    if req["require_same_dna"]:
-        source = artifact.get("source_dna_id")
-        if not source or source != dna_fingerprint(config):
-            failures.append("same_dna")
-    # A PromotionEvidence dataclass can still be constructed by a caller. The
-    # current Stage-4 contract validates its internal chronology/statistics but
-    # does not prove those rows came from the append-only evaluation ledger.
-    # Keep PROMOTED inert until Stage 4 supplies a ledger-bound provenance
-    # artifact and verifier; do not silently grow a second verifier here.
-    failures.append("ledger_bound_stage4_provenance_unavailable")
+    if (
+        record.get("artifact_type") != "weight_candidate"
+        and record.get("source_portfolio_id") != portfolio_id
+    ):
+        failures.append("source_portfolio_id")
+    source_dna = str(record.get("source_dna_id") or "")
+    if not source_dna or source_dna != dna_fingerprint(config):
+        failures.append("same_dna")
     if failures:
         raise LearningStateError("promotion criteria not met: " + ", ".join(failures))
+
+    payload = _promotion_event_payload(record, evidence, approved_by=approver)
+    stable_material = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+    promotion_event_id = "promotion-" + hashlib.sha256(
+        stable_material.encode("utf-8")
+    ).hexdigest()
+    promotion_event = append_event(
+        EventDraft(
+            portfolio_id=portfolio_id,
+            trace_id=frozen.trace_id,
+            event_type=EventType.PROMOTION_EVIDENCE,
+            payload=payload,
+            source="learning_state",
+            event_id=promotion_event_id,
+        ),
+        ledger,
+    )
+    persisted = {
+        "schema_version": PROMOTION_AUTHORIZATION_SCHEMA_VERSION,
+        "portfolio_id": portfolio_id,
+        "ledger_path": PROMOTION_LEDGER_RELATIVE_PATH,
+        **payload,
+        "promotion_event_id": promotion_event.event_id,
+        "promotion_event_hash": promotion_event.event_hash,
+        "approved_at": promotion_event.occurred_at,
+    }
+    return persisted, promotion_event
 
 
 def transition_record(
@@ -346,8 +472,7 @@ def transition_record(
     actor: str,
     reason: str,
     config: Mapping[str, Any] | None = None,
-    evidence: Mapping[str, Any] | PromotionEvidence | None = None,
-    approved_by: str | None = None,
+    evidence: Mapping[str, Any] | _VerifiedPromotionContext | None = None,
     now: str | None = None,
 ) -> dict[str, Any]:
     """Pure explicit transition.  Model/reflection actors may never advance state."""
@@ -360,25 +485,23 @@ def transition_record(
     if target_state not in ALLOWED_TRANSITIONS[current]:
         raise LearningStateError(f"illegal learning transition {current.value} -> {target_state.value}")
     if target_state is LearningState.PROMOTED:
-        if config is None or evidence is None:
-            raise LearningStateError("promotion requires config and validation evidence")
-        validate_promotion_evidence(
-            record,
-            config=config,
-            evidence=evidence,
-            approved_by=str(approved_by or ""),
-        )
+        if (
+            not isinstance(evidence, _VerifiedPromotionContext)
+            or evidence.token is not _VERIFIED_PROMOTION_TOKEN
+        ):
+            raise LearningStateError(
+                "promotion must be verified against the actual desk ledger via "
+                "transition_observation"
+            )
     stamp = now or utc_now()
     updated = deepcopy(dict(record))
     updated["state"] = target_state.value
     updated["updated_at"] = stamp
     history = list(updated.get("state_history") or [])
     serialized_evidence: dict[str, Any]
-    if isinstance(evidence, PromotionEvidence):
-        serialized_evidence = {
-            "promotion_evidence": asdict(evidence),
-            "approved_by": str(approved_by or ""),
-        }
+    if isinstance(evidence, _VerifiedPromotionContext):
+        serialized_evidence = deepcopy(evidence.authorization)
+        updated["promotion_authorization"] = deepcopy(evidence.authorization)
     else:
         serialized_evidence = deepcopy(dict(evidence or {}))
     history.append({
@@ -398,13 +521,103 @@ def observation_is_live(
     *,
     target_dna_id: str | None = None,
     allow_cross_dna: bool = False,
+    root: Path | None = None,
 ) -> bool:
     if observation_state(observation) is not LearningState.PROMOTED:
         return False
-    # A state string in a mutable JSON file is not promotion proof. Until Stage
-    # 4 can verify a ledger-bound promotion event, no observation is authorized
-    # to influence a prompt — even if someone hand-edits it to PROMOTED.
-    return False
+    # Cross-DNA transfer remains prohibited even if a caller tries to opt in.
+    if allow_cross_dna:
+        return False
+    try:
+        authorization = observation.get("promotion_authorization")
+        if not isinstance(authorization, Mapping):
+            return False
+        if authorization.get("schema_version") != PROMOTION_AUTHORIZATION_SCHEMA_VERSION:
+            return False
+        source_portfolio_id = str(authorization.get("portfolio_id") or "")
+        if (
+            not source_portfolio_id
+            or source_portfolio_id in {".", ".."}
+            or Path(source_portfolio_id).name != source_portfolio_id
+            or "/" in source_portfolio_id
+            or "\\" in source_portfolio_id
+        ):
+            return False
+        if observation.get("source_portfolio_id") != source_portfolio_id:
+            return False
+        if authorization.get("ledger_path") != PROMOTION_LEDGER_RELATIVE_PATH:
+            return False
+        pdir = portfolio_dir(source_portfolio_id, root=root)
+        ledger = pdir / PROMOTION_LEDGER_RELATIVE_PATH
+        cfg_path = pdir / "config.json"
+        if not ledger.exists() or not cfg_path.exists():
+            return False
+        source_config = json.loads(cfg_path.read_text())
+        source_dna = str(observation.get("source_dna_id") or "")
+        if (
+            not source_dna
+            or source_dna != dna_fingerprint(source_config)
+            or not target_dna_id
+            or source_dna != target_dna_id
+        ):
+            return False
+
+        raw_settings = authorization.get("settings")
+        if not isinstance(raw_settings, list) or any(
+            not isinstance(item, list) or len(item) != 2 for item in raw_settings
+        ):
+            return False
+        settings = dict(raw_settings)
+        if len(settings) != len(raw_settings):
+            return False
+        rebuilt = build_ledger_bound_promotion_evidence(
+            ledger,
+            hypothesis_id=str(observation.get("id") or ""),
+            through_sequence=int(authorization.get("bound_ledger_sequence") or 0),
+            **settings,
+        )
+        result = validate_ledger_bound_promotion(rebuilt, ledger)
+        if not result.valid or not result.eligible_for_human_review:
+            return False
+        if _promotion_threshold_failures(rebuilt.evidence, config=source_config):
+            return False
+
+        approved_by = str(authorization.get("approved_by") or "").strip()
+        if not approved_by or _is_model_authority(approved_by):
+            return False
+        expected_payload = _promotion_event_payload(
+            observation,
+            rebuilt,
+            approved_by=approved_by,
+        )
+        if any(authorization.get(key) != value for key, value in expected_payload.items()):
+            return False
+        events = read_events(ledger, verify=True)
+        if {event.portfolio_id for event in events} != {source_portfolio_id}:
+            return False
+        promotion_event = next(
+            (
+                event
+                for event in events
+                if event.event_id == authorization.get("promotion_event_id")
+            ),
+            None,
+        )
+        if (
+            promotion_event is None
+            or promotion_event.event_type != EventType.PROMOTION_EVIDENCE.value
+            or promotion_event.event_hash != authorization.get("promotion_event_hash")
+            or promotion_event.portfolio_id != source_portfolio_id
+            or promotion_event.sequence <= rebuilt.ledger_sequence
+            or promotion_event.occurred_at != authorization.get("approved_at")
+            or promotion_event.source != "learning_state"
+            or promotion_event.payload != expected_payload
+        ):
+            return False
+        return True
+    except Exception:
+        # Prompt assembly must fail closed, not make an unverifiable rule live.
+        return False
 
 
 def transition_observation(
@@ -414,7 +627,7 @@ def transition_observation(
     *,
     actor: str,
     reason: str,
-    evidence: Mapping[str, Any] | PromotionEvidence | None = None,
+    evidence: Mapping[str, Any] | LedgerBoundPromotionEvidence | None = None,
     approved_by: str | None = None,
     root: Path | None = None,
     now: str | None = None,
@@ -435,9 +648,38 @@ def transition_observation(
         )
         if index is None:
             raise LearningStateError(f"unknown observation id {observation_id}")
+        target_state = target if isinstance(target, LearningState) else LearningState(target)
+        # Validate the lifecycle and authority before appending the immutable
+        # approval event.  Otherwise an illegal direct jump could leave behind
+        # an approval fact even though the mutable transition was rejected.
+        if not actor.strip():
+            raise LearningStateError("transition actor is required")
+        if _is_model_authority(actor):
+            raise LearningStateError(
+                "model output may propose hypotheses but cannot transition them"
+            )
+        current_state = observation_state(observations[index])
+        if target_state not in ALLOWED_TRANSITIONS[current_state]:
+            raise LearningStateError(
+                f"illegal learning transition {current_state.value} -> {target_state.value}"
+            )
+        transition_evidence: Mapping[str, Any] | _VerifiedPromotionContext | None = evidence
+        if target_state is LearningState.PROMOTED:
+            authorization, _ = validate_promotion_evidence(
+                observations[index],
+                portfolio_id=portfolio_id,
+                config=config,
+                evidence=evidence,
+                approved_by=str(approved_by or ""),
+                ledger=pdir / PROMOTION_LEDGER_RELATIVE_PATH,
+            )
+            transition_evidence = _VerifiedPromotionContext(
+                authorization=authorization,
+                token=_VERIFIED_PROMOTION_TOKEN,
+            )
         transitioned = transition_record(
             observations[index], target, actor=actor, reason=reason,
-            config=config, evidence=evidence, approved_by=approved_by, now=now,
+            config=config, evidence=transition_evidence, now=now,
         )
         observations[index] = transitioned
         updated_payload = dict(payload)

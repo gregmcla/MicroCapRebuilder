@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import date, datetime, timedelta, timezone
 from dataclasses import replace
 
 import pytest
@@ -18,14 +19,23 @@ from learning_state import (
     record_weight_candidate,
     transition_observation,
     transition_record,
+    validate_promotion_evidence,
 )
 from migrate_learning_state import migrate_learning_state
 from factor_learning import FactorLearner, WeightSuggestion
 from promotion_evidence import (
     EvidenceStatus,
-    FrozenHypothesis,
-    PromotionObservation,
-    assess_promotion,
+    build_ledger_bound_promotion_evidence,
+    freeze_hypothesis_from_ledger,
+)
+from evaluation_ledger import (
+    Cohort,
+    EventDraft,
+    EventType,
+    append_event,
+    append_events,
+    cohort_snapshot,
+    read_events,
 )
 
 
@@ -39,7 +49,12 @@ WEIGHTS = {
 }
 
 
-def _config(dna: str = "patient compounders") -> dict:
+def _config(
+    dna: str = "patient compounders",
+    *,
+    min_independent_trades: int = 30,
+    min_validation_cycles: int = 3,
+) -> dict:
     return {
         "strategy_dna": dna,
         "scoring": {"default_weights": dict(WEIGHTS)},
@@ -47,8 +62,8 @@ def _config(dna: str = "patient compounders") -> dict:
             "mode": "shadow",
             "cross_dna_transfer": False,
             "promotion": {
-                "min_independent_trades": 30,
-                "min_validation_cycles": 3,
+                "min_independent_trades": min_independent_trades,
+                "min_validation_cycles": min_validation_cycles,
                 "min_ledger_coverage_pct": 95.0,
                 "require_same_dna": True,
                 "require_operator_approval": True,
@@ -57,30 +72,142 @@ def _config(dna: str = "patient compounders") -> dict:
     }
 
 
-def _evidence(hypothesis_id: str = "o1", **overrides):
-    frozen = FrozenHypothesis(
-        hypothesis_id=hypothesis_id,
-        frozen_at="2026-01-01T00:00:00Z",
-        metric="excess_return",
-        discovery_observation_ids=("discovery-observation",),
-        discovery_trace_ids=("discovery-trace",),
-        discovery_proposal_ids=("discovery-proposal",),
+def _cohort(portfolio_id, trace_id, decision_date, cohort, members):
+    return cohort_snapshot(
+        portfolio_id=portfolio_id,
+        trace_id=trace_id,
+        cohort=cohort,
+        decision_session_date=decision_date,
+        members=members,
+        occurred_at=f"{decision_date}T14:00:00+00:00",
+        source="test",
+        event_id=f"{trace_id}:cohort:{cohort.value}",
     )
-    observations = [
-        PromotionObservation(
-            observation_id=f"future-{index}",
-            trace_id=f"trace-{index}",
-            proposal_id=f"proposal-{index}",
-            decision_at=f"2026-01-{2 + index // 2:02d}T14:30:00Z",
-            outcome_at=f"2026-01-{2 + index // 2:02d}T21:00:00Z",
-            block_id=f"block-{index // 3}",
-            value=1.0,
+
+
+def _append_closed_observation(path, portfolio_id, index, decision_date, *, value=2.0):
+    trace_id = f"trace-{portfolio_id}-{index}"
+    occurred_at = f"{decision_date}T14:00:00+00:00"
+    candidate_id = f"{trace_id}:candidate:ABC"
+    member = {"member_id": candidate_id, "symbol": "ABC", "weight": 1.0}
+    append_events(
+        [
+            EventDraft(portfolio_id, trace_id, EventType.CYCLE_OPENED,
+                       {"decision_session_date": decision_date, "analyze_mode": "test"},
+                       occurred_at=occurred_at, source="test", event_id=f"{trace_id}:open"),
+            _cohort(portfolio_id, trace_id, decision_date, Cohort.HOLDINGS, []),
+            _cohort(portfolio_id, trace_id, decision_date, Cohort.CASH, [
+                {"member_id": f"{trace_id}:cash", "symbol": "CASH", "weight": 1.0}
+            ]),
+            _cohort(portfolio_id, trace_id, decision_date, Cohort.BENCHMARK, [
+                {"member_id": f"{trace_id}:spy", "symbol": "SPY", "weight": 1.0}
+            ]),
+            EventDraft(portfolio_id, trace_id, EventType.BOARD_CAPTURED,
+                       {"expected_count": 1, "complete": True,
+                        "candidates": [{"candidate_id": candidate_id, "ticker": "ABC"}]},
+                       occurred_at=occurred_at, source="test", event_id=f"{trace_id}:board"),
+            EventDraft(portfolio_id, trace_id, EventType.GATES_EVALUATED,
+                       {"input_count": 1, "survivor_count": 1,
+                        "outcomes": [{"candidate_id": candidate_id, "passed": True,
+                                      "reason_codes": []}]},
+                       occurred_at=occurred_at, source="test", event_id=f"{trace_id}:gates"),
+            _cohort(portfolio_id, trace_id, decision_date, Cohort.FULL_BOARD, [member]),
+            _cohort(portfolio_id, trace_id, decision_date, Cohort.GATE_SURVIVORS, [member]),
+            EventDraft(portfolio_id, trace_id, EventType.MENU_PRESENTED,
+                       {"members": [member]}, occurred_at=occurred_at, source="test",
+                       event_id=f"{trace_id}:menu"),
+            _cohort(portfolio_id, trace_id, decision_date, Cohort.PRESENTED_MENU, [member]),
+            _cohort(portfolio_id, trace_id, decision_date, Cohort.MODEL_PROPOSED, []),
+            _cohort(portfolio_id, trace_id, decision_date, Cohort.VALIDATOR_ACCEPTED, []),
+            EventDraft(portfolio_id, trace_id, EventType.CYCLE_CLOSED,
+                       {"disposition": "INTENTIONAL_HOLD", "decision_origin": "ai_model"},
+                       occurred_at=occurred_at, source="test", event_id=f"{trace_id}:closed"),
+        ],
+        path,
+    )
+    logical_id = f"logical-{portfolio_id}-{index}"
+    return append_event(
+        EventDraft(
+            portfolio_id=portfolio_id,
+            trace_id=trace_id,
+            event_type=EventType.COUNTERFACTUAL_OUTCOME,
+            occurred_at=(datetime.fromisoformat(decision_date) + timedelta(days=3))
+            .replace(tzinfo=timezone.utc).isoformat(),
+            source="test",
+            event_id=f"{trace_id}:outcome",
+            payload={
+                "outcome_id": logical_id,
+                "case_id": logical_id,
+                "member_id": candidate_id,
+                "symbol": "ABC",
+                "cohort": Cohort.FULL_BOARD.value,
+                "decision_session_date": decision_date,
+                "horizon_sessions": 1,
+                "weight": 1.0,
+                "action_type": "BUY",
+                "direction": 1,
+                "status": "GRADED",
+                "return_pct": value + 0.5,
+                "benchmark_return_pct": 0.5,
+                "alpha_pct": value,
+                "missing_reason": None,
+            },
+        ),
+        path,
+    )
+
+
+def _bound_fixture(root, portfolio_id="p1", hypothesis_id="o1", count=10):
+    ledger = root / "portfolios" / portfolio_id / "evaluation" / "ledger.jsonl"
+    discovery = _append_closed_observation(
+        ledger, portfolio_id, 0, "2026-06-01", value=1.0
+    )
+    append_event(
+        freeze_hypothesis_from_ledger(
+            ledger,
+            hypothesis_id=hypothesis_id,
+            discovery_event_ids=[discovery.event_id],
+            metric="alpha_pct",
+            occurred_at="2026-07-01T00:00:00+00:00",
+        ),
+        ledger,
+    )
+    start = date(2026, 7, 6)
+    for index in range(1, count + 1):
+        _append_closed_observation(
+            ledger,
+            portfolio_id,
+            index,
+            (start + timedelta(days=7 * (index - 1))).isoformat(),
         )
-        for index in range(30)
-    ]
-    evidence = assess_promotion(frozen, observations, resamples=300)
-    assert evidence.status == EvidenceStatus.ELIGIBLE_FOR_HUMAN_REVIEW.value
-    return replace(evidence, **overrides)
+    artifact = build_ledger_bound_promotion_evidence(
+        ledger,
+        hypothesis_id=hypothesis_id,
+        minimum_observations=count,
+        minimum_independent_blocks=count,
+        resamples=300,
+    )
+    assert artifact.evidence.status == EvidenceStatus.ELIGIBLE_FOR_HUMAN_REVIEW.value
+    return ledger, artifact
+
+
+def _promotion_case(root, *, portfolio_id="p1", dna="patient compounders"):
+    pdir = root / "portfolios" / portfolio_id
+    pdir.mkdir(parents=True, exist_ok=True)
+    config = _config(dna, min_independent_trades=10, min_validation_cycles=3)
+    config_bytes = (json.dumps(config, indent=2) + "\n").encode()
+    (pdir / "config.json").write_bytes(config_bytes)
+    record = {
+        "id": "o1",
+        "state": "VALIDATING",
+        "claim": "quality signal persists out of sample",
+        "stats_source": "ledger",
+        "source_portfolio_id": portfolio_id,
+        "source_dna_id": dna_fingerprint(config),
+    }
+    (pdir / "observations.json").write_text(json.dumps({"observations": [record]}))
+    ledger, artifact = _bound_fixture(root, portfolio_id=portfolio_id)
+    return config, config_bytes, record, ledger, artifact
 
 
 def test_baseline_is_write_once_even_if_live_weights_later_change(tmp_path):
@@ -149,7 +276,7 @@ def test_model_cannot_transition_its_own_hypothesis():
         )
 
 
-def test_state_machine_is_explicit_retained_and_reversible_while_promotion_is_inert():
+def test_state_machine_is_explicit_retained_and_reversible():
     cfg = _config()
     item = {
         "id": "o1", "state": "QUARANTINED", "stats_source": "ledger",
@@ -157,10 +284,10 @@ def test_state_machine_is_explicit_retained_and_reversible_while_promotion_is_in
     }
     shadow = transition_record(item, "SHADOW", actor="operator", reason="reviewed")
     validating = transition_record(shadow, "VALIDATING", actor="operator", reason="begin OOS")
-    with pytest.raises(LearningStateError, match="ledger_bound_stage4"):
+    with pytest.raises(LearningStateError, match="actual desk ledger"):
         transition_record(
             validating, "PROMOTED", actor="operator", reason="criteria passed",
-            config=cfg, evidence=_evidence(), approved_by="operator:greg",
+            config=cfg, evidence={"caller": "authored"},
         )
     retired = transition_record(validating, "RETIRED", actor="operator", reason="edge decayed")
     revived = transition_record(retired, "SHADOW", actor="operator", reason="re-test")
@@ -171,65 +298,168 @@ def test_state_machine_is_explicit_retained_and_reversible_while_promotion_is_in
     assert revived["id"] == "o1"
 
 
-@pytest.mark.parametrize(
-    "evidence,approved_by",
-    [
-        (_evidence(graded_observations=29), "operator:greg"),
-        (_evidence(independent_blocks=2), "operator:greg"),
-        (_evidence(coverage=.949), "operator:greg"),
-        (_evidence(independent_future_sample=False), "operator:greg"),
-        (_evidence(auto_promote=True), "operator:greg"),
-        (_evidence(status=EvidenceStatus.EFFECT_NOT_ESTABLISHED.value), "operator:greg"),
-        (_evidence(hypothesis_id="wrong"), "operator:greg"),
-        (_evidence(), "model:opus"),
-        (_evidence(), ""),
-    ],
-)
-def test_promotion_fails_closed_until_every_criterion_passes(evidence, approved_by):
-    cfg = _config()
-    item = {
-        "id": "o1", "state": "VALIDATING", "stats_source": "ledger",
-        "source_dna_id": dna_fingerprint(cfg),
-    }
-    with pytest.raises(LearningStateError, match="promotion criteria"):
-        transition_record(
-            item, "PROMOTED", actor="operator", reason="try",
-            config=cfg, evidence=evidence, approved_by=approved_by,
+def test_verified_ledger_bound_promotion_becomes_live_without_mutating_config(tmp_path):
+    config, config_bytes, _, ledger, artifact = _promotion_case(tmp_path)
+    promoted = transition_observation(
+        "p1",
+        "o1",
+        "PROMOTED",
+        actor="operator:greg",
+        reason="approved independent future evidence",
+        evidence=artifact,
+        approved_by="operator:greg",
+        root=tmp_path,
+        now="2026-10-01T12:00:00Z",
+    )
+
+    assert promoted["state"] == "PROMOTED"
+    assert (tmp_path / "portfolios" / "p1" / "config.json").read_bytes() == config_bytes
+    authorization = promoted["promotion_authorization"]
+    assert authorization["artifact_id"] == artifact.artifact_id
+    assert authorization["decision"] == "APPROVE"
+    assert authorization["approved_by"] == "operator:greg"
+    assert authorization["source_dna_id"] == dna_fingerprint(config)
+    approval = read_events(ledger)[-1]
+    assert approval.event_type == EventType.PROMOTION_EVIDENCE.value
+    assert approval.event_id == authorization["promotion_event_id"]
+    assert approval.event_hash == authorization["promotion_event_hash"]
+    assert approval.payload["bound_ledger_sequence"] == artifact.ledger_sequence
+    assert approval.payload["bound_ledger_hash"] == artifact.ledger_hash
+    assert observation_is_live(
+        promoted,
+        target_dna_id=dna_fingerprint(config),
+        root=tmp_path,
+    )
+
+
+@pytest.mark.parametrize("approved_by", ["", "model:opus", "claude", "reflection:pm"])
+def test_promotion_requires_explicit_non_model_operator_approval(tmp_path, approved_by):
+    _, _, _, ledger, artifact = _promotion_case(tmp_path)
+    before_count = len(read_events(ledger))
+    with pytest.raises(LearningStateError, match="approved_by"):
+        transition_observation(
+            "p1", "o1", "PROMOTED", actor="operator", reason="try",
+            evidence=artifact, approved_by=approved_by, root=tmp_path,
+        )
+    assert len(read_events(ledger)) == before_count
+
+
+def test_configured_sample_floor_is_rechecked_after_ledger_verification(tmp_path):
+    config, _, _, ledger, artifact = _promotion_case(tmp_path)
+    config["learning"]["promotion"]["min_independent_trades"] = 30
+    (tmp_path / "portfolios" / "p1" / "config.json").write_text(json.dumps(config))
+    before_count = len(read_events(ledger))
+    with pytest.raises(LearningStateError, match="graded_observations"):
+        transition_observation(
+            "p1", "o1", "PROMOTED", actor="operator", reason="try",
+            evidence=artifact, approved_by="operator:greg", root=tmp_path,
+        )
+    assert len(read_events(ledger)) == before_count
+
+
+def test_forged_artifact_wrong_desk_wrong_dna_and_wrong_hypothesis_fail_closed(tmp_path):
+    _, _, _, ledger, artifact = _promotion_case(tmp_path)
+    before_count = len(read_events(ledger))
+    forged = replace(
+        artifact,
+        evidence=replace(artifact.evidence, minimum_effect=-999.0),
+    )
+    with pytest.raises(LearningStateError, match="does not reproduce"):
+        transition_observation(
+            "p1", "o1", "PROMOTED", actor="operator", reason="try",
+            evidence=forged, approved_by="operator:greg", root=tmp_path,
         )
 
-
-def test_caller_authored_count_dict_cannot_impersonate_stage4_evidence():
-    cfg = _config()
-    item = {
-        "id": "o1", "state": "VALIDATING", "stats_source": "ledger",
-        "source_dna_id": dna_fingerprint(cfg),
-    }
-    with pytest.raises(LearningStateError, match="typed Stage-4"):
-        transition_record(
-            item, "PROMOTED", actor="operator", reason="try",
-            config=cfg,
-            evidence={
-                "status": "ELIGIBLE_FOR_HUMAN_REVIEW",
-                "graded_observations": 999,
-                "coverage": 1.0,
-                "independent_future_sample": True,
-                "auto_promote": False,
-            },
-            approved_by="operator:greg",
+    _, _, _, _, other_desk_artifact = _promotion_case(
+        tmp_path, portfolio_id="p2", dna="other desk dna"
+    )
+    with pytest.raises(LearningStateError, match="ledger"):
+        transition_observation(
+            "p1", "o1", "PROMOTED", actor="operator", reason="try",
+            evidence=other_desk_artifact, approved_by="operator:greg", root=tmp_path,
         )
 
-
-def test_even_typed_stage4_evidence_is_not_promotable_until_ledger_bound():
-    cfg = _config()
-    item = {
-        "id": "o1", "state": "VALIDATING", "stats_source": "ledger",
-        "source_dna_id": dna_fingerprint(cfg),
-    }
-    with pytest.raises(LearningStateError, match="ledger_bound_stage4"):
-        transition_record(
-            item, "PROMOTED", actor="operator", reason="try",
-            config=cfg, evidence=_evidence(), approved_by="operator:greg",
+    p1_config = json.loads(
+        (tmp_path / "portfolios" / "p1" / "config.json").read_text()
+    )
+    payload = json.loads(
+        (tmp_path / "portfolios" / "p1" / "observations.json").read_text()
+    )
+    payload["observations"][0]["source_dna_id"] = "dna-forged"
+    (tmp_path / "portfolios" / "p1" / "observations.json").write_text(json.dumps(payload))
+    with pytest.raises(LearningStateError, match="same_dna"):
+        transition_observation(
+            "p1", "o1", "PROMOTED", actor="operator", reason="try",
+            evidence=artifact, approved_by="operator:greg", root=tmp_path,
         )
+
+    payload["observations"][0]["source_dna_id"] = dna_fingerprint(p1_config)
+    payload["observations"][0]["id"] = "different-hypothesis"
+    (tmp_path / "portfolios" / "p1" / "observations.json").write_text(json.dumps(payload))
+    with pytest.raises(LearningStateError, match="hypothesis"):
+        transition_observation(
+            "p1", "different-hypothesis", "PROMOTED", actor="operator", reason="try",
+            evidence=artifact, approved_by="operator:greg", root=tmp_path,
+        )
+    assert len(read_events(ledger)) == before_count
+
+
+def test_illegal_promotion_jump_cannot_leave_an_approval_event(tmp_path):
+    _, _, _, ledger, artifact = _promotion_case(tmp_path)
+    payload = json.loads(
+        (tmp_path / "portfolios" / "p1" / "observations.json").read_text()
+    )
+    payload["observations"][0]["state"] = "SHADOW"
+    (tmp_path / "portfolios" / "p1" / "observations.json").write_text(json.dumps(payload))
+    before_count = len(read_events(ledger))
+    with pytest.raises(LearningStateError, match="illegal learning transition"):
+        transition_observation(
+            "p1", "o1", "PROMOTED", actor="operator", reason="try",
+            evidence=artifact, approved_by="operator:greg", root=tmp_path,
+        )
+    assert len(read_events(ledger)) == before_count
+
+
+def test_live_authorization_rechecks_mutable_record_and_immutable_approval(tmp_path):
+    config, _, _, ledger, artifact = _promotion_case(tmp_path)
+    promoted = transition_observation(
+        "p1", "o1", "PROMOTED", actor="operator", reason="approved",
+        evidence=artifact, approved_by="operator:greg", root=tmp_path,
+    )
+    dna_id = dna_fingerprint(config)
+    assert observation_is_live(promoted, target_dna_id=dna_id, root=tmp_path)
+
+    changed_claim = dict(promoted, claim="hand-edited after approval")
+    assert not observation_is_live(changed_claim, target_dna_id=dna_id, root=tmp_path)
+    changed_auth = json.loads(json.dumps(promoted))
+    changed_auth["promotion_authorization"]["approved_by"] = "operator:mallory"
+    assert not observation_is_live(changed_auth, target_dna_id=dna_id, root=tmp_path)
+
+    # Removing the immutable approval event leaves the bound evidence prefix
+    # valid, but authority still vanishes because both facts are required.
+    lines = ledger.read_text().splitlines()
+    ledger.write_text("\n".join(lines[:-1]) + "\n")
+    assert not observation_is_live(promoted, target_dna_id=dna_id, root=tmp_path)
+
+
+def test_weight_candidate_provenance_does_not_require_stats_source(tmp_path):
+    config, _, _, ledger, artifact = _promotion_case(tmp_path)
+    candidate = {
+        "id": "o1",
+        "artifact_type": "weight_candidate",
+        "state": "VALIDATING",
+        "portfolio_id": "p1",
+        "source_dna_id": dna_fingerprint(config),
+    }
+    authorization, event = validate_promotion_evidence(
+        candidate,
+        portfolio_id="p1",
+        config=config,
+        evidence=artifact,
+        approved_by="operator:greg",
+        ledger=ledger,
+    )
+    assert authorization["promotion_event_id"] == event.event_id
 
 
 def test_cross_dna_transfer_is_off_by_default():
@@ -243,17 +473,20 @@ def test_cross_dna_transfer_is_off_by_default():
     assert not observation_is_live(item, target_dna_id="dna-b", allow_cross_dna=True)
 
 
-def test_unverified_observation_cannot_be_promoted():
-    cfg = _config()
-    item = {
-        "id": "o1", "state": "VALIDATING", "stats_source": "model",
-        "source_dna_id": dna_fingerprint(cfg),
-    }
+def test_non_weight_observation_still_requires_ledger_stats_source(tmp_path):
+    _, _, _, ledger, artifact = _promotion_case(tmp_path)
+    payload = json.loads(
+        (tmp_path / "portfolios" / "p1" / "observations.json").read_text()
+    )
+    payload["observations"][0]["stats_source"] = "model"
+    (tmp_path / "portfolios" / "p1" / "observations.json").write_text(json.dumps(payload))
+    before_count = len(read_events(ledger))
     with pytest.raises(LearningStateError, match="ledger_grounded_provenance"):
-        transition_record(
-            item, "PROMOTED", actor="operator", reason="try",
-            config=cfg, evidence=_evidence(), approved_by="operator:greg",
+        transition_observation(
+            "p1", "o1", "PROMOTED", actor="operator", reason="try",
+            evidence=artifact, approved_by="operator:greg", root=tmp_path,
         )
+    assert len(read_events(ledger)) == before_count
 
 
 def test_persisted_observation_transition_preserves_config_bytes(tmp_path):

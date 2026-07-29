@@ -149,7 +149,7 @@ def format_observations_block(observations: List[Dict[str, Any]], regime: str,
         o for o in observations
         if observation_is_live(
             o,
-            target_dna_id=o.get("source_dna_id"),
+            target_dna_id=target_dna_id,
             allow_cross_dna=False,
         )
         and (_regime_ok(o) or _is_ledger(o))

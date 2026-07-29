@@ -81,6 +81,18 @@ def test_governed_learning_directory_is_backed_up(tmp_path, monkeypatch):
     assert (result / "deskA" / "learning" / "baseline_weights.json").exists()
 
 
+def test_evaluation_ledger_and_promotion_approvals_are_backed_up(tmp_path, monkeypatch):
+    data = _setup(tmp_path, monkeypatch)
+    evaluation = data / "portfolios" / "deskA" / "evaluation"
+    evaluation.mkdir()
+    (evaluation / "ledger.jsonl").write_text('{"event_type":"PROMOTION_EVIDENCE"}\n')
+
+    result = bb.backup_books(portfolio_id="deskA")
+
+    assert result is not None
+    assert (result / "deskA" / "evaluation" / "ledger.jsonl").exists()
+
+
 def test_shared_observation_history_is_backed_up(tmp_path, monkeypatch):
     data = _setup(tmp_path, monkeypatch)
     (data / "shared_observations.json").write_text('{"observations": []}\n')
