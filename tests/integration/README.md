@@ -37,8 +37,9 @@ tests/integration/
 
 ## Strategy
 
-- **Real fixture portfolios in `data/portfolios/_test_pipeline_<hex>/`** — the
-  internal trading code runs against real CSVs/JSON. No path monkeypatching.
+- **Real CSV/JSON fixture portfolios under an isolated `MCR_DATA_DIR`** — the
+  internal trading code exercises its actual file contracts without creating
+  even transient `_test_pipeline_<hex>` desks in production `data/`.
   Cleaned up after each test (orphan sweep at session start).
 - **All external services mocked**: Anthropic, yfinance, Public.com, social,
   news. Patched at *every* consumer reference because `from x import y` rebinds

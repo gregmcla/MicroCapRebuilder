@@ -1,13 +1,12 @@
 """
 Seed a real portfolio directory for integration tests.
 
-Tests use a unique `_test_pipeline_<hex>` portfolio_id in the real
-`data/portfolios/` tree. This avoids monkeypatching the 20+ scattered
-`Path(__file__).parent.parent / "data"` constants and works with
-load_portfolio_state(portfolio_id=...) which scopes most writes to the
-portfolio dir. Cleanup runs in fixture teardown.
+Tests use a unique `_test_pipeline_<hex>` portfolio_id under the isolated
+``MCR_DATA_DIR`` supplied by the suite.  No test desk is ever created in the
+production ``data/portfolios`` tree, even transiently.
 """
 import json
+import os
 import secrets
 import shutil
 from copy import deepcopy
@@ -17,11 +16,25 @@ from typing import Optional
 import pandas as pd
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
+# Compatibility exports retained for older test imports.  Runtime fixture
+# paths are resolved per call below; these constants are not write targets.
 DATA_DIR = REPO_ROOT / "data"
 PORTFOLIOS_DIR = DATA_DIR / "portfolios"
 PIPELINE_STATUS_DIR = DATA_DIR / "pipeline_status"
 
 TEST_ID_PREFIX = "_test_pipeline_"
+
+
+def data_dir() -> Path:
+    return Path(os.environ.get("MCR_DATA_DIR") or DATA_DIR)
+
+
+def portfolios_dir() -> Path:
+    return data_dir() / "portfolios"
+
+
+def pipeline_status_dir() -> Path:
+    return data_dir() / "pipeline_status"
 
 
 def _baseline_config(starting_capital: float) -> dict:
@@ -75,7 +88,7 @@ class SeededPortfolio:
         return self.portfolio_dir / "daily_snapshots.csv"
 
     def pipeline_status_path(self) -> Path:
-        return PIPELINE_STATUS_DIR / f"{self.portfolio_id}.json"
+        return self.portfolio_dir.parent.parent / "pipeline_status" / f"{self.portfolio_id}.json"
 
     def last_analysis_path(self) -> Path:
         return self.portfolio_dir / ".last_analysis.json"
@@ -100,7 +113,7 @@ def seed_portfolio(
     watchlist: Optional[list[dict]] = None,
     snapshots: Optional[list[dict]] = None,
 ) -> SeededPortfolio:
-    """Build a real portfolio directory under data/portfolios/_test_pipeline_<hex>/."""
+    """Build an isolated portfolio under MCR_DATA_DIR/portfolios/."""
     from schema import (
         DAILY_SNAPSHOT_COLUMNS,
         POSITION_COLUMNS,
@@ -108,7 +121,7 @@ def seed_portfolio(
     )
 
     portfolio_id = f"{TEST_ID_PREFIX}{secrets.token_hex(6)}"
-    portfolio_dir = PORTFOLIOS_DIR / portfolio_id
+    portfolio_dir = portfolios_dir() / portfolio_id
     portfolio_dir.mkdir(parents=True, exist_ok=True)
 
     cfg = _baseline_config(starting_capital)
@@ -139,13 +152,15 @@ def seed_portfolio(
 
 def cleanup_orphans() -> int:
     """Clean up _test_pipeline_* portfolios from prior crashed runs. Returns count removed."""
-    if not PORTFOLIOS_DIR.exists():
+    target_portfolios = portfolios_dir()
+    target_pipeline_status = pipeline_status_dir()
+    if not target_portfolios.exists():
         return 0
     removed = 0
-    for d in PORTFOLIOS_DIR.iterdir():
+    for d in target_portfolios.iterdir():
         if d.is_dir() and d.name.startswith(TEST_ID_PREFIX):
             shutil.rmtree(d, ignore_errors=True)
-            ps = PIPELINE_STATUS_DIR / f"{d.name}.json"
+            ps = target_pipeline_status / f"{d.name}.json"
             if ps.exists():
                 try:
                     ps.unlink()

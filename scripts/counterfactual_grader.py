@@ -60,6 +60,7 @@ class CounterfactualCase:
     proposal_id: str | None = None
     asset_kind: str = "equity"  # equity | cash | benchmark
     benchmark_symbol: str = "SPY"
+    action_type: str = "BUY"  # BUY is long; SELL/TRIM grade avoided long exposure
 
 
 @dataclass(frozen=True)
@@ -78,6 +79,8 @@ class CounterfactualOutcome:
     exit_session_date: str | None
     horizon_sessions: int
     weight: float
+    action_type: str
+    direction: int
     status: str
     return_pct: float | None
     benchmark_return_pct: float | None
@@ -95,7 +98,11 @@ class AggregateClaim:
     graded_count: int
     missing_count: int
     coverage: float
+    expected_weight: float
+    graded_weight: float
+    weighted_coverage: float
     minimum_coverage: float
+    minimum_weighted_coverage: float
     claim_eligible: bool
     mean_return_pct: float | None
     mean_benchmark_return_pct: float | None
@@ -155,9 +162,78 @@ def normalize_bars(bars: Iterable[AdjustedBar]) -> tuple[AdjustedBar, ...]:
     return tuple(by_date[key] for key in sorted(by_date, key=_as_date))
 
 
-def _outcome_id(case: CounterfactualCase) -> str:
-    payload = json.dumps(asdict(case), sort_keys=True, separators=(",", ":"))
+def case_direction(case: CounterfactualCase) -> int:
+    """Return the decision-value direction for a supported action."""
+
+    action = str(case.action_type or "").strip().upper()
+    if action == "BUY":
+        return 1
+    if action in {"SELL", "TRIM"}:
+        return -1
+    raise ValueError(f"unsupported counterfactual action_type: {case.action_type!r}")
+
+
+def outcome_identity(case: CounterfactualCase) -> str:
+    """Stable logical identity shared by missing and later-mature revisions."""
+
+    payload = asdict(case)
+    payload["action_type"] = str(case.action_type).upper()
+    payload = json.dumps(payload, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def _outcome_id(case: CounterfactualCase) -> str:
+    """Backward-compatible private alias for the stable logical identity."""
+
+    return outcome_identity(case)
+
+
+def outcome_revision_id(outcome: CounterfactualOutcome) -> str:
+    """Stable event identity for one observed state of a logical outcome."""
+
+    material = asdict(outcome)
+    material.pop("outcome_id", None)
+    payload = json.dumps(material, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(
+        f"{outcome.outcome_id}\x1f{payload}".encode("utf-8")
+    ).hexdigest()
+
+
+def outcome_supersession_payload(
+    outcome: CounterfactualOutcome,
+    prior_outcomes: Sequence[CounterfactualOutcome] = (),
+) -> dict[str, Any]:
+    """Describe an append-only missing→mature revision without rewriting history.
+
+    Repeated observations of the same state reuse a revision ID.  A GRADED
+    result is terminal: a later missing state or a conflicting graded value is
+    rejected instead of silently superseding established evidence.
+    """
+
+    same = [prior for prior in prior_outcomes if prior.outcome_id == outcome.outcome_id]
+    revisions = [outcome_revision_id(prior) for prior in same]
+    current_revision = outcome_revision_id(outcome)
+    if current_revision in revisions:
+        previous_index = revisions.index(current_revision)
+        return {
+            "logical_outcome_id": outcome.outcome_id,
+            "revision_id": current_revision,
+            "supersedes_revision_id": (
+                revisions[previous_index - 1] if previous_index > 0 else None
+            ),
+            "terminal": outcome.status == OutcomeStatus.GRADED.value,
+            "idempotent": True,
+        }
+    graded = [prior for prior in same if prior.status == OutcomeStatus.GRADED.value]
+    if graded:
+        raise ValueError("a graded counterfactual outcome is terminal and cannot be replaced")
+    return {
+        "logical_outcome_id": outcome.outcome_id,
+        "revision_id": current_revision,
+        "supersedes_revision_id": revisions[-1] if revisions else None,
+        "terminal": outcome.status == OutcomeStatus.GRADED.value,
+        "idempotent": False,
+    }
 
 
 def _missing(
@@ -168,6 +244,7 @@ def _missing(
     entry_date: str | None = None,
     exit_date: str | None = None,
 ) -> CounterfactualOutcome:
+    direction = case_direction(case)
     return CounterfactualOutcome(
         outcome_id=_outcome_id(case),
         case_id=case.case_id,
@@ -183,6 +260,8 @@ def _missing(
         exit_session_date=exit_date,
         horizon_sessions=case.horizon_sessions,
         weight=case.weight,
+        action_type=str(case.action_type).upper(),
+        direction=direction,
         status=status.value,
         return_pct=None,
         benchmark_return_pct=None,
@@ -222,6 +301,7 @@ def grade_case(
         raise ValueError("horizon_sessions must be >= 1")
     if not math.isfinite(float(case.weight)) or case.weight < 0:
         raise ValueError("weight must be finite and non-negative")
+    direction = case_direction(case)
     decision_date = _as_date(case.decision_session_date)
 
     bars = normalize_bars(asset_bars)
@@ -314,6 +394,8 @@ def grade_case(
         )
 
     assert benchmark_return is not None
+    decision_return = direction * asset_return
+    decision_benchmark_return = direction * benchmark_return
     return CounterfactualOutcome(
         outcome_id=_outcome_id(case),
         case_id=case.case_id,
@@ -329,10 +411,12 @@ def grade_case(
         exit_session_date=calendar_exit.session_date,
         horizon_sessions=case.horizon_sessions,
         weight=case.weight,
+        action_type=str(case.action_type).upper(),
+        direction=direction,
         status=OutcomeStatus.GRADED.value,
-        return_pct=round(asset_return, 10),
-        benchmark_return_pct=round(benchmark_return, 10),
-        alpha_pct=round(asset_return - benchmark_return, 10),
+        return_pct=round(decision_return, 10),
+        benchmark_return_pct=round(decision_benchmark_return, 10),
+        alpha_pct=round(decision_return - decision_benchmark_return, 10),
         missing_reason=None,
     )
 
@@ -363,11 +447,19 @@ def aggregate_outcomes(
     outcomes: Sequence[CounterfactualOutcome],
     *,
     minimum_coverage: float = MIN_CLAIM_COVERAGE,
+    minimum_weighted_coverage: float | None = None,
 ) -> AggregateClaim:
     """Return a cohort claim only when the expected-member coverage clears the floor."""
 
     if not 0 < minimum_coverage <= 1:
         raise ValueError("minimum_coverage must be in (0, 1]")
+    weighted_floor = (
+        minimum_coverage
+        if minimum_weighted_coverage is None
+        else float(minimum_weighted_coverage)
+    )
+    if not 0 < weighted_floor <= 1:
+        raise ValueError("minimum_weighted_coverage must be in (0, 1]")
     if not outcomes:
         raise ValueError("cannot aggregate an empty outcome set")
     identity = {
@@ -379,11 +471,22 @@ def aggregate_outcomes(
     ids = [outcome.outcome_id for outcome in outcomes]
     if len(set(ids)) != len(ids):
         raise ValueError("duplicate outcomes cannot be aggregated")
+    if any(
+        not math.isfinite(float(outcome.weight)) or float(outcome.weight) < 0
+        for outcome in outcomes
+    ):
+        raise ValueError("aggregate outcome weights must be finite and non-negative")
 
     graded = [outcome for outcome in outcomes if outcome.status == OutcomeStatus.GRADED.value]
     expected_count = len(outcomes)
     graded_count = len(graded)
     coverage = graded_count / expected_count
+    expected_weight = sum(float(outcome.weight) for outcome in outcomes)
+    graded_weight = sum(float(outcome.weight) for outcome in graded)
+    if expected_weight > 0:
+        weighted_coverage = graded_weight / expected_weight
+    else:
+        weighted_coverage = coverage
     trace_id, cohort, horizon = next(iter(identity))
     missing_ids = tuple(
         outcome.outcome_id
@@ -391,7 +494,18 @@ def aggregate_outcomes(
         if outcome.status != OutcomeStatus.GRADED.value
     )
 
-    if coverage + 1e-12 < minimum_coverage:
+    below_count = coverage + 1e-12 < minimum_coverage
+    below_weight = weighted_coverage + 1e-12 < weighted_floor
+    if below_count or below_weight:
+        shortages = []
+        if below_count:
+            shortages.append(
+                f"count coverage {coverage:.1%} is below {minimum_coverage:.1%}"
+            )
+        if below_weight:
+            shortages.append(
+                f"weighted coverage {weighted_coverage:.1%} is below {weighted_floor:.1%}"
+            )
         return AggregateClaim(
             trace_id=trace_id,
             cohort=cohort,
@@ -400,19 +514,21 @@ def aggregate_outcomes(
             graded_count=graded_count,
             missing_count=expected_count - graded_count,
             coverage=round(coverage, 10),
+            expected_weight=round(expected_weight, 10),
+            graded_weight=round(graded_weight, 10),
+            weighted_coverage=round(weighted_coverage, 10),
             minimum_coverage=minimum_coverage,
+            minimum_weighted_coverage=weighted_floor,
             claim_eligible=False,
             mean_return_pct=None,
             mean_benchmark_return_pct=None,
             mean_alpha_pct=None,
-            withheld_reason=(
-                f"coverage {coverage:.1%} is below the required {minimum_coverage:.1%}"
-            ),
+            withheld_reason="; ".join(shortages),
             outcome_ids=tuple(ids),
             missing_outcome_ids=missing_ids,
         )
 
-    total_weight = sum(float(outcome.weight) for outcome in graded)
+    total_weight = graded_weight
     if total_weight <= 0:
         weights = [1.0 / len(graded)] * len(graded)
     else:
@@ -429,7 +545,11 @@ def aggregate_outcomes(
         graded_count=graded_count,
         missing_count=expected_count - graded_count,
         coverage=round(coverage, 10),
+        expected_weight=round(expected_weight, 10),
+        graded_weight=round(graded_weight, 10),
+        weighted_coverage=round(weighted_coverage, 10),
         minimum_coverage=minimum_coverage,
+        minimum_weighted_coverage=weighted_floor,
         claim_eligible=True,
         mean_return_pct=round(weighted("return_pct"), 10),
         mean_benchmark_return_pct=round(weighted("benchmark_return_pct"), 10),
@@ -474,6 +594,7 @@ def cases_from_cohort_payload(
                     str(member.get("asset_kind") or "equity")
                 ),
                 benchmark_symbol=benchmark_symbol.upper(),
+                action_type=str(member.get("action_type") or "BUY").upper(),
             )
         )
     return tuple(cases)
@@ -489,7 +610,11 @@ __all__ = [
     "adjusted_bar_from_raw",
     "aggregate_outcomes",
     "cases_from_cohort_payload",
+    "case_direction",
     "grade_case",
     "grade_cases",
     "normalize_bars",
+    "outcome_identity",
+    "outcome_revision_id",
+    "outcome_supersession_payload",
 ]

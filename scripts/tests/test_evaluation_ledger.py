@@ -1,5 +1,7 @@
 import json
+import fcntl
 import multiprocessing
+import time
 from pathlib import Path
 
 import pytest
@@ -10,6 +12,7 @@ from evaluation_ledger import (
     EventType,
     LedgerError,
     append_event,
+    append_events,
     cohort_snapshot,
     extract_trace_events,
     ledger_path,
@@ -22,15 +25,34 @@ from evaluation_ledger import (
 NOW = "2026-07-29T14:30:00+00:00"
 
 
-def _draft(index: int, *, event_id: str | None = None) -> EventDraft:
+def _open(*, event_id: str = "cycle-open") -> EventDraft:
     return EventDraft(
         portfolio_id="desk",
         trace_id="trace-1",
-        event_type=EventType.CYCLE_CLOSED,
+        event_type=EventType.CYCLE_OPENED,
         occurred_at=NOW,
         event_id=event_id,
         source="test",
-        payload={"disposition": f"test-{index}"},
+        payload={"decision_session_date": "2026-07-29", "analyze_mode": "test"},
+    )
+
+
+def _draft(index: int, *, event_id: str | None = None, occurred_at=NOW) -> EventDraft:
+    return EventDraft(
+        portfolio_id="desk",
+        trace_id="trace-1",
+        proposal_id=f"proposal-{index}",
+        event_type=EventType.COUNTERFACTUAL_OUTCOME,
+        occurred_at=occurred_at,
+        event_id=event_id,
+        source="test",
+        payload={
+            "case_id": f"case-{index}",
+            "member_id": f"member-{index}",
+            "cohort": "full_board",
+            "horizon_sessions": 1,
+            "status": "MISSING_ASSET_BARS",
+        },
     )
 
 
@@ -41,19 +63,8 @@ def _append_worker(path: str, start: int, count: int) -> None:
 
 def test_append_is_hash_chained_and_queryable_by_trace_and_proposal(tmp_path):
     path = tmp_path / "ledger.jsonl"
-    first = append_event(_draft(1, event_id="cycle-close"), path)
-    second = append_event(
-        EventDraft(
-            portfolio_id="desk",
-            trace_id="trace-1",
-            proposal_id="proposal-7",
-            event_type=EventType.HUMAN_DECISION,
-            occurred_at=NOW,
-            event_id="human-7",
-            payload={"decision": "APPROVE", "operator": "dashboard"},
-        ),
-        path,
-    )
+    first = append_event(_open(), path)
+    second = append_event(_draft(7, event_id="outcome-7"), path)
 
     verified = verify_ledger(path)
     assert verified.ok
@@ -65,15 +76,29 @@ def test_append_is_hash_chained_and_queryable_by_trace_and_proposal(tmp_path):
 
 def test_retry_with_same_event_id_and_content_is_idempotent(tmp_path):
     path = tmp_path / "ledger.jsonl"
+    append_event(_open(), path)
     draft = _draft(1, event_id="stable")
     first = append_event(draft, path)
     second = append_event(draft, path)
     assert first == second
-    assert verify_ledger(path).event_count == 1
+    assert verify_ledger(path).event_count == 2
+
+
+def test_retry_with_fixed_id_and_omitted_timestamp_reuses_original_time(tmp_path):
+    path = tmp_path / "ledger.jsonl"
+    append_event(_open(), path)
+    draft = _draft(1, event_id="stable-no-time", occurred_at=None)
+    first = append_event(draft, path)
+    time.sleep(0.002)
+    second = append_event(draft, path)
+    assert second == first
+    assert second.occurred_at == first.occurred_at
+    assert verify_ledger(path).event_count == 2
 
 
 def test_reusing_event_id_for_different_fact_fails_closed(tmp_path):
     path = tmp_path / "ledger.jsonl"
+    append_event(_open(), path)
     append_event(_draft(1, event_id="stable"), path)
     with pytest.raises(LedgerError, match="different data"):
         append_event(_draft(2, event_id="stable"), path)
@@ -81,10 +106,13 @@ def test_reusing_event_id_for_different_fact_fails_closed(tmp_path):
 
 def test_tamper_is_detected_and_further_append_refused(tmp_path):
     path = tmp_path / "ledger.jsonl"
+    append_event(_open(), path)
     append_event(_draft(1), path)
-    raw = json.loads(path.read_text())
+    lines = path.read_text().splitlines()
+    raw = json.loads(lines[-1])
     raw["payload"]["disposition"] = "tampered"
-    path.write_text(json.dumps(raw) + "\n")
+    lines[-1] = json.dumps(raw)
+    path.write_text("\n".join(lines) + "\n")
 
     assert not verify_ledger(path).ok
     with pytest.raises(LedgerError, match="invalid ledger"):
@@ -93,6 +121,7 @@ def test_tamper_is_detected_and_further_append_refused(tmp_path):
 
 def test_genuine_multiprocess_contention_preserves_every_writer(tmp_path):
     path = tmp_path / "ledger.jsonl"
+    append_event(_open(), path)
     context = multiprocessing.get_context("spawn")
     workers = [
         context.Process(target=_append_worker, args=(str(path), worker * 10, 10))
@@ -106,10 +135,73 @@ def test_genuine_multiprocess_contention_preserves_every_writer(tmp_path):
 
     result = verify_ledger(path)
     assert result.ok, result.errors
-    assert result.event_count == 40
+    assert result.event_count == 41
     events = read_events(path)
-    assert [event.sequence for event in events] == list(range(1, 41))
-    assert len({event.event_id for event in events}) == 40
+    assert [event.sequence for event in events] == list(range(1, 42))
+    assert len({event.event_id for event in events}) == 41
+
+
+def _hold_exclusive_lock(path: str, ready, release) -> None:
+    with Path(path).open("r+", encoding="utf-8") as handle:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        ready.set()
+        release.wait(10)
+        fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
+
+def _read_worker(path: str, started, result) -> None:
+    started.set()
+    result.put(len(read_events(path)))
+
+
+def test_reader_takes_a_real_shared_lock_against_a_writer(tmp_path):
+    path = tmp_path / "ledger.jsonl"
+    append_event(_open(), path)
+    context = multiprocessing.get_context("spawn")
+    writer_ready = context.Event()
+    release_writer = context.Event()
+    reader_started = context.Event()
+    result = context.Queue()
+    writer = context.Process(
+        target=_hold_exclusive_lock,
+        args=(str(path), writer_ready, release_writer),
+    )
+    reader = context.Process(
+        target=_read_worker,
+        args=(str(path), reader_started, result),
+    )
+    writer.start()
+    assert writer_ready.wait(5)
+    reader.start()
+    assert reader_started.wait(5)
+    time.sleep(0.15)
+    assert reader.is_alive(), "reader bypassed the writer's exclusive flock"
+    release_writer.set()
+    reader.join(5)
+    writer.join(5)
+    assert reader.exitcode == 0
+    assert writer.exitcode == 0
+    assert result.get(timeout=1) == 1
+
+
+def test_batch_append_uses_one_exclusive_lock_and_one_ordered_chain(tmp_path, monkeypatch):
+    path = tmp_path / "ledger.jsonl"
+    append_event(_open(), path)
+    real_flock = fcntl.flock
+    exclusive_calls = []
+
+    def counted(fd, operation):
+        if operation == fcntl.LOCK_EX:
+            exclusive_calls.append(fd)
+        return real_flock(fd, operation)
+
+    monkeypatch.setattr("evaluation_ledger.fcntl.flock", counted)
+    appended = append_events(
+        [_draft(index, event_id=f"batch-{index}") for index in range(5)], path
+    )
+    assert len(exclusive_calls) == 1
+    assert [event.sequence for event in appended] == [2, 3, 4, 5, 6]
+    assert verify_ledger(path).ok
 
 
 def test_cohort_contract_represents_every_required_attribution_stage():

@@ -10,9 +10,9 @@ def test_ledger_cli_is_read_only_and_reports_chain_health(tmp_path, capsys):
         EventDraft(
             portfolio_id="desk",
             trace_id="trace",
-            event_type=EventType.CYCLE_CLOSED,
+            event_type=EventType.CYCLE_OPENED,
             occurred_at="2026-07-29T12:00:00+00:00",
-            payload={"disposition": "done"},
+            payload={"decision_session_date": "2026-07-29", "analyze_mode": "test"},
         ),
         path,
     )
@@ -76,11 +76,13 @@ def test_promotion_cli_never_auto_promotes(tmp_path, capsys):
     path.write_text(
         json.dumps(
             {
-                "hypothesis": {
-                    "hypothesis_id": "h1",
-                    "frozen_at": "2026-07-01T00:00:00+00:00",
-                    "metric": "alpha_pct",
-                },
+                    "hypothesis": {
+                        "hypothesis_id": "h1",
+                        "frozen_at": "2026-07-01T00:00:00+00:00",
+                        "metric": "alpha_pct",
+                        "discovery_observation_ids": ["discovery-o"],
+                        "discovery_trace_ids": ["discovery-trace"],
+                    },
                 "validation_observations": observations,
                 "settings": {"resamples": 300},
             }

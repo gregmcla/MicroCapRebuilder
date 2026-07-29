@@ -1,14 +1,20 @@
-from dataclasses import replace
+from dataclasses import asdict, replace
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
 from promotion_evidence import (
     EvidenceStatus,
     FrozenHypothesis,
+    LedgerBoundPromotionEvidence,
     PromotionObservation,
     assess_promotion,
+    build_ledger_bound_promotion_evidence,
+    freeze_hypothesis_from_ledger,
     moving_block_bootstrap_interval,
+    validate_ledger_bound_promotion,
 )
+from evaluation_ledger import Cohort, EventDraft, EventType, LedgerError, append_event, append_events, cohort_snapshot
 
 
 FREEZE = "2026-07-01T00:00:00+00:00"
@@ -158,3 +164,150 @@ def test_exactly_95_percent_coverage_can_advance_if_sample_and_blocks_are_suffic
     )
     assert result.coverage == 0.95
     assert result.status == EvidenceStatus.ELIGIBLE_FOR_HUMAN_REVIEW.value
+
+
+def _ledger_cohort(trace_id, decision_date, cohort, members, stage="decision"):
+    draft = cohort_snapshot(
+        portfolio_id="desk",
+        trace_id=trace_id,
+        cohort=cohort,
+        decision_session_date=decision_date,
+        members=members,
+        occurred_at=f"{decision_date}T14:00:00+00:00",
+        source="test",
+        event_id=f"{trace_id}:cohort:{cohort.value}:{stage}",
+    )
+    return EventDraft(
+        **{
+            **draft.__dict__,
+            "payload": {**draft.payload, "snapshot_stage": stage},
+        }
+    )
+
+
+def _append_closed_observation(path, index, decision_date, *, value=2.0):
+    trace_id = f"trace-ledger-{index}"
+    occurred_at = f"{decision_date}T14:00:00+00:00"
+    candidate_id = f"{trace_id}:candidate:ABC"
+    member = {"member_id": candidate_id, "symbol": "ABC", "weight": 1.0}
+    drafts = [
+        EventDraft("desk", trace_id, EventType.CYCLE_OPENED, {"decision_session_date": decision_date, "analyze_mode": "test"}, occurred_at=occurred_at, source="test", event_id=f"{trace_id}:open"),
+        _ledger_cohort(trace_id, decision_date, Cohort.HOLDINGS, []),
+        _ledger_cohort(trace_id, decision_date, Cohort.CASH, [{"member_id": f"{trace_id}:cash", "symbol": "CASH", "weight": 1.0}]),
+        _ledger_cohort(trace_id, decision_date, Cohort.BENCHMARK, [{"member_id": f"{trace_id}:spy", "symbol": "SPY", "weight": 1.0}]),
+        EventDraft("desk", trace_id, EventType.BOARD_CAPTURED, {"expected_count": 1, "complete": True, "candidates": [{"candidate_id": candidate_id, "ticker": "ABC"}]}, occurred_at=occurred_at, source="test", event_id=f"{trace_id}:board"),
+        EventDraft("desk", trace_id, EventType.GATES_EVALUATED, {"input_count": 1, "survivor_count": 1, "outcomes": [{"candidate_id": candidate_id, "passed": True, "reason_codes": []}]}, occurred_at=occurred_at, source="test", event_id=f"{trace_id}:gates"),
+        _ledger_cohort(trace_id, decision_date, Cohort.FULL_BOARD, [member]),
+        _ledger_cohort(trace_id, decision_date, Cohort.GATE_SURVIVORS, [member]),
+        EventDraft("desk", trace_id, EventType.MENU_PRESENTED, {"members": [member]}, occurred_at=occurred_at, source="test", event_id=f"{trace_id}:menu"),
+        _ledger_cohort(trace_id, decision_date, Cohort.PRESENTED_MENU, [member]),
+        _ledger_cohort(trace_id, decision_date, Cohort.MODEL_PROPOSED, []),
+        _ledger_cohort(trace_id, decision_date, Cohort.VALIDATOR_ACCEPTED, []),
+        EventDraft("desk", trace_id, EventType.CYCLE_CLOSED, {"disposition": "INTENTIONAL_HOLD", "decision_origin": "ai_model"}, occurred_at=occurred_at, source="test", event_id=f"{trace_id}:closed"),
+    ]
+    append_events(drafts, path)
+    logical_id = f"logical-{index}"
+    outcome = append_event(
+        EventDraft(
+            portfolio_id="desk",
+            trace_id=trace_id,
+            event_type=EventType.COUNTERFACTUAL_OUTCOME,
+            occurred_at=(datetime.fromisoformat(decision_date) + timedelta(days=3)).replace(tzinfo=timezone.utc).isoformat(),
+            source="test",
+            event_id=f"{trace_id}:outcome",
+            payload={
+                "outcome_id": logical_id,
+                "case_id": logical_id,
+                "member_id": candidate_id,
+                "symbol": "ABC",
+                "cohort": Cohort.FULL_BOARD.value,
+                "decision_session_date": decision_date,
+                "horizon_sessions": 1,
+                "weight": 1.0,
+                "action_type": "BUY",
+                "direction": 1,
+                "status": "GRADED",
+                "return_pct": value + 0.5,
+                "benchmark_return_pct": 0.5,
+                "alpha_pct": value,
+                "missing_reason": None,
+            },
+        ),
+        path,
+    )
+    return outcome
+
+
+def _bound_fixture(path):
+    discovery = _append_closed_observation(path, 0, "2026-06-01", value=1.0)
+    freeze = freeze_hypothesis_from_ledger(
+        path,
+        hypothesis_id="ledger-hypothesis",
+        discovery_event_ids=[discovery.event_id],
+        metric="alpha_pct",
+        minimum_effect=0.0,
+        occurred_at="2026-07-01T00:00:00+00:00",
+    )
+    append_event(freeze, path)
+    start = date(2026, 7, 6)
+    for index in range(1, 9):
+        _append_closed_observation(
+            path,
+            index,
+            (start + timedelta(days=7 * (index - 1))).isoformat(),
+            value=2.0,
+        )
+    return build_ledger_bound_promotion_evidence(
+        path,
+        hypothesis_id="ledger-hypothesis",
+        minimum_observations=8,
+        minimum_independent_blocks=8,
+        resamples=300,
+    )
+
+
+def test_ledger_bound_builder_derives_metric_values_blocks_and_ids(tmp_path):
+    path = tmp_path / "ledger.jsonl"
+    artifact = _bound_fixture(path)
+    assert isinstance(artifact, LedgerBoundPromotionEvidence)
+    assert artifact.evidence.status == EvidenceStatus.ELIGIBLE_FOR_HUMAN_REVIEW.value
+    assert artifact.evidence.independent_blocks == 8
+    assert len(artifact.discovery_event_ids) == 1
+    assert len(artifact.validation_event_ids) == 8
+    authorization = validate_ledger_bound_promotion(artifact, path)
+    assert authorization.valid
+    assert authorization.eligible_for_human_review
+
+
+def test_hand_built_or_tampered_evidence_cannot_authorize_promotion(tmp_path):
+    path = tmp_path / "ledger.jsonl"
+    artifact = _bound_fixture(path)
+    unbound = validate_ledger_bound_promotion(artifact.evidence, path)
+    assert not unbound.valid
+    assert not unbound.eligible_for_human_review
+
+    forged = replace(
+        artifact,
+        evidence=replace(artifact.evidence, minimum_effect=-999.0),
+    )
+    result = validate_ledger_bound_promotion(forged, path)
+    assert not result.valid
+    assert "does not reproduce" in result.reasons[0]
+
+
+def test_freeze_rejects_empty_unknown_or_open_cycle_discovery(tmp_path):
+    path = tmp_path / "ledger.jsonl"
+    with pytest.raises((LedgerError, ValueError), match="non-empty"):
+        freeze_hypothesis_from_ledger(
+            [], hypothesis_id="h", discovery_event_ids=[], metric="alpha_pct"
+        )
+
+    discovery = _append_closed_observation(path, 0, "2026-06-01")
+    with pytest.raises(LedgerError, match="unknown"):
+        freeze_hypothesis_from_ledger(
+            path,
+            hypothesis_id="h",
+            discovery_event_ids=["invented"],
+            metric="alpha_pct",
+            occurred_at="2026-07-01T00:00:00+00:00",
+        )

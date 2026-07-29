@@ -2443,7 +2443,10 @@ def execute_approved_actions(
 
     # Write pipeline status for watchdog/health monitoring
     try:
-        status_dir = Path(__file__).parent.parent / "data" / "pipeline_status"
+        status_dir = Path(
+            os.environ.get("MCR_DATA_DIR")
+            or (Path(__file__).parent.parent / "data")
+        ) / "pipeline_status"
         status_dir.mkdir(exist_ok=True)
         status_file = status_dir / f"{portfolio_id or 'default'}.json"
         import json as _json

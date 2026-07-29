@@ -11,6 +11,8 @@ from counterfactual_grader import (
     cases_from_cohort_payload,
     grade_case,
     grade_cases,
+    outcome_revision_id,
+    outcome_supersession_payload,
 )
 
 
@@ -172,6 +174,36 @@ def test_weighted_claim_renormalizes_only_after_coverage_gate_passes():
     assert claim.mean_return_pct == pytest.approx(16.25)
 
 
+@pytest.mark.parametrize("action", ["SELL", "TRIM"])
+def test_sell_and_trim_grade_avoided_long_exposure_not_a_new_long(action):
+    outcome = grade_case(replace(_case(horizon=1), action_type=action), _bars(), _spy())
+    assert outcome.action_type == action
+    assert outcome.direction == -1
+    assert outcome.return_pct == pytest.approx(-5.0)
+    assert outcome.benchmark_return_pct == pytest.approx(-1.0)
+    assert outcome.alpha_pct == pytest.approx(-4.0)
+
+
+def test_unknown_action_cannot_silently_assume_long_direction():
+    with pytest.raises(ValueError, match="unsupported counterfactual action"):
+        grade_case(replace(_case(horizon=1), action_type="HOLD"), _bars(), _spy())
+
+
+def test_count_coverage_cannot_hide_a_missing_high_weight_member():
+    cases = [
+        replace(_case(case_id=f"case-{index}", symbol=f"S{index}", horizon=1), weight=1)
+        for index in range(19)
+    ]
+    cases.append(replace(_case(case_id="whale", symbol="WHALE", horizon=1), weight=981))
+    bars = {case.symbol: _bars() for case in cases[:-1]}
+    outcomes = grade_cases(cases, bars, {"SPY": _spy()})
+    claim = aggregate_outcomes(outcomes)
+    assert claim.coverage == 0.95
+    assert claim.weighted_coverage == pytest.approx(0.019)
+    assert not claim.claim_eligible
+    assert "weighted coverage" in claim.withheld_reason
+
+
 def test_case_identity_is_deterministic_and_duplicate_cases_fail():
     case = _case(horizon=1)
     one = grade_case(case, _bars(), _spy())
@@ -197,3 +229,38 @@ def test_cases_from_cohort_preserve_proposal_identity_and_expected_members():
     assert cases[0].proposal_id == "p1"
     assert cases[0].symbol == "ABC"
     assert cases[1].asset_kind == "cash"
+
+
+def test_cohort_action_semantics_are_preserved_for_directional_grading():
+    cases = cases_from_cohort_payload(
+        portfolio_id="desk",
+        trace_id="trace-1",
+        cohort="model_proposed",
+        decision_session_date="2026-07-24",
+        horizon_sessions=1,
+        members=[{"member_id": "m1", "symbol": "ABC", "action_type": "TRIM"}],
+    )
+    assert cases[0].action_type == "TRIM"
+    assert grade_case(cases[0], _bars(), _spy()).direction == -1
+
+
+def test_missing_to_mature_outcome_has_stable_logical_id_and_explicit_supersession():
+    case = _case(horizon=2)
+    missing = grade_case(case, _bars(), _spy()[:2])
+    mature = grade_case(case, _bars(), _spy())
+    assert missing.outcome_id == mature.outcome_id
+    link = outcome_supersession_payload(mature, [missing])
+    assert link["logical_outcome_id"] == mature.outcome_id
+    assert link["revision_id"] == outcome_revision_id(mature)
+    assert link["supersedes_revision_id"] == outcome_revision_id(missing)
+    assert link["terminal"] is True
+    assert link["idempotent"] is False
+
+
+def test_graded_outcome_cannot_regress_to_missing_or_conflict():
+    case = _case(horizon=2)
+    mature = grade_case(case, _bars(), _spy())
+    missing = grade_case(case, _bars(), _spy()[:2])
+    with pytest.raises(ValueError, match="terminal"):
+        outcome_supersession_payload(missing, [mature])
+    assert outcome_supersession_payload(mature, [mature])["idempotent"] is True
