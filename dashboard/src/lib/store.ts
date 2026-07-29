@@ -68,7 +68,7 @@ interface AnalysisStore {
   setActiveMode: (m: AnalysisMode) => void;
 
   runAnalysis: (mode?: AnalysisMode) => Promise<void>;
-  runExecute: (mode?: AnalysisMode, selectedTickers?: string[]) => Promise<void>;
+  runExecute: (mode?: AnalysisMode, selectedProposalIds?: string[]) => Promise<void>;
   setPortfolioAnalysis: (pid: string, mode: AnalysisMode, patch: Partial<AnalysisSlot>) => void;
   clearPortfolioAnalysis: (pid: string) => void;
   clearAllAnalyses: () => void;
@@ -200,17 +200,17 @@ export const useAnalysisStore = create<AnalysisStore>((set, get) => {
       }
     },
 
-    runExecute: async (mode: AnalysisMode = "full", selectedTickers?: string[]) => {
+    runExecute: async (mode: AnalysisMode = "full", selectedProposalIds?: string[]) => {
       const portfolioId = usePortfolioStore.getState().activePortfolioId;
       if (portfolioId === "overview") return;
       const slot = get().portfolioAnalyses[portfolioId]?.[mode];
       if (!slot?.result?.summary.can_execute) return;
       const count =
-        selectedTickers?.length ??
+        selectedProposalIds?.length ??
         (slot.result.approved.length + slot.result.modified.length);
       writeSlot(portfolioId, mode, { status: "executing", error: null });
       try {
-        const res = (await api.execute(portfolioId, mode, selectedTickers)) as {
+        const res = (await api.execute(portfolioId, mode, selectedProposalIds)) as {
           message?: string;
           executed?: number;
         };

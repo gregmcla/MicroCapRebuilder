@@ -165,10 +165,10 @@ export const api = {
     ),
   analyze: (pid: string, mode: "full" | "buys_only" | "sells_only" = "full") =>
     post<AnalysisResult>(`/${pid}/analyze${mode !== "full" ? `?mode=${mode}` : ""}`),
-  execute: (pid: string, mode: "full" | "buys_only" | "sells_only" = "full", selectedTickers?: string[]) =>
+  execute: (pid: string, mode: "full" | "buys_only" | "sells_only" = "full", selectedProposalIds?: string[]) =>
     post<Record<string, unknown>>(
       `/${pid}/execute${mode !== "full" ? `?mode=${mode}` : ""}`,
-      selectedTickers != null ? { selected_tickers: selectedTickers } : undefined,
+      selectedProposalIds != null ? { selected_proposal_ids: selectedProposalIds } : undefined,
     ),
   /** Persist a books update through the guarded pipeline (positions + daily
    *  snapshot, under the portfolio lock). The UPDATE button's real writer —

@@ -137,6 +137,76 @@ def test_fresh_lock_blocks(seed_portfolio):
         lock.unlink()
 
 
+# ── Immutable human-approval identity ─────────────────────────────────────
+
+
+def _pending_action(ticker: str, proposal_id: str, shares: int = 10) -> dict:
+    return {
+        "original": {
+            "action_type": "BUY", "ticker": ticker, "shares": shares,
+            "price": 100.0, "stop_loss": 90.0, "take_profit": 120.0,
+            "quant_score": 70, "factor_scores": {}, "regime": "BULL",
+            "reason": "test", "proposal_id": proposal_id,
+        },
+        "decision": "APPROVE", "confidence": 0.9, "ai_reasoning": "test",
+    }
+
+
+def test_execute_selection_uses_proposal_id_not_ticker(seed_portfolio, monkeypatch):
+    """Two same-ticker proposals remain separately approvable."""
+    import analysis_service
+    import unified_analysis
+
+    sp = seed_portfolio(starting_capital=50_000.0)
+    analysis_service.slot_path(sp.portfolio_id).write_text(json.dumps({
+        "approved": [
+            _pending_action("AAPL", "proposal-1", shares=10),
+            _pending_action("AAPL", "proposal-2", shares=20),
+        ],
+        "modified": [],
+    }))
+    captured = {}
+
+    def fake_execute(result, **kwargs):
+        captured["kept"] = result["approved"]
+        captured["rejected"] = kwargs["user_rejected_proposals"]
+        return {"executed": 1}
+
+    monkeypatch.setattr(unified_analysis, "execute_approved_actions", fake_execute)
+    analysis_service.execute_slot(
+        sp.portfolio_id, selected_proposal_ids=["proposal-2"],
+    )
+
+    assert [a["original"]["proposal_id"] for a in captured["kept"]] == ["proposal-2"]
+    assert [a["proposal_id"] for a in captured["rejected"]] == ["proposal-1"]
+
+
+def test_unknown_proposal_id_fails_closed_and_restores_slot(
+    seed_portfolio, monkeypatch,
+):
+    import analysis_service
+    import unified_analysis
+
+    sp = seed_portfolio(starting_capital=50_000.0)
+    slot = analysis_service.slot_path(sp.portfolio_id)
+    slot.write_text(json.dumps({
+        "approved": [_pending_action("AAPL", "proposal-1")],
+        "modified": [],
+    }))
+    called = []
+    monkeypatch.setattr(
+        unified_analysis, "execute_approved_actions",
+        lambda *args, **kwargs: called.append(True) or {"executed": 0},
+    )
+
+    with pytest.raises(analysis_service.ExecuteConflict, match="not present"):
+        analysis_service.execute_slot(
+            sp.portfolio_id, selected_proposal_ids=["not-in-slot"],
+        )
+    assert slot.exists(), "failed selection consumed the pending analysis"
+    assert called == []
+
+
 # ── Manual-first: stale-watchlist self-heal + freshness stamp ────────────────
 
 

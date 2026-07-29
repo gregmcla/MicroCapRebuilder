@@ -569,11 +569,12 @@ export default function ActionsTab() {
 
   // Per-trade selection is available in every mode (incl. full) so a single
   // questionable proposal can be unchecked without vetoing the whole batch.
-  // Defaults to all-selected; the backend cherry-picks via selected_tickers.
+  // Defaults to all-selected; the backend cherry-picks by immutable proposal
+  // identity so two actions for one ticker cannot authorize each other.
   const isSelectable = true;
 
   // Per-trade selection state.
-  // Key format: "TICKER:ACTION_TYPE" — mirrors the dedup key used in actionable list.
+  // Keys are proposal IDs, assigned before validation and preserved end-to-end.
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(() => new Set());
 
   // Reset to all-selected whenever the result or mode changes.
@@ -581,7 +582,7 @@ export default function ActionsTab() {
     if (!result || !isSelectable) { setSelectedKeys(new Set()); return; }
     const keys = new Set<string>();
     for (const a of [...result.approved, ...result.modified]) {
-      keys.add(`${a.original.ticker}:${a.original.action_type}`);
+      if (a.original.proposal_id) keys.add(a.original.proposal_id);
     }
     setSelectedKeys(keys);
   }, [result, activeMode]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -598,7 +599,7 @@ export default function ActionsTab() {
   const handleExecute = () => {
     play("execute");
     if (isSelectable && selectedKeys.size > 0) {
-      runExecute(activeMode, [...selectedKeys].map(k => k.split(":")[0]));
+      runExecute(activeMode, [...selectedKeys]);
     } else {
       runExecute(activeMode);
     }
@@ -648,11 +649,13 @@ export default function ActionsTab() {
   if (!result) return null;
 
   const { approved, modified, vetoed, summary } = result;
-  // Deduplicate by ticker+action_type — keep the entry with the richest reasoning
+  // Deduplicate only by immutable identity. Distinct proposals for the same
+  // ticker are distinct operator decisions and must remain visible.
   const allActionable = [...approved, ...modified];
   const seen = new Map<string, ReviewedAction>();
   for (const a of allActionable) {
-    const key = `${a.original.ticker}:${a.original.action_type}`;
+    const key = a.original.proposal_id;
+    if (!key) continue;
     const existing = seen.get(key);
     if (!existing || (a.ai_reasoning?.length ?? 0) > (existing.ai_reasoning?.length ?? 0)) {
       seen.set(key, a);
@@ -661,7 +664,7 @@ export default function ActionsTab() {
   const actionable = [...seen.values()];
 
   // Selection helpers (only used in selectable modes)
-  const actionableKeys = new Set(actionable.map(a => `${a.original.ticker}:${a.original.action_type}`));
+  const actionableKeys = new Set(actionable.flatMap(a => a.original.proposal_id ? [a.original.proposal_id] : []));
   const allSelected = actionableKeys.size > 0 && [...actionableKeys].every(k => selectedKeys.has(k));
   const selectedCount = isSelectable ? [...actionableKeys].filter(k => selectedKeys.has(k)).length : actionable.length;
   const toggleAll = () => setSelectedKeys(allSelected ? new Set() : new Set(actionableKeys));
@@ -839,9 +842,9 @@ export default function ActionsTab() {
               Ready to execute
             </h3>
             {actionable.map((a, i) => {
-              const key = `${a.original.ticker}:${a.original.action_type}`;
+              const key = a.original.proposal_id!;
               return (
-                <div key={`${a.original.ticker}-${i}`} className="flex items-start gap-2">
+                <div key={key || `${a.original.ticker}-${i}`} className="flex items-start gap-2">
                   {isSelectable && (
                     <input
                       type="checkbox"

@@ -356,7 +356,7 @@ def analyze(
 def execute_slot(
     portfolio_id: str,
     mode: str = "full",
-    selected_tickers: Optional[list] = None,
+    selected_proposal_ids: Optional[list[str]] = None,
     serializer=None,
     allow_closed: bool = False,
 ) -> dict:
@@ -402,18 +402,55 @@ def execute_slot(
         with open(executing_file) as f:
             last_analysis = json.load(f)
 
-        # Cherry-pick filter: only execute the tickers the user selected.
+        # Every canonical action must have one unique immutable identity. A
+        # stale/legacy slot without that contract is unsafe to cherry-pick and
+        # must be re-analyzed rather than guessed at by ticker.
+        actionable: list[tuple[str, dict, dict]] = []
+        for bucket in ("approved", "modified"):
+            for action in last_analysis.get(bucket, []):
+                original = action.get("original", {}) or {}
+                proposal_id = str(original.get("proposal_id") or "").strip()
+                actionable.append((bucket, action, original))
+                if not proposal_id:
+                    raise ExecuteConflict(
+                        "Pending analysis contains an action without a proposal ID; "
+                        "re-run analyze before executing."
+                    )
+        proposal_ids = [
+            str(original["proposal_id"]).strip()
+            for _, _, original in actionable
+        ]
+        if len(proposal_ids) != len(set(proposal_ids)):
+            raise ExecuteConflict(
+                "Pending analysis contains duplicate proposal IDs; re-run analyze "
+                "before executing."
+            )
+
+        # Cherry-pick filter: only execute the exact proposals the user
+        # selected. Rejected ones stay visible as human audit drops.
         # Rejected ones are recorded as audit drops (human override must stay
         # visible in lineage/trace — Greg, 2026-06-23).
         user_rejected_proposals: list = []
-        if selected_tickers is not None:
-            selected = set(selected_tickers)
+        if selected_proposal_ids is not None:
+            normalized_selection = [
+                str(proposal_id).strip() for proposal_id in selected_proposal_ids
+            ]
+            if any(not proposal_id for proposal_id in normalized_selection):
+                raise ExecuteConflict("Selected proposal IDs cannot be blank.")
+            selected = set(normalized_selection)
+            unknown = selected.difference(proposal_ids)
+            if unknown:
+                raise ExecuteConflict(
+                    "Selected proposal IDs are not present in the pending analysis: "
+                    + ", ".join(sorted(unknown))
+                )
             for bucket in ("approved", "modified"):
                 kept = []
                 for a in last_analysis.get(bucket, []):
                     original = a.get("original", {}) or {}
                     ticker = original.get("ticker")
-                    if ticker in selected:
+                    proposal_id = str(original.get("proposal_id") or "").strip()
+                    if proposal_id in selected:
                         kept.append(a)
                     else:
                         user_rejected_proposals.append({

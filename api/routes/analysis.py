@@ -9,14 +9,19 @@ maps HTTP to service calls and service exceptions to status codes.
 from typing import Optional
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from api.deps import validate_portfolio_id
 
 import analysis_service
 
 
 class ExecuteRequest(BaseModel):
-    selected_tickers: Optional[list[str]] = None
+    model_config = ConfigDict(extra="forbid")
+
+    # Human approval is keyed by the immutable proposal identity, never by
+    # ticker. One analyze cycle can legitimately contain more than one action
+    # for the same ticker; ticker selection would approve/reject them together.
+    selected_proposal_ids: Optional[list[str]] = None
     # Off-session override. Desks can also opt in permanently via
     # config execution.allow_closed_market; this is the per-call escape hatch
     # the error message always advertised but nothing could actually pass.
@@ -98,11 +103,11 @@ def execute(
 ):
     """Execute approved actions from the last analysis run for the given mode."""
     mode = _validate_mode(mode)
-    selected = body.selected_tickers if body else None
+    selected = body.selected_proposal_ids if body else None
     allow_closed = bool(body.allow_closed) if body else False
     try:
         return analysis_service.execute_slot(
-            portfolio_id, mode=mode, selected_tickers=selected,
+            portfolio_id, mode=mode, selected_proposal_ids=selected,
             allow_closed=allow_closed,
         )
     except analysis_service.NoAnalysisToExecute as e:

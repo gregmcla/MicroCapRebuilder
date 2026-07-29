@@ -194,18 +194,37 @@ def cmd_approve(args) -> int:
             extra = f"  stop ${o.get('stop_loss')} / target ${o.get('take_profit')}"
         print(f"  {side:<4} {o.get('ticker'):<6} {o.get('shares')} sh @ ${o.get('price')}{extra}")
 
-    selected = None
-    if args.tickers:
-        selected = [t.strip().upper() for t in args.tickers.split(",") if t.strip()]
-        print(f"  (cherry-pick: only {', '.join(selected)})")
+    selected_ids = None
+    selected_labels = None
+    if args.proposal_ids:
+        selected_ids = [p.strip() for p in args.proposal_ids.split(",") if p.strip()]
+        selected_labels = selected_ids
+    elif args.tickers:
+        selected_tickers = {
+            t.strip().upper() for t in args.tickers.split(",") if t.strip()
+        }
+        known_tickers = {str(o.get("ticker") or "").upper() for o in rows}
+        unknown_tickers = selected_tickers - known_tickers
+        if unknown_tickers:
+            print(f"Unknown pending ticker(s): {', '.join(sorted(unknown_tickers))}")
+            return 2
+        selected_ids = [
+            str(o.get("proposal_id"))
+            for o in rows
+            if str(o.get("ticker") or "").upper() in selected_tickers
+            and o.get("proposal_id")
+        ]
+        selected_labels = sorted(selected_tickers)
+    if selected_labels is not None:
+        print(f"  (cherry-pick: only {', '.join(selected_labels)})")
 
-    if not _confirm(f"Execute {len(selected) if selected else len(rows)} action(s) on {pid}?", args.yes):
+    if not _confirm(f"Execute {len(selected_ids) if selected_ids is not None else len(rows)} action(s) on {pid}?", args.yes):
         print("Aborted — analysis left pending.")
         return 1
 
     try:
         result = analysis_service.execute_slot(
-            pid, mode=args.mode, selected_tickers=selected,
+            pid, mode=args.mode, selected_proposal_ids=selected_ids,
             allow_closed=bool(getattr(args, 'allow_closed', False)))
     except analysis_service.ExecuteConflict as e:
         print(f"✗ {e}")
@@ -640,7 +659,15 @@ def build_parser() -> argparse.ArgumentParser:
     ap = sub.add_parser("approve", help="review + execute pending AI proposals (human gate)")
     ap.add_argument("--portfolio")
     ap.add_argument("--mode", default="full", choices=["full", "buys_only", "sells_only"])
-    ap.add_argument("--tickers", help="cherry-pick: comma-separated tickers to execute")
+    selection = ap.add_mutually_exclusive_group()
+    selection.add_argument(
+        "--proposal-ids",
+        help="cherry-pick: comma-separated immutable proposal IDs to execute",
+    )
+    selection.add_argument(
+        "--tickers",
+        help="convenience filter: execute every pending proposal for these tickers",
+    )
     ap.add_argument("--yes", action="store_true", help="skip confirmation prompt")
     ap.add_argument("--allow-closed", dest="allow_closed", action="store_true",
                     help="permit pre/post-market execution when a fresh quote "

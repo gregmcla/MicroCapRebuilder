@@ -243,6 +243,37 @@ def test_approve_cherry_pick(seed_portfolio, mock_yfinance, mock_public_com):
     assert set(txns["ticker"]) == {"AAPL"}, "cherry-pick executed unselected tickers"
 
 
+def test_approve_cherry_pick_by_proposal_id(
+    seed_portfolio, mock_yfinance, mock_public_com,
+):
+    import analysis_service
+
+    mock_yfinance.prices = {"AAPL": 100.0, "MSFT": 200.0}
+    mock_public_com.prices = {"AAPL": 100.0, "MSFT": 200.0}
+    sp = _seed(seed_portfolio)
+    analysis_service.slot_path(sp.portfolio_id).write_text(json.dumps({
+        "approved": [
+            {"original": {"action_type": "BUY", "ticker": ticker, "shares": 10,
+                          "price": price, "stop_loss": price * 0.9,
+                          "take_profit": price * 1.2, "quant_score": 70,
+                          "factor_scores": {}, "regime": "BULL", "reason": "AI",
+                          "proposal_id": proposal_id},
+             "decision": "APPROVE", "confidence": 0.9, "ai_reasoning": "test"}
+            for ticker, price, proposal_id in (
+                ("AAPL", 100.0, "proposal-a"),
+                ("MSFT", 200.0, "proposal-b"),
+            )
+        ],
+        "modified": [], "ai_mode": "claude",
+    }))
+
+    rc = _run(["approve", "--portfolio", sp.portfolio_id,
+               "--proposal-ids", "proposal-b", "--yes"])
+    assert rc == 0
+    txns = pd.read_csv(sp.transactions_path())
+    assert set(txns["ticker"]) == {"MSFT"}
+
+
 def test_approve_no_pending(seed_portfolio):
     sp = _seed(seed_portfolio)
     rc = _run(["approve", "--portfolio", sp.portfolio_id, "--yes"])
