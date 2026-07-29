@@ -26,6 +26,7 @@ from typing import Optional
 
 import pandas as pd
 import yfinance as yf
+from zoneinfo import ZoneInfo
 
 from data_files import (
     load_config as _load_config_from_file,
@@ -57,9 +58,10 @@ _REGIME_CACHE_TTL = 3600  # 1 hour
 
 # ─── Live Price Cache ─────────────────────────────────────────────────────────
 # Short TTL cache for position prices so repeated state loads don't hammer the
-# Public.com API. Keyed by portfolio_id.
+# quote APIs. Keyed by (portfolio_id, session_status), so a last-close response
+# cached at 03:59 can never leak into PRE_MARKET after 04:00.
 
-_price_cache: dict = {}  # portfolio_id -> (fetch_time, prices, failures, prev_closes, today_closes)
+_price_cache: dict = {}  # (portfolio_id, session) -> fetch tuple
 _PRICE_CACHE_TTL = 60    # seconds
 
 from cache_layer import get_logger as _cl_get_logger
@@ -93,8 +95,16 @@ def _fetch_current_prices(
     if not tickers:
         return {}, [], {}, {}
 
+    try:
+        from data_freshness import market_status
+        session_status = market_status()
+    except Exception as e:
+        session_status = "CLOSED"
+        _diag.warning("market_status check failed — pricing as CLOSED: %s", e)
+
     now = time.time()
-    cached = _price_cache.get(portfolio_id)
+    cache_key = (portfolio_id, session_status)
+    cached = _price_cache.get(cache_key)
     if not bypass_cache and cached:
         fetch_time, prices, failures, prev_closes, today_closes = cached
         age = now - fetch_time
@@ -111,25 +121,32 @@ def _fetch_current_prices(
     except ImportError:
         use_public = False
 
-    # 2026-07-05 stale-quote incident: on a closed market, Public.com served
+    # 2026-07-05 stale-quote incident: outside the regular session Public.com served
     # weeks-old quotes (GNRC @ May prices, ATLC -42%) that corrupted 27
     # positions across 6 books via the dashboard's /state/refresh sweep.
     # A "real-time" source has no edge over yfinance's last close when the
     # market is closed — skip it entirely outside regular session.
-    if use_public:
-        try:
-            from data_freshness import market_status
-            if market_status() != "OPEN":
-                use_public = False
-        except Exception as e:
-            # Audit E8: fail CLOSED. If we can't confirm the market is open, do
-            # not trust a "real-time" Public.com quote — yfinance's last close is
-            # the safe default (this guard exists because of the 2026-07-05
-            # closed-market stale-quote incident).
-            use_public = False
-            _diag.warning("market_status check failed — skipping Public.com (fail closed): %s", e)
+    if session_status != "OPEN":
+        use_public = False
 
-    if use_public:
+    if session_status in {"PRE_MARKET", "AFTER_HOURS"}:
+        # Display/analyze gets the same fresh extended quote used by execute.
+        # Keep the daily close only as a display fallback for names with no
+        # current quote, and report those names as failures so the decision
+        # layer knows they are stale. Execute never permits that fallback.
+        daily_prices, _, prev_closes, today_closes = fetch_prices_batch(tickers)
+        extended, extended_failures, _ = fetch_extended_hours_prices(
+            tickers, session_status=session_status,
+        )
+        prices = dict(daily_prices)
+        prices.update(extended)
+        failures = extended_failures
+        if session_status == "PRE_MARKET":
+            # Yesterday's regular close is the comparison baseline before the
+            # open. Do not pretend it is the current price.
+            prev_closes = dict(daily_prices)
+            today_closes = {}
+    elif use_public:
         pub_prices, pub_failures = fetch_live_quotes(tickers)
         # Always fetch yfinance for prev_closes (needed for day_change) and
         # cross-validate public.com prices — divergence >15% means bad data.
@@ -161,7 +178,7 @@ def _fetch_current_prices(
     else:
         prices, failures, prev_closes, today_closes = fetch_prices_batch(tickers)
 
-    _price_cache[portfolio_id] = (now, prices, failures, prev_closes, today_closes)
+    _price_cache[cache_key] = (now, prices, failures, prev_closes, today_closes)
     return prices, failures, prev_closes, today_closes
 
 
@@ -647,6 +664,92 @@ def fetch_prices_batch(tickers: list) -> tuple[dict, list, dict, dict]:
         if t not in prices and t not in truthful_failures:
             truthful_failures.append(t)
     return prices, truthful_failures, prev_closes, today_closes
+
+
+def fetch_extended_hours_prices(
+    tickers: list,
+    *,
+    session_status: str,
+    now: Optional[datetime] = None,
+    max_age_seconds: int = 300,
+) -> tuple[dict, list, dict]:
+    """Fetch fresh one-minute pre/post-market prices for execution.
+
+    A daily yfinance bar returns the prior regular close before 09:30. That is
+    useful for display, but it is not the current extended-hours price and must
+    never be booked as a fill. This path is deliberately uncached and accepts a
+    bar only when it belongs to the current extended session and is no more
+    than ``max_age_seconds`` old.
+
+    Returns ``(prices, failures, quote_times)``. A zero-volume minute bar is
+    allowed: yfinance may represent a current extended-hours quote that way;
+    timestamp freshness, not volume, is the execution invariant.
+    """
+    requested = list(dict.fromkeys(str(t).upper() for t in tickers if t))
+    if not requested:
+        return {}, [], {}
+    if session_status not in {"PRE_MARKET", "AFTER_HOURS"}:
+        return {}, requested, {}
+
+    from yf_session import uncached_download
+
+    df = uncached_download(
+        requested,
+        period="1d",
+        interval="1m",
+        prepost=True,
+        progress=False,
+        auto_adjust=True,
+        threads=False,
+    )
+    if df.empty or "Close" not in df:
+        return {}, requested, {}
+
+    now_et = now or datetime.now(tz=ZoneInfo("America/New_York"))
+    if now_et.tzinfo is None:
+        now_et = now_et.replace(tzinfo=ZoneInfo("America/New_York"))
+    else:
+        now_et = now_et.astimezone(ZoneInfo("America/New_York"))
+
+    close = df["Close"]
+    prices: dict[str, float] = {}
+    quote_times: dict[str, str] = {}
+    for ticker in requested:
+        if isinstance(close, pd.Series):
+            series = close if len(requested) == 1 else pd.Series(dtype=float)
+        elif ticker in close.columns:
+            series = close[ticker]
+        else:
+            series = pd.Series(dtype=float)
+        series = series.dropna()
+        if series.empty:
+            continue
+
+        quote_at = pd.Timestamp(series.index[-1])
+        if quote_at.tzinfo is None:
+            quote_at = quote_at.tz_localize(ZoneInfo("America/New_York"))
+        else:
+            quote_at = quote_at.tz_convert(ZoneInfo("America/New_York"))
+        quote_dt = quote_at.to_pydatetime()
+        age = (now_et - quote_dt).total_seconds()
+        if age < -60 or age > max_age_seconds:
+            continue
+
+        from data_freshness import market_status
+        if market_status(quote_dt) != session_status:
+            continue
+
+        try:
+            price = float(series.iloc[-1])
+        except (TypeError, ValueError):
+            continue
+        if not math.isfinite(price) or price <= 0:
+            continue
+        prices[ticker] = price
+        quote_times[ticker] = quote_at.isoformat()
+
+    failures = [ticker for ticker in requested if ticker not in prices]
+    return prices, failures, quote_times
 
 
 # ─── Stale Price Tracking ───────────────────────────────────────────────────

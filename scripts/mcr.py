@@ -653,8 +653,8 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--tickers", help="cherry-pick: comma-separated tickers to execute")
     ap.add_argument("--yes", action="store_true", help="skip confirmation prompt")
     ap.add_argument("--allow-closed", dest="allow_closed", action="store_true",
-                    help="execute outside the regular session (books at the last "
-                         "traded close; Public.com skipped; fills marked OFF-SESSION)")
+                    help="permit pre/post-market execution when a fresh quote "
+                         "exists (overnight/weekend remains blocked)")
     ap.set_defaults(fn=cmd_approve)
 
     t = sub.add_parser("trade", help="manual buy/sell through the guarded money path")

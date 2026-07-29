@@ -1,11 +1,11 @@
-"""Execute refuses to book fills when no US session is open (audit 0.1).
+"""Execution books only current regular- or extended-session prices (audit 0.1).
 
 execute_approved_actions had no market-status gate: outside 9:30-16:00 ET it
-booked fills at the last close / a zero-volume quote (the 2026-07-22 APPF exit
-filled at a $175.00 pre-market quote vs a $167.85 session high; $16M of notional
-booked off-session). The gate blocks unless the caller overrides deliberately.
+booked fills at historical daily closes or stale quotes. Explicit opt-in now
+permits fresh pre/post-market quotes; it cannot override CLOSED or WEEKEND.
 """
 
+import json
 from unittest.mock import patch
 
 import pandas as pd
@@ -27,13 +27,13 @@ def _analysis(approved):
     return {"approved": approved, "modified": [], "ai_mode": "claude"}
 
 
-@pytest.mark.parametrize("status", ["CLOSED", "WEEKEND"])
+@pytest.mark.parametrize("status", ["PRE_MARKET", "AFTER_HOURS", "CLOSED", "WEEKEND"])
 def test_execute_blocked_when_market_not_open(seed_portfolio, mock_yfinance,
                                               mock_public_com, status):
     mock_yfinance.prices = {"AAPL": 175.0}
     mock_public_com.prices = {"AAPL": 175.0}
     sp = seed_portfolio(starting_capital=100_000.0, config_overrides={"ai_driven": True})
-    analysis = _analysis([_proposed_buy("AAPL", 10, 150.0, 138.0, 180.0)])
+    analysis = _analysis([_proposed_buy("AAPL", 10, 175.0, 160.0, 200.0)])
 
     import data_freshness
     from unified_analysis import execute_approved_actions
@@ -52,7 +52,7 @@ def test_execute_allowed_when_open(seed_portfolio, mock_yfinance, mock_public_co
     mock_yfinance.prices = {"AAPL": 175.0}
     mock_public_com.prices = {"AAPL": 175.0}
     sp = seed_portfolio(starting_capital=100_000.0, config_overrides={"ai_driven": True})
-    analysis = _analysis([_proposed_buy("AAPL", 10, 150.0, 138.0, 180.0)])
+    analysis = _analysis([_proposed_buy("AAPL", 10, 175.0, 160.0, 200.0)])
 
     import data_freshness
     from unified_analysis import execute_approved_actions
@@ -66,14 +66,33 @@ def test_allow_closed_override_bypasses_the_gate(seed_portfolio, mock_yfinance,
     mock_yfinance.prices = {"AAPL": 175.0}
     mock_public_com.prices = {"AAPL": 175.0}
     sp = seed_portfolio(starting_capital=100_000.0, config_overrides={"ai_driven": True})
+    analysis = _analysis([_proposed_buy("AAPL", 10, 175.0, 160.0, 200.0)])
+
+    import data_freshness
+    from unified_analysis import execute_approved_actions
+    extended = ({"AAPL": 175.0}, [], {"AAPL": "2026-07-29T08:29:00-04:00"})
+    with patch.object(data_freshness, "market_status", lambda *a, **k: "PRE_MARKET"), \
+         patch("unified_analysis.fetch_extended_hours_prices", return_value=extended):
+        result = execute_approved_actions(analysis, portfolio_id=sp.portfolio_id,
+                                          allow_closed=True)
+    assert not result.get("blocked")
+
+
+@pytest.mark.parametrize("status", ["CLOSED", "WEEKEND"])
+def test_no_session_stays_blocked_even_with_override(seed_portfolio, mock_yfinance,
+                                                     mock_public_com, status):
+    """An override permits extended trading, not a fictional overnight fill."""
+    sp = seed_portfolio(starting_capital=100_000.0, config_overrides={"ai_driven": True})
     analysis = _analysis([_proposed_buy("AAPL", 10, 150.0, 138.0, 180.0)])
 
     import data_freshness
     from unified_analysis import execute_approved_actions
-    with patch.object(data_freshness, "market_status", lambda *a, **k: "CLOSED"):
-        result = execute_approved_actions(analysis, portfolio_id=sp.portfolio_id,
-                                          allow_closed=True)
-    assert not result.get("blocked")
+    with patch.object(data_freshness, "market_status", lambda *a, **k: status):
+        result = execute_approved_actions(
+            analysis, portfolio_id=sp.portfolio_id, allow_closed=True,
+        )
+    assert result.get("blocked") is True
+    assert "prior close will not be substituted" in result["message"]
 
 
 def _read_fill_price(sp, ticker):
@@ -188,7 +207,7 @@ def test_fresh_buy_persists_nonzero_composite(seed_portfolio, mock_yfinance, moc
     assert abs(cs - 72.5) < 0.01
 
 
-# ─── Off-session execution as a deliberate policy (2026-07-22) ───────────────
+# ─── Extended-hours execution as a deliberate policy ─────────────────────────
 #
 # The gate was correct about the danger but unusable in practice: `allow_closed`
 # was defined at unified_analysis.py:1374 and passed by NOTHING — not the API
@@ -197,13 +216,10 @@ def test_fresh_buy_persists_nonzero_composite(seed_portfolio, mock_yfinance, moc
 # lock with no key. Greg executes manually, often after the close, and there is
 # no real broker: the recorded price IS the simulated fill.
 #
-# Policy now: off-session execution is allowed per-desk, but the fill must still
-# be a price that ACTUALLY TRADED. Off-session that means yfinance's last close
-# — and Public.com must be skipped entirely, because it serves weeks-old quotes
-# on a closed market (2026-07-05: 27 positions corrupted across 6 books, ATLC
-# -42%, GNRC at May prices). That skip existed only in portfolio_state.py:117,
-# the DISPLAY path; execute called fetch_live_quotes with no such guard and was
-# protected only by the blanket block.
+# Policy now: explicit opt-in allows PRE_MARKET / AFTER_HOURS only, and only
+# with a fresh uncached one-minute extended quote. CLOSED / WEEKEND remains
+# blocked even with an override. Public.com and daily last-close fallback are
+# both forbidden on the extended-hours fill path.
 
 def test_config_allows_off_session_execution(seed_portfolio, mock_yfinance,
                                              mock_public_com):
@@ -211,11 +227,13 @@ def test_config_allows_off_session_execution(seed_portfolio, mock_yfinance,
     mock_public_com.prices = {"AAPL": 175.0}
     sp = seed_portfolio(starting_capital=100_000.0, config_overrides={
         "ai_driven": True, "execution": {"allow_closed_market": True}})
-    analysis = _analysis([_proposed_buy("AAPL", 10, 150.0, 138.0, 180.0)])
+    analysis = _analysis([_proposed_buy("AAPL", 10, 175.0, 160.0, 200.0)])
 
     import data_freshness
     from unified_analysis import execute_approved_actions
-    with patch.object(data_freshness, "market_status", lambda *a, **k: "CLOSED"):
+    extended = ({"AAPL": 175.0}, [], {"AAPL": "2026-07-29T08:29:00-04:00"})
+    with patch.object(data_freshness, "market_status", lambda *a, **k: "PRE_MARKET"), \
+         patch("unified_analysis.fetch_extended_hours_prices", return_value=extended):
         result = execute_approved_actions(analysis, portfolio_id=sp.portfolio_id)
     assert not result.get("blocked"), "config opt-in did not permit off-session execute"
     assert result["executed"] == 1
@@ -231,20 +249,20 @@ def test_config_false_still_blocks(seed_portfolio, mock_yfinance, mock_public_co
 
     import data_freshness
     from unified_analysis import execute_approved_actions
-    with patch.object(data_freshness, "market_status", lambda *a, **k: "CLOSED"):
+    with patch.object(data_freshness, "market_status", lambda *a, **k: "PRE_MARKET"):
         result = execute_approved_actions(analysis, portfolio_id=sp.portfolio_id)
     assert result.get("blocked") is True
 
 
 def test_public_com_is_skipped_off_session(seed_portfolio, mock_yfinance,
                                            mock_public_com):
-    """Off-session the fill must come from yfinance's last close, never Public.
+    """Extended-hours fill comes from the minute quote, never Public or close.
 
-    Public is given a stale price only 1% from yfinance — inside the 2%
-    cross-source band, so it WOULD be preferred if it were consulted at all.
+    Public is given a stale price only 1% away and the daily bar is $99; neither
+    may displace the fresh $100 extended-hours quote.
     """
-    mock_yfinance.prices = {"AAPL": 100.00}
-    mock_yfinance.prev_closes = {"AAPL": 100.00}
+    mock_yfinance.prices = {"AAPL": 99.00}
+    mock_yfinance.prev_closes = {"AAPL": 99.00}
     mock_public_com.prices = {"AAPL": 101.00}
     sp = seed_portfolio(starting_capital=100_000.0, config_overrides={
         "ai_driven": True, "execution": {"allow_closed_market": True}})
@@ -252,9 +270,11 @@ def test_public_com_is_skipped_off_session(seed_portfolio, mock_yfinance,
 
     import data_freshness
     from unified_analysis import execute_approved_actions
-    with patch.object(data_freshness, "market_status", lambda *a, **k: "CLOSED"):
+    extended = ({"AAPL": 100.0}, [], {"AAPL": "2026-07-29T08:29:00-04:00"})
+    with patch.object(data_freshness, "market_status", lambda *a, **k: "PRE_MARKET"), \
+         patch("unified_analysis.fetch_extended_hours_prices", return_value=extended):
         execute_approved_actions(analysis, portfolio_id=sp.portfolio_id)
-    assert _read_fill_price(sp, "AAPL") == 100.00, "off-session fill used Public.com"
+    assert _read_fill_price(sp, "AAPL") == 100.00
 
 
 def test_off_session_fill_is_marked_in_the_ledger(seed_portfolio, mock_yfinance,
@@ -264,15 +284,84 @@ def test_off_session_fill_is_marked_in_the_ledger(seed_portfolio, mock_yfinance,
     mock_public_com.prices = {"AAPL": 175.0}
     sp = seed_portfolio(starting_capital=100_000.0, config_overrides={
         "ai_driven": True, "execution": {"allow_closed_market": True}})
-    analysis = _analysis([_proposed_buy("AAPL", 10, 150.0, 138.0, 180.0)])
+    analysis = _analysis([_proposed_buy("AAPL", 10, 175.0, 160.0, 200.0)])
 
     import data_freshness
     from unified_analysis import execute_approved_actions
-    with patch.object(data_freshness, "market_status", lambda *a, **k: "CLOSED"):
+    extended = ({"AAPL": 175.0}, [], {"AAPL": "2026-07-29T08:29:00-04:00"})
+    with patch.object(data_freshness, "market_status", lambda *a, **k: "PRE_MARKET"), \
+         patch("unified_analysis.fetch_extended_hours_prices", return_value=extended):
         execute_approved_actions(analysis, portfolio_id=sp.portfolio_id)
     df = pd.read_csv(sp.transactions_path())
     reason = str(df[df["ticker"] == "AAPL"].iloc[-1]["reason"])
     assert "OFF-SESSION" in reason.upper(), f"fill not marked off-session: {reason!r}"
+
+
+def test_premarket_fill_never_uses_the_daily_close(seed_portfolio, mock_yfinance,
+                                                   mock_public_com):
+    """CBZ regression: daily close $46.70, current 08:29 quote $54.50."""
+    mock_yfinance.prices = {"CBZ": 46.70}
+    mock_yfinance.prev_closes = {"CBZ": 46.70}
+    mock_public_com.prices = {"CBZ": 46.70}
+    sp = seed_portfolio(starting_capital=100_000.0, config_overrides={
+        "ai_driven": True, "execution": {"allow_closed_market": True}})
+    analysis = _analysis([_proposed_buy("CBZ", 10, 54.00, 49.0, 65.0)])
+    extended = ({"CBZ": 54.50}, [], {"CBZ": "2026-07-29T08:29:00-04:00"})
+
+    import data_freshness
+    from unified_analysis import execute_approved_actions
+    with patch.object(data_freshness, "market_status", lambda *a, **k: "PRE_MARKET"), \
+         patch("unified_analysis.fetch_extended_hours_prices", return_value=extended):
+        result = execute_approved_actions(analysis, portfolio_id=sp.portfolio_id)
+
+    assert result["executed"] == 1
+    assert _read_fill_price(sp, "CBZ") == 54.50
+    row = pd.read_csv(sp.transactions_path()).iloc[-1]
+    assert float(row["decision_price"]) == 54.00
+    rationale = json.loads(row["trade_rationale"])
+    assert rationale["fill_price_source"] == "yfinance_extended_1m"
+    assert rationale["fill_quote_at"] == "2026-07-29T08:29:00-04:00"
+
+
+def test_premarket_large_drift_defers_even_without_desk_flag(seed_portfolio,
+                                                             mock_yfinance,
+                                                             mock_public_com):
+    """The original CBZ conditions must prompt reapproval, not auto-fill."""
+    mock_yfinance.prices = {"CBZ": 46.70}
+    sp = seed_portfolio(starting_capital=100_000.0, config_overrides={
+        "ai_driven": True, "execution": {"allow_closed_market": True}})
+    analysis = _analysis([_proposed_buy("CBZ", 10, 46.70, 42.0, 60.0)])
+    extended = ({"CBZ": 54.50}, [], {"CBZ": "2026-07-29T08:29:00-04:00"})
+
+    import data_freshness
+    from unified_analysis import execute_approved_actions
+    with patch.object(data_freshness, "market_status", lambda *a, **k: "PRE_MARKET"), \
+         patch("unified_analysis.fetch_extended_hours_prices", return_value=extended):
+        result = execute_approved_actions(analysis, portfolio_id=sp.portfolio_id)
+
+    assert result["executed"] == 0
+    assert _read_fill_price(sp, "CBZ") is None
+    assert any(d["dropped_at"] == "decision_drift"
+               for d in result["execution_summary"]["dropped"])
+
+
+def test_missing_extended_quote_drops_instead_of_falling_back(seed_portfolio,
+                                                              mock_yfinance,
+                                                              mock_public_com):
+    mock_yfinance.prices = {"AAPL": 100.0}  # daily close must not become fill
+    sp = seed_portfolio(starting_capital=100_000.0, config_overrides={
+        "ai_driven": True, "execution": {"allow_closed_market": True}})
+    analysis = _analysis([_proposed_buy("AAPL", 10, 100.0, 90.0, 120.0)])
+
+    import data_freshness
+    from unified_analysis import execute_approved_actions
+    with patch.object(data_freshness, "market_status", lambda *a, **k: "PRE_MARKET"), \
+         patch("unified_analysis.fetch_extended_hours_prices",
+               return_value=({}, ["AAPL"], {})):
+        result = execute_approved_actions(analysis, portfolio_id=sp.portfolio_id)
+
+    assert result["executed"] == 0
+    assert _read_fill_price(sp, "AAPL") is None
 
 
 def test_in_session_fill_is_not_marked(seed_portfolio, mock_yfinance, mock_public_com):

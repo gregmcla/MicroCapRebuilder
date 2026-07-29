@@ -93,17 +93,23 @@ def watchlist_is_stale(portfolio_id: str, threshold_s: float = WATCHLIST_STALE_S
 
 
 def market_status(now: Optional[datetime] = None) -> str:
-    """Coarse US-equity session label: OPEN / CLOSED / WEEKEND.
+    """US-equity session label used by display and execution safety gates.
 
-    Regular session only (9:30–16:00 ET, Mon–Fri). Holidays are not modeled —
-    a holiday reads as OPEN; the live-price cross-checks at execute time are
-    the guard that actually matters there.
+    Labels: PRE_MARKET (04:00–09:30), OPEN (09:30–16:00), AFTER_HOURS
+    (16:00–20:00), CLOSED, or WEEKEND. Holidays are not modeled; regular-hours
+    source validation remains the final guard on those days.
     """
     now_et = (now or datetime.now(tz=_ET)).astimezone(_ET)
     if now_et.weekday() >= 5:
         return "WEEKEND"
     minutes = now_et.hour * 60 + now_et.minute
-    return "OPEN" if (9 * 60 + 30) <= minutes < 16 * 60 else "CLOSED"
+    if 4 * 60 <= minutes < 9 * 60 + 30:
+        return "PRE_MARKET"
+    if 9 * 60 + 30 <= minutes < 16 * 60:
+        return "OPEN"
+    if 16 * 60 <= minutes < 20 * 60:
+        return "AFTER_HOURS"
+    return "CLOSED"
 
 
 def build_freshness_context(portfolio_id: str) -> dict:
@@ -140,6 +146,7 @@ def build_freshness_context(portfolio_id: str) -> dict:
         )
     if status != "OPEN":
         ctx["warnings"].append(
-            f"market is {status} — quotes are last-close values; sizing should reflect that fills happen next session"
+            f"market is {status} — execution requires a fresh extended-hours quote; "
+            "a prior regular-session close is not a valid fill"
         )
     return ctx

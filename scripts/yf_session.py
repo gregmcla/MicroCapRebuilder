@@ -264,6 +264,55 @@ def cached_download(
         return df
 
 
+def uncached_download(
+    tickers: Union[str, list],
+    period: str = "1d",
+    *,
+    timeout_s: int = 20,
+    **kwargs,
+) -> pd.DataFrame:
+    """Fetch a live yfinance frame without reading or writing the disk cache.
+
+    Execution pricing cannot use ``cached_download``: even the intraday cache
+    TTL is hours long, while a simulated fill needs a quote measured in
+    minutes. This helper still shares the process-wide download lock and the
+    ticker-content guard with the cached path, so a live request cannot race a
+    scan or accept a wrong-ticker frame.
+    """
+    result = [pd.DataFrame()]
+
+    def _do_download():
+        try:
+            result[0] = yf.download(tickers, period=period, **kwargs)
+        except Exception as e:
+            _diag.warning("uncached yf.download failed for %s: %s", tickers, e)
+
+    with _DOWNLOAD_LOCK:
+        t = threading.Thread(target=_do_download, daemon=True)
+        t.start()
+        t.join(timeout=timeout_s)
+        if t.is_alive():
+            _diag.warning(
+                "uncached yf.download timed out after %ss for %s",
+                timeout_s, tickers,
+            )
+            return pd.DataFrame()
+
+    df = result[0]
+    expected = (
+        {tickers.upper()}
+        if isinstance(tickers, str)
+        else {str(t).upper() for t in tickers}
+    )
+    if not df.empty and not _content_matches_tickers(df, expected):
+        _diag.warning(
+            "uncached yf.download returned mismatched ticker data for %s; discarded",
+            tickers,
+        )
+        return pd.DataFrame()
+    return df
+
+
 def _content_matches_tickers(df: pd.DataFrame, expected: set[str]) -> bool:
     """
     Verify a cached/downloaded DataFrame actually contains data for the requested tickers.

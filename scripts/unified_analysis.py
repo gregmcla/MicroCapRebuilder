@@ -58,6 +58,7 @@ from portfolio_state import (
     remove_position,
     save_positions,
     fetch_prices_batch,
+    fetch_extended_hours_prices,
 )
 from public_quotes import fetch_live_quotes, is_configured as public_api_configured
 
@@ -1209,7 +1210,14 @@ def run_unified_analysis(dry_run: bool = True, portfolio_id: str = None, mode: s
     buy_tickers = [a.ticker for a in proposed_actions if a.action_type == "BUY"]
     if buy_tickers:
         try:
-            live_prices, _, _, _ = fetch_prices_batch(buy_tickers)
+            from data_freshness import market_status as _proposal_market_status
+            _proposal_session = _proposal_market_status()
+            if _proposal_session in {"PRE_MARKET", "AFTER_HOURS"}:
+                live_prices, _, _ = fetch_extended_hours_prices(
+                    buy_tickers, session_status=_proposal_session,
+                )
+            else:
+                live_prices, _, _, _ = fetch_prices_batch(buy_tickers)
             for action in proposed_actions:
                 if action.action_type != "BUY":
                     continue
@@ -1542,22 +1550,13 @@ def execute_approved_actions(
                                transactions=[], drops=[])
         return {"executed": 0, "message": "No actions to execute"}
 
-    # ── Market-status gate (audit 0.1) ──────────────────────────────────────
-    # A fill can only be booked at a price that actually traded. Outside the
-    # regular session there is no live print — Public.com/yfinance serve the
-    # last close or a zero-volume quote, and booking against that recorded
-    # fiction (the 2026-07-22 APPF exit filled at a $175.00 pre-market quote
-    # vs a $167.85 session high; $16M of notional booked off-session). If the
-    # market is not OPEN we refuse to execute unless the caller explicitly
-    # overrides. This is a correctness invariant, not a strategy choice.
-    # Per-desk opt-in: `execution.allow_closed_market` permits off-session
-    # fills. Greg executes manually, often after the close, and there is no
-    # real broker — the recorded price IS the simulated fill. The invariant
-    # that survives is the one that mattered: a fill must be booked at a price
-    # that ACTUALLY TRADED. Off-session that is yfinance's last close, and
-    # Public.com is skipped entirely (see below) because it serves weeks-old
-    # quotes on a closed market. The APPF incident was a zero-volume PRE-MARKET
-    # quote ($175.00 vs a $167.85 session high) — not a last close.
+    # ── Market-status gate (audit 0.1, hardened after CBZ 2026-07-29) ────────
+    # Regular hours use the cross-validated Public/yfinance path below.
+    # PRE_MARKET / AFTER_HOURS may execute only with the existing explicit
+    # opt-in AND a fresh one-minute extended-hours quote. CLOSED / WEEKEND can
+    # never execute: yesterday's regular close is historical context, not a
+    # simulated fill. CBZ proved the old policy wrong when an 08:29 sale booked
+    # $46.70 (prior close) while the current extended quote was $54.50.
     _market_status = "OPEN"
     _off_session = False
     if actions_to_execute:
@@ -1575,26 +1574,30 @@ def execute_approved_actions(
             _market_status = "CLOSED"  # fail closed: can't confirm open → don't fill
             print(f"  [execute] market_status check failed, failing closed: {_ms_exc}")
         _off_session = _market_status != "OPEN"
-        if _off_session and (allow_closed or _cfg_allows_closed):
-            print(f"  🌙 Market is {_market_status} — executing off-session by "
-                  f"{'caller override' if allow_closed else 'desk policy'}. "
-                  f"Fills use the last traded close (Public.com skipped); "
-                  f"transactions are marked OFF-SESSION.")
-    if actions_to_execute and not allow_closed:
+    if actions_to_execute and _off_session:
         _status = _market_status
-        if _status != "OPEN" and not _cfg_allows_closed:
+        _off_session_allowed = bool(allow_closed or _cfg_allows_closed)
+        if not _off_session_allowed:
             msg = (
-                f"Execution BLOCKED: market is {_status}, not OPEN. Fills would be "
-                f"booked at a non-traded price (last close / zero-volume quote). "
-                f"Re-run during the regular session (9:30–16:00 ET), or enable "
-                f"execution.allow_closed_market on this desk, or pass allow_closed "
-                f"(API body / `mcr approve --allow-closed`) to override for one run."
+                f"Execution BLOCKED: market is {_status}, not OPEN. Re-run during "
+                f"the regular session, or enable execution.allow_closed_market / "
+                f"pass allow_closed to permit a fresh extended-hours quote."
             )
             print(f"  ⛔ {msg}")
-            # RETRYABLE_FAILURE: the analysis is untouched and will be retried,
-            # so the journal must NOT be finalized here. analysis_service
-            # restores the slot on this branch (it used to consume it).
             return {"executed": 0, "blocked": True, "market_status": _status, "message": msg}
+        if _status not in {"PRE_MARKET", "AFTER_HOURS"}:
+            msg = (
+                f"Execution BLOCKED: market is {_status}; there is no current "
+                f"extended-hours session to price a fill. A prior close will not "
+                f"be substituted, even with allow_closed enabled."
+            )
+            print(f"  ⛔ {msg}")
+            return {"executed": 0, "blocked": True, "market_status": _status, "message": msg}
+        print(
+            f"  🌙 Market is {_status} — extended-hours execution allowed by "
+            f"{'caller override' if allow_closed else 'desk policy'}. "
+            f"Every fill requires an uncached quote no more than 5 minutes old."
+        )
 
     # Pre-trade snapshot (P0, 2026-07-05): the book CSVs are gitignored — this
     # backup is the only pre-state we'll have if this execute goes wrong.
@@ -1648,8 +1651,8 @@ def execute_approved_actions(
     bad_data_tickers: set[str] = set()
     all_tickers = [r.original.ticker for r in actions_to_execute]
     if all_tickers:
-        # Always fetch yfinance prices + prev_closes for cross-checking, even
-        # when Public.com is available. Public.com has had stale-price incidents
+        # During the regular session, fetch yfinance prices for cross-checking
+        # even when Public.com is available. Public.com has had stale incidents
         # (e.g., 2026-04-23 INTC quoted at $80 when real price was $67), and
         # trusting a single source with no sanity baseline risked bad fills.
         # Public.com is SKIPPED off-session. On a closed market it serves
@@ -1659,46 +1662,50 @@ def execute_approved_actions(
         # fetch_live_quotes unguarded and was protected only by the blanket
         # market block. Now that off-session fills are permitted, the guard has
         # to exist here too, or opening the gate re-opens that incident.
-        pub_prices: dict = {}
-        if public_api_configured() and not _off_session:
-            pub_prices, _ = fetch_live_quotes(all_tickers)
-        elif _off_session:
-            print("  🌙 Public.com skipped (market not OPEN) — yfinance last close only")
-        yf_prices, _, prev_closes, _ = fetch_prices_batch(all_tickers)
-
-        # Build live_prices: prefer Public.com when it agrees with yfinance,
-        # otherwise trust yfinance (more verifiable via prev_close).
         live_prices: dict = {}
         public_tickers: set[str] = set()
-        # Audit 0.1 / exec-2: the band must be TIGHTER than the errors that
-        # actually occur. The old 5% was sized for the 19% INTC incident, but
-        # real disagreements are 1-5% (APPF: Public $175.00 vs yf $167.84 =
-        # 4.27% sailed under 5% and Public was preferred). 2% forces yfinance
-        # (verifiable via prev_close) on any material disagreement.
-        CROSS_SOURCE_TOLERANCE = 0.02
-        for ticker in all_tickers:
-            pub = pub_prices.get(ticker)
-            yf = yf_prices.get(ticker)
-            if pub and yf and pub > 0 and yf > 0:
-                disagreement = abs(pub - yf) / yf
-                if disagreement > CROSS_SOURCE_TOLERANCE:
-                    print(f"  ⚠ {ticker}: Public.com ${pub:.2f} vs yfinance ${yf:.2f} disagree by {disagreement*100:.1f}% — using yfinance")
+        if _off_session:
+            # The daily bars are a sanity baseline only. Never promote them to
+            # live_prices: before the open they are yesterday's close, which is
+            # exactly how the CBZ fill was misbooked.
+            regular_closes, _, _, _ = fetch_prices_batch(all_tickers)
+            prev_closes = regular_closes
+            live_prices, _, quote_times = fetch_extended_hours_prices(
+                all_tickers, session_status=_market_status,
+            )
+            print(
+                f"  🌙 Fresh extended-hours prices: {len(live_prices)} of "
+                f"{len(all_tickers)} requested (Public.com and daily-close "
+                f"fallback disabled)"
+            )
+            for ticker, quote_at in quote_times.items():
+                print(f"     {ticker}: ${live_prices[ticker]:.2f} @ {quote_at}")
+        else:
+            pub_prices: dict = {}
+            if public_api_configured():
+                pub_prices, _ = fetch_live_quotes(all_tickers)
+            yf_prices, _, prev_closes, _ = fetch_prices_batch(all_tickers)
+
+            # Build live_prices: prefer Public.com when it agrees with
+            # yfinance, otherwise trust yfinance (verifiable via prev_close).
+            CROSS_SOURCE_TOLERANCE = 0.02
+            for ticker in all_tickers:
+                pub = pub_prices.get(ticker)
+                yf = yf_prices.get(ticker)
+                if pub and yf and pub > 0 and yf > 0:
+                    disagreement = abs(pub - yf) / yf
+                    if disagreement > CROSS_SOURCE_TOLERANCE:
+                        print(f"  ⚠ {ticker}: Public.com ${pub:.2f} vs yfinance ${yf:.2f} disagree by {disagreement*100:.1f}% — using yfinance")
+                        live_prices[ticker] = yf
+                    else:
+                        live_prices[ticker] = pub
+                        public_tickers.add(ticker)
+                elif pub and pub > 0 and not (yf and yf > 0):
+                    print(f"  ⛔ {ticker}: lone Public.com quote ${pub:.2f}, no yfinance cross-check — not trusted for a fill")
+                elif yf and yf > 0:
                     live_prices[ticker] = yf
-                else:
-                    live_prices[ticker] = pub
-                    public_tickers.add(ticker)
-            elif pub and pub > 0 and not (yf and yf > 0):
-                # Lone Public.com quote, no yfinance cross-check. This is exactly
-                # what poisoned the books on 2026-07-05 (and portfolio_state.py
-                # already rejects it for display). Refuse to BOOK A FILL against
-                # an uncrossed quote — drop the ticker so the action is skipped
-                # as "no confirmed live price". (The market gate already ensures
-                # we're in-session, when yfinance should have data.)
-                print(f"  ⛔ {ticker}: lone Public.com quote ${pub:.2f}, no yfinance cross-check — not trusted for a fill")
-            elif yf and yf > 0:
-                live_prices[ticker] = yf
-        src_summary = f"{len(public_tickers)} via Public.com, {len(live_prices) - len(public_tickers)} via yfinance"
-        print(f"  📡 Live prices: {src_summary} (of {len(all_tickers)} requested)")
+            src_summary = f"{len(public_tickers)} via Public.com, {len(live_prices) - len(public_tickers)} via yfinance"
+            print(f"  📡 Live prices: {src_summary} (of {len(all_tickers)} requested)")
 
         # Decision-vs-execution drift guard (audit 3.3). decision_prices records
         # the price the AI decided on, per action, so the ledger can later show
@@ -1714,7 +1721,10 @@ def execute_approved_actions(
         except Exception:
             _exec_cfg = {}
         _drift_pct = float(_exec_cfg.get("decision_drift_pct", 0.02) or 0.02)
-        _drift_guard_on = bool(_exec_cfg.get("guard_decision_drift", False))
+        # Extended-hours decisions always get the guard. A model may have seen
+        # a quote minutes earlier; silently filling after a >2% move changes the
+        # trade it approved. Regular-hours behaviour remains configurable.
+        _drift_guard_on = bool(_exec_cfg.get("guard_decision_drift", False)) or _off_session
         # Slippage model (audit 3.7). Default 0 = OFF: the recorded fill equals
         # the fetched quote, unchanged. Set slippage_bps (per side) to book BUYs
         # above / SELLs below the quote — makes recorded P&L reflect real market
@@ -1911,6 +1921,14 @@ def execute_approved_actions(
                 "quant_reason": action.reason or "",
                 "regime": action.regime or "",
                 "top_factors": _top_factors,
+                "fill_price_source": (
+                    "yfinance_extended_1m" if _off_session else
+                    "public.com" if action.ticker in public_tickers else
+                    "yfinance"
+                ),
+                "fill_quote_at": (
+                    quote_times.get(action.ticker, "") if _off_session else ""
+                ),
             })
 
             tx = {
@@ -1924,11 +1942,9 @@ def execute_approved_actions(
                 "total_value": round(shares * _booked_price, 2),
                 "stop_loss": round(stop_loss, 2) if action.action_type == "BUY" else "",
                 "take_profit": round(take_profit, 2) if action.action_type == "BUY" else "",
-                # OFF-SESSION marker: this fill was booked at the last traded
-                # close, not against a live print. Recorded so P&L attribution
-                # and the shadow bench can separate in-session fills from
-                # off-session ones later — the audit could only find the $16M
-                # of off-hours notional by re-deriving it from timestamps.
+                # OFF-SESSION marker identifies a fresh extended-hours quote.
+                # CLOSED/WEEKEND never reach this point, and daily last-close
+                # values are forbidden as fills.
                 "reason": ("SIGNAL" if action.action_type == "BUY" else (
                     "STOP_LOSS" if "STOP LOSS" in action.reason else
                     "TAKE_PROFIT" if "TAKE PROFIT" in action.reason else
@@ -2167,6 +2183,15 @@ def execute_approved_actions(
                     "action": tx.get("action"),
                     "shares": tx.get("shares"),
                     "price": tx.get("price"),
+                    "decision_price": tx.get("decision_price"),
+                    "fill_price_source": (
+                        "yfinance_extended_1m" if _off_session else
+                        "public.com" if tx.get("ticker") in public_tickers else
+                        "yfinance"
+                    ),
+                    "fill_quote_at": (
+                        quote_times.get(tx.get("ticker"), "") if _off_session else ""
+                    ),
                 }
                 for tx in transactions
             ]
