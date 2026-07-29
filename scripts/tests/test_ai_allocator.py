@@ -160,6 +160,19 @@ def test_proposal_ids_are_system_owned_unique_and_replace_model_values():
     assert "model-controlled" not in ids
 
 
+def test_missing_ticker_proposal_remains_in_rejected_claim_set():
+    from ai_allocator import _rejected_proposals
+
+    parsed = {"allocation_plan": [{"shares": 2, "price": 10}], "sells": []}
+    _stamp_proposal_ids(parsed)
+
+    rejected = _rejected_proposals(parsed, [])
+
+    assert len(rejected) == 1
+    assert rejected[0]["proposal_id"] == parsed["allocation_plan"][0]["_proposal_id"]
+    assert rejected[0]["ticker"] == ""
+
+
 class TestValidateAllocationBuys:
 
     def test_valid_buy_accepted(self):

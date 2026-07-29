@@ -159,6 +159,7 @@ def test_execute_selection_uses_proposal_id_not_ticker(seed_portfolio, monkeypat
 
     sp = seed_portfolio(starting_capital=50_000.0)
     analysis_service.slot_path(sp.portfolio_id).write_text(json.dumps({
+        "trace_id": "trace-selection",
         "approved": [
             _pending_action("AAPL", "proposal-1", shares=10),
             _pending_action("AAPL", "proposal-2", shares=20),

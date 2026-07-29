@@ -80,6 +80,11 @@ def _stamp_proposal_ids(allocation_data: dict) -> None:
                 item["_proposal_id"] = _uuid.uuid4().hex
 
 
+def _presented_candidates(scored_candidates: list, full_watchlist: bool) -> list:
+    """The exact candidate menu rendered into the allocator prompt."""
+    return list(scored_candidates if full_watchlist else scored_candidates[:50])
+
+
 # ─── Main Entry Point ─────────────────────────────────────────────────────────
 
 def run_ai_allocation(
@@ -174,6 +179,22 @@ def run_ai_allocation(
         print("  [AI Allocator] No AI client available — falling back to Layer 1 mechanical sells")
         _alert_ai_bypass(state.portfolio_id, "no AI client (missing key / import failure)",
                          len(layer1_sells), trace)
+        if trace is not None:
+            try:
+                from evaluation_runtime import record_mechanical_fallback
+                record_mechanical_fallback(
+                    portfolio_id=state.portfolio_id,
+                    trace_id=trace.trace_id,
+                    occurred_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                    allocation_data={},
+                    layer1_actions=layer1_sells,
+                    menu_was_presented=False,
+                )
+            except Exception as _evaluation_exc:
+                logging.exception(
+                    "EVALUATION TELEMETRY FAILURE while recording missing-client "
+                    "mechanical fallback; allocation continues: %s", _evaluation_exc,
+                )
         for sell_action in layer1_sells:
             reviewed.append(ReviewedAction(
                 original=sell_action,
@@ -199,6 +220,9 @@ def run_ai_allocation(
     # the AI path, not merely printed. The old code computed preservation in
     # unified_analysis AFTER the ai_driven branch had already returned, so a run
     # printed "CAPITAL PRESERVATION ACTIVE — No new buys" and then bought $690K.
+    allocation_data: dict = {}
+    _validation_committed = False
+    _evaluation_menu_recorded = False
     try:
         from capital_preservation import get_preservation_status as _get_pres
         # Per-desk: without the id this fell through to the DEFAULT portfolio
@@ -222,26 +246,84 @@ def run_ai_allocation(
     _pb_started_at = _dt.now().isoformat()
     _evidence_at = datetime.now(timezone.utc)
     _held_evidence = _held_position_evidence(state, evaluated_at=_evidence_at)
-    prompt, _blocks_included = _build_allocation_prompt(
-        state=state,
-        layer1_sells=layer1_sells,
-        effective_stop_map=effective_stop_map,
-        effective_stop_types=effective_stop_types,
-        preservation=_pres,
-        held_evidence_map=_held_evidence,
-        scored_candidates=scored_candidates,
-        sector_map=sector_map,
-        regime=regime,
-        warning_severity=warning_severity,
-        strategy_dna=strategy_dna,
-        available_cash=available_cash,
-        info_cache=info_cache,
-        full_watchlist=full_watchlist,
-        regime_analysis=regime_analysis,
-        prompt_extras=prompt_extras,
-        portfolio_id=state.portfolio_id,
-        mode=mode,
-    )
+    try:
+        prompt, _blocks_included = _build_allocation_prompt(
+            state=state,
+            layer1_sells=layer1_sells,
+            effective_stop_map=effective_stop_map,
+            effective_stop_types=effective_stop_types,
+            preservation=_pres,
+            held_evidence_map=_held_evidence,
+            scored_candidates=scored_candidates,
+            sector_map=sector_map,
+            regime=regime,
+            warning_severity=warning_severity,
+            strategy_dna=strategy_dna,
+            available_cash=available_cash,
+            info_cache=info_cache,
+            full_watchlist=full_watchlist,
+            regime_analysis=regime_analysis,
+            prompt_extras=prompt_extras,
+            portfolio_id=state.portfolio_id,
+            mode=mode,
+        )
+    except Exception as e:
+        ai_mode = "mechanical_fallback"
+        print(f"  [AI Allocator] Prompt construction failed: {e}")
+        print("  [AI Allocator] Falling back to Layer 1 mechanical sells")
+        _alert_ai_bypass(
+            state.portfolio_id,
+            f"prompt {type(e).__name__}: {str(e)[:200]}",
+            len(layer1_sells),
+            trace,
+        )
+        if trace is not None:
+            try:
+                from evaluation_runtime import record_mechanical_fallback
+                record_mechanical_fallback(
+                    portfolio_id=state.portfolio_id,
+                    trace_id=trace.trace_id,
+                    occurred_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                    allocation_data={},
+                    layer1_actions=layer1_sells,
+                    menu_was_presented=False,
+                )
+            except Exception as _evaluation_exc:
+                logging.exception(
+                    "EVALUATION TELEMETRY FAILURE while recording pre-menu "
+                    "mechanical fallback; allocation continues: %s", _evaluation_exc,
+                )
+        reviewed = [
+            ReviewedAction(
+                original=sell_action,
+                decision=ReviewDecision.APPROVE,
+                ai_reasoning=sell_action.reason,
+                confidence=None,
+            )
+            for sell_action in layer1_sells
+        ]
+        return AllocationResult(
+            portfolio_id=state.portfolio_id,
+            actions=reviewed,
+            ai_mode=ai_mode,
+            journal_draft=None,
+            claim_set=[],
+        )
+
+    if trace is not None:
+        try:
+            from evaluation_runtime import record_menu
+            _evaluation_menu_recorded = record_menu(
+                portfolio_id=state.portfolio_id,
+                trace_id=trace.trace_id,
+                occurred_at=_pb_started_at,
+                candidates=_presented_candidates(scored_candidates, full_watchlist),
+            )
+        except Exception as _evaluation_exc:
+            logging.exception(
+                "EVALUATION TELEMETRY FAILURE while recording allocator menu; "
+                "allocation continues: %s", _evaluation_exc,
+            )
 
     if trace is not None:
         from decision_trace import AiAllocatorPromptStep as _APStep
@@ -371,6 +453,20 @@ def run_ai_allocation(
         # so the ones validation rejects are still traceable end-to-end.
         _stamp_proposal_ids(allocation_data)
         if trace is not None:
+            try:
+                from evaluation_runtime import record_model_proposals
+                record_model_proposals(
+                    portfolio_id=state.portfolio_id,
+                    trace_id=trace.trace_id,
+                    occurred_at=_parse_started_at,
+                    allocation_data=allocation_data,
+                )
+            except Exception as _evaluation_exc:
+                logging.exception(
+                    "EVALUATION TELEMETRY FAILURE while recording model proposals; "
+                    "validation continues: %s", _evaluation_exc,
+                )
+        if trace is not None:
             from decision_trace import AiAllocatorParseStep as _APaStep
             trace.add_step(_APaStep(
                 step_name="ai_allocator_parse",
@@ -473,6 +569,28 @@ def run_ai_allocation(
         reviewed.extend(ai_actions)
 
         if trace is not None:
+            try:
+                from evaluation_runtime import record_validator_decisions
+                record_validator_decisions(
+                    portfolio_id=state.portfolio_id,
+                    trace_id=trace.trace_id,
+                    occurred_at=_val_started_at,
+                    allocation_data=allocation_data,
+                    accepted_actions=ai_actions,
+                )
+            except Exception as _evaluation_exc:
+                logging.exception(
+                    "EVALUATION TELEMETRY FAILURE while recording validator decisions; "
+                    "allocation continues: %s", _evaluation_exc,
+                )
+
+        # Once canonical validation has completed, a later trace/formatting
+        # error must not replace valid AI decisions with mechanical fallback.
+        # It is observability failure, not allocator failure.
+        claim_set = _build_claim_set(allocation_data, ai_actions)
+        _validation_committed = True
+
+        if trace is not None:
             from decision_trace import AiAllocatorValidateStep as _AVStep
             _validations: list[dict] = []
             for r in ai_actions:
@@ -525,10 +643,6 @@ def run_ai_allocation(
                 validations=_validations,
             ))
 
-        # The claim set: every proposal this cycle made, accepted or not, each
-        # with its immutable ID. Execution reconciles against exactly this.
-        claim_set = _build_claim_set(allocation_data, ai_actions)
-
         ai_mode = "claude"
 
         thesis = allocation_data.get("portfolio_thesis", "")
@@ -537,18 +651,43 @@ def run_ai_allocation(
         print(f"  AI allocation: {len(valid_buys)} buy(s), {len(ai_sells)} sell(s)")
 
     except Exception as e:
-        ai_mode = "mechanical_fallback"
-        print(f"  [AI Allocator] Error during AI allocation: {e}")
-        print("  [AI Allocator] Falling back to Layer 1 mechanical sells")
-        _alert_ai_bypass(state.portfolio_id, f"{type(e).__name__}: {str(e)[:200]}",
-                         len(layer1_sells), trace)
-        for sell_action in layer1_sells:
-            reviewed.append(ReviewedAction(
-                original=sell_action,
-                decision=ReviewDecision.APPROVE,
-                ai_reasoning=sell_action.reason,
-                confidence=None,
-            ))
+        if _validation_committed:
+            ai_mode = "claude"
+            print(f"  [AI Allocator] Post-validation bookkeeping failed (AI decisions kept): {e}")
+        else:
+            ai_mode = "mechanical_fallback"
+            print(f"  [AI Allocator] Error during AI allocation: {e}")
+            print("  [AI Allocator] Falling back to Layer 1 mechanical sells")
+            _alert_ai_bypass(state.portfolio_id, f"{type(e).__name__}: {str(e)[:200]}",
+                             len(layer1_sells), trace)
+            # If validation failed after partially constructing AI actions,
+            # none of those actions survived canonical validation. Only the
+            # explicit Layer-1 fallback may leave this branch.
+            reviewed = []
+            claim_set = _rejected_proposals(allocation_data, [])
+            if trace is not None:
+                try:
+                    from evaluation_runtime import record_mechanical_fallback
+                    record_mechanical_fallback(
+                        portfolio_id=state.portfolio_id,
+                        trace_id=trace.trace_id,
+                        occurred_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                        allocation_data=allocation_data,
+                        layer1_actions=layer1_sells,
+                        menu_was_presented=_evaluation_menu_recorded,
+                    )
+                except Exception as _evaluation_exc:
+                    logging.exception(
+                        "EVALUATION TELEMETRY FAILURE while recording thrown-client "
+                        "mechanical fallback; allocation continues: %s", _evaluation_exc,
+                    )
+            for sell_action in layer1_sells:
+                reviewed.append(ReviewedAction(
+                    original=sell_action,
+                    decision=ReviewDecision.APPROVE,
+                    ai_reasoning=sell_action.reason,
+                    confidence=None,
+                ))
 
     return AllocationResult(
         portfolio_id=state.portfolio_id,
@@ -599,7 +738,7 @@ def _rejected_proposals(allocation_data: dict, ai_actions: list) -> list:
                 "mandate_fit": mandate_fit,
                 "mandate_evidence": mandate_validation,
             })
-    return [r for r in out if r["ticker"]]
+    return out
 
 
 def _build_claim_set(allocation_data: dict, ai_actions: list) -> list:
@@ -1078,7 +1217,7 @@ def _build_allocation_prompt(
         # Provenance is grouped instead of repeated per value, and the business
         # summary was capped at construction, so full-watchlist desks do not
         # ship hundreds of full company descriptions.
-        candidates_to_show = scored_candidates  # ALL of them
+        candidates_to_show = _presented_candidates(scored_candidates, True)
         for c in candidates_to_show:
             ticker = c["ticker"]
             price = c.get("current_price", 0)
@@ -1115,8 +1254,7 @@ def _build_allocation_prompt(
 
     else:
         # Detailed mode: top 50, multi-line per stock (original behavior)
-        top_n = 50
-        candidates_to_show = scored_candidates[:top_n]
+        candidates_to_show = _presented_candidates(scored_candidates, False)
         for c in candidates_to_show:
             ticker = c["ticker"]
             price = c.get("current_price", 0)

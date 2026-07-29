@@ -701,6 +701,20 @@ def ingest(tickers: list = None, now_date=None, fetch=None, fetch_info=None) -> 
     if frames:
         ms.write_bars(pd.concat(frames, ignore_index=True))
 
+    # Local-only evaluation pass. It reads the bar store just written above and
+    # append-only cohort ledgers; it imports no analysis/trading/quote path and
+    # its own fail-soft boundary means evaluation can never change ingest
+    # success. Running even when `frames` is empty lets an idempotent maintenance
+    # retry finish grading evidence already present in the store.
+    try:
+        from evaluation_runtime import grade_after_ingest
+        grade_after_ingest()
+    except Exception as e:
+        logger.exception(
+            "EVALUATION TELEMETRY FAILURE after ingest; ingest remains successful (%s)",
+            e,
+        )
+
     holes_after = len(ms.holes(tickers, as_of=now_date)) if tickers else 0
     holes_filled = max(0, holes_before - holes_after)
 

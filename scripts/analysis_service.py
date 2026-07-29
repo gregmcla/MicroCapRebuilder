@@ -25,6 +25,7 @@ Guarantees provided here (not in the callers):
 import json
 import os
 import time
+from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
@@ -194,6 +195,17 @@ def _record_superseded_slot(portfolio_id: str, mode: str) -> None:
         ):
             print(f"  [journal] previous {mode} cycle {trace_id} superseded "
                   f"(draft retained in the trace, journal untouched)")
+        try:
+            from evaluation_runtime import record_cycle_closed
+            record_cycle_closed(
+                portfolio_id=portfolio_id,
+                trace_id=trace_id,
+                occurred_at=datetime.now().astimezone().isoformat(timespec="seconds"),
+                disposition="SUPERSEDED",
+            )
+        except Exception as evaluation_exc:
+            print("  [evaluation] EVALUATION TELEMETRY FAILURE while marking "
+                  f"superseded cycle (non-fatal): {evaluation_exc}")
     except Exception as e:
         print(f"  [journal] supersede bookkeeping skipped (non-fatal): {e}")
 
@@ -240,6 +252,19 @@ def _commit_resolved_cycle(portfolio_id: str, serialized: dict) -> None:
         from unified_analysis import finalize_cycle_journal
         finalize_cycle_journal(serialized, portfolio_id, transactions=[],
                                drops=[], incubating=incubating)
+        if incubating and serialized.get("trace_id"):
+            try:
+                from evaluation_runtime import record_cycle_closed
+                record_cycle_closed(
+                    portfolio_id=portfolio_id,
+                    trace_id=str(serialized["trace_id"]),
+                    occurred_at=str(serialized.get("timestamp") or
+                                    datetime.now().astimezone().isoformat()),
+                    disposition="INCUBATING_RESEARCH",
+                )
+            except Exception as evaluation_exc:
+                print("  [evaluation] EVALUATION TELEMETRY FAILURE while closing "
+                      f"incubating cycle (non-fatal): {evaluation_exc}")
     except Exception as e:
         print(f"  [journal] resolved-cycle commit skipped (non-fatal): {e}")
 
@@ -426,24 +451,27 @@ def execute_slot(
                 "before executing."
             )
 
-        # Cherry-pick filter: only execute the exact proposals the user
-        # selected. Rejected ones stay visible as human audit drops.
-        # Rejected ones are recorded as audit drops (human override must stay
-        # visible in lineage/trace — Greg, 2026-06-23).
-        user_rejected_proposals: list = []
+        normalized_selection = None
         if selected_proposal_ids is not None:
             normalized_selection = [
                 str(proposal_id).strip() for proposal_id in selected_proposal_ids
             ]
             if any(not proposal_id for proposal_id in normalized_selection):
                 raise ExecuteConflict("Selected proposal IDs cannot be blank.")
-            selected = set(normalized_selection)
-            unknown = selected.difference(proposal_ids)
+            unknown = set(normalized_selection).difference(proposal_ids)
             if unknown:
                 raise ExecuteConflict(
                     "Selected proposal IDs are not present in the pending analysis: "
                     + ", ".join(sorted(unknown))
                 )
+
+        # Cherry-pick filter: only execute the exact proposals the user
+        # selected. Rejected ones stay visible as human audit drops.
+        # Rejected ones are recorded as audit drops (human override must stay
+        # visible in lineage/trace — Greg, 2026-06-23).
+        user_rejected_proposals: list = []
+        if normalized_selection is not None:
+            selected = set(normalized_selection)
             for bucket in ("approved", "modified"):
                 kept = []
                 for a in last_analysis.get(bucket, []):

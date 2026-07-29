@@ -86,7 +86,8 @@ def backup_books(portfolio_id: Optional[str] = None) -> Optional[Path]:
                     print(f"[backup] warn: could not copy {f}: {e}")
 
     # Shared learning evidence has the same no-git-history risk as each desk's
-    # observations. Include it in both fleet and pre-trade snapshots.
+    # governed learning and evaluation directories. Include it in both fleet
+    # and single-desk pre-trade snapshots.
     for name in SHARED_BOOK_FILES:
         source = DATA_DIR / name
         if not source.exists():

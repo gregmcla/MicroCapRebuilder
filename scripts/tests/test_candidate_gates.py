@@ -10,7 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from candidate_gates import apply_candidate_gates
+from candidate_gates import apply_candidate_gates, evaluate_candidate_gates
 
 
 def _cand(ticker, composite, **factors):
@@ -77,3 +77,30 @@ def test_malformed_gate_value_fails_open_with_note():
 def test_empty_board_is_passthrough():
     out, note = apply_candidate_gates([], {"candidate_gates": {"price_momentum": 70}})
     assert out == [] and note == ""
+
+
+def test_machine_outcomes_cover_every_candidate_without_parsing_the_note():
+    board = _board(n_fit=12, n_unfit=8)
+    out, note, outcomes = evaluate_candidate_gates(
+        board,
+        {"candidate_gates": {"price_momentum": 70, "volume": 40}},
+    )
+    assert len(outcomes) == len(board)
+    assert sum(item["passed"] for item in outcomes) == len(out)
+    rejected = [item for item in outcomes if not item["passed"]]
+    assert rejected
+    assert all("FACTOR_BELOW_MIN:price_momentum" in item["reason_codes"] for item in rejected)
+    assert "8 of 20" in note  # prose remains for the PM, not for attribution
+
+
+def test_fail_open_outcomes_do_not_pretend_candidates_were_removed():
+    board = _board(n_fit=3, n_unfit=17)
+    out, _, outcomes = evaluate_candidate_gates(
+        board,
+        {"candidate_gates": {"price_momentum": 70, "volume": 40}},
+    )
+    assert out == board
+    assert all(item["passed"] for item in outcomes)
+    assert all(item["reason_codes"] == ["GATES_BYPASSED_MIN_SURVIVORS"]
+               for item in outcomes)
+    assert any(item["would_fail_reason_codes"] for item in outcomes)

@@ -57,6 +57,40 @@ def _seed(seed_portfolio, **kw):
     )
 
 
+def _assert_closed_fallback_ledger(sp, *, menu_status):
+    from evaluation_ledger import Cohort, EventType, read_events, verify_ledger
+
+    path = sp.portfolio_dir / "evaluation" / "ledger.jsonl"
+    verification = verify_ledger(path)
+    assert verification.ok, verification.errors
+    events = read_events(path)
+    close = next(
+        event for event in events
+        if event.event_type == EventType.CYCLE_CLOSED.value
+    )
+    assert close.payload == {
+        "decision_origin": "system_fallback",
+        "disposition": "SYSTEM_FALLBACK_NO_ACTIONS",
+    }
+    menu = next(
+        event for event in events
+        if event.event_type == EventType.MENU_PRESENTED.value
+    )
+    assert menu.payload.get("presentation_status") == menu_status
+    model_proposals = [
+        event for event in events
+        if event.event_type == EventType.MODEL_PROPOSAL.value
+        and event.payload.get("proposal_origin") == "ai_model"
+    ]
+    assert model_proposals == []
+    model_cohort = next(
+        event for event in events
+        if event.event_type == EventType.COHORT_SNAPSHOT.value
+        and event.payload["cohort"] == Cohort.MODEL_PROPOSED.value
+    )
+    assert model_cohort.payload["members"] == []
+
+
 # ─── Analyze produces a draft, never a journal ────────────────────────────────
 
 
@@ -125,6 +159,29 @@ def test_allocator_failure_never_touches_journal(
     result = _analyze(sp.portfolio_id)
     assert result.get("ai_mode") == "mechanical_fallback"
     assert (sp.portfolio_dir / "journal.md").read_text().strip() == "survives outages"
+    _assert_closed_fallback_ledger(sp, menu_status=None)
+
+
+def test_prompt_failure_records_truthful_pre_menu_fallback_lifecycle(
+    seed_portfolio, mock_anthropic, mock_yfinance, mock_public_com, mock_news_off,
+    monkeypatch,
+):
+    mock_yfinance.prices = {}
+    mock_public_com.prices = {}
+    sp = _seed(seed_portfolio)
+    import ai_allocator
+    monkeypatch.setattr(
+        ai_allocator,
+        "_build_allocation_prompt",
+        lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("prompt failed")),
+    )
+
+    result = _analyze(sp.portfolio_id)
+
+    assert result.get("ai_mode") == "mechanical_fallback"
+    _assert_closed_fallback_ledger(
+        sp, menu_status="SKIPPED_AI_UNAVAILABLE",
+    )
 
 
 # ─── Committed journals feed the next prompt ──────────────────────────────────
@@ -374,6 +431,9 @@ def test_ai_outage_still_returns_a_structured_result(
     assert (sp.portfolio_dir / "journal.md").read_text().strip() == \
         "## Thesis\nsurvives an outage"
     assert not (result.get("pending_journal") or {}).get("draft")
+    _assert_closed_fallback_ledger(
+        sp, menu_status="SKIPPED_AI_UNAVAILABLE",
+    )
 
 
 def test_ai_outage_returns_allocationresult_directly(
@@ -526,6 +586,46 @@ def test_resolved_cycle_is_not_marked_superseded(
 
     trace_file = sp.portfolio_dir / "decisions" / f"{trace.trace_id}.json"
     assert not json.loads(trace_file.read_text()).get("disposition")
+
+
+def test_incubating_analysis_has_one_truthful_terminal_evaluation(
+    seed_portfolio, mock_anthropic, mock_yfinance, mock_public_com, mock_news_off,
+):
+    """The service, not the inner analyzer, owns incubation finalization.
+
+    Regression: a zero-action incubating run was first closed as an ordinary
+    HOLD, then the service tried to reuse the stable close ID for
+    INCUBATING_RESEARCH. The second append correctly failed as conflicting
+    evidence, leaving the ledger with the wrong terminal reason.
+    """
+    mock_yfinance.prices = {}
+    mock_public_com.prices = {}
+    sp = _seed(seed_portfolio)
+    from portfolio_registry import load_registry, save_registry
+    registry = load_registry()
+    registry["portfolios"][sp.portfolio_id]["status"] = "incubating"
+    save_registry(registry)
+    mock_anthropic.next_response = [
+        _alloc_response(journal_update="## Thesis\nI would hold this cycle."),
+        _finalizer_response("## Thesis\nNo orders can execute during incubation."),
+    ]
+
+    import analysis_service
+    result = analysis_service.analyze(
+        sp.portfolio_id, force=True, refresh_watchlist=False,
+    )
+
+    assert result["ai_mode"] == "claude"
+    from evaluation_ledger import EventType, read_events, verify_ledger
+    path = sp.portfolio_dir / "evaluation" / "ledger.jsonl"
+    verification = verify_ledger(path)
+    assert verification.ok, verification.errors
+    closes = [
+        event for event in read_events(path)
+        if event.event_type == EventType.CYCLE_CLOSED.value
+    ]
+    assert len(closes) == 1
+    assert closes[0].payload["disposition"] == "INCUBATING_RESEARCH"
 
 
 def test_execution_dropped_outcome_reaches_the_journal(

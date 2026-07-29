@@ -336,6 +336,10 @@ def _run_ai_driven_analysis(
     _ws_start = _time.time()
     _ws_started_at = _dt.now().isoformat()
     _gate_note = ""
+    _board_input_tickers: list[str] = []
+    _full_scored_candidates: list[dict] = []
+    _gate_outcomes: list[dict] = []
+    _gate_survivors: list[dict] = []
     if mode == "sells_only":
         # Skip the watchlist scoring entirely — no buys will be emitted.
         scored_candidates = []
@@ -353,6 +357,7 @@ def _run_ai_driven_analysis(
 
         current_tickers = set(state.positions["ticker"].tolist()) if not state.positions.empty else set()
         candidates = [t for t in wl_tickers if t not in current_tickers]
+        _board_input_tickers = list(candidates)
 
         # Pre-warm info cache for fundamentals
         info_cache = {}
@@ -453,12 +458,17 @@ def _run_ai_driven_analysis(
             scored_candidates.sort(key=lambda x: x["composite_score"], reverse=True)
             print(f"  Scored {len(scored_candidates)} candidate(s) for AI review")
 
+            # Attribution starts before any gate. Keep the entire scorer output,
+            # while `_board_input_tickers` above also preserves names the scorer
+            # could not return so they remain explicit SCORING_MISSING members.
+            _full_scored_candidates = list(scored_candidates)
+
             # DNA-aware gates (config `candidate_gates`, fail-open): cut
             # board chaff that can never fit this desk's mandate before it
             # eats 40% of the prompt. The note reaches the PM via the
             # candidates block header — the board is never silently filtered.
             try:
-                from candidate_gates import apply_candidate_gates
+                from candidate_gates import evaluate_candidate_gates
                 # A floor on a factor that has stopped predicting is a bet
                 # against the desk. Let the gates see the measured verdicts;
                 # a missing report leaves every gate armed (fail-open to ARMED).
@@ -468,17 +478,63 @@ def _run_ai_driven_analysis(
                     _eff = load_efficacy(state.portfolio_id)
                 except Exception as e:
                     logging.warning("factor_efficacy load failed (gates stay armed): %s", e)
-                scored_candidates, _gate_note = apply_candidate_gates(
+                scored_candidates, _gate_note, _gate_outcomes = evaluate_candidate_gates(
                     scored_candidates, config, efficacy=_eff
                 )
                 if _gate_note:
                     print(f"  {_gate_note}")
             except Exception as e:
                 logging.warning("candidate_gates failed (fail-open, full board): %s", e)
+                scored_candidates = list(_full_scored_candidates)
+                _gate_outcomes = [
+                    {
+                        "ticker": str(candidate.get("ticker") or "").upper(),
+                        "passed": True,
+                        "reason_codes": ["GATE_EVALUATION_ERROR_FAIL_OPEN"],
+                    }
+                    for candidate in scored_candidates
+                ]
+
+            _gate_survivors = list(scored_candidates)
+            if trace is not None:
+                try:
+                    from evaluation_runtime import record_board_and_gates
+                    record_board_and_gates(
+                        portfolio_id=state.portfolio_id,
+                        trace_id=trace.trace_id,
+                        occurred_at=_ws_started_at,
+                        input_tickers=_board_input_tickers,
+                        scored_candidates=_full_scored_candidates,
+                        gate_outcomes=_gate_outcomes,
+                        survivors=_gate_survivors,
+                    )
+                except Exception as _evaluation_exc:
+                    logging.exception(
+                        "EVALUATION TELEMETRY FAILURE while recording board/gates; "
+                        "analysis continues: %s", _evaluation_exc,
+                    )
 
             # Refresh the price the PM actually decides on. During an active
             # session an unpriced name is not eligible for a BUY.
             scored_candidates = _refresh_ai_candidate_prices(scored_candidates)
+
+    if trace is not None and not _board_input_tickers:
+        try:
+            from evaluation_runtime import record_board_and_gates
+            record_board_and_gates(
+                portfolio_id=state.portfolio_id,
+                trace_id=trace.trace_id,
+                occurred_at=_ws_started_at,
+                input_tickers=[],
+                scored_candidates=[],
+                gate_outcomes=[],
+                survivors=[],
+            )
+        except Exception as _evaluation_exc:
+            logging.exception(
+                "EVALUATION TELEMETRY FAILURE while recording empty board; "
+                "analysis continues: %s", _evaluation_exc,
+            )
 
     if trace is not None:
         from decision_trace import WatchlistScoringStep as _WSStep
@@ -711,6 +767,49 @@ def _run_ai_driven_analysis(
             result["trace_id"] = trace.trace_id
         except Exception as _trace_err:
             print(f"  [Trace] Failed to save decision trace (non-fatal): {_trace_err}")
+
+    # A cycle with no executable proposal is normally resolved at analyze time;
+    # there is no human/execute step to wait for. Incubating desks are the one
+    # exception: analysis_service owns their INCUBATING_RESEARCH finalization
+    # after it has durably written the slot and reconciled the journal. Closing
+    # one here as HOLD/VALIDATION_REJECTED would reuse the stable close ID for a
+    # different disposition moments later.
+    try:
+        from portfolio_registry import get_portfolio_status
+        _incubating_evaluation_cycle = (
+            get_portfolio_status(state.portfolio_id) == "incubating"
+        )
+    except Exception:
+        # Lifecycle validation happens before the canonical service path calls
+        # us. A direct/legacy caller that cannot resolve status keeps the prior
+        # close-at-analysis behavior rather than leaving an ordinary cycle open.
+        _incubating_evaluation_cycle = False
+    if trace is not None and not approved and not _incubating_evaluation_cycle:
+        try:
+            from evaluation_runtime import record_cycle_closed
+            _fallback_without_actions = (
+                _alloc.ai_mode == "mechanical_fallback" and not _claim_set
+            )
+            record_cycle_closed(
+                portfolio_id=state.portfolio_id,
+                trace_id=trace.trace_id,
+                occurred_at=str(result["timestamp"]),
+                disposition=(
+                    "SYSTEM_FALLBACK_NO_ACTIONS" if _fallback_without_actions else
+                    "VALIDATION_REJECTED" if _claim_set else
+                    "INTENTIONAL_HOLD"
+                ),
+                decision_origin=(
+                    "system_fallback"
+                    if _alloc.ai_mode == "mechanical_fallback"
+                    else "ai_model"
+                ),
+            )
+        except Exception as _evaluation_exc:
+            logging.exception(
+                "EVALUATION TELEMETRY FAILURE while closing resolved cycle; "
+                "analysis result remains valid: %s", _evaluation_exc,
+            )
 
     return result
 
@@ -1303,6 +1402,14 @@ def run_unified_analysis(dry_run: bool = True, portfolio_id: str = None, mode: s
         branch="ai_driven" if config.get("ai_driven") else "mechanical",
         config=config,
     )
+    try:
+        from evaluation_runtime import record_cycle_open
+        record_cycle_open(state, trace, mode)
+    except Exception as _evaluation_exc:
+        _diag.exception(
+            "EVALUATION TELEMETRY FAILURE while opening cycle; analysis continues: %s",
+            _evaluation_exc,
+        )
     _ra = state.regime_analysis
     trace.add_step(_RDStep(
         step_name="regime_detection",
@@ -1791,6 +1898,21 @@ def execute_approved_actions(
 
     actions_to_execute = approved + modified
     user_rejected_proposals = user_rejected_proposals or []
+    _trace_id = str(analysis_result.get("trace_id") or "")
+    # Immutable evaluation view of what the operator authorized. The execution
+    # path mutates prices/shares while applying fresh quotes and hard caps, so
+    # capture the approved ceiling before those legitimate transformations.
+    _evaluation_approved = [
+        {
+            "proposal_id": reviewed.original.proposal_id,
+            "ticker": reviewed.original.ticker,
+            "action_type": reviewed.original.action_type,
+            "shares": reviewed.modified_shares or reviewed.original.shares,
+            "price": reviewed.original.price,
+        }
+        for reviewed in actions_to_execute
+        if reviewed.original.proposal_id
+    ]
 
     # No actions to execute AND no rejections to record → genuine no-op.
     if not actions_to_execute and not user_rejected_proposals:
@@ -1888,7 +2010,6 @@ def execute_approved_actions(
         print(f"  ❎  {len(user_rejected_proposals)} user-unchecked proposal(s) recorded as audit drops")
 
     # Decision trace continuity: link execute drops/writes back to the analyze trace.
-    _trace_id = str(analysis_result.get("trace_id") or "")
     _exec_start = time.time()
     _exec_started_at = datetime.now().isoformat()
 
@@ -2506,6 +2627,71 @@ def execute_approved_actions(
             )
         except Exception as _trace_err:
             print(f"  [Trace] Failed to attach execute step (non-fatal): {_trace_err}")
+
+    # Evaluation telemetry comes only after the execution path has resolved
+    # normally and the atomic book writes (if any) are durable. Recording the
+    # human click any earlier is unsafe: a later exception restores the pending
+    # slot, and a retry may legitimately use a different selection. Retryable
+    # market-status blocks returned above and never reach this point.
+    if _trace_id and portfolio_id:
+        try:
+            from evaluation_runtime import (
+                record_cycle_closed,
+                record_execution,
+                record_human_decisions,
+            )
+            _evaluation_at = datetime.now().astimezone().isoformat(timespec="seconds")
+            _human_proposals = list(_evaluation_approved) + [
+                {
+                    "proposal_id": rejected.get("proposal_id"),
+                    "ticker": rejected.get("ticker"),
+                    "action_type": rejected.get("action_type"),
+                }
+                for rejected in user_rejected_proposals
+            ]
+            record_human_decisions(
+                portfolio_id=portfolio_id,
+                trace_id=_trace_id,
+                occurred_at=_evaluation_at,
+                proposals=_human_proposals,
+                selected_proposal_ids=[
+                    str(proposal["proposal_id"]) for proposal in _evaluation_approved
+                ],
+                source="execute_approved_actions",
+            )
+            record_execution(
+                portfolio_id=portfolio_id,
+                trace_id=_trace_id,
+                occurred_at=_evaluation_at,
+                approved_proposals=_evaluation_approved,
+                drops=dropped_actions,
+                transactions=transactions,
+                post_state=state,
+            )
+            if transactions and len(transactions) == len(_evaluation_approved):
+                _evaluation_disposition = "FILLED"
+            elif transactions:
+                _evaluation_disposition = "PARTIALLY_FILLED"
+            elif user_rejected_proposals and not _evaluation_approved:
+                _evaluation_disposition = "OPERATOR_REJECTED"
+            else:
+                _evaluation_disposition = "EXECUTION_DROPPED"
+            record_cycle_closed(
+                portfolio_id=portfolio_id,
+                trace_id=_trace_id,
+                occurred_at=_evaluation_at,
+                disposition=_evaluation_disposition,
+                decision_origin=(
+                    "system_fallback"
+                    if analysis_result.get("ai_mode") == "mechanical_fallback"
+                    else "ai_model"
+                ),
+            )
+        except Exception as _evaluation_exc:
+            logging.exception(
+                "EVALUATION TELEMETRY FAILURE after durable execution; trades remain "
+                "committed: %s", _evaluation_exc,
+            )
 
     # ─── Journal finalization (contract 2) ───────────────────────────────────
     # Runs AFTER and OUTSIDE the atomic book writes: trades are already durable

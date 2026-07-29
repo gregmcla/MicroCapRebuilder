@@ -36,6 +36,7 @@ def test_execute_blocked_when_market_not_open(seed_portfolio, mock_yfinance,
     sp = seed_portfolio(starting_capital=100_000.0,
                         config_overrides={"ai_driven": True})
     analysis = _analysis([_proposed_buy("AAPL", 10, 175.0, 160.0, 200.0)])
+    analysis["trace_id"] = f"trace-blocked-{status.lower()}"
 
     import data_freshness
     from unified_analysis import execute_approved_actions
@@ -48,6 +49,30 @@ def test_execute_blocked_when_market_not_open(seed_portfolio, mock_yfinance,
     txns = (pd.read_csv(sp.transactions_path())
             if sp.transactions_path().exists() else pd.DataFrame())
     assert txns.empty or "AAPL" not in set(txns.get("ticker", []))
+    from evaluation_ledger import ledger_path
+    assert not ledger_path(sp.portfolio_id).exists()
+
+
+def test_failed_execution_does_not_persist_human_choice(
+    seed_portfolio, mock_yfinance, mock_public_com,
+):
+    """A restored pending slot may be retried with a different selection."""
+    mock_yfinance.prices = {"AAPL": 175.0}
+    mock_yfinance.prev_closes = {"AAPL": 175.0}
+    mock_public_com.prices = {"AAPL": 175.0}
+    sp = seed_portfolio(starting_capital=100_000.0,
+                        config_overrides={"ai_driven": True})
+    analysis = _analysis([_proposed_buy("AAPL", 10, 175.0, 160.0, 200.0)])
+    analysis["trace_id"] = "trace-execute-exception"
+
+    from unified_analysis import execute_approved_actions
+    with patch("unified_analysis.load_portfolio_state",
+               side_effect=RuntimeError("synthetic pre-write failure")):
+        with pytest.raises(RuntimeError, match="synthetic pre-write failure"):
+            execute_approved_actions(analysis, portfolio_id=sp.portfolio_id)
+
+    from evaluation_ledger import ledger_path
+    assert not ledger_path(sp.portfolio_id).exists()
 
 
 def test_execute_allowed_when_open(seed_portfolio, mock_yfinance, mock_public_com):

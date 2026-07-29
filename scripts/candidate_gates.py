@@ -37,24 +37,38 @@ _RESERVED_KEYS = {"composite_min", "min_survivors"}
 DEFAULT_MIN_SURVIVORS = 10
 
 
-def apply_candidate_gates(scored_candidates: List[dict], config: dict,
-                          efficacy: Optional[dict] = None) -> Tuple[List[dict], str]:
-    """Filter scored candidates by the portfolio's configured gates.
+def evaluate_candidate_gates(
+    scored_candidates: List[dict],
+    config: dict,
+    efficacy: Optional[dict] = None,
+) -> Tuple[List[dict], str, List[dict]]:
+    """Apply gates and return one truthful effective outcome per input row.
 
-    Args:
-        scored_candidates: the full scored board, highest composite first.
-        config: the desk config; reads the `candidate_gates` key.
-        efficacy: optional `factor_efficacy` report. Factor floors whose factor
-            is measured INVERTED are suspended. Omitted/None/malformed leaves
-            every gate armed — absence of evidence never disarms a live gate.
+    ``apply_candidate_gates`` predates the evaluation ledger and intentionally
+    returned only the surviving board plus a human-readable note.  The live
+    attribution path must not reverse-engineer machine facts from that prose,
+    so this sibling API exposes the exact per-candidate result from the same
+    branch that produced the board.
 
-    Returns (candidates, note). With no gates configured, returns the input
-    untouched and an empty note. Never raises on malformed config — a bad
-    gate value fails open with a note rather than blocking analysis.
+    When a configured gate is bypassed (malformed config or the
+    ``min_survivors`` fail-open), every candidate is marked as effectively
+    passing and the bypass reason is explicit.  ``would_fail_reason_codes``
+    preserves the counterfactual floor failures without pretending those names
+    were actually removed.
     """
+    if not scored_candidates:
+        return scored_candidates, "", []
+
     gates = (config or {}).get("candidate_gates") or {}
-    if not gates or not scored_candidates:
-        return scored_candidates, ""
+    if not gates:
+        return scored_candidates, "", [
+            {
+                "ticker": str(candidate.get("ticker") or "").upper(),
+                "passed": True,
+                "reason_codes": ["NO_GATES_CONFIGURED"],
+            }
+            for candidate in scored_candidates
+        ]
 
     try:
         min_survivors = int(gates.get("min_survivors", DEFAULT_MIN_SURVIVORS))
@@ -65,15 +79,28 @@ def apply_candidate_gates(scored_candidates: List[dict], config: dict,
             if k not in _RESERVED_KEYS and v is not None
         }
     except (TypeError, ValueError) as e:
-        return scored_candidates, (
+        note = (
             f"CANDIDATE GATES: config malformed ({e}) — gates bypassed, full board shown."
         )
+        return scored_candidates, note, [
+            {
+                "ticker": str(candidate.get("ticker") or "").upper(),
+                "passed": True,
+                "reason_codes": ["GATES_BYPASSED_MALFORMED_CONFIG"],
+            }
+            for candidate in scored_candidates
+        ]
 
     if composite_min is None and not factor_mins:
-        return scored_candidates, ""
+        return scored_candidates, "", [
+            {
+                "ticker": str(candidate.get("ticker") or "").upper(),
+                "passed": True,
+                "reason_codes": ["NO_ACTIVE_GATES"],
+            }
+            for candidate in scored_candidates
+        ]
 
-    # Drop floors on factors the ledger says have inverted. Fail-open to ARMED:
-    # if efficacy is missing or unreadable the gates behave exactly as before.
     suspended: Dict[str, float] = {}
     try:
         from factor_efficacy import GATE_FACTOR_ALIASES, inverted_factors
@@ -95,40 +122,93 @@ def apply_candidate_gates(scored_candidates: List[dict], config: dict,
         )
 
     if composite_min is None and not factor_mins:
-        # Every configured floor was a bet on an inverted factor.
-        return scored_candidates, suspend_note + "No gates remain; full board shown."
+        note = suspend_note + "No gates remain; full board shown."
+        return scored_candidates, note, [
+            {
+                "ticker": str(candidate.get("ticker") or "").upper(),
+                "passed": True,
+                "reason_codes": ["ALL_CONFIGURED_GATES_SUSPENDED"],
+                "suspended_gates": sorted(suspended),
+            }
+            for candidate in scored_candidates
+        ]
 
-    def _passes(c: dict) -> bool:
-        if composite_min is not None and float(c.get("composite_score") or 0) < composite_min:
-            return False
-        factors = c.get("factor_scores") or {}
+    raw_outcomes: List[dict] = []
+    for candidate in scored_candidates:
+        reasons: List[str] = []
+        if composite_min is not None:
+            try:
+                composite = float(candidate.get("composite_score") or 0)
+            except (TypeError, ValueError):
+                composite = 0.0
+            if composite < composite_min:
+                reasons.append("COMPOSITE_BELOW_MIN")
+        factors = candidate.get("factor_scores") or {}
         for name, floor in factor_mins.items():
             try:
-                if float(factors.get(name) or 0) < floor:
-                    return False
+                value = float(factors.get(name) or 0)
             except (TypeError, ValueError):
-                return False
-        return True
+                value = 0.0
+            if value < floor:
+                reasons.append(f"FACTOR_BELOW_MIN:{name}")
+        raw_outcomes.append({
+            "ticker": str(candidate.get("ticker") or "").upper(),
+            "passed": not reasons,
+            "reason_codes": reasons,
+            "suspended_gates": sorted(suspended),
+        })
 
-    kept = [c for c in scored_candidates if _passes(c)]
+    kept = [
+        candidate for candidate, outcome in zip(scored_candidates, raw_outcomes)
+        if outcome["passed"]
+    ]
     parts = [f"{k}>={v:g}" for k, v in factor_mins.items()]
     if composite_min is not None:
         parts.append(f"composite>={composite_min:g}")
     gates_str = ", ".join(parts)
 
     if len(kept) < min_survivors:
-        return scored_candidates, suspend_note + (
+        note = suspend_note + (
             f"CANDIDATE GATES: {gates_str} would leave only {len(kept)} of "
             f"{len(scored_candidates)} candidates — gates BYPASSED this cycle "
             f"(fail-open floor is {min_survivors}); full board shown."
         )
+        outcomes = []
+        for outcome in raw_outcomes:
+            would_fail = list(outcome["reason_codes"])
+            outcomes.append({
+                **outcome,
+                "passed": True,
+                "reason_codes": ["GATES_BYPASSED_MIN_SURVIVORS"],
+                "would_fail_reason_codes": would_fail,
+            })
+        return scored_candidates, note, outcomes
 
     dropped = len(scored_candidates) - len(kept)
-    # Audit 4.10: don't claim "all N shown below" — the prompt caps the candidate
-    # list at the top 50 by score, so len(kept) can exceed what's rendered. State
-    # how many PASS; the candidate header states the display cap.
-    return kept, suspend_note + (
+    note = suspend_note + (
         f"CANDIDATE GATES: {gates_str} — {dropped} of {len(scored_candidates)} "
         f"scored candidates removed as unfit for this desk's DNA; "
         f"{len(kept)} pass these gates (top-scoring shown below)."
     )
+    return kept, note, raw_outcomes
+
+
+def apply_candidate_gates(scored_candidates: List[dict], config: dict,
+                          efficacy: Optional[dict] = None) -> Tuple[List[dict], str]:
+    """Filter scored candidates by the portfolio's configured gates.
+
+    Args:
+        scored_candidates: the full scored board, highest composite first.
+        config: the desk config; reads the `candidate_gates` key.
+        efficacy: optional `factor_efficacy` report. Factor floors whose factor
+            is measured INVERTED are suspended. Omitted/None/malformed leaves
+            every gate armed — absence of evidence never disarms a live gate.
+
+    Returns (candidates, note). With no gates configured, returns the input
+    untouched and an empty note. Never raises on malformed config — a bad
+    gate value fails open with a note rather than blocking analysis.
+    """
+    candidates, note, _ = evaluate_candidate_gates(
+        scored_candidates, config, efficacy=efficacy
+    )
+    return candidates, note
