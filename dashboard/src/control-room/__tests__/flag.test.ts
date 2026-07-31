@@ -6,8 +6,8 @@ describe("Control Room UI selection", () => {
     expect(resolveUiMode(null, null)).toBe("control");
   });
 
-  it("keeps an explicit classic fallback selection", () => {
-    expect(resolveUiMode(null, "classic")).toBe("classic");
+  it("does not let an old persisted Classic choice override cutover", () => {
+    expect(resolveUiMode(null, "classic")).toBe("control");
   });
 
   it("lets the query parameter override persisted state", () => {
