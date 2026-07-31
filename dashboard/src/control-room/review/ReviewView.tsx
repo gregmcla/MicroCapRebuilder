@@ -28,6 +28,7 @@ import MiniTile from "../fleet/MiniTile";
 import ProposalRow from "./ProposalRow";
 import { derive, reviewReducer, type ReviewModel, type RowDecision } from "./state";
 import { to, type AnalysisMode } from "../router";
+import { play } from "../../lib/sounds";
 
 type DevState =
   | "closed"
@@ -229,12 +230,19 @@ export default function ReviewView({
   const commit = useCallback(async () => {
     if (!model.armed || !feasible || !marketOpen || busy) return;
     if (devState) return; // dev states never execute
+    play("commit");
     setBusy(true);
     try {
       const res = await crApi.execute(pid, d.approvedIds, d.rejectedComplete, mode);
       setResult(res);
+      if (res.status >= 400 || res.body.blocked || (d.approvedIds.length > 0 && res.body.executed === 0)) {
+        play("error");
+      } else {
+        play("success");
+      }
     } catch (e) {
       console.error("[trade-review] execute failed:", e);
+      play("error");
       setResult({ status: 0, body: { executed: 0, detail: e instanceof Error ? e.message : String(e) } });
     } finally {
       setBusy(false);
@@ -249,14 +257,14 @@ export default function ReviewView({
     .filter((p) => !batchTickers.has(p.ticker))
     .sort((a, b) => b.market_value - a.market_value)
     .slice(0, 8);
-  const name = (summary?.name ?? pid).toUpperCase();
+  const name = summary?.name ?? pid;
   const headline = isConflict
-    ? `${name} — EXECUTED VIA ANOTHER SURFACE`
+    ? `${name} — Executed via another surface`
     : committed
-      ? `${name} — CYCLE RESULT`
+      ? `${name} — Cycle result`
       : noBatch
-        ? `${name} — NO TRADES PENDING`
-        : `${name} — AWAITING YOUR REVIEW`;
+        ? `${name} — No trades pending`
+        : `${name} — Awaiting your review`;
   const thesis = slot?.portfolio_thesis ?? null;
   const others = (overview?.portfolios ?? []).filter(
     (p) => p.id !== pid && p.status !== "retired" && p.status !== "paused",
@@ -456,24 +464,44 @@ export default function ReviewView({
                   decide each line.
                 </div>
               ) : null}
-              <div style={{ display: "flex", alignItems: "baseline", marginBottom: 6 }}>
+              <div className="reviewtools">
                 {sells.length ? (
                   <span className="groupmicro" style={{ margin: 0 }}>
                     Sells first — they fund the buys
                   </span>
                 ) : null}
-                <button
-                  className="expandall"
-                  onClick={() =>
-                    setExpanded((e) =>
-                      Object.keys(e).length
-                        ? {}
-                        : Object.fromEntries(rows.map((r) => [r.original.proposal_id, true])),
-                    )
-                  }
-                >
-                  {Object.keys(expanded).length ? "collapse all rationale" : "expand all rationale"}
-                </button>
+                <div className="review-batch-actions">
+                  <button
+                    type="button"
+                    className="acceptall"
+                    aria-label={`Accept all ${d.total} proposed trades`}
+                    disabled={locked || (d.allDecided && d.approvedIds.length === d.total)}
+                    onClick={() => {
+                      play("approve");
+                      dispatch({
+                        type: "acceptAll",
+                        ids: rows.map((row) => row.original.proposal_id),
+                      });
+                    }}
+                  >
+                    {d.allDecided && d.approvedIds.length === d.total
+                      ? "All accepted ✓"
+                      : `Accept all ${d.total}`}
+                  </button>
+                  <button
+                    type="button"
+                    className="expandall"
+                    onClick={() =>
+                      setExpanded((e) =>
+                        Object.keys(e).length
+                          ? {}
+                          : Object.fromEntries(rows.map((r) => [r.original.proposal_id, true])),
+                      )
+                    }
+                  >
+                    {Object.keys(expanded).length ? "collapse all rationale" : "expand all rationale"}
+                  </button>
+                </div>
               </div>
               {sells.length ? (
                 <div className="proplist">
@@ -637,7 +665,11 @@ export default function ReviewView({
                       role="switch"
                       aria-checked={model.armed}
                       aria-label="Arm execution"
-                      onClick={() => dispatch({ type: "arm", on: !model.armed })}
+                      onClick={() => {
+                        const next = !model.armed;
+                        play(next ? "arm" : "disarm");
+                        dispatch({ type: "arm", on: next });
+                      }}
                       disabled={!d.allDecided || !marketOpen || !previewFresh || busy}
                     ></button>
                   </div>
@@ -758,7 +790,7 @@ function ResultPanel({
           retried — decision prices are stale anyway.
         </p>
         <div className="nextaction">
-          <a href={to.observatory(pid)}>RE-RUN ANALYZE WHEN QUOTES RECOVER →</a>
+          <a href={to.commands(pid)}>RE-RUN ANALYZE WHEN QUOTES RECOVER →</a>
           <a href={to.fleet}>BACK TO FLEET</a>
         </div>
       </div>
@@ -906,7 +938,7 @@ function FillList({
       </p>
       <div className="nextaction">
         <a href={to.desk(pid)}>VIEW THE UPDATED BOOK →</a>
-        <a href={to.observatory(pid)}>NEW ANALYZE</a>
+        <a href={to.commands(pid)}>NEW ANALYZE</a>
       </div>
     </div>
   );

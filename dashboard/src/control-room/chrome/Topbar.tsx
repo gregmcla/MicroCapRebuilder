@@ -2,11 +2,19 @@
  *  indices from /market/indices, market state from the fleet's session status,
  *  integrity lights derived from the status vector + obligations. */
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useIndices, useObligations, useOverview, useStatusVector } from "../lib/hooks";
 import { pct } from "../lib/format";
 import type { Led } from "../lib/types";
 import { to } from "../router";
+import {
+  cycleSoundMode,
+  getSoundMode,
+  previewSoundMode,
+  SOUND_MODE_DESCRIPTION,
+  SOUND_MODE_LABEL,
+  subscribeSoundMode,
+} from "../../lib/sounds";
 
 function etClock(): string {
   return new Intl.DateTimeFormat("en-US", {
@@ -40,6 +48,30 @@ function Clock() {
   );
 }
 
+function SoundControl() {
+  const mode = useSyncExternalStore(subscribeSoundMode, getSoundMode, getSoundMode);
+  const changeMode = () => {
+    const next = cycleSoundMode();
+    previewSoundMode(next);
+  };
+
+  return (
+    <button
+      type="button"
+      className={`sound-control mode-${mode}`}
+      onClick={changeMode}
+      aria-label={`Sound mode: ${SOUND_MODE_LABEL[mode]}. ${SOUND_MODE_DESCRIPTION[mode]} Click to change.`}
+      title={`${SOUND_MODE_DESCRIPTION[mode]} Click to change mode.`}
+    >
+      <span className="sound-glyph" aria-hidden="true">
+        <i></i><i></i><i></i>
+      </span>
+      <span className="sound-label">Sound</span>
+      <b>{SOUND_MODE_LABEL[mode]}</b>
+    </button>
+  );
+}
+
 export default function Topbar() {
   const { data: overview } = useOverview();
   const { data: indices } = useIndices();
@@ -64,7 +96,7 @@ export default function Topbar() {
         <a className="brand-home" href={to.fleet} aria-label="Go to Fleet home">
           <b>GSCOTT</b>
         </a>
-        <span>SUPERVISORY CONSOLE</span>
+        <span>Supervisory Console</span>
       </div>
       <span className={"marketstate" + (open ? "" : " closed")}>
         {open ? `● MARKET OPEN · ${etShort()}` : `✕ MARKET CLOSED · ${etShort()}`}
@@ -118,6 +150,7 @@ export default function Topbar() {
           <span className="led ok" aria-hidden="true"></span>LEDGERS ✓
         </span>
       </div>
+      <SoundControl />
       <Clock />
     </header>
   );

@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from "react";
+import { play } from "../../lib/sounds";
 
 export default function ContextDrawer({
   eyebrow,
@@ -20,11 +21,13 @@ export default function ContextDrawer({
   const closeRef = useRef<HTMLAnchorElement>(null);
 
   useEffect(() => {
+    play("drawerOpen");
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const focusFrame = requestAnimationFrame(() => closeRef.current?.focus());
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       event.preventDefault();
+      play("drawerClose");
       window.location.hash = backHref.startsWith("#") ? backHref.slice(1) : backHref;
     };
     document.addEventListener("keydown", onKey);
@@ -48,7 +51,13 @@ export default function ContextDrawer({
           <h2>{title}</h2>
         </div>
         {meta ? <span className="contextdrawer-meta mono">{meta}</span> : null}
-        <a ref={closeRef} className="contextdrawer-close" href={backHref} aria-label={`Close ${title}`}>
+        <a
+          ref={closeRef}
+          className="contextdrawer-close"
+          href={backHref}
+          aria-label={`Close ${title}`}
+          onClick={() => play("drawerClose")}
+        >
           Close <span aria-hidden="true">×</span>
         </a>
       </header>

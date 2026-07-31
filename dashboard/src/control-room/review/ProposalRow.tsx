@@ -4,6 +4,7 @@
 import type { ReviewedAction } from "../lib/types";
 import { num, usd } from "../lib/format";
 import { REASONS, reasonLabel, type ReviewAction, type RowDecision } from "./state";
+import { play } from "../../lib/sounds";
 
 export default function ProposalRow({
   r,
@@ -67,7 +68,10 @@ export default function ProposalRow({
               role="radio"
               aria-checked={d === "accept"}
               disabled={locked}
-              onClick={() => dispatch({ type: "decide", id, decision: "accept" })}
+              onClick={() => {
+                play("approve");
+                dispatch({ type: "decide", id, decision: "accept" });
+              }}
             >
               ✓{d === "accept" ? " Approve" : ""}
             </button>
@@ -76,7 +80,10 @@ export default function ProposalRow({
               role="radio"
               aria-checked={!d}
               disabled={locked}
-              onClick={() => dispatch({ type: "decide", id, decision: null })}
+              onClick={() => {
+                play("controlClick");
+                dispatch({ type: "decide", id, decision: null });
+              }}
             >
               —{!d ? " Undecided" : ""}
             </button>
@@ -85,7 +92,10 @@ export default function ProposalRow({
               role="radio"
               aria-checked={d === "reject"}
               disabled={locked}
-              onClick={() => dispatch({ type: "decide", id, decision: "reject" })}
+              onClick={() => {
+                play("reject");
+                dispatch({ type: "decide", id, decision: "reject" });
+              }}
             >
               ✕{d === "reject" ? " Reject" : ""}
             </button>

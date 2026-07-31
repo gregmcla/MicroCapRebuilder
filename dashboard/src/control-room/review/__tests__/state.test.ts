@@ -67,6 +67,26 @@ describe("tri-state protocol (spec §3)", () => {
     expect(m.armed).toBe(false);
   });
 
+  it("acceptAll approves every proposal, replaces rejects, and disarms", () => {
+    const initial: ReviewModel = {
+      rows: {
+        p1: { decision: "reject", reason_code: "SIZE", note: "too large" },
+        p2: { decision: "accept" },
+      },
+      armed: true,
+    };
+    const m = reviewReducer(initial, {
+      type: "acceptAll",
+      ids: rows.map((row) => row.original.proposal_id),
+    });
+    expect(derive(rows, m)).toMatchObject({
+      allDecided: true,
+      approvedIds: ["p1", "p2", "p3"],
+      rejectedCount: 0,
+    });
+    expect(m.armed).toBe(false);
+  });
+
   it("undecideMany clears the dependents (one-tap resolution)", () => {
     let m = empty;
     m = reviewReducer(m, { type: "decide", id: "p3", decision: "accept" });

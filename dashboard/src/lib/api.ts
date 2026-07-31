@@ -168,8 +168,17 @@ export const api = {
     get<AnalysisResult | { pending: false }>(
       `/${pid}/analyze/pending${mode !== "full" ? `?mode=${mode}` : ""}`,
     ),
-  analyze: (pid: string, mode: "full" | "buys_only" | "sells_only" = "full") =>
-    post<AnalysisResult>(`/${pid}/analyze${mode !== "full" ? `?mode=${mode}` : ""}`),
+  analyze: (
+    pid: string,
+    mode: "full" | "buys_only" | "sells_only" = "full",
+    force = false,
+  ) => {
+    const query = new URLSearchParams();
+    if (mode !== "full") query.set("mode", mode);
+    if (force) query.set("force", "true");
+    const suffix = query.size ? `?${query.toString()}` : "";
+    return post<AnalysisResult>(`/${pid}/analyze${suffix}`);
+  },
   execute: (pid: string, mode: "full" | "buys_only" | "sells_only" = "full", selectedProposalIds?: string[]) =>
     post<Record<string, unknown>>(
       `/${pid}/execute${mode !== "full" ? `?mode=${mode}` : ""}`,

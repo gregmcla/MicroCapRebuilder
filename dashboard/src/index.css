@@ -42,8 +42,8 @@
   --color-text-3:         rgba(255,255,255,0.88);
 
   /* ── Typography ── */
-  --font-sans: 'DM Sans', -apple-system, sans-serif;
-  --font-mono: 'JetBrains Mono', 'SF Mono', 'Fira Code', monospace;
+  --font-sans: 'Geist Variable', 'Geist', -apple-system, sans-serif;
+  --font-mono: 'Monaspace Neon', 'SF Mono', Menlo, monospace;
 
   /* ── Border radius ── */
   --radius:    8px;

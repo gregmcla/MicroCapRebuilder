@@ -74,8 +74,11 @@ export const crApi = {
   updatePrices: (pid: string) => api.updatePrices(pid),
   scan: (pid: string) => api.scan(pid),
   scanStatus: (pid: string) => api.scanStatus(pid),
-  analyze: (pid: string, mode: "full" | "buys_only" | "sells_only" = "full") =>
-    api.analyze(pid, mode),
+  analyze: (
+    pid: string,
+    mode: "full" | "buys_only" | "sells_only" = "full",
+    force = false,
+  ) => api.analyze(pid, mode, force),
   buy: (pid: string, body: {
     ticker: string;
     shares: number;

@@ -11,6 +11,7 @@ import {
 import { crApi } from "../lib/api";
 import { age } from "../lib/format";
 import { to, type AnalysisMode } from "../router";
+import { play } from "../../lib/sounds";
 
 const MODE_LABEL: Record<AnalysisMode, string> = {
   full: "Full",
@@ -89,10 +90,12 @@ export default function PortfolioCommands({
 
   const launchAnalysis = (mode: AnalysisMode) => {
     if (analyzing) return;
+    play("analyzeIgnition");
     setAnalysisMode(mode);
     setModeMenuOpen(false);
-    const analysisRequest = crApi.analyze(pid, mode);
-    window.location.hash = to.observatory(pid, undefined, mode).slice(1);
+    const launchMs = Date.now();
+    const analysisRequest = crApi.analyze(pid, mode, true);
+    window.location.hash = to.observatory(pid, "launching", mode, launchMs).slice(1);
     void analysisRequest
       .then(async () => {
         await Promise.all([
@@ -103,10 +106,12 @@ export default function PortfolioCommands({
         ]);
       })
       .catch((error) => {
+        play("analyzeError");
         toast.error(
           `${MODE_LABEL[mode]} Analyze failed`,
           error instanceof Error ? error.message : String(error),
         );
+        window.location.hash = to.commands(pid).slice(1);
       });
   };
 
@@ -226,7 +231,10 @@ export default function PortfolioCommands({
             <button
               type="button"
               disabled={updateMutation.isPending}
-              onClick={() => updateMutation.mutate()}
+              onClick={() => {
+                play("update");
+                updateMutation.mutate();
+              }}
             >
               {updateMutation.isPending ? "Updating…" : "Update Prices"}
             </button>
@@ -247,7 +255,10 @@ export default function PortfolioCommands({
             <button
               type="button"
               disabled={scanning || scanMutation.isPending}
-              onClick={() => scanMutation.mutate()}
+              onClick={() => {
+                play("scan");
+                scanMutation.mutate();
+              }}
             >
               {scanning || scanMutation.isPending ? "Scanning…" : "Start Scan"}
             </button>

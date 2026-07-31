@@ -179,7 +179,7 @@ export const useAnalysisStore = create<AnalysisStore>((set, get) => {
       if (portfolioId === "overview") return;
       writeSlot(portfolioId, mode, { status: "running", error: null });
       try {
-        const result = await api.analyze(portfolioId, mode);
+        const result = await api.analyze(portfolioId, mode, true);
         writeSlot(portfolioId, mode, {
           status: "complete",
           result,

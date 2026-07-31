@@ -1,8 +1,6 @@
-/** OBSERVATORY — THE FORMATION OF A DECISION (spec §1 Observatory replacement).
- *  One continuous shot in eight chapters over real recorded state; live cycles
- *  bind to the analyze/progress channel (thinking stream + stage timestamps).
- *  Language stays honest: live pending batches say NOTHING HAS TRADED; an
- *  executed replay says nothing had traded at the decision frame. */
+/** OBSERVATORY — a visual projection of the real Analyze progress document.
+ *  Live stage names, candidates, PM writing, completion, and results all come
+ *  from the new backend run. Animation may lag or fast-forward; truth may not. */
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -10,21 +8,47 @@ import {
   useDecisionTrace,
   useDecisionsRecent,
   useDeskState,
-  useFactorEfficacy,
   useJournal,
   useOverview,
   usePending,
-  useWatchlist,
 } from "../lib/hooks";
 import { buildCast, type ObservatoryData, type ObsTicket } from "./cast";
 import { ObservatoryEngine } from "./engine";
+import { pendingPacketMatches, progressBelongsToLaunch } from "./runState";
+import { progressStageVisual, runCandidates } from "./progressStage";
 import { mss } from "../lib/format";
 import { to, type AnalysisMode } from "../router";
+import { play, type SoundCue } from "../../lib/sounds";
 
 const MODE_LABEL: Record<AnalysisMode, string> = {
   full: "FULL",
   buys_only: "BUYS ONLY",
   sells_only: "SELLS ONLY",
+};
+
+const LIVE_STAGE_SOUND: Record<string, SoundCue> = {
+  books_loaded: "book",
+  scan_started: "market",
+  scan_universe: "market",
+  scan_prefiltered: "filters",
+  scan_scored: "factors",
+  scored: "factors",
+  stops_checked: "gravity",
+  pm_reading: "pmBegin",
+  done: "analyzeComplete",
+  failed: "analyzeError",
+  scan_failed: "analyzeError",
+};
+
+const RECORDED_CHAPTER_SOUND: Record<string, SoundCue> = {
+  book: "book",
+  market: "market",
+  filters: "filters",
+  factors: "factors",
+  gravity: "gravity",
+  writing: "pmBegin",
+  decision: "decisionLock",
+  freeze: "analyzeComplete",
 };
 
 function TicketRow({ t, i, staggered }: { t: ObsTicket; i: number; staggered: boolean }) {
@@ -54,34 +78,47 @@ export default function ObservatoryView({
   pid,
   phase,
   mode,
+  launchMs,
 }: {
   pid: string;
   phase: string | null;
   mode: AnalysisMode;
+  launchMs: number | null;
 }) {
   const { data: overview } = useOverview();
   const { data: state } = useDeskState(pid);
   const { data: slot, refetch: refetchPending } = usePending(pid, mode);
-  const { data: watchlist } = useWatchlist(pid);
-  const { data: efficacy } = useFactorEfficacy(pid);
   const { data: journal } = useJournal(pid);
   const { data: recent, isFetched: recentFetched } = useDecisionsRecent(pid);
   const [resolved, setResolved] = useState(false);
   const [handoffRunKey, setHandoffRunKey] = useState<string | null>(null);
-  const liveRunKeyRef = useRef<string | null>(null);
   const requestedHandoffRef = useRef<string | null>(null);
+  const soundLiveRunRef = useRef<string | null>(null);
+  const soundedRunRef = useRef<string | null>(null);
+  const soundedStagesRef = useRef(new Set<string>());
+  const soundedStageCuesRef = useRef(new Set<SoundCue>());
+  const thinkingLengthRef = useRef(0);
 
   const summary = overview?.portfolios?.find((p) => p.id === pid);
-  const name = (summary?.name ?? pid).toUpperCase();
+  const name = summary?.name ?? pid;
 
   /* live cycle? poll the progress channel at theater cadence */
-  const { data: prog } = useAnalyzeProgress(pid, true, mode);
-  const isLive = prog?.status === "running";
+  const launchRequested = phase === "launching" && launchMs != null;
+  const { data: prog } = useAnalyzeProgress(pid, true, mode, launchRequested);
+  const progressIsCurrent = progressBelongsToLaunch(prog?.started_at, launchMs);
+  const isLive = progressIsCurrent && prog?.status === "running";
   const progressRunKey = prog?.started_at ? `${pid}:${mode}:${prog.started_at}` : null;
-  const progressDone =
-    prog?.status === "complete" ||
-    (prog?.stages ?? []).some((stage) => stage.name === "done");
+  const progressDone = progressIsCurrent && prog?.status === "complete";
+  const runStages = progressIsCurrent ? (prog?.stages ?? []) : [];
+  const liveStageVisuals = runStages.map(progressStageVisual).filter((stage) => stage != null);
+  const latestLiveVisual = liveStageVisuals.at(-1) ?? null;
+  const pmStarted = runStages.some((stage) => stage.name === "pm_reading");
+  const runBoard = isLive ? runCandidates(runStages) : [];
+  const runBoardKey = runBoard.map((candidate) => `${candidate.ticker}:${candidate.score}`).join("|");
+  const liveThinking = isLive ? (prog?.thinking ?? "") : "";
   const donePayload = (prog?.stages ?? []).find((stage) => stage.name === "done")?.payload;
+  const completedTraceId =
+    typeof donePayload?.trace_id === "string" ? donePayload.trace_id : null;
   const completedProposalCount =
     typeof donePayload?.proposed === "number"
       ? donePayload.proposed
@@ -89,49 +126,68 @@ export default function ObservatoryView({
         ? donePayload.actions.length
         : null;
   const activeSlot = slot?.pending === false ? undefined : slot;
+  const runMustBeFresh = launchRequested || phase === "running" || isLive;
+  const packetIsCurrent = pendingPacketMatches(activeSlot, completedTraceId, runMustBeFresh);
+  const progressFailed = progressIsCurrent && prog?.status === "failed";
+  const waitingForFreshRun = launchRequested && !progressIsCurrent;
+  const waitingForPacket =
+    runMustBeFresh &&
+    progressDone &&
+    (!packetIsCurrent || handoffRunKey !== progressRunKey);
+  const launchGateVisible = waitingForFreshRun || waitingForPacket || progressFailed;
   const lastCycle = recent?.find((cycle) => (cycle.mode || "full") === mode);
-  const traceId = !isLive ? (activeSlot?.trace_id ?? lastCycle?.trace_id ?? null) : null;
+  const castSlot = isLive || launchGateVisible ? undefined : activeSlot;
+  const traceId =
+    !isLive && !launchGateVisible
+      ? (packetIsCurrent ? activeSlot?.trace_id : lastCycle?.trace_id) ?? null
+      : null;
   const { data: trace, isFetched: traceFetched } = useDecisionTrace(pid, traceId);
 
   const containerRef = useRef<HTMLDivElement>(null);
   const engineRef = useRef<ObservatoryEngine | null>(null);
 
   const ready =
+    !launchGateVisible &&
     state !== undefined &&
     slot !== undefined &&
     journal !== undefined &&
     (isLive ||
-      (activeSlot
+      (castSlot
         ? !traceId || traceFetched
         : recentFetched && (!traceId || traceFetched)));
 
   const data: ObservatoryData | null = useMemo(() => {
     if (!ready || !state) return null;
-    const stages = prog?.stages ?? [];
-    const stagePayload = (n: string) => stages.find((s) => s.name === n)?.payload ?? {};
-    const universeTotal =
-      (stagePayload("scan_universe").universe as number) ??
-      (stagePayload("scan_universe").total as number) ??
-      null;
-    const filteredTotal =
-      (stagePayload("scan_prefiltered").survivors as number) ??
-      (stagePayload("scan_scored").scored as number) ??
-      null;
-    return buildCast({
+    const cast = buildCast({
       pid,
       name,
       state,
-      slot: activeSlot,
-      watchlist: watchlist?.candidates ?? [],
-      efficacy,
+      slot: castSlot,
+      watchlist: runBoard,
+      efficacy: undefined,
       journalContent: journal?.content ?? "",
-      universeTotal: typeof universeTotal === "number" ? universeTotal : null,
-      filteredTotal: typeof filteredTotal === "number" ? filteredTotal : null,
-      prevCandidates: prog?.previous?.candidates ?? [],
+      universeTotal: null,
+      filteredTotal: null,
+      prevCandidates: [],
       trace,
     });
+    return isLive
+      ? {
+          ...cast,
+          stream: liveThinking,
+          sells: [],
+          buys: [],
+          rejected: [],
+          lenses: [],
+          ghosts: [],
+          tickets: [],
+          thesis: null,
+          pendingReview: false,
+          factorIC: {},
+        }
+      : cast;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, state, activeSlot, watchlist, efficacy, journal, trace, prog?.stages, pid, name]);
+  }, [ready, state, castSlot, journal, trace, pid, name, isLive, liveThinking, runBoardKey]);
 
   const deliberationS = trace?.duration_ms
     ? trace.duration_ms / 1000
@@ -142,73 +198,186 @@ export default function ObservatoryView({
     prog?.typical_call_ms && prog.typical_call_ms.n > 0
       ? `${mss(prog.typical_call_ms.p25 / 1000)}–${mss(prog.typical_call_ms.p75 / 1000)}`
       : null;
+  const handoffVisible =
+    progressRunKey != null &&
+    handoffRunKey === progressRunKey &&
+    progressDone &&
+    !isLive &&
+    packetIsCurrent;
+
+  /* Sound follows backend truth, not the animation clock. If several stages
+     land in one 500ms poll, sound only the newest one instead of stacking a
+     burst of stale cues. The same completed document is silent on later visits. */
+  useEffect(() => {
+    if (!prog || !progressRunKey || !progressIsCurrent) return;
+    if (isLive || launchRequested) soundLiveRunRef.current = progressRunKey;
+    if (!isLive && soundLiveRunRef.current !== progressRunKey) return;
+
+    if (soundedRunRef.current !== progressRunKey) {
+      soundedRunRef.current = progressRunKey;
+      soundedStagesRef.current = new Set();
+      soundedStageCuesRef.current = new Set();
+      thinkingLengthRef.current = 0;
+    }
+
+    let newestCue: SoundCue | null = null;
+    for (const stage of prog.stages ?? []) {
+      if (soundedStagesRef.current.has(stage.name)) continue;
+      soundedStagesRef.current.add(stage.name);
+      const cue = LIVE_STAGE_SOUND[stage.name];
+      if (cue && !soundedStageCuesRef.current.has(cue)) {
+        soundedStageCuesRef.current.add(cue);
+        newestCue = cue;
+      }
+    }
+    if (newestCue) play(newestCue);
+  }, [prog, progressRunKey, isLive, progressIsCurrent, launchRequested]);
+
+  /* The PM stream is polled in chunks. A sparse tape texture acknowledges
+     meaningful arrivals; it never clicks for every character. A known ticker
+     earns the occasional brighter locator ping. */
+  useEffect(() => {
+    if (!isLive || !progressRunKey) return;
+    const thinking = liveThinking;
+    if (thinking.length < thinkingLengthRef.current) thinkingLengthRef.current = 0;
+    const fresh = thinking.slice(thinkingLengthRef.current);
+    thinkingLengthRef.current = thinking.length;
+    if (fresh.length < 64) return;
+
+    const known = new Set<string>([
+      ...(data?.holdings.map((holding) => holding.t) ?? []),
+      ...(data?.watch.map((candidate) => candidate.t) ?? []),
+      ...(data?.sells.map((decision) => decision.t) ?? []),
+      ...(data?.buys.map((decision) => decision.t) ?? []),
+    ]);
+    const namedTicker = fresh.match(/\b[A-Z][A-Z0-9.]{1,5}\b/g)?.some((word) => known.has(word));
+    play(namedTicker ? "ticker" : "pmBurst");
+  }, [liveThinking, isLive, progressRunKey, data]);
 
   /* mount the engine once the cast is ready */
   useEffect(() => {
-    if (!data || !containerRef.current) return;
+    if (!data || !containerRef.current || launchGateVisible || handoffVisible) return;
     const root = document.querySelector<HTMLElement>(".cr-root");
     if (!root) return;
     let engine: ObservatoryEngine;
     try {
+      const liveAtMount = isLive;
       engine = new ObservatoryEngine(containerRef.current, root, data, {
         fast: new URLSearchParams(window.location.search).get("fast") === "1",
         deliberationS,
         typicalBand,
         onResolve: () => setResolved(true),
+        onChapter: (id) => {
+          if (!liveAtMount) {
+            const cue = RECORDED_CHAPTER_SOUND[id];
+            if (cue) play(cue);
+          }
+        },
+        onDecision: (kind) => play(kind === "sell" ? "sellDecision" : "buyDecision"),
       });
     } catch (e) {
       console.error("[observatory] engine init failed:", e);
       return;
     }
     engineRef.current = engine;
-    engine.start(phase, isLive);
+    engine.start(isLive ? phase : "debrief", isLive);
     return () => {
       engine.destroy();
       engineRef.current = null;
     };
     // The engine owns its own lifecycle; remount only on identity changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data?.traceShort, pid, phase]);
+  }, [data?.traceShort, pid, phase, isLive, runBoardKey, launchGateVisible, handoffVisible]);
 
   /* Live binding: keep the engine attached through the running → complete
      boundary. The final update is what releases the honest writing stall. */
   useEffect(() => {
-    if (!engineRef.current || !prog) return;
-    engineRef.current.liveThinking(prog.thinking ?? "", progressDone);
-  }, [prog, progressDone]);
+    if (!engineRef.current || !prog || !progressIsCurrent || !isLive) return;
+    engineRef.current.syncLiveProgress(
+      latestLiveVisual,
+      liveThinking,
+      progressDone,
+      pmStarted,
+    );
+  }, [prog, progressDone, progressIsCurrent, isLive, latestLiveVisual, liveThinking, pmStarted]);
 
   /* A run completed in this mounted Observatory should never leave the
      operator guessing. Refresh the pending packet immediately instead of
      waiting for its normal poll, then make the destination explicit. */
   useEffect(() => {
-    if (!progressRunKey) return;
-    if (isLive) {
-      liveRunKeyRef.current = progressRunKey;
-      return;
-    }
+    if (!progressRunKey || !progressIsCurrent || !runMustBeFresh || isLive) return;
     if (
-      liveRunKeyRef.current !== progressRunKey ||
       requestedHandoffRef.current === progressRunKey ||
       !progressDone
     ) return;
     requestedHandoffRef.current = progressRunKey;
-    void refetchPending().finally(() => setHandoffRunKey(progressRunKey));
-  }, [isLive, progressDone, progressRunKey, refetchPending]);
-
-  const handoffVisible =
-    progressRunKey != null && handoffRunKey === progressRunKey && progressDone && !isLive;
+    void refetchPending()
+      .then(() => setHandoffRunKey(progressRunKey))
+      .catch(() => {
+        requestedHandoffRef.current = null;
+      });
+  }, [
+    isLive,
+    progressDone,
+    progressRunKey,
+    progressIsCurrent,
+    runMustBeFresh,
+    refetchPending,
+  ]);
 
   useEffect(() => {
-    if (!handoffVisible || !activeSlot?.pending) return;
+    if (!handoffVisible || !activeSlot) return;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const timer = window.setTimeout(() => {
       window.location.hash = to.review(pid, undefined, mode).slice(1);
     }, reduced ? 600 : 2200);
     return () => window.clearTimeout(timer);
-  }, [handoffVisible, activeSlot?.pending, activeSlot?.trace_id, pid, mode]);
+  }, [handoffVisible, activeSlot, pid, mode]);
 
   const pendingCount = data ? data.tickets.filter((t) => !t.act.startsWith("REJ")).length : 0;
   const rejectedCount = data ? data.tickets.length - pendingCount : 0;
+
+  if (launchGateVisible) {
+    const failedStage = [...(prog?.stages ?? [])]
+      .reverse()
+      .find((stage) => stage.name === "failed");
+    const failure =
+      typeof failedStage?.payload?.error === "string"
+        ? failedStage.payload.error
+        : "The analyze service did not complete this run.";
+    return (
+      <main className="obs-stage obs-launch-gate" aria-label={`${name} Analyze status`}>
+        <section role="status" aria-live="assertive">
+          <span className={progressFailed ? "fault" : "live"}>
+            {progressFailed
+              ? `${name} ANALYZE · STOPPED`
+              : waitingForPacket
+                ? `${name} ANALYZE · COMPLETE`
+                : `${name} ANALYZE · STARTING`}
+          </span>
+          <h1>
+            {progressFailed
+              ? "The run stopped."
+              : waitingForPacket
+                ? "Sealing the review packet."
+                : "Starting analysis…"}
+          </h1>
+          <p>
+            {progressFailed
+              ? failure
+              : waitingForPacket
+                ? "The PM has finished. Trade Review will open only after this run’s decision packet is verified."
+                : "Waiting for the new backend run to report its first progress event. The previous cycle will not be replayed."}
+          </p>
+          {progressFailed ? (
+            <a href={to.commands(pid)}>Return to portfolio commands →</a>
+          ) : (
+            <i aria-hidden="true"><b></b><b></b><b></b></i>
+          )}
+        </section>
+      </main>
+    );
+  }
 
   return (
     <main className="obs-stage" aria-label="Observatory — the formation of a decision" ref={containerRef}>
@@ -225,7 +394,7 @@ export default function ObservatoryView({
                 : "The proposed actions are ready for your review."}
               <strong> Nothing has traded.</strong>
             </p>
-            {activeSlot?.pending ? (
+            {activeSlot ? (
               <>
                 <span className="obs-handoff-status">OPENING TRADE REVIEW…</span>
                 <a className="obs-handoff-action" href={to.review(pid, undefined, mode)}>
@@ -250,12 +419,26 @@ export default function ObservatoryView({
             ·
           </span>
           <span className="t" id="obs-ch-title">
-            {data ? "OPENING" : "ASSEMBLING THE RECORDED STATE…"}
+            {isLive ? (latestLiveVisual?.title ?? "ANALYSIS STARTED") : "RECORDED RESULT"}
           </span>
         </div>
-        <div className="obs-sub" id="obs-ch-sub"></div>
+        <div className="obs-sub" id="obs-ch-sub">
+          {isLive
+            ? (latestLiveVisual?.detail ?? "Waiting for the first backend progress event.")
+            : "This run is complete; only its recorded result is displayed."}
+        </div>
         <div className="obs-elapsed" id="obs-elapsed"></div>
         <div className="obs-echo" id="obs-echo" aria-live="polite"></div>
+        {isLive && liveStageVisuals.length ? (
+          <ol className="obs-real-stage-feed" aria-label="Backend Analyze events">
+            {liveStageVisuals.slice(-6).map((stage, index) => (
+              <li key={`${stage.id}-${index}`} className={index === liveStageVisuals.slice(-6).length - 1 ? "current" : ""}>
+                <span>{String(runStages.length - liveStageVisuals.slice(-6).length + index + 1).padStart(2, "0")}</span>
+                {stage.title}
+              </li>
+            ))}
+          </ol>
+        ) : null}
       </div>
 
       <div className="obs-topright">
@@ -263,7 +446,7 @@ export default function ObservatoryView({
           {isLive ? "LIVE CYCLE · REAL STATE ONLY" : "RECORDED CYCLE REPLAY · REAL STATE ONLY"}
         </span>
         <button className="obs-btn" id="obs-skip">
-          SKIP TO RESULT ▸ (S)
+          SKIP ANIMATION ▸ (S)
         </button>
       </div>
 
@@ -298,8 +481,11 @@ export default function ObservatoryView({
       </aside>
 
       <div className="obs-legend">
-        <b>size</b> value · <b>ring</b> near-stop · <b>arc</b> forming buy · <b>gold</b> mentioned ·{" "}
-        <b>dashed</b> funding · <b>dim</b> eliminated
+        {isLive ? (
+          <><b>node</b> real holding or this-run candidate · <b>ring</b> near-stop · <b>line</b> named by the PM</>
+        ) : (
+          <><b>size</b> value · <b>ring</b> near-stop · <b>gold</b> recorded proposal</>
+        )}
       </div>
 
       <div className="obs-freeze" id="obs-freeze" hidden>

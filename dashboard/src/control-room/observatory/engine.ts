@@ -4,6 +4,7 @@
    Light, depth, and motion are presentation. Identity and relationships are data. */
 
 import type { ObservatoryData, ObsBuy, ObsSell } from "./cast";
+import type { LiveStageVisual } from "./progressStage";
 
 export interface EngineOpts {
   fast?: boolean;
@@ -11,6 +12,7 @@ export interface EngineOpts {
   typicalBand?: string | null;
   onResolve?: () => void;
   onChapter?: (id: string) => void;
+  onDecision?: (kind: "sell" | "buy", ticker: string) => void;
 }
 
 interface Star {
@@ -194,10 +196,6 @@ export class ObservatoryEngine {
         sellFrac: 0, ignite: 0, formed: 1, flare: 0, wob: (hashN(h.t) % 628) / 100,
       });
     });
-    const watchN = D.watch.length;
-    const holdN = D.holdings.length;
-    const FAR_N = Math.max(0, (D.universeTotal ?? watchN + holdN) - watchN - holdN);
-    const R0 = rnd(20260730);
     D.watch.forEach((w) => {
       if (this.byT.has(w.t)) {
         const h = this.byT.get(w.t)!;
@@ -216,17 +214,6 @@ export class ObservatoryEngine {
         wob: (hashN(w.t) % 628) / 100,
       });
     });
-    for (let i = 0; i < FAR_N; i++) {
-      const a = R0() * Math.PI * 2;
-      const r = 420 + R0() * 1900;
-      const d = 0.45 + R0() * 0.55;
-      this.addStar({
-        t: null, kind: "far", hue: 228, mass: 0.7 + R0() * 0.8,
-        x: Math.cos(a) * r, y: Math.sin(a) * r, tx: Math.cos(a) * r, ty: Math.sin(a) * r,
-        baseA: a, baseR: r, depth: d, alpha: 0, ta: 0, lit: 0, formed: 1, flare: 0,
-        culled: false, wob: R0() * 6.28,
-      });
-    }
     // menu: the top-20 real scored names persist across lens views
     [...D.watch].sort((a, b) => (b.s || 0) - (a.s || 0)).slice(0, 20).forEach((m) => {
       const s = this.byT.get(m.t);
@@ -408,6 +395,7 @@ export class ObservatoryEngine {
           } else if (!sSell.trimmedDone) {
             sSell.trimmedDone = true; sSell.mass *= 0.72;
           }
+          this.opts.onDecision?.("sell", st);
         }
         if (sBuy && bt) {
           sBuy.ignite = 1; sBuy.ta = 1;
@@ -415,6 +403,7 @@ export class ObservatoryEngine {
           if (cfg) sBuy.mass = 2.2 + Math.sqrt(cfg.shares * cfg.px) / 90;
           if (st) this.beads.push({ from: st, to: bt, t0: performance.now(), dur: 1150 });
           else sBuy.funded = true;
+          this.opts.onDecision?.("buy", bt);
         }
         this.later(fire, this.REDUCED ? 0 : 1150);
       };
@@ -499,6 +488,51 @@ export class ObservatoryEngine {
     if (done && this.W.pos >= this.STREAM.length) this.W.done = true;
   }
 
+  /** Bind the stage to the backend's latest literal progress event. Live mode
+   * never advances through the recorded animation chapters on its own. */
+  syncLiveProgress(
+    stage: LiveStageVisual | null,
+    thinking: string,
+    done: boolean,
+    pmStarted: boolean,
+  ) {
+    if (!this.live) return;
+    this.liveThinking(thinking, done);
+
+    if (stage) {
+      this.$("obs-ch-n").textContent = "LIVE";
+      this.$("obs-ch-title").textContent = stage.title;
+      this.setSub(stage.detail);
+      const chip = this.$opt("obs-statuschip");
+      if (chip) chip.textContent = `LIVE · ${stage.title}`;
+    }
+
+    if (pmStarted) {
+      this.chIdx = this.CH.findIndex((chapter) => chapter.id === "writing");
+      this.layoutWriting();
+      this.root.classList.add("obs-writing");
+      this.root.classList.remove("obs-wmin", "obs-done");
+      if (!thinking) {
+        const stream = this.$opt("obs-stream");
+        if (stream) stream.textContent = "— waiting for the PM’s first streamed words —";
+        const meta = this.$opt("obs-wmeta");
+        if (meta) meta.textContent = "LIVE · WAITING FOR OUTPUT";
+        this.W.done = false;
+      }
+      return;
+    }
+
+    this.root.classList.remove("obs-writing", "obs-wmin");
+    const visual = stage?.kind ?? "status";
+    if (visual === "market") {
+      this.chIdx = this.CH.findIndex((chapter) => chapter.id === "market");
+      this.layoutMarket();
+    } else {
+      this.chIdx = this.CH.findIndex((chapter) => chapter.id === "book");
+      this.layoutBook();
+    }
+  }
+
   /** Live mode: the validated batch lands (pm_decided/done) — wire the decision
    *  event's cast late; sells are holdings already on stage, buys are watch stars. */
   setBatch(sells: ObsSell[], buys: ObsBuy[]) {
@@ -557,7 +591,7 @@ export class ObservatoryEngine {
         seen.push(tok);
         this.W.active = this.W.active.filter((m) => m.t !== tok);
         this.W.active.push({ t: tok, until: now + 4200, y: null });
-        if (sellCue && s.held && (this.SELL_SET.has(tok) || /\b(sold|trim|closed|cut)\b/i.test(fresh))) {
+        if (!this.live && sellCue && s.held && (this.SELL_SET.has(tok) || /\b(sold|trim|closed|cut)\b/i.test(fresh))) {
           if (!s.loosened) {
             s.loosened = true;
             s.trail = { x: s.x, y: s.y, until: now + 2600 };
@@ -566,7 +600,7 @@ export class ObservatoryEngine {
             this.echo(tok + " loosens from the book — exit reasoning");
           }
         }
-        if (buyCue && this.BUY_SET.has(tok) && !s.held) {
+        if (!this.live && buyCue && this.BUY_SET.has(tok) && !s.held) {
           s.formed = Math.min(0.85, (s.formed < 1 ? s.formed : 0.35) + 0.25);
           s.tx *= 0.8;
           s.ty *= 0.8;
@@ -576,18 +610,18 @@ export class ObservatoryEngine {
         }
       }
     }
-    if (seen.length >= 2) this.W.compare = { a: seen[0], b: seen[1], until: now + 3600 };
+    if (!this.live && seen.length >= 2) this.W.compare = { a: seen[0], b: seen[1], until: now + 3600 };
     const fMatch = fresh.match(/\b(volume|calmness|calm|value|momentum|quality|earnings|volatility)\b/i);
     const fWord = fMatch ? fMatch[1] : null;
-    if (fWord) {
+    if (!this.live && fWord) {
       const key = fWord.toLowerCase();
       for (const s of this.stars) if (s.menu) s.factorPulse = now + 400 + (hashN((s.t ?? "") + key) % 900);
       this.echo("factor invoked — " + key + " (IC " + (this.data.factorIC[key] || "measured") + ") · the menu ripples");
     }
-    if (/\b(stop|breach|cushion|risk|coin.?flip|drawdown|loss)\b/i.test(fresh)) {
+    if (!this.live && /\b(stop|breach|cushion|risk|coin.?flip|drawdown|loss)\b/i.test(fresh)) {
       for (const s of this.stars) if (s.held && s.nearStop) s.riskPulse = now + 2600;
     }
-    if (/session \d|session-\d|my own ledger|last (session|cycle)|mistake|wrong|lesson/i.test(fresh)) {
+    if (!this.live && /session \d|session-\d|my own ledger|last (session|cycle)|mistake|wrong|lesson/i.test(fresh)) {
       this.W.ghostsUntil = now + 5200;
       if (this.GHOSTS.length) this.echo("journal memory — prior-run ghosts surface");
     }
@@ -744,6 +778,18 @@ export class ObservatoryEngine {
       } catch (e) {
         console.error("[observatory] chapter error", c.id, e);
       }
+    }
+
+    /* Live writing is clocked independently from the recorded chapter player.
+       The player stays paused so it cannot advance to decisions on its own. */
+    if (
+      this.live &&
+      !this.playing &&
+      this.chIdx >= 0 &&
+      this.CH[this.chIdx]?.id === "writing" &&
+      this.streamTick(now)
+    ) {
+      this.renderStream();
     }
 
     for (const s of this.stars) {
@@ -1127,20 +1173,25 @@ export class ObservatoryEngine {
       }
     }
 
-    // mention light-paths: the sentence ↔ the security
+    // Mention light-paths: the central PM node ↔ securities named in the real
+    // writing stream. The writing pane stays readable, but is no longer the
+    // visual source of the deliberation field.
     this.W.active = this.W.active.filter((m) => m.until > now);
-    const pane = this.$opt("obs-write");
-    const paneRect = pane?.getBoundingClientRect();
-    const canvasTop = this.canvas.getBoundingClientRect().top;
+    const pmX = this.vw * this.cam.cx;
+    const pmY = this.vh / 2;
+    const pmRadius = 23;
     for (const m of this.W.active) {
       const s = this.byT.get(m.t);
       if (!s || s.alpha < 0.05) continue;
       const [x, y] = this.scr(s);
-      const px = (paneRect && paneRect.width > 10 ? paneRect.left : this.vw * 0.66) - 8;
-      const py = (m.y ?? this.vh * 0.42) - canvasTop;
       const fade = Math.min(1, (m.until - now) / 4200);
-      const mx = (px + x) / 2 - (y - py) * 0.1;
-      const my = (py + y) / 2 + (x - px) * 0.1;
+      const dx = x - pmX;
+      const dy = y - pmY;
+      const distance = Math.max(1, Math.hypot(dx, dy));
+      const px = pmX + (dx / distance) * pmRadius;
+      const py = pmY + (dy / distance) * pmRadius;
+      const mx = (px + x) / 2 - dy * 0.06;
+      const my = (py + y) / 2 + dx * 0.06;
       ctx.strokeStyle = `rgba(240,174,73,${0.3 * fade})`;
       ctx.lineWidth = 0.9;
       ctx.beginPath();
@@ -1156,6 +1207,31 @@ export class ObservatoryEngine {
         this.glow(bx, by, 4.5, `rgba(240,200,130,${0.7 * fade})`);
         ctx.globalCompositeOperation = "source-over";
       }
+    }
+    if (chId === "writing") {
+      const pulse = this.REDUCED ? 0 : 2 + Math.sin(now / 520) * 1.5;
+      ctx.globalCompositeOperation = "lighter";
+      this.glow(pmX, pmY, 48 + pulse * 2, "rgba(130,172,219,0.18)");
+      ctx.globalCompositeOperation = "source-over";
+      ctx.beginPath();
+      ctx.arc(pmX, pmY, pmRadius + pulse, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(16,22,30,0.96)";
+      ctx.fill();
+      ctx.strokeStyle = "rgba(130,172,219,0.82)";
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(pmX, pmY, pmRadius + 8 + pulse * 0.5, 0, Math.PI * 2);
+      ctx.strokeStyle = "rgba(130,172,219,0.18)";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.font = "600 11px 'Monaspace Neon', 'SF Mono', monospace";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = "rgba(231,236,241,0.96)";
+      ctx.fillText("PM", pmX, pmY + 0.5);
+      ctx.textAlign = "start";
+      ctx.textBaseline = "alphabetic";
     }
     if (this.W.compare && this.W.compare.until > now) {
       const A = this.byT.get(this.W.compare.a);
@@ -1260,6 +1336,17 @@ export class ObservatoryEngine {
   };
 
   skipAll = () => {
+    if (this.live) {
+      /* Skip is visual-only. It may catch the writing pane up to text already
+         received, but it cannot mark the run done or expose a result packet. */
+      this.FAST = true;
+      this.W.pos = this.STREAM.length;
+      this.W.done = this.liveDone;
+      if (this.STREAM) this.renderStream();
+      const chip = this.$opt("obs-statuschip");
+      if (chip) chip.textContent = "ANIMATION SKIPPED · BACKEND STILL RUNNING";
+      return;
+    }
     this.stillUntil = 0;
     this.beads.length = 0;
     for (const s of this.stars) {
@@ -1493,7 +1580,17 @@ export class ObservatoryEngine {
       }, 500),
     );
 
-    if (this.REDUCED && !phase) {
+    if (live) {
+      this.playing = false;
+      this.chIdx = this.CH.findIndex((chapter) => chapter.id === "book");
+      this.layoutBook();
+      this.snap();
+      this.snapCam();
+      this.$("obs-ch-n").textContent = "LIVE";
+      this.$("obs-ch-title").textContent = "ANALYSIS STARTED";
+      this.setSub("Waiting for the backend's next progress event.");
+      this.root.classList.remove("obs-writing", "obs-wmin", "obs-done");
+    } else if (this.REDUCED && !phase) {
       this.playing = false;
       this.composeUpTo("book");
       const next = this.$opt("obs-next");

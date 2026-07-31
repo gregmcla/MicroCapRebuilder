@@ -6,6 +6,7 @@ import { useDigest } from "../lib/hooks";
 import { Spark } from "../lib/spark";
 import type { DeskStatus } from "../lib/types";
 import { to, type FleetBriefingSection } from "../router";
+import { ViewSwitcher, type CollectionView } from "../chrome/ViewSwitcher";
 import { FleetBriefingBody, FleetCurve, RangeControl } from "./briefing/FleetBriefing";
 import { fleetBookFacts, type BriefingRange } from "./briefing/derive";
 
@@ -92,6 +93,74 @@ function LedgerRow({
   );
 }
 
+function PortfolioCard({
+  summary,
+  state,
+  status,
+  code,
+}: {
+  summary: PortfolioSummary;
+  state: PortfolioState | undefined;
+  status: DeskStatus | undefined;
+  code: string;
+}) {
+  const base = summary.equity - summary.day_pnl;
+  const dayPct = base ? (summary.day_pnl / base) * 100 : 0;
+  const calc = state ? deskCalc(state) : null;
+  const path = calc?.s30 ?? (summary.equity_curve ?? []).slice(-22);
+  const trend = calc?.trend30 ?? (path.length > 2 ? seriesReturn(path) : 0);
+  const deployed = summary.deployed_pct ?? calc?.deployPct ?? 0;
+  const nearStop = state ? state.positions.filter(isHot).length : 0;
+  const hasAlert = nearStop > 0 || status?.exceptions.some((item) => !item.info);
+
+  return (
+    <a
+      className={`fleet-portfolio-card${hasAlert ? " attention" : ""}`}
+      href={to.desk(summary.id)}
+      aria-label={`Open ${summary.name}`}
+    >
+      <header>
+        <span className="fleet-card-identity">
+          <i>{code}</i>
+          <b>{summary.name}</b>
+        </span>
+        <span className={`fleet-card-state ${hasAlert ? "warn" : "nominal"}`}>
+          {hasAlert ? "ATTENTION" : summary.status === "incubating" ? "INCUBATING" : "NOMINAL"}
+        </span>
+      </header>
+      <div className="fleet-card-primary">
+        <span>
+          <small>Equity</small>
+          <strong className="mono">{usd(summary.equity)}</strong>
+        </span>
+        <span className={`fleet-card-day mono ${sgn(summary.day_pnl)}`}>
+          <small>Today</small>
+          <b>{usd(summary.day_pnl, { sign: true })}</b>
+          <em>{pct(dayPct)}</em>
+        </span>
+      </div>
+      <div className="fleet-card-curve">
+        <span className="microlabel">30D path</span>
+        {path.length > 2 ? (
+          <Spark values={path} w={220} h={42} cls={`fleet-ledger-spark ${sgn(trend)}`} />
+        ) : (
+          <span className="fleet-ledger-no-history mono">AWAITING HISTORY</span>
+        )}
+        <b className={`mono ${sgn(trend)}`}>{path.length > 2 ? pct(trend, { dp: 1 }) : "—"}</b>
+      </div>
+      <dl className="fleet-card-facts">
+        <div><dt>Deployed</dt><dd className="mono">{deployed.toFixed(0)}%</dd></div>
+        <div><dt>Cash</dt><dd className="mono">{usd(summary.cash, { compact: true })}</dd></div>
+        <div><dt>Positions</dt><dd className="mono">{summary.num_positions}</dd></div>
+      </dl>
+      <footer>
+        <LedgerAlert status={status} nearStop={nearStop} />
+        <span>Open portfolio →</span>
+      </footer>
+    </a>
+  );
+}
+
 function FleetFacts({ overview }: { overview: OverviewData | undefined }) {
   const facts = fleetBookFacts(overview);
   const rows = facts ? [
@@ -129,6 +198,7 @@ function FleetSummaryPanel({
   stateById: Map<string, PortfolioState>;
 }) {
   const [range, setRange] = useState<BriefingRange>("3M");
+  const [portfolioView, setPortfolioView] = useState<CollectionView>("cards");
   const digest = useDigest(range);
   const deskColumns = useMemo(
     () => [desks.slice(0, 4), desks.slice(4, 8)],
@@ -156,30 +226,48 @@ function FleetSummaryPanel({
 
       <section className="fleet-ledger" aria-labelledby="portfolio-ledger-title">
         <header>
-          <h2 id="portfolio-ledger-title">Portfolio Ledger</h2>
+          <h2 id="portfolio-ledger-title">Portfolio {portfolioView === "ledger" ? "Ledger" : "Cards"}</h2>
+          <ViewSwitcher value={portfolioView} onChange={setPortfolioView} label="Portfolio display" />
           <span className="mono">{desks.length} PORTFOLIOS</span>
         </header>
-        <div className="fleet-ledger-grid">
-          {deskColumns.map((column, columnIndex) => (
-            <div className="fleet-ledger-column" key={columnIndex}>
-              <div className="fleet-ledger-head" aria-hidden="true">
-                <span>Portfolio</span><span>Equity</span><span>Today</span><span>30D</span><span>Deployed</span><span>Alerts</span><span className="fleet-ledger-status-head">Status</span>
+        {portfolioView === "ledger" ? (
+          <div className="fleet-ledger-grid">
+            {deskColumns.map((column, columnIndex) => (
+              <div className="fleet-ledger-column" key={columnIndex}>
+                <div className="fleet-ledger-head" aria-hidden="true">
+                  <span>Portfolio</span><span>Equity</span><span>Today</span><span>30D</span><span>Deployed</span><span>Alerts</span><span className="fleet-ledger-status-head">Status</span>
+                </div>
+                {column.map((summary) => (
+                  <LedgerRow
+                    key={summary.id}
+                    summary={summary}
+                    state={stateById.get(summary.id)}
+                    status={statusById.get(summary.id)}
+                    code={codes[summary.id]}
+                  />
+                ))}
               </div>
-              {column.map((summary) => (
-                <LedgerRow
-                  key={summary.id}
-                  summary={summary}
-                  state={stateById.get(summary.id)}
-                  status={statusById.get(summary.id)}
-                  code={codes[summary.id]}
-                />
-              ))}
-            </div>
-          ))}
-          {desks.length === 0 ? (
-            <div className="fleet-ledger-empty">{overview ? "NO PORTFOLIOS IN ROTATION" : "LOADING THE FLEET…"}</div>
-          ) : null}
-        </div>
+            ))}
+            {desks.length === 0 ? (
+              <div className="fleet-ledger-empty">{overview ? "NO PORTFOLIOS IN ROTATION" : "LOADING THE FLEET…"}</div>
+            ) : null}
+          </div>
+        ) : (
+          <div className="fleet-card-grid">
+            {desks.map((summary) => (
+              <PortfolioCard
+                key={summary.id}
+                summary={summary}
+                state={stateById.get(summary.id)}
+                status={statusById.get(summary.id)}
+                code={codes[summary.id]}
+              />
+            ))}
+            {desks.length === 0 ? (
+              <div className="fleet-ledger-empty">{overview ? "NO PORTFOLIOS IN ROTATION" : "LOADING THE FLEET…"}</div>
+            ) : null}
+          </div>
+        )}
       </section>
     </>
   );

@@ -1263,7 +1263,7 @@ export default function OverviewPage() {
       setPortfolioAnalysis(id, "full", { status: "running", result: null, error: null });
 
       try {
-        const result = await api.analyze(id);
+        const result = await api.analyze(id, "full", true);
         setPortfolioAnalysis(id, "full", {
           status: "complete",
           result,

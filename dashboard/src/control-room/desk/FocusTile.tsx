@@ -1,7 +1,8 @@
 /** Focused desk instrument — port of b-common.js tile() focus branch.
  *  Its book, its exceptions, its factor verdicts, its standing rule, its last cycle. */
 
-import type { PortfolioState, PortfolioSummary } from "../../lib/types";
+import { useState } from "react";
+import type { PortfolioState, PortfolioSummary, Position } from "../../lib/types";
 import type { DeskStatus, DecisionTraceSummaryLite, FactorEfficacyDoc } from "../lib/types";
 import { pct, sgn, usd } from "../lib/format";
 import { deskCalc, isHot, mandateHint, posLabel, prettyModel, standingRule, stopDistance } from "../lib/derive";
@@ -9,6 +10,76 @@ import { DualLine, Spark } from "../lib/spark";
 import { Statusline } from "../fleet/DeskTile";
 import { heldDays, quoteIntegrity } from "../portfolio/position-inspector/derive";
 import { to } from "../router";
+import { ViewSwitcher, type CollectionView } from "../chrome/ViewSwitcher";
+
+function HoldingCard({
+  portfolioId,
+  state,
+  position,
+  selected,
+}: {
+  portfolioId: string;
+  state: PortfolioState;
+  position: Position;
+  selected: boolean;
+}) {
+  const stop = stopDistance(position);
+  const hot = isHot(position);
+  const quote = quoteIntegrity(state, position);
+  const held = heldDays(position.entry_date);
+  const quoteValue = quote.state === "failed"
+    ? "FAILED"
+    : quote.state === "missing"
+      ? "NO QUOTE"
+      : quote.state === "stale"
+        ? "STALE"
+        : position.day_change_pct == null
+          ? "UNAVAILABLE"
+          : pct(position.day_change_pct, { dp: 1 });
+
+  return (
+    <a
+      className={[
+        "holding-card",
+        hot ? "hot" : "",
+        quote.state !== "current" ? `quote-${quote.state}` : "",
+        selected ? "selected" : "",
+      ].filter(Boolean).join(" ")}
+      href={to.position(portfolioId, position.ticker)}
+      aria-label={`Inspect ${position.ticker} position`}
+    >
+      <header>
+        <strong>{position.ticker}</strong>
+        <span className={hot ? "warning" : "current"}>{hot ? "NEAR STOP" : quote.state === "current" ? "CURRENT" : quoteValue}</span>
+      </header>
+      <div className="holding-card-primary">
+        <span><small>Market value</small><b className="mono">{usd(position.market_value)}</b></span>
+        <span><small>Last</small><b className="mono">{usd(position.current_price)}</b></span>
+      </div>
+      <div className="holding-card-pnl">
+        <span className={sgn(position.unrealized_pnl)}>
+          <small>Open P&amp;L</small>
+          <b className="mono">{usd(position.unrealized_pnl, { sign: true })}</b>
+          <em className="mono">{pct(position.unrealized_pnl_pct, { dp: 1 })}</em>
+        </span>
+        <span
+          className={quote.state === "current" && position.day_change_pct != null ? sgn(position.day_change_pct) : "quote-label"}
+          title={quote.state === "current" ? undefined : quote.label}
+        >
+          <small>Today / quote</small>
+          <b className="mono">{quoteValue}</b>
+        </span>
+      </div>
+      <dl className="holding-card-facts">
+        <div><dt>Shares</dt><dd className="mono">{position.shares.toLocaleString()}</dd></div>
+        <div><dt>Avg cost</dt><dd className="mono">{usd(position.avg_cost_basis)}</dd></div>
+        <div><dt>Stop</dt><dd className={`mono${hot ? " warning" : ""}`}>{stop == null ? "—" : `−${stop.toFixed(1)}%`}</dd></div>
+        <div><dt>Held</dt><dd className="mono">{held == null ? "—" : `${held}d`}</dd></div>
+      </dl>
+      <footer>Open position →</footer>
+    </a>
+  );
+}
 
 export default function FocusTile({
   summary,
@@ -29,6 +100,7 @@ export default function FocusTile({
   totalTrades: number | null;
   selectedTicker?: string | null;
 }) {
+  const [holdingsView, setHoldingsView] = useState<CollectionView>("cards");
   const id = summary.id;
   const calc = deskCalc(state);
   const rows = [...state.positions].sort((a, b) => b.market_value - a.market_value);
@@ -72,7 +144,7 @@ export default function FocusTile({
     <div className={cls}>
       <div className="thead">
         <span className="code">{code}</span>
-        <span className="tname">{summary.name.toUpperCase()} — FOCUS</span>
+        <span className="tname">{summary.name} — Focus</span>
         <span
           style={{
             fontSize: 11,
@@ -124,7 +196,11 @@ export default function FocusTile({
       </div>
       <div className="focusgrid">
         <div className="position-book">
-          <div className="microtable">
+          <header className="position-book-head">
+            <span><b>Holdings</b><small className="mono">{rows.length} POSITIONS</small></span>
+            <ViewSwitcher value={holdingsView} onChange={setHoldingsView} label="Holdings display" />
+          </header>
+          {holdingsView === "ledger" ? <div className="microtable">
             <table>
               <thead>
                 <tr>
@@ -203,7 +279,22 @@ export default function FocusTile({
                 ) : null}
               </tbody>
             </table>
-          </div>
+          </div> : (
+            <div className="holding-card-grid">
+              {rows.map((position) => (
+                <HoldingCard
+                  key={position.ticker}
+                  portfolioId={id}
+                  state={state}
+                  position={position}
+                  selected={selectedTicker?.toUpperCase() === position.ticker.toUpperCase()}
+                />
+              ))}
+              {rows.length === 0 ? (
+                <div className="holding-card-empty">No positions — incubating; the PM researches but cannot execute</div>
+              ) : null}
+            </div>
+          )}
           {calc.eqs.length > 2 ? (
             <div className="eqbox">
               <span className="microlabel">
@@ -284,7 +375,7 @@ export default function FocusTile({
             <details className="quiet sideblock">
               <summary>
                 <span className="microlabel">
-                  Last cycle · {(lastCycle.started_at ?? lastCycle.timestamp)?.slice(11, 16) ?? "—"}
+                  Last cycle · <time>{(lastCycle.started_at ?? lastCycle.timestamp)?.slice(11, 16) ?? "—"}</time>
                 </span>
               </summary>
               <div style={{ marginTop: 6 }}>
@@ -313,7 +404,7 @@ export default function FocusTile({
             </details>
           ) : null}
           <a className="journalbtn" href={to.journal(id)}>
-            OPEN JOURNAL — READING VIEW (J)
+            Open journal — Reading view (J)
           </a>
         </div>
       </div>

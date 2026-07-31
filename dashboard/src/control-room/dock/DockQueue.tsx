@@ -7,10 +7,11 @@ import { useObligations, usePending, useAnalyzeProgress } from "../lib/hooks";
 import type { Obligation, PendingSlot, ReviewedAction } from "../lib/types";
 import { age, num, usd } from "../lib/format";
 import { to } from "../router";
+import { progressStageVisual } from "../observatory/progressStage";
 
 function itemHref(o: Obligation): string {
   if (o.kind === "pending_batch") return to.review(o.portfolio_id);
-  if (o.kind === "analysis_running") return to.observatory(o.portfolio_id);
+  if (o.kind === "analysis_running") return to.observatory(o.portfolio_id, "running");
   return to.desk(o.portfolio_id);
 }
 
@@ -58,45 +59,39 @@ function BatchLine({ r }: { r: ReviewedAction }) {
 
 function LiveCycle({ pid, name }: { pid: string; name: string }) {
   const { data: prog } = useAnalyzeProgress(pid, true);
-  const stages = prog?.stages ?? [];
-  const has = (n: string) => stages.some((s) => s.name === n);
-  const scored = stages.find((s) => s.name === "scan_scored" || s.name === "scored");
-  const scoredN = (scored?.payload?.scored as number) ?? (scored?.payload?.total_scored as number);
-  const reading = has("pm_reading");
-  const decided = has("pm_decided") || has("done");
-  const promptChars = stages.find((s) => s.name === "pm_reading")?.payload?.prompt_char_count as
-    | number
-    | undefined;
+  const events = (prog?.stages ?? [])
+    .map(progressStageVisual)
+    .filter((stage) => stage != null)
+    .slice(-4);
+  const complete = prog?.status === "complete";
+  const failed = prog?.status === "failed";
   return (
     <div className="livecycle">
       <div className="lch">
         <b>{name} — live cycle</b>
-        <span className="mono">real pipeline state, never fiction</span>
+        <span className="mono">BACKEND EVENTS</span>
       </div>
-      <div className="st">
-        <span className={"m " + (has("books_loaded") ? "ok" : "wait")}>
-          {has("books_loaded") ? "✓" : "○"}
-        </span>
-        <span>Watchlist fresh · books loaded · stops checked</span>
-      </div>
-      <div className="st">
-        <span className={"m " + (scored ? "ok" : "wait")}>{scored ? "✓" : "○"}</span>
-        <span>Board scored{scoredN ? ` ${num(scoredN)}` : ""} · gates run</span>
-      </div>
-      <div className="st">
-        <span className={"m " + (decided ? "ok" : reading ? "run" : "wait")}>
-          {decided ? "✓" : reading ? "●" : "○"}
-        </span>
-        <span>
-          PM reading{promptChars ? ` — ${num(promptChars)}-char prompt` : ""}
-          {prog?.output_chars ? ` · ${num(prog.output_chars)} chars written` : ""}
-        </span>
-      </div>
-      <div className="st">
-        <span className={"m " + (has("done") ? "ok" : "wait")}>{has("done") ? "✓" : "○"}</span>
-        <span>Parse → validate → this dock</span>
-      </div>
-      <a className="openlink" href={to.observatory(pid)}>
+      {events.length ? (
+        events.map((event, index) => {
+          const current = index === events.length - 1;
+          const markerClass = failed && current ? "err" : complete || !current ? "ok" : "run";
+          const marker = failed && current ? "!" : complete || !current ? "✓" : "●";
+          return (
+            <div className="st" key={`${event.id}-${index}`}>
+              <span className={`m ${markerClass}`}>{marker}</span>
+              <span>
+                {event.title} · {event.detail}
+              </span>
+            </div>
+          );
+        })
+      ) : (
+        <div className="st">
+          <span className="m run">●</span>
+          <span>Waiting for the backend’s first progress event.</span>
+        </div>
+      )}
+      <a className="openlink" href={to.observatory(pid, "running")}>
         OPEN THE ANALYZE SCREEN →
       </a>
     </div>
@@ -190,9 +185,9 @@ export default function DockQueue({
       </div>
       {running && !primary ? (
         <div className="dockbody">
-          <LiveCycle pid={running.portfolio_id} name={running.name.toUpperCase()} />
+          <LiveCycle pid={running.portfolio_id} name={running.name} />
           <p className="docknote">
-            When validation completes, {running.name.toUpperCase()}&rsquo;s proposed trades land here
+            When validation completes, {running.name}&rsquo;s proposed trades land here
             as an <b>undecided</b> batch — every line needs your explicit approve or reject before
             execution can be armed.
           </p>
@@ -201,7 +196,7 @@ export default function DockQueue({
         <>
           <div className="dockbody" style={{ display: "flex", flexDirection: "column", overflow: "hidden" }}>
             <div className="batchsum">
-              <b>{primary.name.toUpperCase()} asks:</b>{" "}
+              <b>{primary.name} asks:</b>{" "}
               {thesis ? thesis : `${sells.length} sells fund ${buys.length} buys.`}{" "}
               <b>Every proposed trade starts undecided.</b>
             </div>
@@ -252,7 +247,7 @@ export default function DockQueue({
       ) : (
         <div className="dockbody">
           {running ? (
-            <LiveCycle pid={running.portfolio_id} name={running.name.toUpperCase()} />
+            <LiveCycle pid={running.portfolio_id} name={running.name} />
           ) : (
             <p className="docknote">
               Proposed trades land here when an analysis completes. Nothing is awaiting review right

@@ -1,12 +1,6 @@
-/** Control Room (Direction B) — production shell.
- *  Six honest views behind the `control` UI flag; the classic dashboard is
- *  untouched and remains the default. */
+/** Control Room — MCR's production operator shell. */
 
 import { Component, useEffect, type ReactNode } from "react";
-import "@fontsource-variable/geist";
-import "@fontsource/monaspace-neon/400.css";
-import "@fontsource/monaspace-neon/500.css";
-import "@fontsource/monaspace-neon/600.css";
 import "./control-room.css";
 import {
   useCrRoute,
@@ -163,7 +157,12 @@ export default function ControlRoomApp() {
             </>
           ) : route.view === "observatory" ? (
             <>
-              <ObservatoryView pid={route.pid} phase={route.phase} mode={route.mode} />
+              <ObservatoryView
+                pid={route.pid}
+                phase={route.phase}
+                mode={route.mode}
+                launchMs={route.launchMs}
+              />
               <BottomStrip
                 view="analyze"
                 focusName={focusName}

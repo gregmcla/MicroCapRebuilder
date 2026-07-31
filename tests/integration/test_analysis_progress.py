@@ -48,7 +48,7 @@ def test_progress_file_records_real_stage_sequence(
     mock_anthropic.next_response = _alloc_response()
     sp = _seed(seed_portfolio)
 
-    analysis_service.analyze(sp.portfolio_id)
+    result = analysis_service.analyze(sp.portfolio_id)
 
     doc = read_progress(sp.portfolio_id)
     assert doc is not None and doc["status"] == "complete"
@@ -71,6 +71,8 @@ def test_progress_file_records_real_stage_sequence(
     assert isinstance(by_name["books_loaded"]["held"], list)
     # Debrief contract: done carries the executable action tickets.
     assert isinstance(by_name["done"]["actions"], list)
+    assert by_name["done"]["trace_id"] == result["trace_id"]
+    assert "." in doc["started_at"], "launch identity needs millisecond precision"
 
 
 def test_streaming_thinking_lands_in_progress_file(
@@ -257,6 +259,7 @@ def test_cached_result_marks_done_without_rerunning(
     doc = read_progress(sp.portfolio_id)
     assert doc["status"] == "complete"
     assert doc["stages"][-1]["payload"].get("cached") is True
+    assert doc["stages"][-1]["payload"]["trace_id"]
 
 
 def test_progress_endpoint_serves_doc_and_idle(seed_portfolio):

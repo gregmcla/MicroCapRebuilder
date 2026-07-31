@@ -27,7 +27,7 @@ export default function MiniTile({
       aria-label={`Focus ${summary.name}`}
     >
       <div className="mrow">
-        <span className="tname">{summary.name.toUpperCase()}</span>
+        <span className="tname">{summary.name}</span>
         <span className={"led " + (status?.led ?? "off")} aria-hidden="true"></span>
       </div>
       <div className="mrow">

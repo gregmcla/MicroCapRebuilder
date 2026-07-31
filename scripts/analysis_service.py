@@ -314,7 +314,7 @@ def analyze(
                 try:
                     with open(f) as fh:
                         cached_result = json.load(fh)
-                    emitter.done(cached=True)
+                    emitter.done(cached=True, trace_id=cached_result.get("trace_id"))
                     return cached_result
                 except Exception:
                     pass  # unreadable cache → fall through to fresh run
@@ -366,6 +366,7 @@ def analyze(
         except Exception:
             _actions = []
         emitter.done(
+            trace_id=serialized.get("trace_id"),
             ai_mode=serialized.get("ai_mode"),
             proposed=_summary.get("total_proposed"),
             approved=_summary.get("approved"),

@@ -33,7 +33,7 @@ export default function ParityHarness() {
           <span className="microlabel">Development only · Phase 4 control</span>
           <h1>Capability Parity Ledger</h1>
           <p>
-            Every approved classic capability has one destination. The conversational
+            Every approved legacy capability has one destination. The conversational
             audit surface is the sole functional exclusion.
           </p>
         </div>

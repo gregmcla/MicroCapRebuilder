@@ -4,7 +4,6 @@
 import { useObligations, useOverview } from "../lib/hooks";
 import { usd } from "../lib/format";
 import { sgn } from "../lib/format";
-import { switchToClassic } from "../flag";
 import { to } from "../router";
 import { useBulkOperations } from "../fleet/management/useBulkOperations";
 import { bulkCounts, bulkLabel } from "../fleet/management/state";
@@ -41,8 +40,8 @@ export default function BottomStrip({
     .filter((o) => o.kind === "frozen_quotes")
     .reduce((s, o) => s + (Number(o.headline.match(/^(\d+)/)?.[1]) || 1), 0);
 
-  const obsTarget = observatoryPid ?? items.find((o) => o.kind === "analysis_running")?.portfolio_id
-    ?? items.find((o) => o.kind === "pending_batch")?.portfolio_id ?? active[0]?.id;
+  const runningTarget = items.find((o) => o.kind === "analysis_running")?.portfolio_id;
+  const commandTarget = observatoryPid ?? focusPid ?? active[0]?.id;
   const authTarget = authorizePid ?? items.find((o) => o.kind === "pending_batch")?.portfolio_id
     ?? active[0]?.id;
 
@@ -101,7 +100,13 @@ export default function BottomStrip({
         </a>
         <a
           className={view === "analyze" ? "on" : ""}
-          href={obsTarget ? to.observatory(obsTarget) : to.fleet}
+          href={
+            runningTarget
+              ? to.observatory(runningTarget, "running")
+              : commandTarget
+                ? to.commands(commandTarget)
+                : to.fleet
+          }
         >
           Analyze
         </a>
@@ -111,13 +116,6 @@ export default function BottomStrip({
         >
           Trade Review
         </a>
-        <button
-          onClick={switchToClassic}
-          disabled={job?.status === "running"}
-          title={job?.status === "running" ? "Wait for the active bulk operation to finish" : "Return to the classic dashboard"}
-        >
-          Classic
-        </button>
       </div>
     </footer>
   );

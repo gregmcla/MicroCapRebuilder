@@ -30,6 +30,7 @@ export type ReviewAction =
   | { type: "decide"; id: string; decision: TriDecision }
   | { type: "reason"; id: string; reason: ReasonCode }
   | { type: "note"; id: string; note: string }
+  | { type: "acceptAll"; ids: string[] }
   | { type: "undecideMany"; ids: string[] }
   | { type: "reapproveSells"; ids: string[] }
   | { type: "arm"; on: boolean }
@@ -56,6 +57,11 @@ export function reviewReducer(model: ReviewModel, action: ReviewAction): ReviewM
       const cur = model.rows[action.id];
       if (!cur) return model;
       return { ...model, rows: { ...model.rows, [action.id]: { ...cur, note: action.note } } };
+    }
+    case "acceptAll": {
+      const rows = { ...model.rows };
+      for (const id of action.ids) rows[id] = { decision: "accept" };
+      return { rows, armed: false };
     }
     case "undecideMany": {
       const rows = { ...model.rows };

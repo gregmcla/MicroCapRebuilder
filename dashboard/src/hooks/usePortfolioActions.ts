@@ -141,7 +141,7 @@ export function usePortfolioActions() {
       setStatus((s) => (s ? { ...s, current: nameOf(id), done: i } : s));
       setPortfolioAnalysis(id, "full", { status: "running", result: null, error: null });
       try {
-        const result = await api.analyze(id);
+        const result = await api.analyze(id, "full", true);
         // summary.total_proposed is the canonical field; fall back to approved array length
         proposed += (result?.summary?.total_proposed ?? result?.approved?.length ?? 0);
         succeeded += 1;

@@ -5,6 +5,7 @@ import { crApi } from "../lib/api";
 import { useDeskState, usePortfolios } from "../lib/hooks";
 import { usd } from "../lib/format";
 import { to } from "../router";
+import { play } from "../../lib/sounds";
 
 export default function EmergencyActions({
   pid,
@@ -27,6 +28,7 @@ export default function EmergencyActions({
   const mutation = useMutation({
     mutationFn: () => crApi.closeAll(pid),
     onSuccess: async () => {
+      play("success");
       setStep("result");
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["cr", "state", pid] }),
@@ -39,6 +41,7 @@ export default function EmergencyActions({
         queryClient.invalidateQueries({ queryKey: ["cr", "operations"] }),
       ]);
     },
+    onError: () => play("error"),
   });
 
   const environmentLabel = meta
@@ -120,7 +123,14 @@ export default function EmergencyActions({
           </section>
           <div className="emergency-advance">
             <span>This action cannot be undone from this interface.</span>
-            <button type="button" disabled={!positions.length || state.isLoading} onClick={() => setStep("confirm")}>
+            <button
+              type="button"
+              disabled={!positions.length || state.isLoading}
+              onClick={() => {
+                play("emergency");
+                setStep("confirm");
+              }}
+            >
               Continue to explicit confirmation →
             </button>
           </div>
@@ -165,7 +175,10 @@ export default function EmergencyActions({
               type="button"
               className="danger"
               disabled={!confirmed || mutation.isPending}
-              onClick={() => mutation.mutate()}
+              onClick={() => {
+                play("emergency");
+                mutation.mutate();
+              }}
             >
               {mutation.isPending ? "Closing every position…" : `Close all ${positions.length} positions`}
             </button>

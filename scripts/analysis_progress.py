@@ -111,7 +111,9 @@ class ProgressEmitter:
             "portfolio_id": portfolio_id,
             "mode": mode,
             "status": "running",
-            "started_at": datetime.now().isoformat(timespec="seconds"),
+            # Milliseconds let the UI distinguish a just-launched run from the
+            # previous completed progress document during the navigation race.
+            "started_at": datetime.now().isoformat(timespec="milliseconds"),
             "typical_call_ms": _typical_call_ms(portfolio_id),
             "stages": [],
             "thinking": "",

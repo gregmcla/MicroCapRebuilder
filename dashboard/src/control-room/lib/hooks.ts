@@ -342,13 +342,14 @@ export function useAnalyzeProgress(
   pid: string | null,
   live: boolean,
   mode: "full" | "buys_only" | "sells_only" = "full",
+  awaitingLaunch = false,
 ) {
   return useQuery({
     queryKey: ["cr", "analyze-progress", pid, mode],
     queryFn: () => crApi.analyzeProgress(pid!, mode),
     enabled: !!pid,
     refetchInterval: (query) =>
-      live && query.state.data?.status === "running" ? 500 : 5000,
+      live && (awaitingLaunch || query.state.data?.status === "running") ? 500 : 5000,
     meta: { silentError: true },
   });
 }

@@ -42,7 +42,13 @@ export type CrRoute =
       manualTicker: string | null;
     }
   | { view: "operations"; pid: string | null }
-  | { view: "observatory"; pid: string; phase: string | null; mode: AnalysisMode }
+  | {
+      view: "observatory";
+      pid: string;
+      phase: string | null;
+      mode: AnalysisMode;
+      launchMs: number | null;
+    }
   | { view: "review"; pid: string; state: string | null; mode: AnalysisMode }
   | { view: "parity" };
 
@@ -96,6 +102,12 @@ function portfolioRoute(
 
 function analysisMode(value: string | null): AnalysisMode {
   return value === "buys_only" || value === "sells_only" ? value : "full";
+}
+
+function launchTime(value: string | null): number | null {
+  if (!value) return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
 }
 
 export function parseHash(hash: string): CrRoute {
@@ -180,7 +192,13 @@ export function parseHash(hash: string): CrRoute {
   if (seg[0] === "observatory" && seg[1] && !seg[2]) {
     const pid = decodeSegment(seg[1]);
     if (!pid) return FLEET;
-    return { view: "observatory", pid, phase: q.get("phase"), mode: analysisMode(q.get("mode")) };
+    return {
+      view: "observatory",
+      pid,
+      phase: q.get("phase"),
+      mode: analysisMode(q.get("mode")),
+      launchMs: launchTime(q.get("launch")),
+    };
   }
 
   if ((seg[0] === "review" || seg[0] === "authorize") && seg[1] && !seg[2]) {
@@ -247,10 +265,16 @@ export const to = {
   position: (id: string, ticker: string, workspace: PortfolioWorkspace = "positions") =>
     `${to.workspace(id, workspace)}?position=${enc(ticker)}`,
   operations: (pid?: string | null) => (pid ? `#/operations/${enc(pid)}` : "#/operations"),
-  observatory: (pid: string, phase?: string, mode: AnalysisMode = "full") => {
+  observatory: (
+    pid: string,
+    phase?: string,
+    mode: AnalysisMode = "full",
+    launchMs?: number,
+  ) => {
     const query = new URLSearchParams();
     if (phase) query.set("phase", phase);
     if (mode !== "full") query.set("mode", mode);
+    if (launchMs != null) query.set("launch", String(launchMs));
     const qs = query.toString();
     return `#/observatory/${enc(pid)}${qs ? `?${qs}` : ""}`;
   },

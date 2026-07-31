@@ -10,9 +10,9 @@ describe("Control Room UI selection", () => {
     expect(resolveUiMode(null, "classic")).toBe("control");
   });
 
-  it("lets the query parameter override persisted state", () => {
+  it("keeps Control Room even for old explicit selections", () => {
     expect(resolveUiMode("control", "classic")).toBe("control");
-    expect(resolveUiMode("classic", "control")).toBe("classic");
+    expect(resolveUiMode("classic", "control")).toBe("control");
   });
 
   it("ignores unknown query values", () => {

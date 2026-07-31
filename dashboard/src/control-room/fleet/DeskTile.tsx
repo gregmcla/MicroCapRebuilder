@@ -95,7 +95,7 @@ export default function DeskTile({
     .join(" ");
 
   return (
-    <a className={cls} href={deliberating ? to.observatory(id) : to.desk(id)} aria-label={`Focus ${summary.name}`}>
+    <a className={cls} href={deliberating ? to.observatory(id, "running") : to.desk(id)} aria-label={`Focus ${summary.name}`}>
       {showPending ? (
         <span className={"pendbadge" + (status?.pulse ? " pulse" : "")}>
           {status!.pending} TO REVIEW
@@ -103,7 +103,7 @@ export default function DeskTile({
       ) : null}
       <div className="thead">
         <span className="code">{code}</span>
-        <span className="tname">{summary.name.toUpperCase()}</span>
+        <span className="tname">{summary.name}</span>
         {showPending ? null : (
           <span
             className={"led " + (deliberating ? "info" : status?.led ?? "off")}

@@ -4,7 +4,7 @@
  *  menu, ghosts, funding — all from recorded run data. Light and motion are
  *  presentation; identity and relationships are data. */
 
-import type { PortfolioState, Position, WatchlistCandidate } from "../../lib/types";
+import type { PortfolioState, Position } from "../../lib/types";
 import type {
   DecisionTraceDoc,
   FactorEfficacyDoc,
@@ -282,7 +282,7 @@ export function buildCast(args: {
   name: string;
   state: PortfolioState;
   slot: PendingSlot | undefined;
-  watchlist: WatchlistCandidate[];
+  watchlist: Array<{ ticker: string; score: number; sector: string }>;
   efficacy: FactorEfficacyDoc | undefined;
   journalContent: string;
   universeTotal: number | null;
@@ -430,7 +430,7 @@ export function buildCast(args: {
     filteredTotal:
       args.filteredTotal ??
       recorded.totalScored ??
-      (watch.length ? watch.length + holdings.length : null),
+      null,
     sells,
     buys,
     rejected,

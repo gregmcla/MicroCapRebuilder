@@ -110,7 +110,7 @@ export function BulkOperationsProvider({ children }: { children: ReactNode }) {
               result: null,
               error: null,
             });
-            const result = await crApi.analyze(portfolio.id) as AnalysisResult;
+            const result = await crApi.analyze(portfolio.id, "full", true) as AnalysisResult;
             const proposed = result.summary?.total_proposed ?? result.approved?.length ?? 0;
             setPortfolioAnalysis(portfolio.id, "full", {
               status: "complete",

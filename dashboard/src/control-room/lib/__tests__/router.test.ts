@@ -162,12 +162,21 @@ describe("hash router — Phase 4 capability map", () => {
       pid: "max2",
       phase: "debrief",
       mode: "full",
+      launchMs: null,
     });
     expect(parseHash("#/observatory/max2?mode=sells_only")).toEqual({
       view: "observatory",
       pid: "max2",
       phase: null,
       mode: "sells_only",
+      launchMs: null,
+    });
+    expect(parseHash("#/observatory/max2?phase=launching&launch=1785528320123")).toEqual({
+      view: "observatory",
+      pid: "max2",
+      phase: "launching",
+      mode: "full",
+      launchMs: 1785528320123,
     });
   });
 
@@ -214,6 +223,9 @@ describe("hash router — Phase 4 capability map", () => {
     expect(to.emergency("max2")).toBe("#/portfolio/max2/emergency");
     expect(to.observatory("max2", undefined, "buys_only")).toBe(
       "#/observatory/max2?mode=buys_only",
+    );
+    expect(to.observatory("max2", "launching", "full", 1785528320123)).toBe(
+      "#/observatory/max2?phase=launching&launch=1785528320123",
     );
     expect(to.review("max2", undefined, "sells_only")).toBe(
       "#/review/max2?mode=sells_only",
