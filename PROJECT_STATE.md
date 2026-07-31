@@ -2,7 +2,7 @@
 
 > **Current snapshot, not a session log.** Read this first; derive volatile facts
 > from code/data rather than trusting remembered counts. Historical detail lives in
-> `docs/state_archive/`. **Last verified: 2026-07-29.**
+> `docs/state_archive/`. **Last verified: 2026-07-31.**
 
 ## 1. What MCR is
 
@@ -188,6 +188,17 @@ the local store and cached fundamentals; cold Yahoo fetches remain the slow path
 - Vite dashboard: `127.0.0.1:5173`, proxying `/api` to the API.
 - Dashboard counts/status must come from backend facts; fake loading or fallback
   states are prohibited.
+- The Direction B Control Room is the default operator surface. `?ui=control`
+  selects it explicitly; `?ui=classic` opens and persists the preserved classic
+  fallback through `localStorage["gscott-ui"]`.
+  Its primary paths are Fleet, Portfolio Focus/Journal, Trade Review, and the
+  Observatory Analyze experience. Observatory replays the real decision trace and
+  PM transcript when stored; legacy traces are labeled when no transcript exists.
+- Control Room supervision contracts are thin, read-mostly routes:
+  `/api/fleet/status-vector`, `/api/fleet/obligations`, and `/api/system/events`.
+  Trade Review persists tri-state decisions beside the current slot, previews the
+  approved subset through the existing constraint engine, and retains the existing
+  Arm → Commit execution lock and slot-claim semantics.
 - The unused Overview/Daily Digest “GScott’s Read” narrative is removed.
 - Portfolio journals, decision traces, Intelligence Brief, Logs, and execution
   records remain.
@@ -236,6 +247,18 @@ Final remediation gate on 2026-07-29: **1,859 backend tests passed**; dashboard
 lint/build/dependency-tree checks passed; `verify_system.py` reported all 32 desk
 checks green; all 8 configs validated; and the production-data fingerprint was
 byte-identical before and after the full suite (6,931 non-backup files).
+
+Direction B Phase 3 worktree gate on 2026-07-30: **1,891 backend tests passed,
+5 skipped**; 39 Control Room frontend tests passed; dashboard lint, TypeScript,
+and production build passed. The isolated worktree copy intentionally omitted
+fresh backup material, so its verifier reported backup-freshness only; the
+untouched main data tree passed all 32 operational checks.
+
+Control Room final local-cutover gate on 2026-07-31: **1,891 backend tests
+passed, 5 skipped**; **81 Control Room frontend tests passed**; dashboard lint,
+TypeScript, production build, dependency-tree, and `git diff --check` passed.
+The canonical main data tree passed all 32 operational checks and its portfolio
+tree was byte-for-byte unchanged by the full gate.
 
 Tests must leave production `data/` unchanged. Use `MCR_DATA_DIR` isolation and the
 existing production-cache guards. Do not run the full and integration suites in

@@ -111,6 +111,7 @@ def sell_position(
 
     label = f"Sold {sell_shares} of {total_shares} shares" if is_partial else f"Sold {sell_shares} shares"
     return {
+        "transaction_id": transaction["transaction_id"],
         "ticker": ticker,
         "shares": sell_shares,
         "total_shares": total_shares,
@@ -159,6 +160,7 @@ def close_all(portfolio_id: str = Depends(validate_portfolio_id)):
             transactions.append(transaction)
 
             closed_positions.append({
+                "transaction_id": transaction["transaction_id"],
                 "ticker": ticker,
                 "shares": shares,
                 "price": round(price, 2),
@@ -243,6 +245,7 @@ def get_quote(ticker: str, portfolio_id: str = Depends(validate_portfolio_id)):
     return {
         "ticker": ticker.upper(),
         "price": round(price, 2),
+        "quoted_at": datetime.now().astimezone().isoformat(),
         "name": info_result.get("name", ticker),
         "sector": info_result.get("sector", ""),
         "prev_close": round(prev_close, 2) if prev_close else None,
@@ -301,6 +304,7 @@ def buy_position(body: BuyRequest, portfolio_id: str = Depends(validate_portfoli
         save_positions(state)
 
     return {
+        "transaction_id": transaction["transaction_id"],
         "ticker": body.ticker,
         "shares": body.shares,
         "price": round(price, 2),

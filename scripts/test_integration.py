@@ -8,6 +8,8 @@ import json
 import uuid
 from datetime import date
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 import pandas as pd
 
@@ -124,20 +126,17 @@ def test_trade_analyzer():
     # Setup test data
     setup_test_data()
 
-    # Temporarily point to test data
-    import trade_analyzer
-    original_file = trade_analyzer.TRANSACTIONS_FILE
-    trade_analyzer.TRANSACTIONS_FILE = TEST_DIR / "transactions.csv"
+    transactions = pd.read_csv(TEST_DIR / "transactions.csv")
+    with patch.object(TradeAnalyzer, "load_transactions", return_value=transactions):
+        analyzer = TradeAnalyzer()
 
-    analyzer = TradeAnalyzer()
+        # Test trade matching
+        completed = analyzer.match_trades()
+        print(f"  Completed trades found: {len(completed)}")
+        assert len(completed) == 2, f"Expected 2 completed trades, got {len(completed)}"
 
-    # Test trade matching
-    completed = analyzer.match_trades()
-    print(f"  Completed trades found: {len(completed)}")
-    assert len(completed) == 2, f"Expected 2 completed trades, got {len(completed)}"
-
-    # Test stats calculation
-    stats = analyzer.calculate_trade_stats()
+        # Test stats calculation
+        stats = analyzer.calculate_trade_stats()
     print(f"  Total trades: {stats.total_trades}")
     print(f"  Win rate: {stats.win_rate_pct}%")
     print(f"  Winning trades: {stats.winning_trades}")
@@ -154,9 +153,6 @@ def test_trade_analyzer():
     # P&L: AAPL +$150, MSFT -$100 = +$50 total
     assert stats.total_realized_pnl == 50.0, f"Expected $50 P&L, got {stats.total_realized_pnl}"
 
-    # Restore original path
-    trade_analyzer.TRANSACTIONS_FILE = original_file
-
     print("\n  ✅ Trade Analyzer tests passed!")
 
 
@@ -167,26 +163,24 @@ def test_analytics():
     # Setup test data
     setup_test_data()
 
-    # Temporarily point to test data
-    import analytics
-    original_file = analytics.DAILY_SNAPSHOTS_FILE
-    original_config = analytics.CONFIG_FILE
-    analytics.DAILY_SNAPSHOTS_FILE = TEST_DIR / "daily_snapshots.csv"
-    analytics.CONFIG_FILE = TEST_DIR / "config.json"
+    test_state = SimpleNamespace(
+        config=json.loads((TEST_DIR / "config.json").read_text()),
+        snapshots=pd.read_csv(TEST_DIR / "daily_snapshots.csv"),
+    )
+    with patch("analytics.load_portfolio_state", return_value=test_state):
+        pa = PortfolioAnalytics()
 
-    pa = PortfolioAnalytics()
+        # Load equity curve
+        df = pa.load_equity_curve()
+        print(f"  Days of data: {len(df)}")
+        assert len(df) == 7, f"Expected 7 days, got {len(df)}"
 
-    # Load equity curve
-    df = pa.load_equity_curve()
-    print(f"  Days of data: {len(df)}")
-    assert len(df) == 7, f"Expected 7 days, got {len(df)}"
+        # Calculate returns
+        returns = pa.calculate_returns(df["total_equity"])
+        print(f"  Daily returns calculated: {len(returns)}")
 
-    # Calculate returns
-    returns = pa.calculate_returns(df["total_equity"])
-    print(f"  Daily returns calculated: {len(returns)}")
-
-    # Calculate metrics
-    metrics = pa.calculate_all_metrics()
+        # Calculate metrics
+        metrics = pa.calculate_all_metrics()
     print(f"  Total return: {metrics.total_return_pct}%")
     print(f"  Max drawdown: {metrics.max_drawdown_pct}%")
     print(f"  Sharpe ratio: {metrics.sharpe_ratio}")
@@ -195,10 +189,6 @@ def test_analytics():
     # Equity went from 5000 to 5090 = +1.8%
     assert metrics.total_return_pct == 1.8, f"Expected 1.8% return, got {metrics.total_return_pct}"
     assert metrics.days_tracked == 7, f"Expected 7 days, got {metrics.days_tracked}"
-
-    # Restore original paths
-    analytics.DAILY_SNAPSHOTS_FILE = original_file
-    analytics.CONFIG_FILE = original_config
 
     print("\n  ✅ Analytics tests passed!")
 

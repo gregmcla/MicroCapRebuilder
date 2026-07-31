@@ -8,6 +8,8 @@ import {
 } from "@tanstack/react-query";
 import "./index.css";
 import App from "./App.tsx";
+import ControlRoomApp from "./control-room";
+import { isControlRoom } from "./control-room/flag";
 import { toast, errMessage } from "./lib/toast";
 
 function hashKey(key: unknown): string {
@@ -47,10 +49,12 @@ const queryClient = new QueryClient({
   },
 });
 
+/* Control Room is the default operator surface after cutover. The classic app is
+ * fully preserved behind the explicit `?ui=classic` fallback. */
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
-      <App />
+      {isControlRoom() ? <ControlRoomApp /> : <App />}
     </QueryClientProvider>
   </StrictMode>,
 );

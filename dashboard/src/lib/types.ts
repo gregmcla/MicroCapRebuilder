@@ -586,6 +586,8 @@ export interface ScanResult {
 export interface WatchlistCandidate {
   ticker: string;
   score: number;
+  score_delta?: number | null;
+  blended?: number | null;
   sector: string;
   source: string;
   notes: string;
@@ -847,6 +849,11 @@ export interface PortfolioObservation {
   last_updated: string;
   first_seen?: string;
   evidence_tickers?: string[];
+  state?: string;
+  provenance?: string;
+  artifact_type?: string;
+  source_portfolio_id?: string;
+  source_dna_id?: string;
 }
 
 export interface IntelligenceBriefData {

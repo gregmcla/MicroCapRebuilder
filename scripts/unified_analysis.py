@@ -1991,7 +1991,7 @@ def execute_approved_actions(
     # Record user rejections up front — they need to land in the trace even
     # if execute_approved_actions short-circuits later (e.g. no live prices).
     for rej in user_rejected_proposals:
-        dropped_actions.append({
+        _drop_record = {
             "ticker": rej.get("ticker"),
             "reason": f"user_unchecked ({rej.get('action_type') or 'action'})",
             "proposal_id": rej.get("proposal_id"),
@@ -2005,7 +2005,14 @@ def execute_approved_actions(
             "action_type": rej.get("action_type"),
             "shares": rej.get("shares"),
             "price": rej.get("price"),
-        })
+        }
+        # Control Room task 1.6: the operator's stated reason rides the drop
+        # record. ADDITIVE ONLY — the dropped_at="user_unchecked" sentinel is
+        # load-bearing (veto_feedback scans for it) and never changes.
+        for _reason_key in ("reason_code", "note"):
+            if rej.get(_reason_key):
+                _drop_record[_reason_key] = rej[_reason_key]
+        dropped_actions.append(_drop_record)
     if user_rejected_proposals:
         print(f"  ❎  {len(user_rejected_proposals)} user-unchecked proposal(s) recorded as audit drops")
 

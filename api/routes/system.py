@@ -32,6 +32,21 @@ def _empty_day(date_str: str) -> dict:
     }
 
 
+@router.get("/events")
+def system_events(since: Optional[str] = None, limit: int = 60):
+    """Newest-first system event feed for the Control Room ribbon.
+
+    Thin shim over scripts/system_events.recent_events — ANALYZE / EXECUTE /
+    SCAN / BOOKS / MAINT records aggregated from existing on-disk sidecars.
+    Query params: since (ISO timestamp, exclusive), limit (default 60).
+    """
+    from system_events import recent_events
+    return {
+        "generated_at": datetime.now().isoformat(timespec="seconds"),
+        "events": recent_events(since_iso=since, limit=limit),
+    }
+
+
 @router.get("/pipeline-health")
 def pipeline_health():
     """Return latest pipeline execution status for all portfolios."""

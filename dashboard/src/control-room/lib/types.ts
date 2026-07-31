@@ -1,0 +1,301 @@
+/** Control Room contract types.
+ *  New Phase 2 §8 contracts (fleet, events, preview, decisions) mirror the
+ *  Stage 1 backend exactly; existing contracts are re-used from lib/types.ts. */
+
+import type { Position, Snapshot, SessionStatus } from "../../lib/types";
+
+export type { Position, Snapshot, SessionStatus };
+
+/* ---------- GET /api/fleet/status-vector ---------- */
+export type Led = "ok" | "warn" | "fault" | "info" | "off";
+
+export interface DeskException {
+  code: "SCAN_DEGRADED" | "OVER_CAP" | "FROZEN_QUOTES" | "INCUBATING" | "FALLBACK" | string;
+  text: string;
+  info: boolean;
+}
+
+export interface DeskStatus {
+  portfolio_id: string;
+  name: string;
+  status: "active" | "incubating" | "paused" | "retired";
+  led: Led;
+  pending: number;
+  pending_age_s: number | null;
+  analyzing: boolean;
+  exceptions: DeskException[];
+  /** Exactly one desk fleet-wide pulses: the oldest batch awaiting decisions. */
+  pulse: boolean;
+}
+
+export interface StatusVector {
+  generated_at: string;
+  desks: DeskStatus[];
+}
+
+/* ---------- GET /api/fleet/obligations ---------- */
+export interface ObligationBatch {
+  mode: string;
+  trace_id: string | null;
+  buys: number;
+  sells: number;
+  validator_rejected: number;
+  total: number;
+}
+
+export interface Obligation {
+  kind: "pending_batch" | "analysis_running" | "degraded_scan" | "frozen_quotes" | "over_cap";
+  portfolio_id: string;
+  name: string;
+  age_s: number | null;
+  headline: string;
+  detail: string;
+  batch?: ObligationBatch;
+}
+
+export interface ObligationsDoc {
+  generated_at: string;
+  items: Obligation[];
+}
+
+/* ---------- GET /api/system/events ---------- */
+export interface SystemEvent {
+  ts: string;
+  kind: "ANALYZE" | "EXECUTE" | "SCAN" | "BOOKS" | "MAINT" | string;
+  level: "ok" | "warn" | "fault";
+  portfolio_id: string | null;
+  text: string;
+  meta?: Record<string, unknown>;
+}
+
+export interface FleetHealthDesk {
+  portfolio_id: string;
+  status: string;
+  degraded: boolean;
+  coverage_pct: number | null;
+  bars_covered: number | null;
+  universe: number | null;
+  board: number | null;
+  reasons: string[];
+  started_at: string | null;
+  finished_at: string | null;
+}
+
+export interface FleetHealthDoc {
+  desks: FleetHealthDesk[];
+  degraded_count: number;
+  all_healthy: boolean;
+}
+
+/* ---------- POST /api/{pid}/execute/preview ---------- */
+export interface PreviewDecision {
+  proposal_id: string;
+  ticker: string;
+  action_type: "BUY" | "SELL" | string;
+  requested_shares: number;
+  authorized_shares: number;
+  outcome: "ACCEPT" | "RESIZE" | "REJECT";
+  reason_codes: string[];
+}
+
+export interface PreviewResult {
+  feasible: boolean;
+  cash_now: number;
+  proceeds: number;
+  cost: number;
+  cash_after: number;
+  shortfall: number;
+  decisions: PreviewDecision[];
+  /** Buys RESIZEd/REJECTed for cash/budget reasons — sized against rejected funding. */
+  dependent_buys: string[];
+  constraint_source: string;
+  prices: "decision_time";
+  trace_id: string | null;
+  mode: string;
+}
+
+/* ---------- POST/GET /api/{pid}/analyze/decisions ---------- */
+export type ReasonCode = "THESIS_WEAK" | "SIZE" | "DATA_DOUBT" | "TIMING" | "OTHER";
+
+export interface OperatorDecision {
+  decision: "accept" | "reject";
+  reason_code?: ReasonCode;
+  note?: string;
+}
+
+export interface DecisionsDoc {
+  trace_id: string | null;
+  updated_at?: string;
+  decisions: Record<string, OperatorDecision>;
+}
+
+/* ---------- pending slot (GET /api/{pid}/analyze/pending) ---------- */
+export interface ProposedAction {
+  action_type: "BUY" | "SELL" | string;
+  ticker: string;
+  shares: number;
+  price: number;
+  stop_loss: number | null;
+  take_profit: number | null;
+  quant_score?: number | null;
+  factor_scores?: Record<string, number> | null;
+  regime?: string;
+  reason?: string;
+  proposal_id: string;
+}
+
+export interface ReviewedAction {
+  original: ProposedAction;
+  decision: "APPROVE" | "MODIFY" | "VETO" | string;
+  ai_reasoning: string;
+  confidence: number;
+  modified_shares?: number | null;
+  modified_stop?: number | null;
+  modified_target?: number | null;
+  ai_model?: string | null;
+}
+
+export interface PendingSlot {
+  pending?: boolean;
+  approved?: ReviewedAction[];
+  modified?: ReviewedAction[];
+  vetoed?: ReviewedAction[];
+  summary?: {
+    total_proposed: number;
+    approved: number;
+    modified: number;
+    vetoed: number;
+    can_execute: boolean;
+  };
+  regime?: string;
+  timestamp?: string;
+  ai_mode?: string;
+  mode?: string;
+  trace_id?: string;
+  pending_journal?: {
+    portfolio_id: string;
+    draft: string;
+    claim_set?: unknown;
+    created_at?: string;
+    committed?: boolean;
+  } | null;
+  portfolio_thesis?: string | null;
+}
+
+/* ---------- POST /api/{pid}/execute ---------- */
+export interface RejectedItem {
+  proposal_id: string;
+  reason_code: ReasonCode;
+  note?: string;
+}
+
+export interface ExecuteResult {
+  executed: number;
+  blocked?: boolean;
+  market_status?: string;
+  message?: string;
+  trace_id?: string | null;
+  transactions?: Array<{
+    transaction_id: string;
+    ticker: string;
+    action: string;
+    shares: number;
+    price: number;
+    total_value: number;
+  }>;
+  execution_summary?: {
+    proposed: { buys: number; sells: number };
+    executed: { buys: number; sells: number };
+    dropped: Array<{
+      ticker: string;
+      reason: string;
+      proposal_id?: string;
+      dropped_at?: string;
+      action_type?: string;
+      shares?: number;
+      price?: number;
+    }>;
+    ai_mode?: string;
+  };
+}
+
+/* ---------- decision traces (existing /api/{pid}/decisions/*) ---------- */
+export interface DecisionTraceSummaryLite {
+  trace_id: string;
+  started_at?: string;
+  timestamp?: string;
+  completed_at?: string;
+  duration_ms?: number;
+  mode?: string;
+  branch?: string;
+  approved?: number;
+  modified?: number;
+  vetoed?: number;
+  tickers?: string[];
+  proposal_ids?: string[];
+  final_summary?: {
+    total_proposed: number;
+    approved: number;
+    modified: number;
+    vetoed: number;
+    can_execute: boolean;
+  };
+}
+
+export interface DecisionTraceDoc {
+  trace_id: string;
+  portfolio_id: string;
+  portfolio_name?: string;
+  analyze_mode?: string;
+  branch?: string;
+  started_at?: string;
+  completed_at?: string;
+  duration_ms?: number;
+  final_summary?: Record<string, unknown>;
+  config_snapshot?: Record<string, unknown>;
+  steps?: Array<{
+    step_name?: string;
+    name?: string;
+    started_at?: string;
+    duration_ms?: number;
+    [key: string]: unknown;
+  }>;
+  execute_step?: {
+    transactions_written?: Array<{
+      proposal_id?: string;
+      transaction_id?: string;
+      ticker: string;
+      action: "BUY" | "SELL" | string;
+      shares: number;
+      price: number;
+    }>;
+    drops?: unknown[];
+    [key: string]: unknown;
+  };
+}
+
+/* ---------- factor efficacy (existing /api/{pid}/factor-efficacy) ---------- */
+export interface FactorEfficacyEntry {
+  ic?: Record<string, number>;
+  ic_mean: number | null;
+  n: number;
+  top_decile_alpha?: number | null;
+  bottom_decile_alpha?: number | null;
+  verdict: "PREDICTIVE" | "NEUTRAL" | "INVERTED" | "UNKNOWN" | string;
+}
+
+export interface FactorEfficacyDoc {
+  portfolio_id: string;
+  generated_at: string;
+  lookback_days?: number;
+  benchmark?: string;
+  factors: Record<string, FactorEfficacyEntry>;
+  degraded?: boolean;
+}
+
+/* ---------- journal (existing /api/portfolios/{id}/journal) ---------- */
+export interface JournalDoc {
+  content: string;
+  versions: Array<{ ts?: string; timestamp?: string; content?: string; [k: string]: unknown }>;
+  total_versions: number;
+}

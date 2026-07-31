@@ -15,6 +15,15 @@ from api.deps import validate_portfolio_id
 import analysis_service
 
 
+class RejectedProposal(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    proposal_id: str
+    # One of analysis_service.REJECT_REASON_CODES; validated in the service.
+    reason_code: str
+    note: Optional[str] = None
+
+
 class ExecuteRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -26,6 +35,35 @@ class ExecuteRequest(BaseModel):
     # config execution.allow_closed_market; this is the per-call escape hatch
     # the error message always advertised but nothing could actually pass.
     allow_closed: bool = False
+    # Control Room task 1.6: optional reason annotations for the proposals the
+    # operator left unchecked. Never changes WHICH proposals execute — that is
+    # still selected_proposal_ids; ids here must be disjoint from it.
+    rejected: Optional[list[RejectedProposal]] = None
+
+
+class PreviewRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # The operator-approved subset, by immutable proposal identity (never
+    # ticker — one cycle can hold several actions for the same ticker).
+    accepted_proposal_ids: list[str]
+
+
+class DecisionEntry(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # "accept" | "reject" | null (null deletes the key → back to undecided).
+    # NOTE: internal field values stay accept/reject; the UI labels them
+    # Approve/Reject per the Terminology Contract.
+    decision: Optional[str] = None
+    reason_code: Optional[str] = None
+    note: Optional[str] = None
+
+
+class DecisionsRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    decisions: dict[str, Optional[DecisionEntry]]
 
 
 router = APIRouter(prefix="/api/{portfolio_id}")
@@ -95,6 +133,87 @@ def analyze_pending(
     return doc if doc is not None else {"pending": False}
 
 
+@router.post("/analyze/decisions")
+def record_decisions(
+    portfolio_id: str = Depends(validate_portfolio_id),
+    mode: str = Query(default="full"),
+    body: DecisionsRequest = Body(...),
+):
+    """Persist operator tri-state decisions against the pending slot.
+
+    Sidecar-scoped to the slot's trace_id: superseded by a new analyze,
+    cleared when execute consumes the slot. Reject requires a reason_code.
+    400 on unknown ids / bad entries / no pending slot.
+    """
+    mode = _validate_mode(mode)
+    payload = {
+        proposal_id: (entry.model_dump() if entry is not None else None)
+        for proposal_id, entry in body.decisions.items()
+    }
+    try:
+        return analysis_service.record_decisions(portfolio_id, payload, mode=mode)
+    except analysis_service.NoAnalysisToExecute as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except analysis_service.ExecuteConflict as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/analyze/decisions")
+def get_decisions(
+    portfolio_id: str = Depends(validate_portfolio_id),
+    mode: str = Query(default="full"),
+):
+    """The recorded operator decisions for the current pending slot.
+
+    {trace_id, decisions}; empty decisions when there is no slot or the
+    sidecar belongs to an older slot generation.
+    """
+    mode = _validate_mode(mode)
+    try:
+        return analysis_service.read_decisions(portfolio_id, mode=mode)
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post("/execute/preview")
+def execute_preview(
+    portfolio_id: str = Depends(validate_portfolio_id),
+    mode: str = Query(default="full"),
+    body: PreviewRequest = Body(...),
+):
+    """Engine-truth feasibility for an operator-selected subset (read-only).
+
+    Runs the same constraint engine the execute path re-runs, against the
+    pending slot's decision-time prices, WITHOUT claiming the slot and without
+    any network fetch. 400 when there is no pending analysis (consistent with
+    /execute) or when an accepted proposal ID is unknown; 409 when the slot
+    itself is unsafe to cherry-pick.
+    """
+    mode = _validate_mode(mode)
+    try:
+        return analysis_service.preview_slot(
+            portfolio_id, body.accepted_proposal_ids, mode=mode,
+        )
+    except analysis_service.NoAnalysisToExecute as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except analysis_service.ExecuteConflict as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
 @router.post("/execute")
 def execute(
     portfolio_id: str = Depends(validate_portfolio_id),
@@ -105,15 +224,21 @@ def execute(
     mode = _validate_mode(mode)
     selected = body.selected_proposal_ids if body else None
     allow_closed = bool(body.allow_closed) if body else False
+    rejected = (
+        [item.model_dump() for item in body.rejected]
+        if body and body.rejected else None
+    )
     try:
         return analysis_service.execute_slot(
             portfolio_id, mode=mode, selected_proposal_ids=selected,
-            allow_closed=allow_closed,
+            allow_closed=allow_closed, rejected=rejected,
         )
     except analysis_service.NoAnalysisToExecute as e:
         raise HTTPException(status_code=400, detail=str(e))
     except analysis_service.ExecuteConflict as e:
         raise HTTPException(status_code=409, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     except HTTPException:
         raise
     except Exception as e:

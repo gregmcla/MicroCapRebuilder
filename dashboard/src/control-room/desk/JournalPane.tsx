@@ -1,0 +1,162 @@
+/** Journal reading pane — read-only, version-addressable, and source-attributed. */
+
+import { useMemo } from "react";
+import { useJournal } from "../lib/hooks";
+import { journalHtml } from "../lib/journalHtml";
+import { to } from "../router";
+
+type JournalVersion = Record<string, unknown>;
+
+function versionContent(version: JournalVersion): string | null {
+  for (const key of ["content", "draft", "journal", "text"]) {
+    const value = version[key];
+    if (typeof value === "string" && value.trim()) return value;
+  }
+  return null;
+}
+
+function versionId(version: JournalVersion, index: number): string {
+  for (const key of ["ts", "timestamp", "trace_id"]) {
+    const value = version[key];
+    if (typeof value === "string" && value.trim()) return value;
+  }
+  return `version-${index + 1}`;
+}
+
+function metaString(version: JournalVersion | null, key: string): string | null {
+  const value = version?.[key];
+  return typeof value === "string" && value.trim() ? value : null;
+}
+
+export default function JournalPane({
+  deskId,
+  deskName,
+  versionKey,
+}: {
+  deskId: string;
+  deskName: string;
+  versionKey?: string | null;
+}) {
+  const { data: journal, isLoading, isError, error, refetch } = useJournal(deskId);
+  const versions = useMemo(
+    () =>
+      (journal?.versions ?? [])
+        .map((version, index) => ({
+          raw: version as JournalVersion,
+          content: versionContent(version as JournalVersion),
+          id: versionId(version as JournalVersion, index),
+        }))
+        .filter((version) => version.content != null),
+    [journal],
+  );
+  const selectedIndex = versionKey
+    ? versions.findIndex((version) => version.id === versionKey)
+    : -1;
+  const selected = selectedIndex >= 0 ? versions[selectedIndex] : null;
+  const invalidVersion = !!versionKey && !selected;
+  const text = selected?.content ?? journal?.content ?? "";
+  const html = useMemo(() => journalHtml(text), [text]);
+  const totalSessions = Math.max(journal?.total_versions ?? versions.length, versions.length);
+  const sessionNo = selected ? selectedIndex + 1 : totalSessions;
+  const source = metaString(selected?.raw ?? versions.at(-1)?.raw ?? null, "source");
+  const timestamp =
+    metaString(selected?.raw ?? versions.at(-1)?.raw ?? null, "ts") ??
+    metaString(selected?.raw ?? versions.at(-1)?.raw ?? null, "timestamp");
+  const traceId = metaString(selected?.raw ?? versions.at(-1)?.raw ?? null, "trace_id");
+  const outcome = metaString(selected?.raw ?? versions.at(-1)?.raw ?? null, "outcome");
+  const olderIndex = selected
+    ? selectedIndex - 1
+    : versions.length >= 2
+      ? versions.length - 2
+      : -1;
+  const newerIndex = selected ? selectedIndex + 1 : -1;
+
+  return (
+    <aside className="dock reading" aria-label={`Reading pane — ${deskName} journal`}>
+      <div className="rdhead">
+        <h2>
+          {deskName} — Journal, session {sessionNo || "—"}
+        </h2>
+        <span className="verify">CLAIMS VERIFIED AGAINST LEDGER ✓</span>
+        <span className="mono">
+          {source ? `source ${source}` : "source unavailable"}
+          {timestamp ? ` · ${timestamp.replace("T", " ")}` : ""}
+          {outcome ? ` · ${outcome}` : ""}
+        </span>
+        {traceId ? (
+          <a className="journal-trace" href={to.intelligence(deskId, "record", { trace: traceId })}>
+            DECISION TRACE · {traceId}
+          </a>
+        ) : null}
+        <a className="close" href={to.desk(deskId)}>
+          ESC · BACK TO DOCK
+        </a>
+      </div>
+      <div className="journal-legend" aria-label="Journal provenance legend">
+        <span><i className="pm" />PM-authored prose</span>
+        <span><i className="stamp" />Machine stamp</span>
+        <span><i className="execution" />Execution record</span>
+        <a href={selected ? to.journal(deskId, selected.id) : to.journal(deskId)}>
+          {selected ? "VERSION DEEP LINK" : "LATEST DEEP LINK"}
+        </a>
+      </div>
+      <div className="rdbody">
+        <div className="prose">
+          {isLoading ? (
+            <p style={{ color: "var(--ink-3)" }}>Loading the journal…</p>
+          ) : isError ? (
+            <div className="journal-error">
+              <b>Journal unavailable</b>
+              <p>{error instanceof Error ? error.message : "Unknown source error"}</p>
+              <button type="button" onClick={() => refetch()}>Retry</button>
+            </div>
+          ) : invalidVersion ? (
+            <div className="journal-error">
+              <b>Journal version not found</b>
+              <p>The requested version identifier is not in the current append-only history.</p>
+              <a href={to.journal(deskId)}>Open latest</a>
+            </div>
+          ) : html ? (
+            <span dangerouslySetInnerHTML={{ __html: html }} />
+          ) : (
+            <p style={{ color: "var(--ink-3)" }}>
+              No journal yet — the PM writes entry #1 at its first cycle.
+            </p>
+          )}
+        </div>
+      </div>
+      <div className="rdscrub">
+        {olderIndex >= 0 ? (
+          <a className="navbtn" href={to.journal(deskId, versions[olderIndex].id)}>← OLDER</a>
+        ) : (
+          <span className="navbtn disabled">← OLDER</span>
+        )}
+        <span className="sessions" aria-label={`${totalSessions} sessions`}>
+          {versions.slice(-60).map((version, index) => (
+            <a
+              key={version.id}
+              className={
+                selected?.id === version.id ||
+                (!selected && index === versions.slice(-60).length - 1)
+                  ? "cur"
+                  : ""
+              }
+              href={to.journal(deskId, version.id)}
+              aria-label={`Open journal version ${version.id}`}
+              title={version.id}
+            />
+          ))}
+        </span>
+        {selected ? (
+          newerIndex < versions.length ? (
+            <a className="navbtn" href={to.journal(deskId, versions[newerIndex].id)}>NEWER →</a>
+          ) : (
+            <a className="navbtn" href={to.journal(deskId)}>LATEST</a>
+          )
+        ) : (
+          <span className="navbtn disabled">LATEST</span>
+        )}
+      </div>
+    </aside>
+  );
+}

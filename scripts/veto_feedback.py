@@ -91,6 +91,7 @@ def recent_vetoes(portfolio_id: str,
             cell = agg.setdefault(key, {
                 "ticker": str(ticker), "action": action, "times": 0,
                 "last_date": "", "shares": None, "price": None,
+                "reason_code": None, "note": None,
             })
             cell["times"] += 1
             if when >= cell["last_date"]:
@@ -100,6 +101,11 @@ def recent_vetoes(portfolio_id: str,
                     cell["shares"] = drop.get("shares")
                 if drop.get("price") is not None:
                     cell["price"] = drop.get("price")
+                # Control Room task 1.6: keep the operator's most recent stated
+                # reason when one was recorded (legacy vetoes have none).
+                if drop.get("reason_code"):
+                    cell["reason_code"] = drop.get("reason_code")
+                    cell["note"] = drop.get("note") or None
 
     return sorted(agg.values(), key=lambda c: (c["last_date"], c["times"]), reverse=True)
 
@@ -126,9 +132,17 @@ def format_veto_block(vetoes: Optional[List[dict]],
                 except (TypeError, ValueError):
                     pass
         state = " — still held" if ticker in held else ""
+        # Stated fact, not an argument (see DESIGN NOTE): when the operator
+        # recorded a reason for the veto, report it verbatim.
+        reason = ""
+        if v.get("reason_code"):
+            reason = f" Reason given: {v['reason_code']}"
+            if v.get("note"):
+                reason += f' ("{v["note"]}")'
+            reason += "."
         lines.append(
             f"    {ticker}: you proposed {v.get('action', 'ACTION')}{size} and it was "
-            f"declined {occasions}, most recently {v.get('last_date')}{state}."
+            f"declined {occasions}, most recently {v.get('last_date')}{state}.{reason}"
         )
 
     total = sum(int(v.get("times") or 0) for v in vetoes)

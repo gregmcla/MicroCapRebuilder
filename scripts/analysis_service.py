@@ -341,6 +341,9 @@ def analyze(
         serialized = serializer(result)
         _record_superseded_slot(portfolio_id, mode)
         _write_slot(portfolio_id, mode, serialized)
+        # A new slot generation supersedes any operator decisions recorded
+        # against the previous batch (Control Room task 1.5).
+        _clear_stale_decisions(portfolio_id, mode, serialized.get("trace_id"))
         _commit_resolved_cycle(portfolio_id, serialized)
         _summary = serialized.get("summary") or {}
         # Debrief tickets: the actual executable actions (approved + modified),
@@ -384,12 +387,22 @@ def execute_slot(
     selected_proposal_ids: Optional[list[str]] = None,
     serializer=None,
     allow_closed: bool = False,
+    rejected: Optional[list[dict]] = None,
 ) -> dict:
     """Execute the pending analysis slot through the shared guarded path.
 
     Claims the slot by atomic rename (only one caller wins; losers get
     ExecuteConflict), applies the user's cherry-pick, executes, restores the
     slot on failure so a retry is possible.
+
+    ``rejected`` (Control Room task 1.6) optionally enriches the operator's
+    unchecked proposals with a reason: ``[{proposal_id, reason_code, note?}]``.
+    It never changes WHICH proposals execute — that is still solely
+    ``selected_proposal_ids`` — it only annotates the resulting audit drops
+    (which keep the load-bearing ``dropped_at="user_unchecked"`` sentinel).
+    Rejected ids must be disjoint from the selection (ValueError → HTTP 400)
+    and present in the slot (ExecuteConflict → HTTP 409); reason codes come
+    from REJECT_REASON_CODES.
     """
     _validate_mode(mode)
     if serializer is None:
@@ -465,6 +478,44 @@ def execute_slot(
                     + ", ".join(sorted(unknown))
                 )
 
+        # Optional reject-with-reason annotations (task 1.6). Validated before
+        # anything executes; any failure here restores the slot below.
+        rejection_meta: dict[str, dict] = {}
+        if rejected:
+            if normalized_selection is None:
+                raise ValueError(
+                    "'rejected' requires selected_proposal_ids: with no "
+                    "selection every proposal executes, so nothing can be "
+                    "rejected."
+                )
+            selected_set = set(normalized_selection)
+            for item in rejected:
+                entry = item or {}
+                rejected_id = str(entry.get("proposal_id") or "").strip()
+                if not rejected_id:
+                    raise ValueError("Rejected entries require a proposal_id.")
+                reason_code = entry.get("reason_code")
+                if reason_code not in REJECT_REASON_CODES:
+                    raise ValueError(
+                        f"Rejected entry for {rejected_id} requires reason_code "
+                        f"in {list(REJECT_REASON_CODES)}"
+                    )
+                if rejected_id in selected_set:
+                    raise ValueError(
+                        "Rejected proposal IDs must be disjoint from "
+                        f"selected_proposal_ids: {rejected_id}"
+                    )
+                if rejected_id not in proposal_ids:
+                    raise ExecuteConflict(
+                        "Rejected proposal IDs are not present in the pending "
+                        f"analysis: {rejected_id}"
+                    )
+                meta: dict = {"reason_code": reason_code}
+                note = entry.get("note")
+                if note is not None and str(note):
+                    meta["note"] = str(note)
+                rejection_meta[rejected_id] = meta
+
         # Cherry-pick filter: only execute the exact proposals the user
         # selected. Rejected ones stay visible as human audit drops.
         # Rejected ones are recorded as audit drops (human override must stay
@@ -481,14 +532,19 @@ def execute_slot(
                     if proposal_id in selected:
                         kept.append(a)
                     else:
-                        user_rejected_proposals.append({
+                        rejected_record = {
                             "ticker": ticker,
                             "action_type": original.get("action_type"),
                             "shares": original.get("shares"),
                             "price": original.get("price"),
                             "proposal_id": original.get("proposal_id"),
                             "decision_bucket": bucket,
-                        })
+                        }
+                        # Task 1.6: attach the operator's stated reason when
+                        # one was supplied. Additive only — unannotated vetoes
+                        # keep the exact legacy record shape.
+                        rejected_record.update(rejection_meta.get(proposal_id, {}))
+                        user_rejected_proposals.append(rejected_record)
                 last_analysis[bucket] = kept
 
         from unified_analysis import execute_approved_actions
@@ -511,6 +567,12 @@ def execute_slot(
                 print(f"[execute] Could not restore slot after block: {restore_exc}")
             return serializer(result)
         executing_file.unlink(missing_ok=True)
+        # Slot consumed → the operator's staged decisions are spent. (A blocked
+        # or failed execute restores the slot above/below and keeps them.)
+        try:
+            clear_decisions(portfolio_id, mode)
+        except Exception as decisions_exc:
+            print(f"[decisions] sidecar cleanup failed (non-fatal): {decisions_exc}")
         return serializer(result)
     except Exception:
         # Restore the slot so the user can retry after fixing the issue
@@ -519,6 +581,319 @@ def execute_slot(
         except Exception as restore_exc:
             print(f"[execute] Could not restore analysis file after failure: {restore_exc}")
         raise
+
+
+# Reason codes accompanying a buy's non-ACCEPT outcome that mean "this buy
+# depends on cash the accepted subset does not raise" (task 1.4).
+_CASH_REASON_CODES = frozenset(
+    {"INSUFFICIENT_CASH", "MAX_INVESTED_PCT", "MIN_CASH_PCT"}
+)
+
+# Operator reject-reason vocabulary (Control Room tasks 1.5/1.6). A reject is
+# only recordable with one of these; free text goes in the optional note.
+REJECT_REASON_CODES = ("THESIS_WEAK", "SIZE", "DATA_DOUBT", "TIMING", "OTHER")
+
+
+def decisions_path(portfolio_id: str, mode: str = "full") -> Path:
+    """The operator-decisions sidecar riding next to the pending slot."""
+    _validate_mode(mode)
+    suffix = {"full": "", "buys_only": ".buys", "sells_only": ".sells"}[mode]
+    return PORTFOLIOS_DIR / portfolio_id / f".decisions{suffix}.json"
+
+
+def _read_decisions_file(portfolio_id: str, mode: str) -> Optional[dict]:
+    path = decisions_path(portfolio_id, mode)
+    if not path.exists():
+        return None
+    try:
+        with open(path) as fh:
+            doc = json.load(fh)
+        return doc if isinstance(doc, dict) else None
+    except Exception:
+        return None  # unreadable sidecar == no recorded decisions
+
+
+def record_decisions(portfolio_id: str, decisions: dict, mode: str = "full") -> dict:
+    """Persist operator tri-state decisions for the CURRENT pending slot.
+
+    ``decisions`` maps proposal_id → entry. An entry is either None /
+    ``{"decision": null}`` (delete → back to undecided) or
+    ``{"decision": "accept"|"reject", "reason_code"?, "note"?}``; a reject
+    REQUIRES a reason_code from REJECT_REASON_CODES. IDs must exist in the
+    pending slot. Merges into the existing sidecar when its trace_id matches
+    the slot; a stale sidecar (older slot generation) is replaced wholesale.
+    Atomic tmp+replace write; survives restarts so market-closed decisions
+    persist until commit (spec §3).
+
+    Raises NoAnalysisToExecute (no pending slot) or ValueError (bad input).
+    """
+    _validate_mode(mode)
+    if not isinstance(decisions, dict):
+        raise ValueError("decisions must be an object of proposal_id -> entry")
+    slot = pending_proposals(portfolio_id, mode)
+    if slot is None:
+        raise NoAnalysisToExecute(
+            f"No pending analysis to record decisions against for mode={mode}."
+        )
+    trace_id = str(slot.get("trace_id") or "")
+    valid_ids = {proposal_id for proposal_id, _ in _actionable_slot_entries(slot)}
+
+    normalized: dict[str, Optional[dict]] = {}
+    for raw_id, entry in decisions.items():
+        proposal_id = str(raw_id).strip()
+        if proposal_id not in valid_ids:
+            raise ValueError(
+                f"Proposal ID is not present in the pending analysis: {proposal_id}"
+            )
+        if entry is None:
+            normalized[proposal_id] = None
+            continue
+        if not isinstance(entry, dict):
+            raise ValueError(f"Decision entry for {proposal_id} must be an object")
+        decision = entry.get("decision")
+        if decision is None:
+            normalized[proposal_id] = None  # decision:null deletes the key
+            continue
+        decision = str(decision).strip().lower()
+        if decision not in ("accept", "reject"):
+            raise ValueError(
+                f"Decision for {proposal_id} must be 'accept', 'reject', or null"
+            )
+        reason_code = entry.get("reason_code")
+        if decision == "reject":
+            if reason_code not in REJECT_REASON_CODES:
+                raise ValueError(
+                    f"Rejecting {proposal_id} requires reason_code in "
+                    f"{list(REJECT_REASON_CODES)}"
+                )
+        elif reason_code is not None and reason_code not in REJECT_REASON_CODES:
+            raise ValueError(
+                f"Unknown reason_code for {proposal_id}: {reason_code!r}"
+            )
+        cell: dict = {"decision": decision}
+        if reason_code is not None:
+            cell["reason_code"] = reason_code
+        note = entry.get("note")
+        if note is not None and str(note):
+            cell["note"] = str(note)
+        normalized[proposal_id] = cell
+
+    existing = _read_decisions_file(portfolio_id, mode)
+    current: dict = {}
+    if existing and str(existing.get("trace_id") or "") == trace_id:
+        stored = existing.get("decisions")
+        if isinstance(stored, dict):
+            current = dict(stored)
+
+    for proposal_id, cell in normalized.items():
+        if cell is None:
+            current.pop(proposal_id, None)
+        else:
+            current[proposal_id] = cell
+
+    doc = {
+        "trace_id": trace_id,
+        "updated_at": datetime.now().isoformat(timespec="seconds"),
+        "decisions": current,
+    }
+    path = decisions_path(portfolio_id, mode)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    try:
+        with open(tmp, "w") as fh:
+            json.dump(doc, fh)
+        tmp.replace(path)
+    except Exception:
+        tmp.unlink(missing_ok=True)
+        raise
+    return doc
+
+
+def read_decisions(portfolio_id: str, mode: str = "full") -> dict:
+    """{trace_id, decisions} for the CURRENT pending slot; empty when there is
+    no slot or the sidecar belongs to an older slot generation."""
+    _validate_mode(mode)
+    slot = pending_proposals(portfolio_id, mode)
+    trace_id = str(slot.get("trace_id") or "") if slot else None
+    existing = _read_decisions_file(portfolio_id, mode)
+    if (
+        slot is None
+        or existing is None
+        or str(existing.get("trace_id") or "") != (trace_id or "")
+    ):
+        return {"trace_id": trace_id, "decisions": {}}
+    stored = existing.get("decisions")
+    return {
+        "trace_id": trace_id,
+        "decisions": stored if isinstance(stored, dict) else {},
+    }
+
+
+def clear_decisions(portfolio_id: str, mode: str = "full") -> None:
+    """Remove the sidecar (slot consumed or superseded)."""
+    decisions_path(portfolio_id, mode).unlink(missing_ok=True)
+
+
+def _clear_stale_decisions(portfolio_id: str, mode: str, new_trace_id) -> None:
+    """Drop a sidecar left over from a previous slot generation. Never raises —
+    decision hygiene must not break an analyze."""
+    try:
+        existing = _read_decisions_file(portfolio_id, mode)
+        if existing is None:
+            return
+        if str(existing.get("trace_id") or "") != str(new_trace_id or ""):
+            clear_decisions(portfolio_id, mode)
+    except Exception as e:
+        print(f"[decisions] stale-sidecar cleanup skipped (non-fatal): {e}")
+
+
+def _actionable_slot_entries(slot: dict) -> list[tuple[str, dict]]:
+    """(proposal_id, action) pairs from approved+modified, order-preserving.
+
+    Enforces the same slot-integrity contract as execute_slot: every canonical
+    action carries one unique immutable proposal identity, or the slot is
+    unsafe to cherry-pick and must be re-analyzed.
+    """
+    actionable: list[tuple[str, dict]] = []
+    for bucket in ("approved", "modified"):
+        for action in slot.get(bucket) or []:
+            original = action.get("original", {}) or {}
+            proposal_id = str(original.get("proposal_id") or "").strip()
+            if not proposal_id:
+                raise ExecuteConflict(
+                    "Pending analysis contains an action without a proposal ID; "
+                    "re-run analyze before executing."
+                )
+            actionable.append((proposal_id, action))
+    ids = [proposal_id for proposal_id, _ in actionable]
+    if len(ids) != len(set(ids)):
+        raise ExecuteConflict(
+            "Pending analysis contains duplicate proposal IDs; re-run analyze "
+            "before executing."
+        )
+    return actionable
+
+
+def preview_slot(
+    portfolio_id: str,
+    accepted_proposal_ids: list[str],
+    mode: str = "full",
+) -> dict:
+    """Engine-truth feasibility for an operator-selected subset. Read-only:
+    loads the pending slot WITHOUT claiming it, loads state without live
+    prices, runs portfolio_constraint_bridge.apply_constraints on the accepted
+    subset.
+
+    Semantics (spec §3 / plan task 1.4):
+      * Sells are sequenced first by the engine; buys draw on the raised cash
+        in proposal order — identical math to the execute-time recheck.
+      * ``feasible`` is True only when every accepted BUY is fully ACCEPTed at
+        its requested shares (the console never arms a batch the engine would
+        shrink). Per the frozen contract this is a BUY-side gate only.
+      * ``dependent_buys`` names accepted buys whose outcome is not ACCEPT for
+        a cash/budget reason — the buys that depend on rejected funding sells.
+      * ``shortfall`` = max(0, -(cash_now + proceeds - cost)), i.e. the cash
+        hole BEFORE the engine caps buys down; ``cash_after`` is the engine's
+        post-cap final book cash.
+      * Prices are the slot's decision-time prices (``"prices":
+        "decision_time"``) — provisional until execute revalidates live.
+      * Never claims/renames the slot, never writes, never fetches prices.
+
+    Raises NoAnalysisToExecute (no slot), ExecuteConflict (slot integrity),
+    ValueError (unknown/blank accepted IDs).
+    """
+    _validate_mode(mode)
+    slot = pending_proposals(portfolio_id, mode)
+    if slot is None:
+        raise NoAnalysisToExecute(
+            f"No analysis to preview for mode={mode}. Run analyze first."
+        )
+
+    actionable = _actionable_slot_entries(slot)
+    slot_ids = [proposal_id for proposal_id, _ in actionable]
+
+    normalized = [str(p).strip() for p in (accepted_proposal_ids or [])]
+    if any(not p for p in normalized):
+        raise ValueError("Accepted proposal IDs cannot be blank.")
+    unknown = set(normalized).difference(slot_ids)
+    if unknown:
+        raise ValueError(
+            "Accepted proposal IDs are not present in the pending analysis: "
+            + ", ".join(sorted(unknown))
+        )
+    accepted_set = set(normalized)
+
+    from unified_analysis import _normalize_reviewed_action
+    accepted_actions = [
+        _normalize_reviewed_action(action)
+        for proposal_id, action in actionable
+        if proposal_id in accepted_set
+    ]
+
+    from portfolio_state import load_portfolio_state
+    from data_files import load_config
+    from portfolio_config import constraint_policy_from_config
+    from portfolio_constraint_bridge import apply_constraints
+
+    # NEVER fetch_prices=True here — preview must be zero-network.
+    state = load_portfolio_state(fetch_prices=False, portfolio_id=portfolio_id)
+    policy = constraint_policy_from_config(load_config(portfolio_id) or {})
+    sector_map = (slot.get("portfolio_context") or {}).get("sector_map") or {}
+
+    application = apply_constraints(
+        policy=policy,
+        state=state,
+        actions=accepted_actions,
+        sector_map=sector_map,
+        execution_recheck=False,
+    )
+    report = application.report
+
+    decisions: list[dict] = []
+    proceeds = 0.0
+    cost = 0.0
+    dependent_buys: list[str] = []
+    feasible = True
+    for decision in report.decisions:
+        action_type = str(
+            getattr(decision.proposal.action, "value", decision.proposal.action)
+        )
+        reason_codes = [reason.value for reason in decision.reason_codes]
+        decisions.append({
+            "proposal_id": decision.proposal.proposal_id,
+            "ticker": decision.proposal.ticker,
+            "action_type": action_type,
+            "requested_shares": decision.requested_shares,
+            "authorized_shares": decision.authorized_shares,
+            "outcome": decision.outcome.value,
+            "reason_codes": reason_codes,
+        })
+        price = float(decision.proposal.price)
+        if action_type == "SELL":
+            proceeds += decision.authorized_shares * price
+        elif action_type == "BUY":
+            cost += decision.requested_shares * price
+            if decision.outcome.value != "ACCEPT":
+                feasible = False
+                if any(code in _CASH_REASON_CODES for code in reason_codes):
+                    dependent_buys.append(str(decision.proposal.ticker))
+
+    cash_now = float(state.cash)
+    cash_after_pre_cap = cash_now + proceeds - cost
+    return {
+        "feasible": feasible,
+        "cash_now": round(cash_now, 2),
+        "proceeds": round(proceeds, 2),
+        "cost": round(cost, 2),
+        "cash_after": round(float(report.final_book.cash), 2),
+        "shortfall": round(max(0.0, -cash_after_pre_cap), 2),
+        "decisions": decisions,
+        "dependent_buys": dependent_buys,
+        "constraint_source": "portfolio_constraints.evaluate",
+        "trace_id": slot.get("trace_id"),
+        "mode": mode,
+        "prices": "decision_time",
+    }
 
 
 def pending_proposals(portfolio_id: str, mode: str = "full") -> Optional[dict]:

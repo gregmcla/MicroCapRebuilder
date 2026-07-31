@@ -9,7 +9,9 @@ export default defineConfig({
     // hands the LAN the unauthenticated API through the /api proxy below.
     proxy: {
       "/api": {
-        target: "http://localhost:8001",
+        // VITE_API_TARGET lets an isolated worktree point at its own API
+        // instance (e.g. 8002) without touching the production default.
+        target: process.env.VITE_API_TARGET || "http://localhost:8001",
         changeOrigin: true,
       },
     },

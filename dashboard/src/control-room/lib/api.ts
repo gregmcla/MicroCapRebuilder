@@ -1,0 +1,167 @@
+/** Control Room API surface. Reuses the app's low-level fetch helpers (same
+ *  FastAPI error unwrapping); adds the Phase 2 §8 contracts. */
+
+import { api, apiGet, apiPost, type AnalyzeProgressDoc } from "../../lib/api";
+import type {
+  DecisionsDoc,
+  ExecuteResult,
+  FactorEfficacyDoc,
+  JournalDoc,
+  ObligationsDoc,
+  OperatorDecision,
+  PendingSlot,
+  PreviewResult,
+  RejectedItem,
+  StatusVector,
+  SystemEvent,
+  FleetHealthDoc,
+  DecisionTraceDoc,
+  DecisionTraceSummaryLite,
+} from "./types";
+
+export type { AnalyzeProgressDoc };
+
+export const crApi = {
+  /* Existing production contracts, reused as-is */
+  overview: api.getOverview,
+  portfolios: api.getPortfolios,
+  allPortfolios: api.getAllPortfolios,
+  state: api.getState,
+  indices: () => apiGet<import("../../lib/types").MarketIndices>("/market/indices"),
+  watchlist: (pid: string) => api.getWatchlist(pid),
+  quote: (pid: string, ticker: string) => api.getQuote(pid, ticker),
+  performance: (pid: string) => api.getPerformance(pid),
+  intelligenceBrief: (pid: string) => api.getIntelligenceBrief(pid),
+  tradeReviews: (pid: string) => api.getTradeReviews(pid),
+  dnaProfile: (pid: string, window = "all") => api.getDnaProfile(pid, window),
+  lineage: (pid: string, ticker: string, limit = 200) =>
+    api.getLineage(pid, ticker, { limit }),
+  factorEfficacy: (pid: string) => apiGet<FactorEfficacyDoc>(`/${pid}/factor-efficacy`),
+  journal: (pid: string) => apiGet<JournalDoc>(`/portfolios/${pid}/journal`),
+  decisionsRecent: async (pid: string): Promise<DecisionTraceSummaryLite[]> => {
+    const doc = await apiGet<
+      DecisionTraceSummaryLite[] | { traces?: DecisionTraceSummaryLite[] }
+    >(`/${pid}/decisions/recent`);
+    return Array.isArray(doc) ? doc : (doc.traces ?? []);
+  },
+  decisionTrace: (pid: string, traceId: string) =>
+    apiGet<DecisionTraceDoc>(`/${pid}/decisions/${traceId}`),
+  tickerInfo: (pid: string, ticker: string) => api.getTickerInfo(pid, ticker),
+  positionRationale: (pid: string, ticker: string) =>
+    api.getPositionRationale(pid, ticker),
+  chart: (ticker: string, range = "1M") => api.getChartData(ticker, range),
+  decisionsByTicker: (pid: string, ticker: string, limit = 50) =>
+    api.getDecisionsByTicker(pid, ticker, limit),
+  lineageSummary: (pid: string, ticker: string) =>
+    api.getLineageSummary(pid, ticker),
+  risk: (pid: string) => api.getRisk(pid),
+  warnings: (pid: string) => api.getWarnings(pid),
+  analyzeProgress: (pid: string, mode: "full" | "buys_only" | "sells_only" = "full") =>
+    api.analyzeProgress(pid, mode),
+  analyzePending: (pid: string, mode: "full" | "buys_only" | "sells_only" = "full") =>
+    apiGet<PendingSlot>(
+      `/${pid}/analyze/pending${mode !== "full" ? `?mode=${mode}` : ""}`,
+    ),
+  fleetHealth: () => apiGet<FleetHealthDoc>(`/system/fleet-health`),
+  systemLogs: () => api.getSystemLogs(),
+  operatorHealth: () => api.getOperatorHealth(),
+  systemNarrative: () => api.generateNarrative(),
+  digest: (range = "3M") => api.getDigest(range),
+  dnaCluster: (mode: "stated" | "measured" = "stated", window = "all") =>
+    api.getDnaCluster(mode, window),
+  modelComparison: (attribution: "sell" | "buy" = "sell") =>
+    api.getModelComparison(attribution),
+  updatePrices: (pid: string) => api.updatePrices(pid),
+  scan: (pid: string) => api.scan(pid),
+  scanStatus: (pid: string) => api.scanStatus(pid),
+  analyze: (pid: string, mode: "full" | "buys_only" | "sells_only" = "full") =>
+    api.analyze(pid, mode),
+  buy: (pid: string, body: {
+    ticker: string;
+    shares: number;
+    stop_loss_pct?: number;
+    take_profit_pct?: number;
+  }) => api.buyPosition(pid, body),
+  sell: (pid: string, ticker: string, shares?: number) =>
+    api.sellPosition(pid, ticker, shares),
+  closeAll: (pid: string) => api.closeAll(pid),
+  config: (pid: string) => api.getPortfolioConfig(pid),
+  updateConfig: (pid: string, changes: Record<string, unknown>) =>
+    api.updatePortfolioConfig(pid, changes),
+  interviewMandate: (mandate: string, startingCapital: number) =>
+    api.interviewMandate(mandate, startingCapital),
+  birthPortfolio: (body: {
+    id: string;
+    starting_capital: number;
+    mandate?: string;
+    interview?: import("../../lib/types").MandateInterview;
+    name?: string;
+    incubate?: boolean;
+  }) => api.birthPortfolio(body),
+  forkPortfolio: (
+    parentId: string,
+    body: {
+      new_id: string;
+      starting_capital: number;
+      mandate_tweak?: string;
+      incubate?: boolean;
+    },
+  ) => api.forkPortfolio(parentId, body),
+  lifecycle: (
+    pid: string,
+    action: "promote" | "pause" | "resume" | "retire",
+  ) => api.lifecycle(pid, action),
+  recapitalize: (pid: string, amount: number, note = "") =>
+    api.recapitalize(pid, amount, note),
+  renamePortfolio: (pid: string, name: string) => api.renamePortfolio(pid, name),
+
+  /* Phase 2 §8 contracts (Stage 1 backend) */
+  statusVector: () => apiGet<StatusVector>("/fleet/status-vector"),
+  obligations: () => apiGet<ObligationsDoc>("/fleet/obligations"),
+  systemEvents: async (since?: string, limit = 60): Promise<SystemEvent[]> => {
+    const doc = await apiGet<{ generated_at: string; events: SystemEvent[] }>(
+      `/system/events?limit=${limit}${since ? `&since=${encodeURIComponent(since)}` : ""}`,
+    );
+    return doc.events ?? [];
+  },
+  executePreview: (pid: string, acceptedProposalIds: string[], mode = "full") =>
+    apiPost<PreviewResult>(
+      `/${pid}/execute/preview${mode !== "full" ? `?mode=${mode}` : ""}`,
+      {
+      accepted_proposal_ids: acceptedProposalIds,
+      },
+    ),
+  readDecisions: (pid: string, mode = "full") =>
+    apiGet<DecisionsDoc>(`/${pid}/analyze/decisions${mode !== "full" ? `?mode=${mode}` : ""}`),
+  recordDecisions: (
+    pid: string,
+    decisions: Record<string, OperatorDecision | null>,
+    mode = "full",
+  ) =>
+    apiPost<DecisionsDoc>(
+      `/${pid}/analyze/decisions${mode !== "full" ? `?mode=${mode}` : ""}`,
+      { decisions },
+    ),
+  /** Execute needs the HTTP status preserved: 409 is the slot-conflict
+   *  semantic (claimed elsewhere, nothing double-executed), not a generic error. */
+  execute: async (
+    pid: string,
+    selectedProposalIds: string[],
+    rejected: RejectedItem[],
+    mode = "full",
+  ): Promise<{ status: number; body: ExecuteResult & { detail?: string } }> => {
+    const res = await fetch(`/api/${pid}/execute${mode !== "full" ? `?mode=${mode}` : ""}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ selected_proposal_ids: selectedProposalIds, rejected }),
+    });
+    let body: ExecuteResult & { detail?: string };
+    try {
+      body = await res.json();
+    } catch (e) {
+      console.error("[control-room] execute response was not JSON:", e);
+      body = { executed: 0, detail: `${res.status} ${res.statusText}` };
+    }
+    return { status: res.status, body };
+  },
+};

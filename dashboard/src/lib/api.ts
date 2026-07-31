@@ -65,6 +65,10 @@ export interface AnalyzeProgressDoc {
 
 const BASE = "/api";
 
+/** Shared low-level helpers, re-exported for the Control Room app area so it
+ *  reuses this exact error-handling path instead of forking it. */
+export { get as apiGet, post as apiPost };
+
 /** Resolve a response, extracting FastAPI's `{detail: ...}` on error so the
  *  message reaching the UI explains *what* failed, not just the status code. */
 async function handle<T>(res: Response): Promise<T> {
@@ -180,6 +184,7 @@ export const api = {
   getWatchlist: (pid: string) => get<WatchlistData>(`/${pid}/watchlist`),
   sellPosition: (pid: string, ticker: string, shares?: number) =>
     post<{
+      transaction_id: string;
       ticker: string;
       shares: number;
       total_shares: number;
@@ -196,6 +201,7 @@ export const api = {
     get<{
       ticker: string;
       price: number;
+      quoted_at: string;
       name: string;
       sector: string;
       prev_close: number | null;
@@ -213,6 +219,7 @@ export const api = {
     take_profit_pct?: number;
   }) =>
     post<{
+      transaction_id: string;
       ticker: string;
       shares: number;
       price: number;
@@ -226,7 +233,7 @@ export const api = {
   closeAll: (pid: string) =>
     post<{
       closed: number;
-      positions: Array<{ ticker: string; shares: number; price: number; total_value: number; unrealized_pnl: number; unrealized_pnl_pct: number }>;
+      positions: Array<{ transaction_id: string; ticker: string; shares: number; price: number; total_value: number; unrealized_pnl: number; unrealized_pnl_pct: number }>;
       total_value: number;
       total_pnl: number;
       message: string;

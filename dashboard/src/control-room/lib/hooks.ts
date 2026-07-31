@@ -1,0 +1,363 @@
+/** TanStack Query hooks for the Control Room. Polling cadences follow the
+ *  prototype's honesty rules: status/obligations 5s, events 15s, books 30s,
+ *  analyze progress 500ms only while a run is live. */
+
+import { useQuery } from "@tanstack/react-query";
+import { crApi } from "./api";
+
+export function useStatusVector() {
+  return useQuery({
+    queryKey: ["cr", "status-vector"],
+    queryFn: crApi.statusVector,
+    refetchInterval: 5000,
+    meta: { silentError: true },
+  });
+}
+
+export function useObligations() {
+  return useQuery({
+    queryKey: ["cr", "obligations"],
+    queryFn: crApi.obligations,
+    refetchInterval: 5000,
+    meta: { silentError: true },
+  });
+}
+
+export function useSystemEvents() {
+  return useQuery({
+    queryKey: ["cr", "system-events"],
+    queryFn: () => crApi.systemEvents(),
+    refetchInterval: 15000,
+    meta: { silentError: true },
+  });
+}
+
+export function useSystemLogs() {
+  return useQuery({
+    queryKey: ["cr", "system-logs"],
+    queryFn: crApi.systemLogs,
+    staleTime: 60000,
+    meta: { silentError: true },
+  });
+}
+
+export function useOperatorHealth() {
+  return useQuery({
+    queryKey: ["cr", "operator-health"],
+    queryFn: crApi.operatorHealth,
+    refetchInterval: 60000,
+    meta: { silentError: true },
+  });
+}
+
+export function useFleetHealth() {
+  return useQuery({
+    queryKey: ["cr", "fleet-health"],
+    queryFn: crApi.fleetHealth,
+    refetchInterval: 60000,
+    meta: { silentError: true },
+  });
+}
+
+export function useOverview() {
+  return useQuery({
+    queryKey: ["cr", "overview"],
+    queryFn: crApi.overview,
+    refetchInterval: 30000,
+  });
+}
+
+export function useDigest(range = "3M") {
+  return useQuery({
+    queryKey: ["cr", "digest", range],
+    queryFn: () => crApi.digest(range),
+    staleTime: 45000,
+  });
+}
+
+export function useDnaCluster(mode: "stated" | "measured", window = "all") {
+  return useQuery({
+    queryKey: ["cr", "dna-cluster", mode, window],
+    queryFn: () => crApi.dnaCluster(mode, window),
+    staleTime: 300000,
+    meta: { silentError: true },
+  });
+}
+
+export function useModelComparison(attribution: "sell" | "buy") {
+  return useQuery({
+    queryKey: ["cr", "model-comparison", attribution],
+    queryFn: () => crApi.modelComparison(attribution),
+    staleTime: 300000,
+    meta: { silentError: true },
+  });
+}
+
+export function usePortfolios() {
+  return useQuery({
+    queryKey: ["cr", "portfolios"],
+    queryFn: crApi.portfolios,
+    staleTime: 60000,
+  });
+}
+
+export function useAllPortfolios() {
+  return useQuery({
+    queryKey: ["cr", "portfolios", "all"],
+    queryFn: crApi.allPortfolios,
+    staleTime: 30000,
+  });
+}
+
+export function useDeskState(pid: string | null) {
+  return useQuery({
+    queryKey: ["cr", "state", pid],
+    queryFn: () => crApi.state(pid!),
+    enabled: !!pid,
+    refetchInterval: 30000,
+  });
+}
+
+export function useIndices() {
+  return useQuery({
+    queryKey: ["cr", "indices"],
+    queryFn: crApi.indices,
+    refetchInterval: 60000,
+    meta: { silentError: true },
+  });
+}
+
+export function useFactorEfficacy(pid: string | null) {
+  return useQuery({
+    queryKey: ["cr", "factor-efficacy", pid],
+    queryFn: () => crApi.factorEfficacy(pid!),
+    enabled: !!pid,
+    staleTime: 300000,
+    meta: { silentError: true },
+  });
+}
+
+export function useJournal(pid: string | null) {
+  return useQuery({
+    queryKey: ["cr", "journal", pid],
+    queryFn: () => crApi.journal(pid!),
+    enabled: !!pid,
+    staleTime: 60000,
+  });
+}
+
+export function useDecisionsRecent(pid: string | null) {
+  return useQuery({
+    queryKey: ["cr", "decisions-recent", pid],
+    queryFn: () => crApi.decisionsRecent(pid!),
+    enabled: !!pid,
+    staleTime: 60000,
+    meta: { silentError: true },
+  });
+}
+
+export function useDecisionTrace(pid: string | null, traceId: string | null) {
+  return useQuery({
+    queryKey: ["cr", "decision-trace", pid, traceId],
+    queryFn: () => crApi.decisionTrace(pid!, traceId!),
+    enabled: !!pid && !!traceId,
+    staleTime: 300000,
+  });
+}
+
+export function useTickerInfo(pid: string | null, ticker: string | null) {
+  return useQuery({
+    queryKey: ["cr", "ticker-info", pid, ticker],
+    queryFn: () => crApi.tickerInfo(pid!, ticker!),
+    enabled: !!pid && !!ticker,
+    staleTime: 300000,
+    meta: { silentError: true },
+  });
+}
+
+export function usePositionRationale(pid: string | null, ticker: string | null) {
+  return useQuery({
+    queryKey: ["cr", "position-rationale", pid, ticker],
+    queryFn: () => crApi.positionRationale(pid!, ticker!),
+    enabled: !!pid && !!ticker,
+    staleTime: 300000,
+    meta: { silentError: true },
+  });
+}
+
+export function usePositionChart(ticker: string | null, range: string) {
+  return useQuery({
+    queryKey: ["cr", "position-chart", ticker, range],
+    queryFn: () => crApi.chart(ticker!, range),
+    enabled: !!ticker,
+    staleTime: 60000,
+    meta: { silentError: true },
+  });
+}
+
+export function useTickerDecisions(pid: string | null, ticker: string | null) {
+  return useQuery({
+    queryKey: ["cr", "ticker-decisions", pid, ticker],
+    queryFn: () => crApi.decisionsByTicker(pid!, ticker!),
+    enabled: !!pid && !!ticker,
+    staleTime: 60000,
+    meta: { silentError: true },
+  });
+}
+
+export function useLineageSummary(pid: string | null, ticker: string | null) {
+  return useQuery({
+    queryKey: ["cr", "lineage-summary", pid, ticker],
+    queryFn: () => crApi.lineageSummary(pid!, ticker!),
+    enabled: !!pid && !!ticker,
+    staleTime: 60000,
+    meta: { silentError: true },
+  });
+}
+
+export function usePortfolioRisk(pid: string | null) {
+  return useQuery({
+    queryKey: ["cr", "risk", pid],
+    queryFn: () => crApi.risk(pid!),
+    enabled: !!pid,
+    staleTime: 60000,
+    meta: { silentError: true },
+  });
+}
+
+export function usePortfolioWarnings(pid: string | null) {
+  return useQuery({
+    queryKey: ["cr", "warnings", pid],
+    queryFn: () => crApi.warnings(pid!),
+    enabled: !!pid,
+    staleTime: 60000,
+    meta: { silentError: true },
+  });
+}
+
+export function useWatchlist(pid: string | null) {
+  return useQuery({
+    queryKey: ["cr", "watchlist", pid],
+    queryFn: () => crApi.watchlist(pid!),
+    enabled: !!pid,
+    staleTime: 300000,
+    meta: { silentError: true },
+  });
+}
+
+export function useScanStatus(pid: string | null) {
+  return useQuery({
+    queryKey: ["cr", "scan-status", pid],
+    queryFn: () => crApi.scanStatus(pid!),
+    enabled: !!pid,
+    refetchInterval: 5000,
+    meta: { silentError: true },
+  });
+}
+
+export function useCandidateQuote(pid: string | null, ticker: string | null) {
+  return useQuery({
+    queryKey: ["cr", "candidate-quote", pid, ticker],
+    queryFn: () => crApi.quote(pid!, ticker!),
+    enabled: !!pid && !!ticker,
+    staleTime: 60000,
+    meta: { silentError: true },
+  });
+}
+
+export function usePerformance(pid: string | null) {
+  return useQuery({
+    queryKey: ["cr", "performance", pid],
+    queryFn: () => crApi.performance(pid!),
+    enabled: !!pid,
+    staleTime: 60000,
+    meta: { silentError: true },
+  });
+}
+
+export function useIntelligenceBrief(pid: string | null) {
+  return useQuery({
+    queryKey: ["cr", "intelligence-brief", pid],
+    queryFn: () => crApi.intelligenceBrief(pid!),
+    enabled: !!pid,
+    staleTime: 60000,
+    meta: { silentError: true },
+  });
+}
+
+export function useDnaProfile(pid: string | null, window = "all") {
+  return useQuery({
+    queryKey: ["cr", "dna-profile", pid, window],
+    queryFn: () => crApi.dnaProfile(pid!, window),
+    enabled: !!pid,
+    staleTime: 300000,
+    meta: { silentError: true },
+  });
+}
+
+export function useLineage(pid: string | null, ticker: string | null) {
+  return useQuery({
+    queryKey: ["cr", "lineage", pid, ticker],
+    queryFn: () => crApi.lineage(pid!, ticker!),
+    enabled: !!pid && !!ticker,
+    staleTime: 60000,
+    meta: { silentError: true },
+  });
+}
+
+export function useTradeReviews(pid: string | null) {
+  return useQuery({
+    queryKey: ["cr", "trade-reviews", pid],
+    queryFn: () => crApi.tradeReviews(pid!),
+    enabled: !!pid,
+    staleTime: 300000,
+    meta: { silentError: true },
+  });
+}
+
+export function usePending(
+  pid: string | null,
+  mode: "full" | "buys_only" | "sells_only" = "full",
+) {
+  return useQuery({
+    queryKey: ["cr", "pending", pid, mode],
+    queryFn: () => crApi.analyzePending(pid!, mode),
+    enabled: !!pid,
+    refetchInterval: 10000,
+  });
+}
+
+export function useOperatorDecisions(pid: string | null, mode = "full") {
+  return useQuery({
+    queryKey: ["cr", "operator-decisions", pid, mode],
+    queryFn: () => crApi.readDecisions(pid!, mode),
+    enabled: !!pid,
+    staleTime: 5000,
+    meta: { silentError: true },
+  });
+}
+
+/** 500ms poll while a run is live — the same cadence the AnalysisTheater uses. */
+export function useAnalyzeProgress(
+  pid: string | null,
+  live: boolean,
+  mode: "full" | "buys_only" | "sells_only" = "full",
+) {
+  return useQuery({
+    queryKey: ["cr", "analyze-progress", pid, mode],
+    queryFn: () => crApi.analyzeProgress(pid!, mode),
+    enabled: !!pid,
+    refetchInterval: (query) =>
+      live && query.state.data?.status === "running" ? 500 : 5000,
+    meta: { silentError: true },
+  });
+}
+
+export function usePortfolioConfig(pid: string | null) {
+  return useQuery({
+    queryKey: ["cr", "config", pid],
+    queryFn: () => crApi.config(pid!),
+    enabled: !!pid,
+    staleTime: 0,
+  });
+}

@@ -1,0 +1,113 @@
+/** Trade Review tri-state model (spec §3).
+ *  Undecided by default; a reject without a reason does not count as decided;
+ *  Arm Execution stays unavailable until every line is decided AND the accepted
+ *  subset is engine-feasible. Internal values ("accept"/"reject") match the
+ *  backend decision API and are NOT UI labels (UI says Approve / Undecided / Reject). */
+
+import type { ReasonCode, ReviewedAction } from "../lib/types";
+
+export type TriDecision = "accept" | "reject" | null;
+
+export interface RowDecision {
+  decision: TriDecision;
+  reason_code?: ReasonCode;
+  note?: string;
+}
+
+export interface ReviewModel {
+  rows: Record<string, RowDecision>;
+  armed: boolean;
+}
+
+export const REASONS: ReasonCode[] = ["THESIS_WEAK", "SIZE", "DATA_DOUBT", "TIMING", "OTHER"];
+
+/** Reason chips display with spaces (design copy); codes stay API-safe. */
+export function reasonLabel(r: ReasonCode): string {
+  return r.replace(/_/g, " ");
+}
+
+export type ReviewAction =
+  | { type: "decide"; id: string; decision: TriDecision }
+  | { type: "reason"; id: string; reason: ReasonCode }
+  | { type: "note"; id: string; note: string }
+  | { type: "undecideMany"; ids: string[] }
+  | { type: "reapproveSells"; ids: string[] }
+  | { type: "arm"; on: boolean }
+  | { type: "hydrate"; rows: Record<string, RowDecision> };
+
+export function reviewReducer(model: ReviewModel, action: ReviewAction): ReviewModel {
+  switch (action.type) {
+    case "decide": {
+      const rows = { ...model.rows };
+      if (action.decision === null) delete rows[action.id];
+      else rows[action.id] = { ...rows[action.id], decision: action.decision };
+      // any change to the decision set disarms (two-phase safety)
+      return { rows, armed: false };
+    }
+    case "reason": {
+      const cur = model.rows[action.id];
+      if (!cur || cur.decision !== "reject") return model;
+      return {
+        rows: { ...model.rows, [action.id]: { ...cur, reason_code: action.reason } },
+        armed: false,
+      };
+    }
+    case "note": {
+      const cur = model.rows[action.id];
+      if (!cur) return model;
+      return { ...model, rows: { ...model.rows, [action.id]: { ...cur, note: action.note } } };
+    }
+    case "undecideMany": {
+      const rows = { ...model.rows };
+      for (const id of action.ids) delete rows[id];
+      return { rows, armed: false };
+    }
+    case "reapproveSells": {
+      const rows = { ...model.rows };
+      for (const id of action.ids) rows[id] = { decision: "accept" };
+      return { rows, armed: false };
+    }
+    case "arm":
+      return { ...model, armed: action.on };
+    case "hydrate":
+      return { rows: action.rows, armed: false };
+    default:
+      return model;
+  }
+}
+
+export interface ReviewDerived {
+  total: number;
+  decidedCount: number;
+  allDecided: boolean;
+  approvedIds: string[];
+  /** Rejects that are complete (have a reason) — the only rejects that count. */
+  rejectedComplete: Array<{ proposal_id: string; reason_code: ReasonCode; note?: string }>;
+  rejectedCount: number;
+}
+
+/** A line is decided iff approved, or rejected WITH a reason (spec §3). */
+export function derive(rows: ReviewedAction[], model: ReviewModel): ReviewDerived {
+  const approvedIds: string[] = [];
+  const rejectedComplete: ReviewDerived["rejectedComplete"] = [];
+  let decidedCount = 0;
+  for (const r of rows) {
+    const id = r.original.proposal_id;
+    const d = model.rows[id];
+    if (d?.decision === "accept") {
+      approvedIds.push(id);
+      decidedCount++;
+    } else if (d?.decision === "reject" && d.reason_code) {
+      rejectedComplete.push({ proposal_id: id, reason_code: d.reason_code, note: d.note || undefined });
+      decidedCount++;
+    }
+  }
+  return {
+    total: rows.length,
+    decidedCount,
+    allDecided: rows.length > 0 && decidedCount === rows.length,
+    approvedIds,
+    rejectedComplete,
+    rejectedCount: rejectedComplete.length,
+  };
+}
