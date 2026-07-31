@@ -166,6 +166,8 @@ export default function ReviewView({
   useEffect(() => {
     if (!slot?.trace_id) return;
     const key = approvedKey;
+    // A changed approval subset invalidates any error from the previous preview.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setPreviewError(null);
     const t = window.setTimeout(() => {
       crApi

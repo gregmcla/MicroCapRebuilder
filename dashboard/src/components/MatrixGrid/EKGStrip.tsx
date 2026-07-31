@@ -31,7 +31,7 @@ export default function EKGStrip({ portfolios }: EKGStripProps) {
 
   // Synthetic heartbeat state (used when no real data)
   const linesRef = useRef(
-    portfolios.map(() => ({ pts: [] as number[], phase: Math.random() * 100 }))
+    portfolios.map(() => ({ pts: [] as number[], phase: 0 }))
   );
 
   // Real-data buffer state

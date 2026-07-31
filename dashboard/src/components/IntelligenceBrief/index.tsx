@@ -274,7 +274,7 @@ export default function IntelligenceBrief({ portfolioId, portfolioName, initialT
 
   // Roving-tabindex keyboard nav for the tab strip (ArrowLeft/Right/Home/End).
   const handleTabKey = (e: ReactKeyboardEvent<HTMLButtonElement>, idx: number) => {
-    let next = idx;
+    let next: number;
     if (e.key === "ArrowRight") next = (idx + 1) % tabs.length;
     else if (e.key === "ArrowLeft") next = (idx - 1 + tabs.length) % tabs.length;
     else if (e.key === "Home") next = 0;

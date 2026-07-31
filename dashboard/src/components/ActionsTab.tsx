@@ -581,6 +581,8 @@ export default function ActionsTab() {
 
   // Reset to all-selected whenever the result or mode changes.
   useEffect(() => {
+    // Selection mirrors a newly-arrived server result; reset it atomically here.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     if (!result || !isSelectable) { setSelectedKeys(new Set()); return; }
     const keys = new Set<string>();
     for (const a of [...result.approved, ...result.modified]) {
