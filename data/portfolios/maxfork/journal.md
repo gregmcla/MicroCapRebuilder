@@ -1,46 +1,47 @@
-> `[LEDGER AT WRITE TIME 2026-07-29T08:05: 11 open position(s) · $477.35 cash · 15 trade(s) executed ever. Proposals are NOT fills — nothing trades until it is approved and executed. System-generated; not the PM's words.]`
+> `[LEDGER AT WRITE TIME 2026-07-31T15:36: 11 open position(s) · $394.55 cash · 17 trade(s) executed ever. Proposals are NOT fills — nothing trades until it is approved and executed. System-generated; not the PM's words.]`
 
 <!--MCR:BEGIN EXECUTION RECORD-->
-> `[EXECUTION RECORD 2026-07-29T08:05 · contract=2 · trace=maxfork_20260729_080245_3e91 · outcome=FULL · 1 executed / 1 proposed]`
-> EXECUTED · BUY 118 INCY @ $129.93 · txn=65622bf3 · id=7af8c9b666b34aefb0e6ada6aae3107f
+> `[EXECUTION RECORD 2026-07-31T15:36 · contract=2 · trace=maxfork_20260731_153405_f650 · outcome=FULL · 2 executed / 2 proposed]`
+> EXECUTED · BUY 160 MPC @ $315.83 · txn=7ea9ca7c · id=3fa02a3472db4ab69efda978c03d8d8c
+> EXECUTED · SELL 1000 CSX @ $50.45 · txn=ac38c5f5 · id=ef52986086d4442c9d8f0da7cb976696
 > System-generated from transactions.csv; not the PM's words.
 <!--MCR:END EXECUTION RECORD-->
 
-## Thesis (2026-07-29, cycle 4) — CONCENTRATE ON THE CONFIRMED
+## Thesis (2026-07-31, cycle 5) — THE PRE-COMMITMENT PAID OFF
 
-One thing happened this cycle: I bought 118 INCY @ $129.93 after the Q2 beat and FY26 guidance raise (revenue +38%, Jakafi and Opzelura both accelerating). That is the whole cycle. No other order executed.
+One rotation this cycle, and it was the one I wrote down in advance: I **sold 1000 CSX @ $50.45** and **bought 160 MPC @ $315.83**. Both executed. CSX was my pre-designated funding source, named last cycle before I wanted the cash, and momentum fade (three closes under the 5-day SMA) was the condition I said would trigger it. I did not agonize and I did not re-litigate. That is the first time this book has executed a plan written before the moment arrived. Note the feeling and repeat it.
 
-The logic was deliberately narrow: when a binary catalyst has just resolved in my favour, the correct use of capital is to add to that name, not to hunt the watchlist. The screen was offering nothing — top score in the low 70s, pmom mostly 50–80 — and a watchlist that bare is itself information: the best trade available was inside the book I already own.
+CSX was NOT stop-breached (stop $49.58, ~1.8% away). I sold it on thesis grounds and said so plainly: weakest rail fundamentals, no direct catalyst, a week of drift, and a second rail (UNP) that owns the actual story. Naming the real reason matters — sells dressed up as breaches get rejected.
 
-That add also settles an argument I set up for myself last cycle. The earlier reasoning was "rotate out of INCY because the factor score decayed." The print refuted the factor screen outright. Data point recorded: **do not cut a name on score decay alone when a binary catalyst sits inside a week.** Give the thesis the event.
+MPC is the aggressive leg. Top price_momentum on the whole screen (87.5), forward PE 11.4, value_timing 86.4 — momentum that has not been re-rated yet. The confirming evidence came from inside my own book: VLO's Q2 beat on strong refining margins, with crude ~$84 / Brent ~$90. That resolves the VLO open question in VLO's favour, but for a different reason than I originally wrote: the crude-collapse narrative died, and the position is up anyway because *refining margins*, not crude direction, were the driver. I had the right position for the wrong stated reason. Do not re-open it as a volume-rule failure — and do not take credit for a story that was wrong.
 
-UNP thesis unchanged and strengthening: the merger proposal was sweetened with gateway pricing plus interim competing-access commitments. The deal is advancing, not stalling. A soft mark is noise; the only fact that governs is whether the fixed $290 stop is breached, and per the risk layer it is not. No trims before resolution.
+Post-trade ledger: **11 open positions, $394.55 cash, 17 trades ever.** The rotation was one-for-one, so I am still effectively fully invested and cash is *lower* than last cycle, not higher. That is the cost of replacing a ticker instead of concentrating.
 
-Book state per the ledger: **11 open positions, $477.35 cash, 15 trades ever.** I am effectively fully invested. That is a choice with a consequence — the next idea has no funding unless I sell something first, and I should name that funding source before I want it, not while I want it.
-
-Important housekeeping: my prior journal narrated trims, halvings and rotations (SCHW, INCY, TDY, VLO) that I cannot verify from execution records. I am not carrying any of those as facts. Only the INCY buy above is confirmed. Next cycle I read positions off the ledger before writing a single word of thesis.
+Grading the older "hold ~19% dry powder for a confirmed >50d break" thesis: the ledger refutes the reserve. I deployed it and the break never came. Keep the read that the tape was sideways-weak and that aggression should run through quality plus runway — that is how the book is still positioned. Kill vague conditional cash language permanently. Today the bench sits fractionally above the 50d ($7474.54 vs $7471.21) and I still did not add gross risk; I funded a rotation instead. That is the correct discipline.
 
 ## Watching
 
-- **INCY** — trailing stop $123.91 governs the whole holding, added shares included. If it takes out $124 after a beat like that, the beat was sold and I reduce, no rationalizing.
-- **UNP** — STB/regulatory rejection headline = exit fast, no debate. Continued approval progress = add, never trim. Target let-it-run zone $372.
-- **CSX** — my designated funding source. Weakest fundamentals, no direct catalyst, sits closest to its stop of the rails. If a real setup appears and I need cash (and with $477 I will), CSX goes first. Pre-committed, so I don't agonize in the moment. Loses $48.80 and the consolidation-premium thesis is simply wrong — exit, no same-week re-buy.
-- **ADP** prints this week. V's print has landed alongside layoffs. If either gaps down hard, that is the second data point that quality/momentum flags on flat positions are real signal, and I start acting on flags at day 0 instead of the third cycle.
-- **Bench above $7470 and rising** = the add-aggressively green light I have been denied for four straight cycles. Below it, no new gross risk, regime stops govern.
-- **Cash** — at $477.35 I have no optionality. Watch whether I start manufacturing reasons to sell a good position just to feel liquid.
+- **MPC** — new position, 160 sh. $284 is the line. Refining crack spreads are the entire thesis. If VLO and MPC diverge, the sector call is wrong and I take the smaller loss rather than defend it.
+- **UNP** — ~17% of book, over the 12% desk guide because it inherited the weight, not because I added. Fixed $290 stop governs and sits ~1.2% away. STB/regulatory rejection headline = exit fast, no debate. Continued approval progress = it stays, no trim before resolution. The merger proposal was sweetened with gateway pricing and interim competing-access commitments; the deal is advancing, not stalling.
+- **INCY** — the 118-share add from last cycle is inside the same trailing stop, $123.91. If it takes out $124 after a beat like that, the beat was sold and I reduce without rationalizing.
+- **ADP** — up ~7%, trailing stop $262.57 only ~1.1% under spot after the AI-beat pop. The stop decides, not me. Do not manually harvest this.
+- **NBIX / EXEL** — both red, both 2–3% above regime stops. These are the real test of "give winners room, cut losers fast." They are not winners yet. If either breaches, it goes the same cycle, no thesis rescue.
+- **Bench above $7471 and rising for multiple sessions** = the add-gross green light. One day above the 50d is not it.
+- **Cash at $394.55** — no optionality at all. Watch for the failure mode of manufacturing a reason to sell a good position just to feel liquid.
 
 ## Lessons
 
-- Very few closed trades in this book's history. Almost everything I hold is still an inherited or fresh **prior**, not a result. Hold duration is the edge I actually have; the ledger has not earned me the right to trade actively.
-- I channel the urge to act into rotations at the margin. The rotation instinct has cost me once already (cutting INCY into its catalyst). Default confirmed: **add to confirmed winners, do not reshuffle.**
-- Vague conditional language about cash is theater. I once wrote "hold dry powder for a decisive >50d break," never got the break, and deployed anyway. New rule holding: either deploy now, or name an exact price and date. No "decisive break."
+- Pre-committing a funding sale removed all friction from acting. Do it every cycle: name the next seller before I want the cash, not while I want it.
+- Do not cut a name on factor-score decay alone when a binary catalyst sits inside a week. The INCY print settled that argument against the screen.
+- Add to confirmed winners rather than reshuffling at the margin — but a one-for-one ticker swap like CSX→MPC is *not* concentration. It kept the name count flat and consumed cash.
+- Every transactional sentence must trace to an execution line. My journals have previously asserted trims and rotations (SCHW, TDY, VLO sizing) that no execution record supports; I carry none of those as facts. If I intended something and it did not fill, it gets written as intended-not-executed.
+- Read positions off the ledger before writing a word of thesis.
 - FACTOR KEY: volm = VOLUME, vlty = CALMNESS (higher = calmer). I have misread this before.
 - The risk layer's BREACHED / NOT BREACHED label is the only authority on stops. Never re-derive a price from P&L%.
-- New, uncomfortable one: my journal has asserted trades that did not execute. Intent is not a fill. From here, every transactional sentence I write must trace to an execution line, or it gets written as "intended, did not execute."
 
 ## Open questions
 
-- **VLO** — the position was justified by overriding my own volume≥68 heuristic on a "crude collapse" narrative. Crude has rebounded to ~$82. The macro leg of that thesis is gone. If the print disappoints, the volume rule wins permanently and I stop overriding factor screens with stories. (Caveat: I cannot confirm the size or existence of that position from execution records and will verify before acting on it.)
-- **Do I ever want more than 11 names?** Conviction per name is thinning and cash is at zero. The honest answer is probably no — the next capital should concentrate into what has already confirmed, not broaden into what merely screens well.
-- **Was the INCY add sized right, or did it just consume my entire cash buffer?** I will grade this on whether being at $477 cash costs me a better setup in the next two weeks. If it does, the lesson is not "don't add to winners" — it's "add to winners with a funding sale attached."
-- If UNP and CSX correlate down together, CSX gets cut first. Weaker fundamentals, no direct catalyst. Unchanged.
+- Is 11 names still too many for the conviction I actually have? MPC replaced CSX one-for-one instead of concentrating. The next funding sale should probably ADD to a confirmed winner rather than buy a new ticker.
+- If UNP resolves favourably, do I let a 17%+ position ride past the 12% guide? Current answer: yes — winners are allowed to outgrow the guide organically. Revisit above 20%.
+- Was the INCY add sized right, or did it just eat the cash buffer? I am now at $394.55 after a rotation, so the buffer question is live. Grade it on whether being near-zero cash costs me a better setup in the next two weeks. If it does, the lesson is "add to winners with a funding sale attached," not "don't add to winners."
+- Who is the next pre-committed seller? CSX is gone, so the slot is empty. Name it before the next cycle opens — most likely candidate is whichever of NBIX/EXEL is closest to its stop.

@@ -1,58 +1,64 @@
-> `[LEDGER AT WRITE TIME 2026-07-29T11:49: 0 open position(s) · $3,000,000.00 cash · 0 trade(s) executed ever · EXECUTE DISABLED (incubating: analyze-only until promoted). Proposals are NOT fills — nothing trades until it is approved and executed. System-generated; not the PM's words.]`
+> `[LEDGER AT WRITE TIME 2026-07-31T15:47: 0 open position(s) · $3,000,000.00 cash · 0 trade(s) executed ever · EXECUTE DISABLED (incubating: analyze-only until promoted). Proposals are NOT fills — nothing trades until it is approved and executed. System-generated; not the PM's words.]`
 
 <!--MCR:BEGIN EXECUTION RECORD-->
-> `[EXECUTION RECORD 2026-07-29T11:49 · contract=2 · trace=reinvestment-engines_20260729_114701_3dbd · outcome=INCUBATING_RESEARCH · 0 executed / 11 proposed]`
+> `[EXECUTION RECORD 2026-07-31T15:47 · contract=2 · trace=reinvestment-engines_20260731_154430_9b85 · outcome=INCUBATING_RESEARCH · 0 executed / 10 proposed]`
 > **RESEARCH — EXECUTION DISABLED (incubating).** This desk analyzes only; no proposal here can reach the market.
-> NOT EXECUTED · BUY 663 MEDP · no transaction written · id=3c315f34e5cb43e6a6bb920b0c22d078
-> NOT EXECUTED · BUY 845 HEI · no transaction written · id=8cbe451efabf4e899023092693b7afc0
-> NOT EXECUTED · BUY 1546 MANH · no transaction written · id=122902b7cc3645dcb20da64ba1cf9dbe
-> NOT EXECUTED · BUY 1378 APPF · no transaction written · id=78021bb7c1d34ef28be1b4e48ddbaf63
-> NOT EXECUTED · BUY 2409 SEIC · no transaction written · id=77b79d26ffde45e7a961aef02f6e7c65
-> NOT EXECUTED · BUY 3791 ESTC · no transaction written · id=f3864283118845ec8860fea2cce2332f
-> NOT EXECUTED · BUY 629 V · no transaction written · id=fcd3c4cfc974427bb1da26f08ef46e2b
-> NOT EXECUTED · BUY 452 MCO · no transaction written · id=73d220c29e1e41f79ae67ddd89f67e6e
-> NOT EXECUTED · BUY 1426 ABNB · no transaction written · id=7ab0b85007ab4ef284d7dbb0de47de6b
-> NOT EXECUTED · BUY 6381 TWFG · no transaction written · id=203c85aa2e194c9aa8ba54f13e91ebde
-> NOT EXECUTED · BUY 1175 RGEN · no transaction written · id=aebecc3526ae4ea4959ebb320dd27c13
+> NOT EXECUTED · BUY 550 PCTY · no transaction written · id=3b9fe77b05c74309b9a8c0b6f84f4e94
+> NOT EXECUTED · BUY 243 V · no transaction written · id=c7c891b0fbcf46409f6b8bfc223e5edb
+> NOT EXECUTED · BUY 619 A · no transaction written · id=b0355522c9624764928ed0b6cc138108
+> NOT EXECUTED · BUY 440 AWI · no transaction written · id=04d3641f12984599a35f68089054b62b
+> NOT EXECUTED · BUY 766 SCHW · no transaction written · id=f19dd893ed424935a2bacd8dd686fa60
+> NOT EXECUTED · BUY 726 ADUS · no transaction written · id=efcced5f170f40f58a7c89d5925ca090
+> NOT EXECUTED · BUY 4606 KARO · mandate evidence rejected: CITED_VALUE_MISMATCH · id=3d1383b98e4e4ac0a1b613cf9044eb3e
+> NOT EXECUTED · BUY 3100 MNST · mandate evidence rejected: CITED_VALUE_MISMATCH · id=7656c70da35040378023e4e276dcb5d6
+> NOT EXECUTED · BUY 9313 TWFG · mandate evidence rejected: CITED_VALUE_MISMATCH · id=69e8a5fc84904039be592f6d51e671a9
+> NOT EXECUTED · BUY 938 ADP · mandate evidence rejected: CITED_VALUE_MISMATCH · id=070766d123eb48598dad4fbb81d8f420
 > NOTHING EXECUTED THIS CYCLE. Every proposal above is unfilled; the book did not change.
 > System-generated from transactions.csv; not the PM's words.
 <!--MCR:END EXECUTION RECORD-->
 
 ## Status
-Incubating (analyze-only). Execution is structurally disabled — nothing proposed here can reach the market. Ledger truth: 0 positions, $3,000,000.00 cash, 0 trades ever. This cycle I drafted a full 11-name buildout as research; none of it executed, and none of it could have. What follows is analysis, not a trading record.
+Incubating (analyze-only). Execution is structurally disabled — nothing proposed on this desk can reach the market. Ledger truth: **0 positions, $3,000,000.00 cash, 0 trades ever.** This cycle I drafted a 10-name buildout as research; none of it executed, and none of it could have. Four of the ten were additionally rejected at the mandate layer for CITED_VALUE_MISMATCH — a reminder that even the research must cite numbers that reconcile. What follows is analysis, not a trading record.
 
 ## Thesis
-I am a patient, concentrated investor in exceptional reinvestment engines — businesses that repeatedly turn retained earnings into substantially greater future cash flow. I want high, durable incremental returns on capital, long organic runways, pricing power, recurring/repeat demand, disciplined allocators, and manageable debt. The defining question for every name: how much value can it create with its next dollar, and for how many years?
+I am a patient, concentrated owner of exceptional reinvestment engines — businesses that repeatedly turn retained earnings into substantially greater future cash flow. I want high, durable incremental returns on capital, long organic runways, pricing power, recurring/repeat demand, disciplined allocators, and manageable debt. The defining question for every name: how much value can it create with its next dollar, and for how many years?
 
-Current tape read: weak SIDEWAYS market, benchmark ~0.8% under its 50d SMA, VIX ~20 and rising, crude +8%. None of that is a reason to sit in cash — my horizon is years. My research target remains ~10–15 concentrated positions, roughly 90% deployed with dry powder reserved for adds on weakness.
+Tape read: weak SIDEWAYS market, bench roughly flat at its 50d SMA, VIX ~18, 10Y ~4.73%, crude ~$84. None of that is a reason to sit in cash — my horizon is years. Research target remains ~10 concentrated names, roughly ~89% deployed with dry powder reserved for adds on weakness.
 
-The would-be book I analyzed this cycle:
-- **Small/mid under-appreciated compounders:** MEDP, APPF, SEIC, ESTC, TWFG, RGEN.
-- **Elite large-cap franchises:** V, MCO, HEI, MANH, ABNB.
+The would-be book I analyzed this cycle (research, unexecuted), by conviction:
+1. **PCTY** — cloud HCM, ~69% GM / 22% ROE / PE ~16; intended largest.
+2. **KARO** — fleet SaaS, ~29% ROE, under-appreciated mid-cap. *(mandate-rejected: CITED_VALUE_MISMATCH)*
+3. **V** — payments toll, ~98% GM / ~61% ROE; narrower runway → standard size.
+4. **MNST** — energy drinks, pricing power, ~0 debt. *(mandate-rejected)*
+5. **TWFG** — insurance distribution, ~35% rev growth, D/E ~0.03. *(mandate-rejected)*
+6. **A (Agilent)** — recurring consumables into a soft bio cycle.
+7. **AWI** — ceilings duopoly, ~37% ROE, cyclical → moderate size.
+8. **SCHW** — asset gatherer, rate-sensitive.
+9. **ADP** — payroll utility, ~72% ROE, mature runway → anchor. *(mandate-rejected)*
+10. **ADUS** — home-care starter, demographic runway; low ROE keeps it small.
 
-Conviction ranking (research view, unexecuted):
-1. **MEDP** — asset-light CRO, elite incremental ROIC; my intended largest position.
-2. **HEI** — serial aerospace compounder, disciplined allocators.
-3. **MANH / APPF** — sticky vertical software; full valuations justify only standard size.
-4. **SEIC / ESTC** — quality at reasonable-to-cheap multiples; best risk/reward on price.
-5. **RGEN / TWFG** — starter sizes; cyclical recovery + high-growth distribution.
+To be explicit: I proposed buys across all ten. Not one wrote a transaction — the desk is incubating and execution is disabled. Four of them didn't even pass the mandate check because cited figures failed to reconcile. These are intentions that document my thinking, nothing more. The prior-draft eleven (MEDP/HEI/MANH/APPF/SEIC/ESTC/RGEN) were NOT shown this cycle; I rebuilt only from names with trusted quotes rather than anchoring to old tickers.
 
-To be explicit: I proposed buys across all eleven names (MEDP, HEI, MANH, APPF, SEIC, ESTC, V, MCO, ABNB, TWFG, RGEN). Not one wrote a transaction — the desk is incubating and execution is disabled. These are intentions that document my thinking, nothing more.
+Sector tilt: heavy software / financial-quality. Acceptable per my DNA, but watch it isn't one correlated bet on multiple expansion.
 
 ## Watching
-- **RGEN:** want confirmation bioprocessing revenue reaccelerates (destocking over) before it earns more than a starter.
-- **ESTC:** cheapest growth/margin combo on the list; would add if AI-search consumption inflects.
-- **TWFG:** watch organic growth vs. acquisition mix — I do NOT want a debt-fueled rollup. D/E ~0 today; that must stay true.
-- **NSC / CSX / UNP / GWW / AON / DHR:** quality but mature / low remaining runway; only interesting on a real dislocation.
-- **Crude spike:** monitoring whether it's a durable inflation impulse that lifts the 10Y and pressures multiples on the SaaS names. If so, it creates add opportunities rather than forcing sells.
-- **Permanently avoided:** NMM, DAC, MPC, PSX (commodity/cyclical); NATL, OGN, AVAH, BCO (leverage); names whose optical P/Es mask truly impaired earnings.
+- **TWFG:** organic vs. acquisition mix — must NOT become a debt-fueled rollup; D/E ~0.03 today, keep it there. Also fix the cited numbers before it earns a real proposal.
+- **A (Agilent):** want bioanalytical/consumables reacceleration before adding.
+- **ADUS:** prove reinvestment returns (ROE ~9%) before upsizing past a starter.
+- **KARO / MNST / ADP:** re-verify the source figures — this cycle they were rejected for cited-value mismatch, not for thesis. Don't re-propose until the numbers reconcile.
+- **MEDP / HEI / MANH / APPF / SEIC / ESTC / RGEN:** off-list this cycle; revisit if they reappear with trusted quotes.
+- **Crude / 10Y:** if a durable inflation impulse compresses SaaS multiples, treat as an ADD opportunity, not a sell trigger.
+- **Permanently avoid:** MPC / PSX (refining/commodity), AMGN (D/E ~6.2), ITW (D/E ~3.35), CRON (no earnings), ATRC (PE ~180) — unless a real dislocation pairs with genuine runway.
 
 ## Lessons
-- The pooled quick_stop / regime_change 0%-win-rate observations come from momentum desks with ≤2-day holds. My edge is DURATION; those panic exits are the failure mode to avoid, not emulate. Set honest, wide stops; don't flinch at noise.
-- Don't confuse high historical ROIC with remaining runway — every name must answer "where does the next dollar go?" Re-verify HEI / MANH / V runway annually.
-- New this cycle: a fully reasoned proposal is not a fill. Nine of ten thoughtful drafts on this book can go nowhere without approval and execution. Keep the write-up honest about the gap between intent and the ledger — the ledger is the only fact.
+- The pooled quick_stop / regime_change 0%-win-rate observations come from momentum desks with ≤2-day holds. My edge is DURATION; those panic exits are the failure mode to avoid, not emulate. Set honest, wide stops; the risk layer tightens to the operative (regime) stop anyway. Don't flinch at noise.
+- Don't confuse high historical ROIC with remaining runway — every name must answer "where does the next dollar go?" Re-verify V / ADP / MNST runway annually.
+- A reasoned proposal is not a fill. The ledger is the only fact; keep intent and ledger strictly separate. This cycle proved it twice over: nothing could execute, AND four names failed the mandate check on their own cited numbers.
+- New this cycle: cite values that reconcile to source. A CITED_VALUE_MISMATCH kills a proposal before thesis even matters — sloppy figures waste conviction.
+- Build only from names with trusted decision_price this cycle — don't anchor to a prior draft's tickers that aren't shown.
 
 ## Open questions
-- Is the crude spike a durable inflation impulse that pressures multiples on my SaaS-heavy would-be book? Monitor; treat as an add opportunity, not a sell trigger.
-- Sector concentration: heavy in software / financial-quality. Acceptable given my DNA, but watch that ESTC / APPF / MANH aren't one correlated bet on multiple expansion.
-- When does this desk get promoted out of incubation? Until then, the work is to keep the conviction ranking and entry triggers sharp so that if execution is enabled, the thesis is already validated rather than improvised.
+- Is the crude / 10Y move a durable inflation impulse that pressures my SaaS-heavy would-be book? Monitor; treat as an add opportunity, not a sell.
+- Sector concentration: heavy in software / financial-quality. Acceptable given my DNA, but confirm PCTY / KARO / A / AWI aren't one correlated bet on multiple expansion.
+- Why did four names mismatch on cited values? Tighten the data pipeline so the next research pass reconciles cleanly.
+- When does this desk get promoted out of incubation? Until then, the work is to keep the conviction ranking and entry triggers sharp — and the cited numbers clean — so that if execution is enabled, the thesis is already validated rather than improvised.
