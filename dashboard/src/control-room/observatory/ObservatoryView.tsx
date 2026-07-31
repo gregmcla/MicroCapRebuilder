@@ -61,12 +61,15 @@ export default function ObservatoryView({
 }) {
   const { data: overview } = useOverview();
   const { data: state } = useDeskState(pid);
-  const { data: slot } = usePending(pid, mode);
+  const { data: slot, refetch: refetchPending } = usePending(pid, mode);
   const { data: watchlist } = useWatchlist(pid);
   const { data: efficacy } = useFactorEfficacy(pid);
   const { data: journal } = useJournal(pid);
   const { data: recent, isFetched: recentFetched } = useDecisionsRecent(pid);
   const [resolved, setResolved] = useState(false);
+  const [handoffRunKey, setHandoffRunKey] = useState<string | null>(null);
+  const liveRunKeyRef = useRef<string | null>(null);
+  const requestedHandoffRef = useRef<string | null>(null);
 
   const summary = overview?.portfolios?.find((p) => p.id === pid);
   const name = (summary?.name ?? pid).toUpperCase();
@@ -74,6 +77,17 @@ export default function ObservatoryView({
   /* live cycle? poll the progress channel at theater cadence */
   const { data: prog } = useAnalyzeProgress(pid, true, mode);
   const isLive = prog?.status === "running";
+  const progressRunKey = prog?.started_at ? `${pid}:${mode}:${prog.started_at}` : null;
+  const progressDone =
+    prog?.status === "complete" ||
+    (prog?.stages ?? []).some((stage) => stage.name === "done");
+  const donePayload = (prog?.stages ?? []).find((stage) => stage.name === "done")?.payload;
+  const completedProposalCount =
+    typeof donePayload?.proposed === "number"
+      ? donePayload.proposed
+      : Array.isArray(donePayload?.actions)
+        ? donePayload.actions.length
+        : null;
   const activeSlot = slot?.pending === false ? undefined : slot;
   const lastCycle = recent?.find((cycle) => (cycle.mode || "full") === mode);
   const traceId = !isLive ? (activeSlot?.trace_id ?? lastCycle?.trace_id ?? null) : null;
@@ -156,12 +170,42 @@ export default function ObservatoryView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data?.traceShort, pid, phase]);
 
-  /* live binding: stream the PM's thinking into the engine as it arrives */
+  /* Live binding: keep the engine attached through the running → complete
+     boundary. The final update is what releases the honest writing stall. */
   useEffect(() => {
-    if (!engineRef.current || !isLive) return;
-    const done = (prog?.stages ?? []).some((s) => s.name === "pm_decided" || s.name === "done");
-    engineRef.current.liveThinking(prog?.thinking ?? "", done);
-  }, [prog?.thinking, prog?.stages, isLive]);
+    if (!engineRef.current || !prog) return;
+    engineRef.current.liveThinking(prog.thinking ?? "", progressDone);
+  }, [prog, progressDone]);
+
+  /* A run completed in this mounted Observatory should never leave the
+     operator guessing. Refresh the pending packet immediately instead of
+     waiting for its normal poll, then make the destination explicit. */
+  useEffect(() => {
+    if (!progressRunKey) return;
+    if (isLive) {
+      liveRunKeyRef.current = progressRunKey;
+      return;
+    }
+    if (
+      liveRunKeyRef.current !== progressRunKey ||
+      requestedHandoffRef.current === progressRunKey ||
+      !progressDone
+    ) return;
+    requestedHandoffRef.current = progressRunKey;
+    void refetchPending().finally(() => setHandoffRunKey(progressRunKey));
+  }, [isLive, progressDone, progressRunKey, refetchPending]);
+
+  const handoffVisible =
+    progressRunKey != null && handoffRunKey === progressRunKey && progressDone && !isLive;
+
+  useEffect(() => {
+    if (!handoffVisible || !activeSlot?.pending) return;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const timer = window.setTimeout(() => {
+      window.location.hash = to.review(pid, undefined, mode).slice(1);
+    }, reduced ? 600 : 2200);
+    return () => window.clearTimeout(timer);
+  }, [handoffVisible, activeSlot?.pending, activeSlot?.trace_id, pid, mode]);
 
   const pendingCount = data ? data.tickets.filter((t) => !t.act.startsWith("REJ")).length : 0;
   const rejectedCount = data ? data.tickets.length - pendingCount : 0;
@@ -169,6 +213,31 @@ export default function ObservatoryView({
   return (
     <main className="obs-stage" aria-label="Observatory — the formation of a decision" ref={containerRef}>
       <canvas id="obs-canvas" aria-hidden="true"></canvas>
+
+      {handoffVisible ? (
+        <section className="obs-handoff" role="status" aria-live="assertive">
+          <div className="obs-handoff-copy">
+            <span className="obs-handoff-kicker">{name} ANALYSIS · COMPLETE</span>
+            <h1>Decision formed.</h1>
+            <p>
+              {completedProposalCount != null
+                ? `${completedProposalCount} proposed actions are ready for your review.`
+                : "The proposed actions are ready for your review."}
+              <strong> Nothing has traded.</strong>
+            </p>
+            {activeSlot?.pending ? (
+              <>
+                <span className="obs-handoff-status">OPENING TRADE REVIEW…</span>
+                <a className="obs-handoff-action" href={to.review(pid, undefined, mode)}>
+                  Review proposals now →
+                </a>
+              </>
+            ) : (
+              <span className="obs-handoff-status">FINALIZING THE REVIEW PACKET…</span>
+            )}
+          </div>
+        </section>
+      ) : null}
 
       <div className="obs-chapter">
         <div className="obs-kicker">
