@@ -59,6 +59,8 @@ GATE_FACTOR_ALIASES = {
     "earnings_growth": "earnings",
 }
 
+# The long-running desks retain these defaults. A desk may declare a focused
+# horizon set in ``factor_efficacy.horizons``; MAX2 uses (1, 2).
 HORIZONS = (5, 10)
 BENCHMARK = "SPY"
 
@@ -145,7 +147,7 @@ def _close_series(ticker: str):
         return None
 
 
-def _batch_close_series(tickers: List[str]) -> Dict[str, object]:
+def _batch_close_series(tickers: List[str], *, min_sessions: int = 10) -> Dict[str, object]:
     """Closes for many tickers in chunked batch downloads.
 
     Per-ticker `cached_download` MISSES for scan-universe names: the daily scan
@@ -180,7 +182,7 @@ def _batch_close_series(tickers: List[str]) -> Dict[str, object]:
             except (KeyError, TypeError):
                 continue
             s = s.dropna()
-            if len(s) < 10:
+            if len(s) < min_sessions:
                 continue
             s.index = [str(x)[:10] for x in s.index]
             out[t] = s
@@ -232,16 +234,42 @@ def _read_scores(portfolio_id: str, lookback_days: int) -> List[dict]:
     return rows
 
 
+def configured_horizons(portfolio_id: str) -> tuple[int, ...]:
+    """Return a desk's declared forward-return horizons, or legacy defaults.
+
+    This deliberately reads configuration only. Efficacy remains a derived
+    measurement and does not mutate the desk config or learning state.
+    """
+    try:
+        from data_files import load_config
+        raw = load_config(portfolio_id)
+        configured = (raw.get("factor_efficacy") or {}).get("horizons")
+        if not isinstance(configured, list) or not configured:
+            return HORIZONS
+        horizons = tuple(int(value) for value in configured)
+        if any(value < 1 for value in horizons) or len(set(horizons)) != len(horizons):
+            return HORIZONS
+        return horizons
+    except (TypeError, ValueError, OSError, ImportError):
+        return HORIZONS
+
+
 def compute_efficacy(portfolio_id: str,
-                     lookback_days: int = DEFAULT_LOOKBACK_DAYS) -> dict:
+                     lookback_days: int = DEFAULT_LOOKBACK_DAYS,
+                     horizons: Optional[Sequence[int]] = None) -> dict:
     """Measure every factor's IC vs forward alpha and persist the verdicts."""
+    active_horizons = tuple(horizons) if horizons is not None else configured_horizons(portfolio_id)
+    if not active_horizons or any(not isinstance(h, int) or h < 1 for h in active_horizons):
+        raise ValueError("horizons must contain unique positive session counts")
+    if len(set(active_horizons)) != len(active_horizons):
+        raise ValueError("horizons must be unique")
     rows = _read_scores(portfolio_id, lookback_days)
     fresh = {
         "portfolio_id": portfolio_id,
         "generated_at": datetime.now().isoformat(timespec="seconds"),
         "lookback_days": lookback_days,
         "benchmark": BENCHMARK,
-        "horizons": list(HORIZONS),
+        "horizons": list(active_horizons),
         "n_observations": 0,
         "factors": {},
     }
@@ -252,7 +280,7 @@ def compute_efficacy(portfolio_id: str,
         rows = [r for r in rows if r["ticker"] in keep]
 
         bench = _close_series(BENCHMARK)
-        series = _batch_close_series(tickers)
+        series = _batch_close_series(tickers, min_sessions=max(active_horizons) + 1)
         # A throttled chunk silently shrinks the sample. Record coverage so a
         # degraded run is visible instead of reading as a complete one.
         fresh["tickers_requested"] = len(tickers)
@@ -260,33 +288,34 @@ def compute_efficacy(portfolio_id: str,
         fresh["degraded"] = bool(tickers) and len(series) < 0.6 * len(tickers)
 
         # horizon -> paired (factor scores, forward alpha)
-        pairs: Dict[int, List[dict]] = {h: [] for h in HORIZONS}
+        pairs: Dict[int, List[dict]] = {h: [] for h in active_horizons}
         for r in rows:
             closes = series.get(r["ticker"])
             if closes is None:
                 continue
             d0 = str(r.get("date", ""))
-            for h in HORIZONS:
+            for h in active_horizons:
                 tr = _horizon_return(closes, d0, h)
                 br = _horizon_return(bench, d0, h)
                 if tr is None or br is None:
                     continue
                 pairs[h].append({"alpha": tr - br, "row": r})
 
-        fresh["n_observations"] = max((len(pairs[h]) for h in HORIZONS), default=0)
+        fresh["n_observations"] = max((len(pairs[h]) for h in active_horizons), default=0)
 
         for factor in FACTORS:
             ics: Dict[str, Optional[float]] = {}
             n_seen = 0
             top_a = bot_a = None
-            for h in HORIZONS:
+            for h in active_horizons:
                 obs = [p for p in pairs[h] if isinstance(p["row"].get(factor), (int, float))]
                 xs = [float(p["row"][factor]) for p in obs]
                 ys = [p["alpha"] for p in obs]
                 ics[str(h)] = pearson(xs, ys)
                 n_seen = max(n_seen, len(obs))
-                # Decile alphas from the longest horizon that has a real sample —
-                # the 10-day read is the one that matters for a multi-week hold.
+                # Decile alphas from the longest configured horizon that has a
+                # real sample, so a desk's declared holding period controls the
+                # confirmation read.
                 if len(obs) >= MIN_OBSERVATIONS:
                     ranked = sorted(zip(xs, ys))
                     k = max(1, int(len(ranked) * DECILE))

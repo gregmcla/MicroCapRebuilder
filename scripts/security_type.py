@@ -52,6 +52,16 @@ _SUMMARY_FUND = re.compile(
     re.IGNORECASE,
 )
 
+# These are securities that can look like ordinary Yahoo ``EQUITY`` rows but
+# do not meet a common-stock mandate. Keep symbol tests deliberately narrow so
+# class-share tickers such as BRK-B are not mistaken for derivatives.
+_NON_COMMON_NAME = re.compile(
+    r"\bPREFERRED\b|\bPFD\b|\bWARRANTS?\b|\bRIGHTS?\b|\bUNITS?\b|\bDEPOSITARY SHARES?\b",
+    re.IGNORECASE,
+)
+_NON_COMMON_QUOTE_TYPES = {"PREFERRED", "WARRANT", "RIGHT", "UNIT"}
+_NON_COMMON_SYMBOL = re.compile(r"(?:[-/.](?:W|WS|U|R))$", re.IGNORECASE)
+
 
 # ── sticky blocklist ──────────────────────────────────────────────────────────
 # The .info prewarm is capped and shuffled, so the info-stage verdict for a
@@ -135,3 +145,34 @@ def is_fund_like(ticker: str, name: Optional[str] = None, info: Optional[dict] =
             return True
 
     return False
+
+
+def is_disallowed_instrument(
+    ticker: str,
+    *,
+    name: Optional[str] = None,
+    info: Optional[dict] = None,
+    allowed_security_types: Optional[set[str]] = None,
+) -> bool:
+    """Return whether a security misses a common-stock/ETF universe mandate.
+
+    Legacy desks pass no ETF allowance and retain the former ``is_fund_like``
+    behavior. A desk that explicitly permits ETFs still excludes CEFs and
+    equity-shaped preferreds, warrants, rights, and units.
+    """
+    allowed = {str(value).strip().lower() for value in (allowed_security_types or set())}
+    info = info or {}
+    symbol = str(ticker or "").strip().upper()
+    display_name = str(name or info.get("longName") or info.get("shortName") or "")
+    quote_type = str(info.get("quoteType") or "").upper()
+
+    if quote_type in _NON_COMMON_QUOTE_TYPES:
+        return True
+    if _NON_COMMON_SYMBOL.search(symbol) or _NON_COMMON_NAME.search(display_name):
+        return True
+    if allowed:
+        if quote_type == "ETF":
+            return "etf" not in allowed
+        if quote_type and quote_type != "EQUITY":
+            return True
+    return is_fund_like(symbol, name=display_name, info=info)

@@ -66,6 +66,7 @@ class ReasonCode(str, Enum):
     PRIOR_AUTHORIZATION_CEILING = "PRIOR_AUTHORIZATION_CEILING"
     INSUFFICIENT_CASH = "INSUFFICIENT_CASH"
     MAX_POSITIONS = "MAX_POSITIONS"
+    OVER_CAP_NEW_NAME_NO_COUNT_REDUCTION = "OVER_CAP_NEW_NAME_NO_COUNT_REDUCTION"
     MAX_POSITION_PCT = "MAX_POSITION_PCT"
     MAX_LOSS_AT_STOP_PCT = "MAX_LOSS_AT_STOP_PCT"
     MAX_INVESTED_PCT = "MAX_INVESTED_PCT"
@@ -89,6 +90,7 @@ class ConstraintPolicy:
 
     enforcement_mode: EnforcementMode = EnforcementMode.ENFORCE
     max_positions: Optional[int] = None
+    require_count_reduction_for_new_names_when_over_max_positions: bool = False
     max_position_pct: Optional[float] = None
     max_loss_at_stop_pct: Optional[float] = None
     max_invested_pct: Optional[float] = None
@@ -107,6 +109,8 @@ class ConstraintPolicy:
             or self.max_positions < 1
         ):
             raise ValueError("max_positions must be an integer of at least 1")
+        if not isinstance(self.require_count_reduction_for_new_names_when_over_max_positions, bool):
+            raise ValueError("require_count_reduction_for_new_names_when_over_max_positions must be a boolean")
         for name in (
             "max_position_pct",
             "max_loss_at_stop_pct",
@@ -318,6 +322,7 @@ def evaluate(
         _clean_ticker(position.ticker): _WorkingPosition.from_position(position)
         for position in book.positions
     }
+    initial_position_count = len(positions)
     cash = float(book.cash)
     decisions_by_index: dict[int, ConstraintDecision] = {}
     id_counts: dict[str, int] = {}
@@ -354,6 +359,7 @@ def evaluate(
             cash,
             id_counts=id_counts,
             correlation_map=correlation_map,
+            initial_position_count=initial_position_count,
         )
         decisions_by_index[index] = decision
 
@@ -428,6 +434,7 @@ def _evaluate_buy(
     *,
     id_counts: dict[str, int],
     correlation_map: dict[tuple[str, str], CorrelationInput],
+    initial_position_count: int,
 ) -> tuple[ConstraintDecision, float]:
     invalid = _proposal_precheck(proposal, id_counts)
     if invalid is not None:
@@ -441,6 +448,14 @@ def _evaluate_buy(
         return _reject(proposal, ReasonCode.PRIOR_AUTHORIZATION_CEILING), cash
 
     existing = positions.get(ticker)
+    if (
+        policy.require_count_reduction_for_new_names_when_over_max_positions
+        and policy.max_positions is not None
+        and initial_position_count > policy.max_positions
+        and existing is None
+        and len(positions) + 1 >= initial_position_count
+    ):
+        return _reject(proposal, ReasonCode.OVER_CAP_NEW_NAME_NO_COUNT_REDUCTION), cash
     proposed_stop = proposal.stop_price
     if proposed_stop is not None and (
         not _nonnegative_finite(proposed_stop) or proposed_stop >= price

@@ -1,6 +1,7 @@
 import sys
 from pathlib import Path
 import pytest
+import pandas as pd
 from unittest.mock import patch, MagicMock
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
@@ -72,3 +73,64 @@ def test_score_all_runs_for_large_universe():
             sd.run_all_scans()
 
         assert len(called) == 1, "_score_all_universe should always be called"
+
+
+def test_configured_scan_mode_does_not_return_early_to_score_all():
+    from stock_discovery import StockDiscovery
+
+    with patch.object(StockDiscovery, '__init__', lambda self, **kw: None):
+        sd = StockDiscovery()
+        sd.scan_universe = ["AAA"]
+        sd.discovery_config = {"score_all_enabled": False, "scan_types": {
+            "momentum_breakouts": True,
+            "oversold_bounces": False,
+            "sector_leaders": False,
+            "volume_anomalies": True,
+            "relative_volume_surge": True,
+        }}
+        sd._price_cache = {}
+        sd._info_cache = {}
+        sd._live_prices = {}
+        sd.portfolio_id = None
+
+        with patch.object(sd, '_score_all_universe') as score_all, \
+             patch.object(sd, '_prewarm_cache'), \
+             patch.object(sd, '_prewarm_info_cache'), \
+             patch.object(sd, '_passes_price_volume_filter', return_value=True), \
+             patch.object(sd, 'scan_momentum_breakouts', return_value=[]), \
+             patch.object(sd, 'scan_volume_anomalies', return_value=[]), \
+             patch.object(sd, 'scan_relative_volume_surge', return_value=[]):
+            sd.run_all_scans()
+
+    score_all.assert_not_called()
+
+
+def test_max2_rank_includes_fresh_candidate_news_and_short_horizon_signals():
+    from stock_discovery import DiscoveredStock, StockDiscovery
+
+    with patch.object(StockDiscovery, '__init__', lambda self, **kw: None):
+        sd = StockDiscovery()
+        sd.discovery_config = {
+            "max_candidates": 100,
+            "ranking": {"model": "max2_two_day_expected_return", "news_max_age_days": 2},
+            "filters": {"min_avg_dollar_volume": 25_000_000},
+        }
+        sd._live_prices = {}
+        index = pd.bdate_range("2026-01-01", periods=30)
+        closes = [10 + i * 0.2 for i in range(30)]
+        sd._price_cache = {"AAA_3mo": pd.DataFrame({
+            "Close": closes,
+            "Open": [value - 0.05 for value in closes],
+            "High": [value + 0.1 for value in closes],
+            "Low": [value - 0.1 for value in closes],
+            "Volume": [600_000] * 29 + [2_400_000],
+        }, index=index)}
+        candidate = DiscoveredStock("AAA", "MOMENTUM_BREAKOUT", 60, "Technology", 1_000,
+                                    600_000, closes[-1], 10, 60, 1, 1, "2026-02-12", "")
+        with patch("macro_context.get_position_headlines", return_value={
+            "AAA": [{"title": "Fresh catalyst", "age_minutes": 60}],
+        }):
+            ranked = sd._rank_max2_two_day_candidates([candidate])
+
+    assert ranked[0].discovery_score > 60
+    assert "fresh catalysts 1" in ranked[0].notes

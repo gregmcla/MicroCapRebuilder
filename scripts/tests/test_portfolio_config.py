@@ -60,6 +60,8 @@ def test_legacy_risk_is_labeled_allocation_and_loss_limit_is_separate():
     assert migrated["constraint_enforcement"]["max_loss_at_stop_pct"] == "hard"
     assert migrated["max_invested_pct"] == 100.0
     assert migrated["constraint_enforcement"]["max_invested_pct"] == "hard"
+    assert migrated["min_cash_pct"] == 0.0
+    assert migrated["constraint_enforcement"]["min_cash_pct"] == "hard"
 
 
 def test_unbounded_999_sentinel_becomes_explicitly_disabled():

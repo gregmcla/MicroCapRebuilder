@@ -297,7 +297,7 @@ def format_macro_block(
     # Headlines — one section per ticker that has any
     tickers_with_news = [t for t, hs in headlines.items() if hs]
     if tickers_with_news:
-        lines.append("  POSITION HEADLINES (last 24-48h):")
+        lines.append("  CANDIDATE / POSITION HEADLINES (last 24-48h):")
         for ticker in tickers_with_news:
             for h in headlines[ticker]:
                 age = _fmt_age(h.get("age_minutes", -1))
@@ -311,7 +311,7 @@ def format_macro_block(
     return "\n".join(lines) + "\n"
 
 
-def get_macro_context(held_tickers: list[str]) -> str:
+def get_macro_context(tickers: list[str]) -> str:
     """
     Top-level entry point. Returns a fully formatted MACRO CONTEXT block,
     or empty string on total failure.
@@ -321,7 +321,7 @@ def get_macro_context(held_tickers: list[str]) -> str:
     try:
         indicators = get_indicator_snapshots()
         headlines = get_position_headlines(
-            held_tickers, max_per_ticker=2, ttl_seconds=3600, max_age_minutes=2880
+            tickers, max_per_ticker=2, ttl_seconds=3600, max_age_minutes=2880
         )
         return format_macro_block(indicators, headlines)
     except Exception as e:

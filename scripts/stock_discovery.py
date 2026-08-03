@@ -545,14 +545,22 @@ class StockDiscovery:
         if "Volume" in df.columns:
             _vol_mean = df["Volume"].iloc[-20:].mean()
             avg_vol = int(_vol_mean) if pd.notna(_vol_mean) else 0
-            min_vol = filters.get("min_avg_volume") or 200000
+            min_vol = filters.get("min_avg_volume", 200000)
             if avg_vol < min_vol:
+                if filters.get("strict_min_avg_volume", False):
+                    return False
                 # Escape hatch: let through stocks whose recent 5-day average
                 # volume is at least 2× the minimum — catches emerging momentum
                 # stocks that spiked recently but have a low 3-month average.
                 _recent_mean = df["Volume"].iloc[-5:].mean()
                 recent_vol = int(_recent_mean) if pd.notna(_recent_mean) else 0
                 if recent_vol < min_vol * 2:
+                    return False
+
+            min_dollar_vol = filters.get("min_avg_dollar_volume")
+            if min_dollar_vol is not None:
+                avg_price = df["Close"].iloc[-20:].mean()
+                if pd.isna(avg_price) or avg_price * avg_vol < float(min_dollar_vol):
                     return False
 
         return True
@@ -570,6 +578,8 @@ class StockDiscovery:
         # rather than treat it as 0 — otherwise good tickers silently vanish from
         # scoring. Same permissive philosophy as the fundamental pre-screen below.
         market_cap = info.get("marketCap")
+        if filters.get("require_metadata") and not market_cap:
+            return False
         if market_cap:
             _min_cap_m = filters.get("min_market_cap_m") or 0
             min_cap = _min_cap_m * 1e6
@@ -618,12 +628,23 @@ class StockDiscovery:
         # stage catches fund-named-as-Trust cases the exchange-file name
         # filter deliberately lets through. Per-desk escape hatch:
         # config universe.allow_funds.
-        from security_type import is_fund_like, record_fund
+        from security_type import is_disallowed_instrument, is_fund_like, record_fund
         _allow = set((self.config.get("universe", {}) or {}).get("allow_funds") or []) \
             if isinstance(getattr(self, "config", None), dict) else set()
-        if is_fund_like(ticker, name=info.get("longName") or info.get("shortName"),
-                        info=info, allowlist=_allow):
-            record_fund(ticker)  # sticky: survives prewarm-window luck next scan
+        allowed_types = set(filters.get("allowed_security_types") or [])
+        if is_disallowed_instrument(
+            ticker,
+            name=info.get("longName") or info.get("shortName"),
+            info=info,
+            allowed_security_types=allowed_types,
+        ) and ticker not in _allow:
+            if is_fund_like(
+                ticker,
+                name=info.get("longName") or info.get("shortName"),
+                info=info,
+                allowlist=_allow,
+            ):
+                record_fund(ticker)  # sticky: survives prewarm-window luck next scan
             return False
 
         return True
@@ -1759,6 +1780,93 @@ class StockDiscovery:
 
         return candidates
 
+    def _rank_max2_two_day_candidates(
+        self, candidates: List[DiscoveredStock]
+    ) -> List[DiscoveredStock]:
+        """Rank MAX2 scan survivors for the next two sessions.
+
+        This is deliberately a discovery ranking, not a trade decision. It
+        blends only observable short-horizon inputs and appends the evidence to
+        each candidate note for the allocator's later review.
+        """
+        ranking = self.discovery_config.get("ranking", {}) or {}
+        if ranking.get("model") != "max2_two_day_expected_return":
+            return candidates
+
+        limit = int(self.discovery_config.get("max_candidates", len(candidates)) or len(candidates))
+        shortlist = sorted(candidates, key=lambda item: item.discovery_score, reverse=True)[:limit]
+        max_news_age_days = float(ranking.get("news_max_age_days", 2) or 2)
+        headlines: Dict[str, list] = {}
+        if shortlist:
+            try:
+                from macro_context import get_position_headlines
+                headlines = get_position_headlines(
+                    [item.ticker for item in shortlist],
+                    max_per_ticker=2,
+                    max_age_minutes=int(max_news_age_days * 24 * 60),
+                )
+            except Exception as exc:
+                print(f"  MAX2 candidate news unavailable (non-fatal): {exc}")
+
+        for candidate in shortlist:
+            df = self._price_cache.get(f"{candidate.ticker}_3mo")
+            if df is None or df.empty or "Close" not in df.columns:
+                continue
+            close = df["Close"].dropna()
+            volume = df["Volume"].dropna() if "Volume" in df.columns else pd.Series(dtype=float)
+            if len(close) < 21:
+                continue
+
+            current = float(self._live_prices.get(candidate.ticker) or close.iloc[-1])
+            momentum_5d = (current / float(close.iloc[-6]) - 1.0) * 100 if len(close) >= 6 else 0.0
+            momentum_20d = (current / float(close.iloc[-21]) - 1.0) * 100
+            acceleration = momentum_5d - momentum_20d / 4.0
+            momentum_points = min(30.0, max(0.0, momentum_20d * 0.8 + acceleration * 2.0))
+
+            rvol = 1.0
+            if len(volume) >= 21:
+                baseline = float(volume.iloc[-21:-1].mean())
+                if baseline > 0:
+                    rvol = float(volume.iloc[-1]) / baseline
+            rvol_points = min(20.0, max(0.0, (rvol - 1.0) * 10.0))
+
+            prior_close = float(close.iloc[-2])
+            open_price = float(df["Open"].iloc[-1]) if "Open" in df.columns else prior_close
+            gap_pct = (open_price / prior_close - 1.0) * 100 if prior_close > 0 else 0.0
+            continuation = current >= open_price and current >= prior_close
+            breakout_points = min(15.0, max(0.0, 10.0 - candidate.near_52wk_high_pct) + (5.0 if gap_pct > 0 and continuation else 0.0))
+
+            fresh_news = [
+                item for item in headlines.get(candidate.ticker, [])
+                if 0 <= float(item.get("age_minutes", -1)) <= max_news_age_days * 24 * 60
+            ]
+            news_points = min(15.0, 7.5 * len(fresh_news))
+
+            avg_volume = float(volume.iloc[-20:].mean()) if len(volume) >= 20 else 0.0
+            avg_dollar_volume = avg_volume * current
+            liquidity_floor = float((self.discovery_config.get("filters", {}) or {}).get("min_avg_dollar_volume", 25_000_000))
+            liquidity_points = min(10.0, 10.0 * avg_dollar_volume / max(liquidity_floor, 1.0))
+
+            atr_points = 0.0
+            if {"High", "Low"}.issubset(df.columns) and len(df) >= 15:
+                highs = df["High"].iloc[-14:].astype(float)
+                lows = df["Low"].iloc[-14:].astype(float)
+                previous = close.shift(1).iloc[-14:].astype(float)
+                true_range = pd.concat([highs - lows, (highs - previous).abs(), (lows - previous).abs()], axis=1).max(axis=1)
+                atr_pct = float(true_range.mean()) / current * 100 if current > 0 else 0.0
+                atr_points = max(0.0, 10.0 - abs(atr_pct - 5.0) * 2.0)
+
+            expected_return_score = momentum_points + rvol_points + breakout_points + news_points + liquidity_points + atr_points
+            candidate.discovery_score = round(min(100.0, expected_return_score), 1)
+            candidate.notes = (
+                f"2d expected-return rank {candidate.discovery_score:.1f}; "
+                f"acceleration {acceleration:+.1f}%, RVOL {rvol:.1f}x, "
+                f"gap {gap_pct:+.1f}%, fresh catalysts {len(fresh_news)}, "
+                f"ADV ${avg_dollar_volume / 1_000_000:.1f}M"
+            )
+
+        return sorted(shortlist, key=lambda item: item.discovery_score, reverse=True)
+
     def run_all_scans(self) -> List[DiscoveredStock]:
         """
         Run all enabled discovery scans.
@@ -1799,11 +1907,11 @@ class StockDiscovery:
 
         print(f"Running discovery scans on {len(self.scan_universe)} tickers...")
 
-        # Score-All Mode: score every ticker directly, bypassing scan gates.
-        # Scan gates (near 52wk high, RSI<35, volume 2x) embed strategy opinions as
-        # engineering filters — score-all surfaces the full signal landscape instead.
-        print(f"  Score-all mode: {len(self.scan_universe)} tickers")
-        return self._score_all_universe()
+        # Score-all remains the legacy default. Desks with an explicit scan-led
+        # mandate can turn it off so their configured scan types are reached.
+        if self.discovery_config.get("score_all_enabled", True):
+            print(f"  Score-all mode: {len(self.scan_universe)} tickers")
+            return self._score_all_universe()
 
         # Phase 1: Batch download price data
         t0 = time.time()
@@ -1903,6 +2011,8 @@ class StockDiscovery:
         result = list(ticker_map.values())
         result.sort(key=lambda x: x.discovery_score, reverse=True)
 
+        result = self._rank_max2_two_day_candidates(result)
+
         # Bucketed mode: select top-N per sector bucket when sector_weights configured
         watchlist_cfg = self.discovery_config.get("watchlist", {})
         sector_weights = watchlist_cfg.get("sector_weights", {})
@@ -1913,6 +2023,10 @@ class StockDiscovery:
             )
             result = self._select_by_buckets(result, sector_weights, total_slots)
             print(f"  Bucketed selection: {len(result)} candidates across {len(sector_weights)} sectors")
+
+        max_candidates = self.discovery_config.get("max_candidates")
+        if max_candidates is not None:
+            result = result[:max(0, int(max_candidates))]
 
         total_elapsed = time.time() - scan_start
         print(f"\nTotal unique candidates: {len(result)} (scan completed in {total_elapsed:.1f}s)")

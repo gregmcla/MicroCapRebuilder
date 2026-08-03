@@ -245,6 +245,28 @@ class TestValidateAllocationBuys:
         assert len(buys) == 1
         assert buys[0]["shares"] == 50  # $5k / $100 = 50
 
+    def test_cash_reserve_is_removed_before_buy_budget_is_calculated(self):
+        data = {"allocation_plan": [_buy("XYZ", 100, 100.0, stop=90.0, take=120.0)], "sells": []}
+        buys, _ = _validate_allocation(
+            data, 10_000, 100_000, _candidates(("XYZ", 100.0)), min_cash_pct=2.0,
+        )
+        assert buys[0]["shares"] == 80
+
+    def test_validated_sale_proceeds_do_not_bypass_the_cash_reserve(self):
+        data = {
+            "allocation_plan": [_buy("XYZ", 50, 100.0, stop=90.0, take=120.0)],
+            "sells": [_sell("HELD", 50, 100.0)],
+        }
+        buys, sells = _validate_allocation(
+            data, 0, 100_000, _candidates(("XYZ", 100.0)),
+            held_tickers={"HELD"},
+            held_shares_map={"HELD": 50},
+            held_price_map={"HELD": 100.0},
+            min_cash_pct=2.0,
+        )
+        assert len(sells) == 1
+        assert buys[0]["shares"] == 30  # $5k validated proceeds - $2k reserve
+
     def test_second_buy_skipped_when_cash_exhausted(self):
         """After first buy exhausts cash, second buy must be skipped."""
         data = {

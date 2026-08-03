@@ -23,7 +23,7 @@ EXPECTED_DESKS = {
     "asymmetric-catalyst-hunters": {"position": 15.0, "loss": 0.70, "count": 6},
     "consensus-lag": {"position": 15.0, "loss": 0.30, "count": 10},
     "max": {"position": 12.0, "loss": 0.56, "count": None},
-    "max2": {"position": 12.0, "loss": 0.56, "count": None},
+    "max2": {"position": 25.0, "loss": 1.25, "count": 8, "invested": 98.0, "cash": 2.0},
     "maxfork": {"position": 12.0, "loss": 0.56, "count": None},
     "quiet-strength": {"position": 14.0, "loss": 0.18, "count": 9},
     "reinvestment-engines": {"position": 12.0, "loss": 0.50, "count": 14},
@@ -64,6 +64,7 @@ def test_adapter_projects_only_the_canonical_hard_controls():
     assert policy.max_position_pct == 15.0
     assert policy.max_loss_at_stop_pct == 0.8
     assert policy.max_invested_pct == 100.0
+    assert policy.min_cash_pct == 0.0
     assert policy.max_positions == 10
     assert policy.max_sector_pct is None
     assert policy.max_top3_pct is None
@@ -101,7 +102,7 @@ def test_adapter_is_pure_and_does_not_normalize_its_input_in_place():
 
 @pytest.mark.parametrize(
     "field",
-    ["max_position_pct", "max_loss_at_stop_pct", "max_invested_pct"],
+    ["max_position_pct", "max_loss_at_stop_pct", "max_invested_pct", "min_cash_pct"],
 )
 def test_adapter_rejects_a_canonical_limit_mislabeled_non_hard(field):
     config = migrate_config_document(_legacy())
@@ -138,10 +139,14 @@ def test_tracked_desk_projects_the_approved_loss_and_count_rails(portfolio_id):
     assert config["max_position_pct"] == expected["position"]
     assert policy.max_position_pct == expected["position"]
     assert policy.max_loss_at_stop_pct == expected["loss"]
-    assert policy.max_invested_pct == 100.0
+    assert policy.max_invested_pct == expected.get("invested", 100.0)
+    assert policy.min_cash_pct == expected.get("cash", 0.0)
     assert policy.max_positions == expected["count"]
+    if portfolio_id == "max2":
+        assert policy.require_count_reduction_for_new_names_when_over_max_positions is True
     assert config["constraint_enforcement"]["max_loss_at_stop_pct"] == "hard"
     assert config["constraint_enforcement"]["max_invested_pct"] == "hard"
+    assert config["constraint_enforcement"].get("min_cash_pct", "hard") == "hard"
     assert config["constraint_enforcement"]["max_positions"] == (
         "hard" if expected["count"] is not None else "disabled"
     )

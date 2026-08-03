@@ -77,6 +77,16 @@ def test_missing_data_is_never_fund_like():
     assert not is_fund_like("ABC", name=None, info={})
 
 
+def test_common_stock_etf_mandate_rejects_preferreds_warrants_units_and_cefs():
+    allowed = {"common_stock", "etf"}
+    assert not security_type.is_disallowed_instrument("SPY", info={"quoteType": "ETF"}, allowed_security_types=allowed)
+    assert not security_type.is_disallowed_instrument("AAPL", info={"quoteType": "EQUITY"}, allowed_security_types=allowed)
+    assert security_type.is_disallowed_instrument("ABC-P", name="ABC Preferred Stock", allowed_security_types=allowed)
+    assert security_type.is_disallowed_instrument("ABC-W", name="ABC Warrant", allowed_security_types=allowed)
+    assert security_type.is_disallowed_instrument("ABC-U", name="ABC Units", allowed_security_types=allowed)
+    assert security_type.is_disallowed_instrument("MYI", name="BlackRock MuniYield Quality Fund", allowed_security_types=allowed)
+
+
 def test_allowlist_wins():
     assert not is_fund_like("MYI", name="BlackRock MuniYield Quality Fund, Inc.",
                             allowlist={"MYI"})

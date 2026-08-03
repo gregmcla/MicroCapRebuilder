@@ -49,6 +49,7 @@ class ConstraintEnforcement(BaseModel):
     max_positions: ControlStatus = "disabled"
     max_loss_at_stop_pct: ControlStatus = "hard"
     max_invested_pct: ControlStatus = "hard"
+    min_cash_pct: ControlStatus = "hard"
     sector_limit_pct: ControlStatus = "disabled"
     top3_limit_pct: ControlStatus = "disabled"
     max_correlated_positions: ControlStatus = "disabled"
@@ -136,13 +137,15 @@ class PortfolioConfigV5(BaseModel):
     max_loss_at_stop_source: Literal[
         "explicit", "derived_legacy_allocation_x_stop"
     ]
-    max_invested_pct: Literal[100.0] = 100.0
+    max_invested_pct: float = Field(default=100.0, gt=0.0, le=100.0)
+    min_cash_pct: float = Field(default=0.0, ge=0.0, lt=100.0)
 
     max_position_pct: float = Field(default=15.0, gt=0.0, le=25.0)
     # ``999`` remains accepted only as the legacy mechanical path's unbounded
     # compatibility value. AI desks use null + disabled instead.
     max_positions: int | None = Field(default=None, ge=1, le=999)
     enforce_max_positions: bool = False
+    require_count_reduction_for_new_names_when_over_max_positions: bool = False
     constraint_enforcement: ConstraintEnforcement
     enhanced_trading: EnhancedTradingConfig = Field(default_factory=EnhancedTradingConfig)
     learning: LearningConfig = Field(default_factory=LearningConfig)
@@ -244,6 +247,7 @@ class PortfolioConfigV5(BaseModel):
             name: getattr(self.constraint_enforcement, name)
             for name in (
                 "max_position_pct", "max_loss_at_stop_pct", "max_invested_pct",
+                "min_cash_pct",
             )
             if getattr(self.constraint_enforcement, name) != "hard"
         }
@@ -368,11 +372,13 @@ def migrate_config_document(raw: dict) -> dict:
                 config.setdefault("max_loss_at_stop_source", "explicit")
 
             config["max_invested_pct"] = 100.0
+            config["min_cash_pct"] = 0.0
             config["constraint_enforcement"] = {
                 "max_position_pct": "hard",
                 "max_positions": "hard" if enforce_count else "disabled",
                 "max_loss_at_stop_pct": "hard",
                 "max_invested_pct": "hard",
+                "min_cash_pct": "hard",
                 "sector_limit_pct": "disabled",
                 "top3_limit_pct": "disabled",
                 "max_correlated_positions": "disabled",
@@ -427,12 +433,15 @@ def constraint_policy_from_config(raw: dict) -> ConstraintPolicy:
             if enforcement["max_positions"] == "hard"
             else None
         ),
+        require_count_reduction_for_new_names_when_over_max_positions=(
+            config["require_count_reduction_for_new_names_when_over_max_positions"]
+        ),
         max_position_pct=config["max_position_pct"],
         max_loss_at_stop_pct=config["max_loss_at_stop_pct"],
         max_invested_pct=config["max_invested_pct"],
         max_sector_pct=None,
         max_top3_pct=None,
-        min_cash_pct=None,
+        min_cash_pct=config["min_cash_pct"],
         correlation_threshold=None,
         max_correlated_positions=None,
     )

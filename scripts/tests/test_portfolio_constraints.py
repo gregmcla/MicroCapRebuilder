@@ -225,6 +225,45 @@ def test_book_over_position_count_is_not_forced_to_sell_and_existing_press_is_al
     assert len(report.final_book.positions) == 3
 
 
+def test_over_cap_book_allows_a_new_name_only_when_the_same_plan_reduces_count():
+    tickers = tuple(f"P{i}" for i in range(10))
+    book = _book(cash=0, positions=tuple(_position(ticker, 10) for ticker in tickers))
+    report = evaluate(
+        ConstraintPolicy(
+            max_positions=8,
+            max_position_pct=100,
+            require_count_reduction_for_new_names_when_over_max_positions=True,
+        ),
+        book,
+        [
+            _sell("sell-a", "P0", 10),
+            _sell("sell-b", "P1", 10),
+            _sell("sell-c", "P2", 10),
+            _buy("new", "NEW", 10),
+        ],
+    )
+    assert _decision(report, "new").outcome is ConstraintOutcome.ACCEPT
+    assert len(report.final_book.positions) == 8
+
+
+def test_over_cap_transition_gate_blocks_new_name_without_lower_resulting_count():
+    tickers = tuple(f"P{i}" for i in range(9))
+    book = _book(cash=0, positions=tuple(_position(ticker, 10) for ticker in tickers))
+    report = evaluate(
+        ConstraintPolicy(
+            max_positions=8,
+            max_position_pct=100,
+            require_count_reduction_for_new_names_when_over_max_positions=True,
+        ),
+        book,
+        [_sell("sell", "P0", 10), _buy("new", "NEW", 10)],
+    )
+    new_name = _decision(report, "new")
+    assert new_name.outcome is ConstraintOutcome.REJECT
+    assert new_name.reason_codes == (ReasonCode.OVER_CAP_NEW_NAME_NO_COUNT_REDUCTION,)
+    assert len(report.final_book.positions) == 8
+
+
 def test_cumulative_max_invested_cap_resizes_second_buy():
     policy = ConstraintPolicy(max_invested_pct=60)
     report = evaluate(

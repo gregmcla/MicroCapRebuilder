@@ -14,6 +14,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import factor_efficacy as fe
 
 
+def test_max2_uses_its_configured_one_and_two_session_horizons():
+    assert fe.configured_horizons("max2") == (1, 2)
+
+
 # ── classify: the rule that can disarm a live gate ────────────────────────────
 
 def test_classify_flags_inversion_only_with_evidence():

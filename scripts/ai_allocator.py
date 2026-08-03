@@ -551,6 +551,7 @@ def run_ai_allocation(
             # and could discard a proposal before the real engine sees it.
             max_positions=None,
             max_position_pct=state.config.get("max_position_pct"),
+            min_cash_pct=state.config.get("min_cash_pct", 0.0),
             strategy_dna=strategy_dna,
             require_mandate_evidence=True,
             mode=mode,
@@ -1387,6 +1388,15 @@ def _build_allocation_prompt(
         if _enforcement.get("max_invested_pct") == "hard"
         else ""
     )
+    _exit_review = state.config.get("exit_review", {}) or {}
+    _review_sessions = int(_exit_review.get("minimum_sessions", 0) or 0)
+    _review_line = (
+        f"  - Positions younger than {_review_sessions} sessions require an evidence review, not an age-based liquidation. "
+        "A winner may continue when fresh catalyst, momentum, liquidity, and risk evidence remain supportive; "
+        "a stop breach or independently broken thesis still takes priority.\n"
+        if _review_sessions >= 1 and not _exit_review.get("forced_liquidation", False)
+        else ""
+    )
     _sizing_block = (
         "PORTFOLIO LIMITS (hard rails, not targets):\n"
         f"  - Maximum resulting size in any one name: {_effective_max_pct:.1f}% of equity. "
@@ -1394,6 +1404,7 @@ def _build_allocation_prompt(
         f"{_count_line}"
         f"{_loss_line}"
         f"{_invested_line}"
+        f"{_review_line}"
         "  - There is NO per-cycle deployment quota. Cash is a valid position when the "
         "shown evidence does not support a DNA-fit trade.\n"
     )
@@ -1578,8 +1589,17 @@ def _build_allocation_prompt(
     held_for_news: list[str] = []
     if not state.positions.empty:
         held_for_news = [str(t).strip().upper() for t in state.positions["ticker"].tolist()]
+    candidate_news_limit = int(
+        ((state.config.get("discovery", {}) or {}).get("max_candidates", 100)) or 100
+    )
+    candidate_for_news = [
+        str(candidate.get("ticker") or "").strip().upper()
+        for candidate in scored_candidates[:candidate_news_limit]
+        if str(candidate.get("ticker") or "").strip()
+    ]
+    news_tickers = list(dict.fromkeys(held_for_news + candidate_for_news))
     try:
-        macro_block = get_macro_context(held_for_news)
+        macro_block = get_macro_context(news_tickers)
     except Exception as e:
         print(f"  [AI Allocator] macro_context failed (non-fatal): {e}")
         macro_block = ""
@@ -1962,6 +1982,7 @@ def _validate_allocation(
     triggered_stop_tickers: set | None = None,
     max_positions: int | None = None,
     max_position_pct: float | None = None,
+    min_cash_pct: float = 0.0,
     strategy_dna: str = "",
     require_mandate_evidence: bool = False,
     mode: str = "full",
@@ -2031,10 +2052,12 @@ def _validate_allocation(
         held_stop_map, triggered_stop_tickers,
     )
     validated_proceeds = sum(s["shares"] * s["price"] for s in ai_sells)
-    buy_budget = available_cash + validated_proceeds
+    reserve = total_equity * max(0.0, float(min_cash_pct)) / 100.0
+    buy_budget = max(0.0, available_cash + validated_proceeds - reserve)
     if validated_proceeds:
         print(f"  [Validate] buy budget: ${available_cash:,.0f} cash "
-              f"+ ${validated_proceeds:,.0f} validated sell proceeds = ${buy_budget:,.0f}")
+              f"+ ${validated_proceeds:,.0f} validated sell proceeds "
+              f"- ${reserve:,.0f} reserve = ${buy_budget:,.0f}")
 
     # Capital preservation (audit 4.1): halt drops ALL buys; else downsize.
     if halt_new_buys and allocation_data.get("allocation_plan"):
