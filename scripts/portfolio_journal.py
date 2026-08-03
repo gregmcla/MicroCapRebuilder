@@ -34,8 +34,9 @@ transactions the execute path actually wrote. Two independent mechanisms:
      derived from proposal_id -> transaction matching. It needs no keyword
      detection, so it has no false-positive class.
 
-`write_journal()` survives for portfolio_factory lifecycle entries (birth,
-status change, recapitalize) — those make no trade claims.
+`write_journal()` survives for portfolio_factory's initial birth entry.
+Subsequent trusted factory notes use `append_factory_entry()` so status and
+capital events cannot erase the last reconciled machine record.
 
 Journals written before the cutover carry no contract marker and are treated
 as LEGACY: their transactional prose is unverified and must never be read back
@@ -235,6 +236,19 @@ def _strip_stamps(text: str) -> str:
     return "\n".join(out).strip()
 
 
+def _strip_ledger_stamp(text: str) -> str:
+    """Remove only the replaceable ledger header from persisted journal text.
+
+    Unlike `_strip_stamps`, this deliberately preserves fenced machine blocks.
+    It is only for trusted, already-persisted journal content; allocator-authored
+    text must continue through `_strip_stamps` so it cannot forge system truth.
+    """
+    return "\n".join(
+        line for line in (text or "").splitlines()
+        if _STAMP_MARKER not in line
+    ).strip()
+
+
 def _machine_block(name: str, body_lines: list) -> str:
     """Fence a machine-generated region so `_strip_stamps` can always find it."""
     inner = "\n".join(f"> {ln}" for ln in body_lines)
@@ -383,10 +397,11 @@ def write_journal(portfolio_id: str, content: str, source: str = "ai_allocator")
     update is treated as "no update", never as "erase the journal" — a
     truncated or lazy response must not destroy accumulated memory).
 
-    LIFECYCLE ENTRIES ONLY (contract 2, 2026-07-27). This is the path for
-    portfolio_factory's birth / status-change / recapitalize notes, which make
-    no trade claims. An allocator draft must go through `commit_journal()`,
-    which requires a reconciled outcome — see the module docstring for why.
+    FACTORY ENTRY ONLY (contract 2, 2026-07-27). This is the replacement path
+    for portfolio_factory's initial birth note, which makes no trade claims.
+    Subsequent status/capital notes use `append_factory_entry()`. An allocator
+    draft must go through `commit_journal()`, which requires a reconciled
+    outcome — see the module docstring for why.
 
     Every write is stamped with the ledger as it stands at write time.
     """
@@ -418,6 +433,66 @@ def write_journal(portfolio_id: str, content: str, source: str = "ai_allocator")
 
     # Append-only history — every version survives for audit/rollback.
     _append_history(portfolio_id, source=source, content=content)
+    return True
+
+
+def append_factory_entry(portfolio_id: str, entry: str,
+                         source: str = "factory") -> bool:
+    """Append a trusted factory note without destroying machine truth.
+
+    Status and capital changes operate on the trusted journal already on disk.
+    Passing that journal back through `write_journal()` is unsafe because that
+    API must strip every machine block from model-authored replacement text.
+    This narrow append path refreshes only the ledger header and preserves the
+    authoritative EXECUTION RECORD produced by `commit_journal()`.
+    """
+    entry = (entry or "").strip()
+    if not entry:
+        return False
+
+    with journal_lock(portfolio_id):
+        existing = read_journal(portfolio_id) or ""
+        body = _strip_ledger_stamp(existing)
+
+        stamp = _ledger_stamp(portfolio_id)
+        budget = MAX_JOURNAL_CHARS - len(stamp) - 2
+        content = (body.rstrip() + "\n\n" if body else "") + entry
+        if len(content) > budget and body:
+            # The lifecycle note itself must survive the cap. Preserve the
+            # authoritative record at the front, then trim only journal prose.
+            suffix = "\n\n[truncated at cap]"
+            record_end = body.find("<!--MCR:END EXECUTION RECORD-->")
+            if record_end >= 0:
+                record_end += len("<!--MCR:END EXECUTION RECORD-->")
+                protected = body[:record_end].rstrip()
+                prose = body[record_end:].strip()
+            else:
+                protected = ""
+                prose = body.strip()
+            fixed = len(protected) + len(entry) + 4
+            prose_budget = budget - fixed - len(suffix)
+            if prose_budget >= 0:
+                trimmed = prose[:prose_budget].rstrip() + suffix
+                pieces = [piece for piece in (protected, trimmed, entry) if piece]
+                content = "\n\n".join(pieces)
+            else:
+                # A pathological machine record can itself exceed the prompt
+                # cap. Never corrupt system truth merely to satisfy the cap.
+                content = "\n\n".join(
+                    piece for piece in (protected, entry) if piece)
+        content = f"{stamp}\n\n{content}"
+
+        p = _journal_path(portfolio_id)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = p.with_name(p.name + ".tmp")
+        try:
+            tmp.write_text(content + "\n")
+            tmp.replace(p)
+        except OSError:
+            tmp.unlink(missing_ok=True)
+            raise
+
+        _append_history(portfolio_id, source=source, content=content)
     return True
 
 

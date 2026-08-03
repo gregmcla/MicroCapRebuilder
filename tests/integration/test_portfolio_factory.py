@@ -230,12 +230,30 @@ def test_lifecycle_pause_excludes_from_rotation(factory_pid):
     factory.birth(pid, 50_000.0, interview=_interview(), run_day_zero=False)
     assert pid in [p.id for p in list_portfolios(active_only=True)]
 
+    from portfolio_journal import commit_journal, read_journal, OUTCOME_FULL
+    commit_journal(
+        pid, "## Thesis\nreconciled lifecycle test", OUTCOME_FULL,
+        trace_id=f"{pid}-trace", reconciliation={
+            "executed": [{
+                "proposal_id": "p1", "ticker": "ABCD", "action": "BUY",
+                "shares": 5, "price": 10.0, "transaction_id": "tx1",
+            }],
+            "not_executed": [],
+        },
+    )
+
     factory.pause(pid)
     assert pid not in [p.id for p in list_portfolios(active_only=True)]
     assert load_registry()["portfolios"][pid]["status"] == "paused"
+    assert "EXECUTED · BUY 5 ABCD" in (read_journal(pid) or "")
 
     factory.resume(pid)
     assert pid in [p.id for p in list_portfolios(active_only=True)]
+    journal = read_journal(pid) or ""
+    assert "DESK PAUSED" in journal
+    assert "DESK RESUMED" in journal
+    assert "PROMOTED TO ACTIVE" not in journal
+    assert journal.count("<!--MCR:BEGIN EXECUTION RECORD-->") == 1
 
     factory.retire(pid)
     active = [p.id for p in list_portfolios(active_only=True)]
@@ -263,6 +281,13 @@ def test_recapitalize_is_a_ledger_event(factory_pid, seed_portfolio):
     """Deposits/withdrawals append DEPOSIT/WITHDRAW rows and flow into cash."""
     sp = seed_portfolio(starting_capital=50_000.0)
 
+    from portfolio_journal import commit_journal, OUTCOME_FULL
+    commit_journal(
+        sp.portfolio_id, "## Thesis\nreconciled before recapitalization",
+        OUTCOME_FULL, trace_id=f"{sp.portfolio_id}-recap-trace",
+        reconciliation={"executed": [], "not_executed": []},
+    )
+
     result = factory.recapitalize(sp.portfolio_id, 25_000.0, note="topping up the winner")
     assert result["action"] == "DEPOSIT"
     assert result["cash"] == pytest.approx(75_000.0)
@@ -284,3 +309,4 @@ def test_recapitalize_is_a_ledger_event(factory_pid, seed_portfolio):
     from portfolio_journal import read_journal
     journal = read_journal(sp.portfolio_id) or ""
     assert "DEPOSIT $25,000.00" in journal and "topping up the winner" in journal
+    assert journal.count("<!--MCR:BEGIN EXECUTION RECORD-->") == 1

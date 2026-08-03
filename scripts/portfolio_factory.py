@@ -495,18 +495,22 @@ def set_status(portfolio_id: str, status: str, journal: bool = True) -> dict:
 
     if journal and previous != status:
         try:
-            from portfolio_journal import write_journal, read_journal
-            existing = read_journal(portfolio_id) or ""
-            line = {
-                "active": "PROMOTED TO ACTIVE — proposals now reach execution.",
-                "incubating": "MOVED TO INCUBATION — analyze-only until promoted.",
-                "paused": "DESK PAUSED — removed from scan/analyze rotation; canonical execution disabled.",
-                "retired": "DESK RETIRED — removed from rotation; canonical execution disabled.",
-            }[status]
-            write_journal(
+            from portfolio_journal import append_factory_entry
+            if status == "active" and previous == "incubating":
+                line = "PROMOTED TO ACTIVE — proposals now reach execution."
+            elif status == "active" and previous == "paused":
+                line = ("DESK RESUMED — returned to scan/analyze rotation; "
+                        "canonical execution enabled.")
+            else:
+                line = {
+                    "active": "MOVED TO ACTIVE — proposals now reach execution.",
+                    "incubating": "MOVED TO INCUBATION — analyze-only until promoted.",
+                    "paused": "DESK PAUSED — removed from scan/analyze rotation; canonical execution disabled.",
+                    "retired": "DESK RETIRED — removed from rotation; canonical execution disabled.",
+                }[status]
+            append_factory_entry(
                 portfolio_id,
-                (existing.rstrip() + "\n\n" if existing.strip() else "")
-                + f"[{datetime.now().date().isoformat()}] {line}",
+                f"[{datetime.now().date().isoformat()}] {line}",
                 source="factory",
             )
         except Exception as je:
@@ -594,13 +598,11 @@ def recapitalize(portfolio_id: str, amount: float, note: str = "") -> dict:
         tmp.replace(tx_file)
 
     try:
-        from portfolio_journal import write_journal, read_journal
-        existing = read_journal(portfolio_id) or ""
+        from portfolio_journal import append_factory_entry
         verb = "DEPOSIT" if amount > 0 else "WITHDRAWAL"
-        write_journal(
+        append_factory_entry(
             portfolio_id,
-            (existing.rstrip() + "\n\n" if existing.strip() else "")
-            + f"[{datetime.now().date().isoformat()}] {verb} ${abs(amount):,.2f}"
+            f"[{datetime.now().date().isoformat()}] {verb} ${abs(amount):,.2f}"
             + (f" — {note}" if note else ""),
             source="factory",
         )

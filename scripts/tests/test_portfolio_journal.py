@@ -278,6 +278,45 @@ def test_execution_record_is_always_present(tmp_path, monkeypatch):
     assert "rejected in validation" in text
 
 
+def test_lifecycle_append_preserves_execution_record(tmp_path, monkeypatch):
+    _redirect(tmp_path, monkeypatch)
+    portfolio_journal.commit_journal(
+        "p1", "## Thesis\nkeep the reconciled truth",
+        portfolio_journal.OUTCOME_FULL, trace_id="t1",
+        reconciliation=_rec(executed=[{
+            "proposal_id": "a", "ticker": "SNA", "action": "BUY",
+            "shares": 10, "price": 404.12, "transaction_id": "tx1",
+        }]))
+
+    assert portfolio_journal.append_factory_entry(
+        "p1", "[2026-08-03] DESK PAUSED", source="factory")
+
+    text = portfolio_journal.read_journal("p1")
+    assert "EXECUTED · BUY 10 SNA @ $404.12" in text
+    assert text.count("<!--MCR:BEGIN EXECUTION RECORD-->") == 1
+    assert text.count(portfolio_journal._STAMP_MARKER) == 1
+    assert text.endswith("[2026-08-03] DESK PAUSED")
+    history = (tmp_path / "portfolios" / "p1" / "journal_history.jsonl")
+    assert json.loads(history.read_text().strip().splitlines()[-1])["source"] == "factory"
+
+
+def test_lifecycle_append_keeps_record_and_entry_at_cap(tmp_path, monkeypatch):
+    _redirect(tmp_path, monkeypatch)
+    portfolio_journal.commit_journal(
+        "p1", "x" * (portfolio_journal.MAX_JOURNAL_CHARS * 2),
+        portfolio_journal.OUTCOME_FULL, trace_id="t1",
+        reconciliation=_rec())
+
+    entry = "[2026-08-03] DESK PAUSED"
+    portfolio_journal.append_factory_entry("p1", entry)
+    text = portfolio_journal.read_journal("p1")
+
+    assert "<!--MCR:BEGIN EXECUTION RECORD-->" in text
+    assert "<!--MCR:END EXECUTION RECORD-->" in text
+    assert text.endswith(entry)
+    assert len(text) <= portfolio_journal.MAX_JOURNAL_CHARS
+
+
 def test_zero_fill_record_says_the_book_did_not_change(tmp_path, monkeypatch):
     _redirect(tmp_path, monkeypatch)
     portfolio_journal.commit_journal(

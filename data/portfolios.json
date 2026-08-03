@@ -61,7 +61,7 @@
       "universe": "allcap",
       "created": "2026-07-22T17:05:11",
       "starting_capital": 1000000.0,
-      "status": "active",
+      "status": "paused",
       "exclude_from_aggregates": false
     },
     "reinvestment-engines": {
