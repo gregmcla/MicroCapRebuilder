@@ -270,7 +270,7 @@ def _build_proposals_message(
     sells = [a for a in approved if a.get("original", {}).get("action_type") == "SELL"]
     now_str = datetime.now().strftime("%-I:%M %p")
     expires_str = expires_at.strftime("%-I:%M %p")
-    mode_str = "AI mode" if ai_mode == "claude" else "mechanical"
+    mode_str = "AI mode" if ai_mode in {"claude", "openai"} else "mechanical"
     lines = [
         f"📊 {portfolio_id.upper()} · {regime} · {mode_str}",
         f"Analyzed {now_str} · expires {expires_str}",

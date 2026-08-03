@@ -26,6 +26,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from portfolio_constraints import ConstraintPolicy, EnforcementMode
+from llm_provider import SUPPORTED_PROVIDERS, SUPPORTED_REASONING_EFFORTS
 
 
 CONFIG_SCHEMA_VERSION = 5
@@ -156,6 +157,65 @@ class PortfolioConfigV5(BaseModel):
             raise ValueError(
                 "desk config cannot contain lifecycle/paper fields: "
                 + ", ".join(forbidden)
+            )
+
+        # Provider/model controls are extension keys so older desk documents
+        # remain byte-stable, but they still need a strict contract. A typo on
+        # this surface would otherwise turn a money-critical model outage into
+        # an unexplained mechanical fallback.
+        for key in ("ai_provider", "journal_ai_provider"):
+            if key not in value:
+                continue
+            provider = value[key]
+            if (
+                not isinstance(provider, str)
+                or provider.strip().lower() not in SUPPORTED_PROVIDERS
+            ):
+                allowed = ", ".join(sorted(SUPPORTED_PROVIDERS))
+                raise ValueError(f"{key} must be one of: {allowed}")
+
+        for key in ("ai_model", "journal_ai_model"):
+            if key in value and (
+                not isinstance(value[key], str) or not value[key].strip()
+            ):
+                raise ValueError(f"{key} must be a non-empty string")
+
+        for key in ("ai_effort", "journal_ai_effort"):
+            if key not in value:
+                continue
+            effort = value[key]
+            if (
+                not isinstance(effort, str)
+                or effort.strip().lower() not in SUPPORTED_REASONING_EFFORTS
+            ):
+                allowed = ", ".join(
+                    sorted(SUPPORTED_REASONING_EFFORTS - {""})
+                )
+                raise ValueError(f"{key} must be empty or one of: {allowed}")
+
+        if str(value.get("ai_provider") or "anthropic").lower() == "openai":
+            if not str(value.get("ai_model") or "").strip():
+                raise ValueError("ai_model is required when ai_provider=openai")
+        journal_provider = str(
+            value.get("journal_ai_provider")
+            or value.get("ai_provider")
+            or "anthropic"
+        ).lower()
+        if journal_provider == "openai" and not str(
+            value.get("journal_ai_model") or value.get("ai_model") or ""
+        ).strip():
+            raise ValueError(
+                "journal_ai_model or ai_model is required when "
+                "journal_ai_provider=openai"
+            )
+
+        forbidden_secrets = {
+            "api_key", "openai_api_key", "anthropic_api_key", "llm_api_key"
+        }.intersection(value)
+        if forbidden_secrets:
+            raise ValueError(
+                "desk config must not contain API credentials: "
+                + ", ".join(sorted(forbidden_secrets))
             )
         return value
 

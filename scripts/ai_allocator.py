@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """
-AI Allocator — Claude as portfolio manager with full allocation authority.
+AI Allocator — a configured frontier model as portfolio manager.
 
-In AI-driven mode, Claude replaces Layers 2-4. It receives quant scores as
+In AI-driven mode, the desk's configured provider/model replaces Layers 2-4.
+It receives quant scores as
 advisory inputs and makes all position sizing and stock selection decisions.
 
 Layer 1 detects risk conditions (stop hits, momentum fades, etc.) and flags them
-as advisory inputs. Claude makes all final sell decisions. Mechanical fallback
+as advisory inputs. The PM model makes all final sell decisions. Mechanical fallback
 only activates when the AI client is unavailable.
 """
 
@@ -24,6 +25,12 @@ from enhanced_structures import ProposedAction
 from ai_review import ReviewedAction, ReviewDecision, get_ai_client
 from market_regime import MarketRegime, RegimeAnalysis
 from schema import CLAUDE_MODEL, DEFAULT_AI_EFFORT
+from llm_provider import (
+    call_openai_response,
+    get_openai_client,
+    normalize_effort,
+    normalize_provider,
+)
 from reentry_guard import _format_reentry_block
 from macro_context import get_macro_context
 from mandate_evidence import (
@@ -119,7 +126,9 @@ def run_ai_allocation(
         strategy_dna: free-text strategy mandate from portfolio config
         info_cache: yfinance .info dict per ticker (fundamentals)
     """
-    client = get_ai_client()
+    provider = normalize_provider(state.config.get("ai_provider", "anthropic"))
+    client = get_openai_client() if provider == "openai" else get_ai_client()
+    successful_ai_mode = "openai" if provider == "openai" else "claude"
 
     # Build held position data for sell validation
     held_tickers: set = set()
@@ -167,10 +176,10 @@ def run_ai_allocation(
     }
     triggered_stop_tickers.discard("")
 
-    # layer1_sells are FLAGS only — Claude makes all final decisions.
+    # layer1_sells are FLAGS only — the configured PM model decides.
     # If the AI client is unavailable, fall back to executing Layer 1 sells mechanically.
     reviewed: list[ReviewedAction] = []
-    ai_mode: str = "claude"
+    ai_mode: str = successful_ai_mode
     journal_draft: Optional[str] = None
     claim_set: list = []
 
@@ -340,14 +349,18 @@ def run_ai_allocation(
             held_count=len(held_tickers),
         ))
 
-    model = state.config.get("ai_model", CLAUDE_MODEL)
+    model = str(state.config.get("ai_model") or CLAUDE_MODEL).strip()
+    if provider == "openai" and not state.config.get("ai_model"):
+        raise ValueError("OpenAI PM route requires an explicit ai_model")
 
     # Reasoning effort for this money-critical path. ON by default
     # (DEFAULT_AI_EFFORT in schema.py); a portfolio opts out by setting
     # `ai_effort: ""` in its config. Opus 4.x controls thinking via adaptive
     # mode + output_config.effort (a level, not a token budget). Valid levels:
     # low | medium | high | xhigh | max.
-    effort = str(state.config.get("ai_effort", DEFAULT_AI_EFFORT) or "").lower()
+    effort = normalize_effort(
+        state.config.get("ai_effort", DEFAULT_AI_EFFORT), field="ai_effort"
+    )
     create_kwargs = {
         "model": model,
         "max_tokens": 16000,
@@ -384,29 +397,38 @@ def run_ai_allocation(
             def _emit_thinking(_): pass
             def _emit_out(_): pass
 
-        # Stream when the client supports it (Analysis Theater T3): thinking
-        # summaries + output progress flow to the progress channel live, and
-        # get_final_message() returns the identical Message object the
-        # non-streaming call would — stop_reason, usage, content all intact,
-        # so every downstream check (H6 truncation, parse, validate) is
-        # unchanged. Falls back to create() for clients without .stream.
-        _stream_fn = getattr(getattr(client, "messages", None), "stream", None)
-        if callable(_stream_fn):
-            _out_chars = 0
-            with _stream_fn(**create_kwargs) as _stream:
-                for _ev in _stream:
-                    _evt = getattr(_ev, "type", "")
-                    if _evt == "content_block_delta":
-                        _delta = getattr(_ev, "delta", None)
-                        _dt_type = getattr(_delta, "type", "")
-                        if _dt_type == "thinking_delta":
-                            _emit_thinking(getattr(_delta, "thinking", "") or "")
-                        elif _dt_type == "text_delta":
-                            _out_chars += len(getattr(_delta, "text", "") or "")
-                            _emit_out(_out_chars)
-                response = _stream.get_final_message()
+        if provider == "openai":
+            response = call_openai_response(
+                client,
+                prompt=prompt,
+                model=model,
+                effort=effort,
+                max_output_tokens=(32000 if effort else 16000),
+                timeout=(600.0 if effort else 180.0),
+                on_reasoning=_emit_thinking,
+                on_output=_emit_out,
+            )
         else:
-            response = client.messages.create(**create_kwargs)
+            # Stream when the client supports it (Analysis Theater T3):
+            # thinking summaries + output progress flow live. Falls back to
+            # create() for clients without .stream.
+            _stream_fn = getattr(getattr(client, "messages", None), "stream", None)
+            if callable(_stream_fn):
+                _out_chars = 0
+                with _stream_fn(**create_kwargs) as _stream:
+                    for _ev in _stream:
+                        _evt = getattr(_ev, "type", "")
+                        if _evt == "content_block_delta":
+                            _delta = getattr(_ev, "delta", None)
+                            _dt_type = getattr(_delta, "type", "")
+                            if _dt_type == "thinking_delta":
+                                _emit_thinking(getattr(_delta, "thinking", "") or "")
+                            elif _dt_type == "text_delta":
+                                _out_chars += len(getattr(_delta, "text", "") or "")
+                                _emit_out(_out_chars)
+                    response = _stream.get_final_message()
+            else:
+                response = client.messages.create(**create_kwargs)
         # Adaptive thinking may prepend thinking block(s) — grab the text block,
         # not content[0] (which would be a ThinkingBlock when it reasoned).
         response_text = ""
@@ -643,7 +665,7 @@ def run_ai_allocation(
                 validations=_validations,
             ))
 
-        ai_mode = "claude"
+        ai_mode = successful_ai_mode
 
         thesis = allocation_data.get("portfolio_thesis", "")
         if thesis:
@@ -652,7 +674,7 @@ def run_ai_allocation(
 
     except Exception as e:
         if _validation_committed:
-            ai_mode = "claude"
+            ai_mode = successful_ai_mode
             print(f"  [AI Allocator] Post-validation bookkeeping failed (AI decisions kept): {e}")
         else:
             ai_mode = "mechanical_fallback"

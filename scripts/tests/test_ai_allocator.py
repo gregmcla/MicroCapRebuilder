@@ -2,10 +2,11 @@
 """
 Tests for ai_allocator._parse_json and _validate_allocation.
 
-These are the trust boundary between Claude's output and trade execution.
+These are the trust boundary between model output and trade execution.
 _parse_json: cleans raw LLM text → dict
 _validate_allocation: enforces hard constraints before any trade is committed
 """
+import json
 import sys
 from pathlib import Path
 import pytest
@@ -589,6 +590,114 @@ def test_run_ai_allocation_threads_mode_to_prompt_and_validate(monkeypatch):
 
     assert captured["prompt_mode"] == "buys_only"
     assert captured["validate_mode"] == "buys_only"
+
+
+def test_reinvestment_engine_openai_pm_route_uses_sol_high(monkeypatch):
+    """Provider, model, and effort are selected per desk—not globally."""
+    from ai_allocator import run_ai_allocation
+    from market_regime import MarketRegime
+
+    config_path = Path(__file__).resolve().parents[2] / "data" / "portfolios" / \
+        "reinvestment-engines" / "config.json"
+    config = json.loads(config_path.read_text())
+    state = SimpleNamespace(
+        positions=pd.DataFrame(),
+        transactions=pd.DataFrame(),
+        cash=100_000.0,
+        total_equity=100_000.0,
+        num_positions=0,
+        regime=MarketRegime.SIDEWAYS,
+        config=config,
+        portfolio_id="_test_reinvestment-engines",
+        regime_analysis=None,
+    )
+    captured = {}
+    sentinel_client = object()
+
+    monkeypatch.setattr(
+        "ai_allocator._build_allocation_prompt", lambda *a, **k: ("PROMPT_BODY", [])
+    )
+    monkeypatch.setattr(
+        "ai_allocator._validate_allocation", lambda *a, **k: ([], [])
+    )
+    monkeypatch.setattr(
+        "ai_allocator._parse_json",
+        lambda _t: {"allocation_plan": [], "sells": []},
+    )
+    monkeypatch.setattr("ai_allocator.get_openai_client", lambda: sentinel_client)
+    monkeypatch.setattr(
+        "ai_allocator.get_ai_client",
+        lambda: pytest.fail("Anthropic client must not be used for this desk"),
+    )
+
+    def _call(client, **kwargs):
+        captured["client"] = client
+        captured.update(kwargs)
+        return SimpleNamespace(
+            content=[SimpleNamespace(type="text", text='{"allocation_plan":[],"sells":[]}')],
+            model="gpt-5.6-sol",
+            usage=SimpleNamespace(output_tokens=12),
+            stop_reason="completed",
+        )
+
+    monkeypatch.setattr("ai_allocator.call_openai_response", _call)
+
+    out = run_ai_allocation(
+        state=state,
+        layer1_sells=[],
+        scored_candidates=[],
+        sector_map={},
+        regime=MarketRegime.SIDEWAYS,
+        warning_severity="NORMAL",
+        strategy_dna="test",
+        info_cache={},
+        regime_analysis=None,
+        prompt_extras=None,
+    )
+
+    assert out.ai_mode == "openai"
+    assert captured["client"] is sentinel_client
+    assert captured["model"] == "gpt-5.6-sol"
+    assert captured["effort"] == "high"
+    assert captured["max_output_tokens"] == 32000
+    assert captured["timeout"] == 600.0
+
+
+def test_openai_desk_missing_client_fails_to_mechanical_fallback(monkeypatch):
+    from ai_allocator import run_ai_allocation
+    from market_regime import MarketRegime
+
+    config_path = Path(__file__).resolve().parents[2] / "data" / "portfolios" / \
+        "reinvestment-engines" / "config.json"
+    state = SimpleNamespace(
+        positions=pd.DataFrame(),
+        transactions=pd.DataFrame(),
+        cash=100_000.0,
+        total_equity=100_000.0,
+        num_positions=0,
+        regime=MarketRegime.SIDEWAYS,
+        config=json.loads(config_path.read_text()),
+        portfolio_id="_test_reinvestment-engines",
+        regime_analysis=None,
+    )
+    monkeypatch.setattr("ai_allocator.get_openai_client", lambda: None)
+    monkeypatch.setattr(
+        "ai_allocator.get_ai_client",
+        lambda: pytest.fail("OpenAI outage must not spill over to Anthropic"),
+    )
+
+    out = run_ai_allocation(
+        state=state,
+        layer1_sells=[],
+        scored_candidates=[],
+        sector_map={},
+        regime=MarketRegime.SIDEWAYS,
+        warning_severity="NORMAL",
+        strategy_dna="test",
+        info_cache={},
+    )
+    assert out.ai_mode == "mechanical_fallback"
+    assert out.actions == []
 
 
 # ═══════════════════════════════════════════════════════════════════════════════

@@ -39,14 +39,18 @@ from pathlib import Path
 from typing import Optional
 
 from schema import CLAUDE_MODEL
+from llm_provider import (
+    call_openai_response,
+    get_openai_client,
+    normalize_effort,
+    normalize_provider,
+)
 import portfolio_journal as pj
 
-# Top-tier model policy. Journal finalization writes persistent state that
-# feeds later allocation decisions, so it resolves its model the same way the
-# allocator does (ai_allocator.py) — per-desk `ai_model` over schema's
-# CLAUDE_MODEL — rather than pinning a cheaper tier like reflection does.
-# Effort is deliberately NOT the desk's `ai_effort`: this is a bounded rewrite
-# with every fact supplied, not an allocation decision.
+# Journal finalization writes persistent state that feeds later allocation
+# decisions, but it is a bounded factual rewrite rather than open-ended PM
+# judgment. A desk may therefore select a distinct journal provider/model and
+# effort; absent those overrides it inherits the PM route and uses medium.
 FINALIZER_EFFORT = "medium"
 MAX_TOKENS = 8000
 TIMEOUT_SECONDS = 300.0
@@ -385,25 +389,45 @@ def compose_deterministic_journal(prior_journal: str, reconciliation: dict,
 # ─── Model call ───────────────────────────────────────────────────────────────
 
 
-def _call_model(prompt: str, model: str) -> Optional[str]:
+def _call_model(prompt: str, model: str, *, provider: str = "anthropic",
+                effort: str = FINALIZER_EFFORT) -> Optional[str]:
+    provider = normalize_provider(provider, field="journal_ai_provider")
+    effort = normalize_effort(effort, field="journal_ai_effort")
     try:
-        from ai_review import get_ai_client
-        client = get_ai_client()
+        if provider == "openai":
+            client = get_openai_client()
+        else:
+            from ai_review import get_ai_client
+            client = get_ai_client()
     except Exception as e:
-        print(f"  [journal] no AI client for finalization: {e}")
+        print(f"  [journal] no {provider} client for finalization: {e}")
         return None
     if client is None:
-        print("  [journal] no AI client for finalization")
+        print(f"  [journal] no {provider} client for finalization")
         return None
     try:
-        response = client.messages.create(
-            model=model,
-            max_tokens=MAX_TOKENS,
-            messages=[{"role": "user", "content": prompt}],
-            thinking={"type": "adaptive", "display": "summarized"},
-            output_config={"effort": FINALIZER_EFFORT},
-            timeout=TIMEOUT_SECONDS,
-        )
+        if provider == "openai":
+            response = call_openai_response(
+                client,
+                prompt=prompt,
+                model=model,
+                effort=effort,
+                max_output_tokens=MAX_TOKENS,
+                timeout=TIMEOUT_SECONDS,
+            )
+        else:
+            create_kwargs = dict(
+                model=model,
+                max_tokens=MAX_TOKENS,
+                messages=[{"role": "user", "content": prompt}],
+                timeout=TIMEOUT_SECONDS,
+            )
+            if effort in {"low", "medium", "high", "xhigh", "max"}:
+                create_kwargs["thinking"] = {
+                    "type": "adaptive", "display": "summarized"
+                }
+                create_kwargs["output_config"] = {"effort": effort}
+            response = client.messages.create(**create_kwargs)
     except Exception as e:
         print(f"  [journal] finalization call failed: {e}")
         return None
@@ -442,7 +466,24 @@ def finalize(portfolio_id: str, *, trace_id: str, draft: str,
     if pj.already_committed(portfolio_id, trace_id):
         return True
 
-    model = (config or {}).get("ai_model", CLAUDE_MODEL)
+    config = config or {}
+    provider = normalize_provider(
+        config.get("journal_ai_provider", config.get("ai_provider", "anthropic")),
+        field="journal_ai_provider",
+    )
+    model = str(
+        config.get("journal_ai_model")
+        or config.get("ai_model")
+        or CLAUDE_MODEL
+    ).strip()
+    effort = normalize_effort(
+        config.get("journal_ai_effort", FINALIZER_EFFORT),
+        field="journal_ai_effort",
+    )
+    if provider == "openai" and not (
+        config.get("journal_ai_model") or config.get("ai_model")
+    ):
+        raise ValueError("OpenAI journal route requires an explicit model")
     not_executed = list((reconciliation or {}).get("not_executed") or [])
 
     # One CAS retry: if another mode commits between our read and our write,
@@ -464,7 +505,9 @@ def finalize(portfolio_id: str, *, trace_id: str, draft: str,
                 outcome=outcome, incubating=incubating, carried=carried,
                 violations=violations or None,
             )
-            raw = _call_model(prompt, model)
+            raw = _call_model(
+                prompt, model, provider=provider, effort=effort
+            )
             if raw is None:
                 return False
             candidate = _strip_fences(raw)

@@ -188,8 +188,8 @@ def _fake_response(text):
 def _mock_model(monkeypatch, *texts):
     calls = []
 
-    def _call(prompt, model):
-        calls.append({"prompt": prompt, "model": model})
+    def _call(prompt, model, **route):
+        calls.append({"prompt": prompt, "model": model, **route})
         return texts[min(len(calls) - 1, len(texts) - 1)] if texts else None
     monkeypatch.setattr(jf, "_call_model", _call)
     return calls
@@ -262,7 +262,7 @@ def test_incubating_prose_is_truthful_and_marked(desk, monkeypatch):
 
 def test_no_client_defers_rather_than_committing_the_draft(desk, monkeypatch):
     (desk / "journal.md").write_text("## Thesis\nprevious truth\n")
-    monkeypatch.setattr(jf, "_call_model", lambda p, m: None)
+    monkeypatch.setattr(jf, "_call_model", lambda p, m, **k: None)
     claims = [_claim("aaa", "BRO")]
     rec = jf.build_reconciliation(claims, [])
     assert jf.finalize(PID, trace_id="t1", draft="SOLD BRO", reconciliation=rec,
@@ -283,6 +283,29 @@ def test_finalizer_uses_top_tier_model_policy(desk, monkeypatch):
                 outcome=pj.OUTCOME_INTENTIONAL_HOLD, ledger={}, config={})
     from schema import CLAUDE_MODEL
     assert calls2[0]["model"] == CLAUDE_MODEL
+
+
+def test_finalizer_can_use_distinct_openai_terra_route(desk, monkeypatch):
+    calls = _mock_model(monkeypatch, "## Thesis\ntruthful rewrite")
+    jf.finalize(
+        PID,
+        trace_id="t-openai",
+        draft="d",
+        reconciliation=jf.build_reconciliation([], []),
+        outcome=pj.OUTCOME_INTENTIONAL_HOLD,
+        ledger={},
+        config={
+            "ai_provider": "openai",
+            "ai_model": "gpt-5.6-sol",
+            "ai_effort": "high",
+            "journal_ai_provider": "openai",
+            "journal_ai_model": "gpt-5.6-terra",
+            "journal_ai_effort": "medium",
+        },
+    )
+    assert calls[0]["provider"] == "openai"
+    assert calls[0]["model"] == "gpt-5.6-terra"
+    assert calls[0]["effort"] == "medium"
 
 
 def test_legacy_prior_journal_is_labelled_unverified(desk, monkeypatch):
@@ -352,7 +375,7 @@ def test_transient_failure_stops_the_chain_no_skip_ahead(desk, monkeypatch):
     """A newer cycle must not commit from a base that skips an older one."""
     jf.write_pending(PID, _pending("t1", "2026-07-27T10:00:00"))
     jf.write_pending(PID, _pending("t2", "2026-07-27T11:00:00"))
-    monkeypatch.setattr(jf, "_call_model", lambda p, m: None)
+    monkeypatch.setattr(jf, "_call_model", lambda p, m, **k: None)
     summary = jf.finalize_pending(PID)
     assert summary["blocked"] == "t1"
     assert summary["committed"] == 0
@@ -385,7 +408,7 @@ def test_degraded_record_kept_when_absorbing_commit_fails(desk, monkeypatch):
     jf.write_pending(PID, _pending("t1", "2026-07-27T10:00:00",
                                    attempts=jf.MAX_ATTEMPTS))
     jf.write_pending(PID, _pending("t2", "2026-07-27T11:00:00"))
-    monkeypatch.setattr(jf, "_call_model", lambda p, m: None)
+    monkeypatch.setattr(jf, "_call_model", lambda p, m, **k: None)
     jf.finalize_pending(PID)
     assert {r["trace_id"] for r in jf.list_pending(PID)} == {"t1", "t2"}
 
@@ -420,7 +443,7 @@ def test_already_committed_record_is_archived_not_rerun(desk, monkeypatch):
                 outcome=pj.OUTCOME_INTENTIONAL_HOLD, ledger={})
     jf.write_pending(PID, _pending("t1", "2026-07-27T10:00:00"))
     monkeypatch.setattr(jf, "_call_model",
-                        lambda p, m: pytest.fail("should not re-run"))
+                        lambda p, m, **k: pytest.fail("should not re-run"))
     summary = jf.finalize_pending(PID)
     assert summary["committed"] == 0
     assert jf.list_pending(PID) == []
@@ -640,7 +663,7 @@ def test_two_threads_finalizing_concurrently_both_land(desk, monkeypatch):
 
     rec = jf.build_reconciliation([], [])
 
-    def _slow_call(prompt, model):
+    def _slow_call(prompt, model, **_route):
         time.sleep(0.05)          # widen the read -> write window
         return f"## Thesis\n{threading.current_thread().name} wrote this"
     monkeypatch.setattr(jf, "_call_model", _slow_call)

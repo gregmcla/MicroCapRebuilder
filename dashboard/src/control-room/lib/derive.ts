@@ -96,9 +96,13 @@ export function posLabel(
   return long ? `${count} held · cap ${maxPositions}` : `${count} of ${maxPositions}`;
 }
 
-/** Short PM model label ("claude-opus-5" → "Opus 5"), prototype prettyModel. */
+/** Short PM model label for either supported provider. */
 export function prettyModel(m: string | null | undefined): string {
-  return (m || "no PM model").replace(/^claude-/, "").replace("opus-5", "Opus 5");
+  const model = m || "no PM model";
+  if (model === "gpt-5.6-sol") return "GPT-5.6 Sol";
+  if (model === "gpt-5.6-terra") return "GPT-5.6 Terra";
+  if (model === "gpt-5.6-luna") return "GPT-5.6 Luna";
+  return model.replace(/^claude-/, "").replace("opus-5", "Opus 5");
 }
 
 /** Mandate hint: config display hint when present, else the dna's first clause. */

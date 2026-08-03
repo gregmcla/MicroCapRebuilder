@@ -195,6 +195,36 @@ def test_config_cannot_enable_automatic_or_cross_dna_learning():
         validate_config_document(config)
 
 
+def test_openai_routes_are_validated_and_preserved():
+    config = migrate_config_document(_legacy())
+    config.update({
+        "ai_provider": "openai",
+        "ai_model": "gpt-5.6-sol",
+        "ai_effort": "high",
+        "journal_ai_provider": "openai",
+        "journal_ai_model": "gpt-5.6-terra",
+        "journal_ai_effort": "medium",
+    })
+    assert validate_config_document(config) == config
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"ai_provider": "mystery"}, "ai_provider"),
+        ({"ai_provider": "openai"}, "ai_model"),
+        ({"ai_effort": "turbo"}, "ai_effort"),
+        ({"journal_ai_provider": "openai"}, "journal_ai_model or ai_model"),
+        ({"openai_api_key": "must-not-land-here"}, "API credentials"),
+    ],
+)
+def test_invalid_or_secret_model_controls_are_rejected(changes, message):
+    config = migrate_config_document(_legacy())
+    config.update(changes)
+    with pytest.raises(ConfigContractError, match=message):
+        validate_config_document(config)
+
+
 def test_atomic_write_replaces_valid_document_and_leaves_no_temp(tmp_path):
     path = tmp_path / "config.json"
     path.write_text("old")

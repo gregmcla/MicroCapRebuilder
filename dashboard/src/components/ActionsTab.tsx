@@ -672,6 +672,7 @@ export default function ActionsTab() {
   const allSelected = actionableKeys.size > 0 && [...actionableKeys].every(k => selectedKeys.has(k));
   const selectedCount = isSelectable ? [...actionableKeys].filter(k => selectedKeys.has(k)).length : actionable.length;
   const toggleAll = () => setSelectedKeys(allSelected ? new Set() : new Set(actionableKeys));
+  const isAiMode = ["claude", "openai"].includes(String(result.ai_mode));
 
   // Analysis ran but found nothing
   if (summary.total_proposed === 0) {
@@ -748,17 +749,17 @@ export default function ActionsTab() {
             letterSpacing: "0.08em",
             padding: "2px 8px",
             borderRadius: "3px",
-            background: result.ai_mode === "claude"
+            background: isAiMode
               ? "rgba(74,222,128,0.12)"
               : "rgba(248,113,113,0.15)",
-            color: result.ai_mode === "claude"
+            color: isAiMode
               ? "var(--green)"
               : "var(--red)",
-            border: `1px solid ${result.ai_mode === "claude"
+            border: `1px solid ${isAiMode
               ? "rgba(74,222,128,0.25)"
               : "rgba(248,113,113,0.3)"}`,
           }}>
-            {result.ai_mode === "claude" ? "AI MODE" : "FALLBACK"}
+            {isAiMode ? "AI MODE" : "FALLBACK"}
           </span>
         )}
         <div className="flex-1" />

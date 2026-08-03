@@ -93,12 +93,10 @@ class Reason:
 
 
 # ─── AI Model ─────────────────────────────────────────────────────────────────
-# Used by ai_allocator + ai_review + journal_finalizer — money-critical paths only.
-# journal_finalizer joined this tier on 2026-07-27: it writes the persistent PM
-# memory that is read back into the NEXT cycle's allocation prompt, so a cheap
-# model getting the reconciliation subtly wrong propagates into real sizing
-# decisions. It runs at medium effort (a bounded rewrite with all facts
-# supplied), not the allocator's DEFAULT_AI_EFFORT.
+# Default Anthropic model for ai_allocator + ai_review + journal_finalizer.
+# Per-desk routes may select another provider/model. Journal finalization writes
+# persistent PM memory read by the next allocation cycle, so it remains on a
+# capable model at medium effort even though it is a bounded factual rewrite.
 # Non-critical paths (screener, reflection, intelligence, narrative) use Sonnet 4.6 directly.
 CLAUDE_MODEL = "claude-opus-4-8"
 
