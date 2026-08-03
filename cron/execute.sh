@@ -23,11 +23,10 @@ log "=========================================="
 
 cd "$DIR"
 source .venv/bin/activate
-export DISABLE_SOCIAL=true
-
 if [ -f .env ]; then
     set -a; source .env; set +a
 fi
+unset DISABLE_SOCIAL
 
 PORTFOLIOS=$(python3 scripts/list_portfolios.py 2>>"$LOG")
 if [ -z "$PORTFOLIOS" ]; then

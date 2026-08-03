@@ -11,6 +11,6 @@ mkdir -p "$(dirname "$LOG")"
 cd "$DIR"
 source .venv/bin/activate
 if [ -f .env ]; then set -a; source .env; set +a; fi
-export DISABLE_SOCIAL=true
+unset DISABLE_SOCIAL
 
 python3 scripts/maintenance_catchup.py >> "$LOG" 2>&1

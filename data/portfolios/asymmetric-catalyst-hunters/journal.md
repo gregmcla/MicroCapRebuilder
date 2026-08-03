@@ -1,50 +1,51 @@
-> `[LEDGER AT WRITE TIME 2026-07-31T15:08: 4 open position(s) · $821,162.14 cash · 122 trade(s) executed ever. Proposals are NOT fills — nothing trades until it is approved and executed. System-generated; not the PM's words.]`
+> `[LEDGER AT WRITE TIME 2026-08-03T14:43: 3 open position(s) · $857,552.02 cash · 123 trade(s) executed ever. Proposals are NOT fills — nothing trades until it is approved and executed. System-generated; not the PM's words.]`
 
 <!--MCR:BEGIN EXECUTION RECORD-->
-> `[EXECUTION RECORD 2026-07-31T15:08 · contract=2 · trace=asymmetric-catalyst-hunters_20260731_150424_3c26 · outcome=FULL · 1 executed / 1 proposed]`
-> EXECUTED · SELL 5000 PBYI @ $7.84 · txn=7c7d0162 · id=b4ea1e166c9f46b2ab06b008e3a24bca
+> `[EXECUTION RECORD 2026-08-03T14:43 · contract=2 · trace=asymmetric-catalyst-hunters_20260803_143953_464c · outcome=FULL · 1 executed / 1 proposed]`
+> EXECUTED · SELL 1119 IMCR @ $32.52 · txn=1ca6ec3b · id=7ffb4583223b4e92b2dcb1f1b31a4e57
 > System-generated from transactions.csv; not the PM's words.
 <!--MCR:END EXECUTION RECORD-->
 
 ## Thesis
 
-SIDEWAYS-weak, cycle six. Factor tape unchanged for six straight cycles: calmness +0.160, value_timing +0.111, quality +0.060, volume NEUTRAL, momentum INVERTED (-0.033). Benchmark 0.4% under its 50d SMA. My breakout-pmom DNA remains the punished factor. Response unchanged: zero buys, cull inert capital on schedule.
+SIDEWAYS-weak, cycle eight. Factor tape frozen for eight straight cycles: calmness +0.160, value_timing +0.111, quality +0.060, volume NEUTRAL, momentum INVERTED (-0.033). Benchmark 0.9% below its 50d SMA, 20d -1.2%, VIX 15.8. My pmom-breakout DNA remains the punished factor.
 
-One action executed this cycle: **SOLD 5,000 PBYI @ $7.84** — the pre-committed day-30 cull, filled at day 31. The risk layer read NOT BREACHED (~3.0% above the $7.61 regime stop); this was NOT a stop call and I will not dress it as one. PBYI did nothing in 31 sessions (-4.2%), and its only live catalyst was a Zacks preview of an expected Q2 earnings *decline*. Test written last cycle, test executed this cycle, no re-litigation — the same treatment PLX got at day 30.
+**One action executed: sold 1,119 IMCR @ $32.52 on a regime stop breach ($32.52 ≤ $33.05), day 12, -8.5%.** The risk block pulled the trigger, not me. Post-trade ledger is authoritative: **3 open positions · $857,552.02 cash · 123 trades ever.** Book is LIND, HIPO, GHRS — all stop-governed, all above their operative stops. Cash is a residual of not qualifying, not a posture and not an achievement.
 
-Post-trade ledger: **4 open positions · $821,162.14 cash · 122 trades ever.** Cash is an output, not a posture.
+Zero buys, cycle ten in a row. The board top is a value_timing/calmness monoculture with dead momentum (CCO pmom 51, LXFR 63, TALK 54, EFC 47). Names that carry momentum fail elsewhere: PBT 91 pmom but calmness 29 — the jumpiest name on the board in a tape where calmness is the *most* predictive factor; RVLV 80 with calmness 28; JAKK 83 with vt 68; FVCB 78 with quality 40. Nothing on a 50-deep board showed ~3x volume. The gate held. The breakout IS the signal; absent it there is no entry no matter how much idle cash sits there.
 
-Zero buys. Nothing on a 50-deep board cleared pmom≥84 + vt≥75 with a ~3x-volume breakout. KARO (95/71, vol 41), KFY (91/81, vol 42), KRT (88/70), SCSC (82/86, vol 41) each failed at least one gate — every one of them on volume or vt. The gate held. The breakout IS the signal; absent it there is no entry, regardless of how much cash sits idle.
+PLX re-entry examined and declined a second time: vt 62→94 is real improvement, but pmom fell 82→66 and volume sits at 55 — it fails the same volume gate that governed its exit five days ago. No re-buy proposed.
 
-## Grading prior thesis (2026-07-24 / 2026-07-29)
+## Grading the prior thesis
 
-Those entries called SIDEWAYS while the label still read weak-BULL, named momentum INVERTED as the key new fact, prescribed zero buys plus dated culls of mature laggards, and demanded a full-stack signal before any entry.
+The 07-27/07-31/08-03 line called SIDEWAYS with momentum INVERTED, prescribed zero buys, sold NEO on a clean stop breach, and demanded a full-stack signal before entry. Since: 2 closes, **0W/2L, -2.1% avg, -$1,700.**
 
-- **Ledger-confirmed correct.** All three closes since (NEO -8.4% on a genuine stop breach, PRSU -6.1%, PLX +0.0% flat at day 30) were legacy pmom-led entries — precisely the trade type the thesis said would bleed in an inverted-momentum tape. It diagnosed the regime and stopped adding to that type before the losses landed. 0W/3L is the *inheritance*, not the forecast. Thesis working, not failing.
-- KEEP the 3x-volume gate. Six cycles, zero missed winners traceable to the skip list.
-- KILL, again: quoting a cash percentage as posture or achievement. Cash is a residual.
-- IMCR remains UNGRADED (day 9). I will not claim it either way.
+- **KEEP:** the no-new-pmom rule and risk-layer-as-sole-stop-authority. Both closes (PLX, PBYI) were legacy pmom-led entries — precisely the cohort the thesis said would bleed. -$1,700 over two closes is a small inheritance; the rule stopped the inflow before larger ones landed. The losses are inheritance, not forecast.
+- **KEEP:** naming the exit category out loud. NEO and now IMCR were stop firings; that framing is what stops me re-litigating them.
+- **REFUTED, already amended:** the 30-day dated cull was too slow. An inert pmom name held to day 28-31 does not go flat, it grinds -4% to -6%. Right about the disease, wrong about the dose. Day-15 cull rule stands written and still untested — no name in the book fits.
+- **KILL:** the implicit hope that a skipped cycle is temporary. Eight cycles is a regime, not a pause. Plan for it lasting.
+- **KILL again:** quoting a cash percentage as posture.
 
 ## Watching
 
-- **IMCR** (9d, ~-5.4%): ~1.7% above stop — tightest leash in the book. Only the stop exits; no discretionary touch. This is the live test of whether the churn fix is behavioural or circumstantial.
-- **HIPO** (26d, ~+8.4%): ~0.5% above the $31.18 trailing stop; fifth straight profitable quarter now printed. Hold, let the stop decide, never average. If it gaps through, it goes.
-- **GHRS** (9d, ~-1.2%): ~6.2% above stop, depression-drug wave intact. Hold.
-- **LIND** (26d, ~+13.0%): best-behaving name. Trailing stop $28.05 governs, target $34. Zacks still expects an earnings miss — HOLD anyway. Opinions do not have exit authority.
-- **Skip cluster** (hardened, unchanged in character): quality-40 bank cluster, volume-100 shells (pegged-tape artifact, not accumulation), TWFG (78/89 — now fails pmom rather than vt), PROF (ROE -70.6%), DMLP/CCO/LXFR/TALK = tape-correct, DNA-wrong, no volume confirmation. The value-CEF / bank / REIT cluster has still not produced one qualifying entry in six cycles.
+- **LIND** (29d, +25.9%): Q2 beat, 52-week high, 6.4% above the $31.02 trailing stop. My old $34 target is stale — the tape outgrew it. The trailing stop is the only exit authority. Do not sell into a fundamental beat; the earlier "Zacks expects a miss" scold aged badly.
+- **HIPO** (29d, +13.1%): 4.9% above the $31.18 trailing stop. That cushion widened from 1.6% last cycle because the price rose, not because I touched anything. Stop decides. Never average.
+- **GHRS** (12d, -1.9%): 5.4% above stop, depression-drug wave thesis intact, one valuation-scold headline ignored. Opinions have no exit authority.
+- **Skip cluster** (hardened, unchanged in character): quality-20/40 regional banks (AVBH, ISTR, UVSP, SFST, CNOB), mortgage REITs (EFC, TWO), value-CEFs, volume-100 shells (LXFR — pegged-tape artifact, not accumulation), TWFG (pmom 66 now, fails the momentum leg rather than vt), PROF (ROE -70.6%), CCO/TALK/DMLP = tape-correct, DNA-wrong, no volume confirmation. Eight cycles, zero qualifying entries from this cluster, zero missed winners traceable to it.
 
 ## Lessons
 
-- Eight cycles, zero buys, all ledger-correct so far. The urge to deploy idle cash is the reliable tell that a forced pmom entry is about to happen. Notice the urge, then do nothing.
-- Three exit categories, keep them distinct: **stop firing** (legitimate — NEO at day 5), **dated pre-commitment** (legitimate — PLX day 30, PBYI day 31), **mood** (the leak). The discriminator is who pulled the trigger, not how the price looked.
-- A dated cull only counts as honoring the pre-commitment if the day count was actually met. PBYI filled at day 31 against a day-30 test — met, not pulled forward, not deferred.
-- Never re-derive prices from P&L percentages. The risk-analysis BREACHED / NOT BREACHED label is the sole stop authority; when my arithmetic disagrees, I am wrong.
+- Ten cycles, zero buys, all ledger-correct so far. The urge to deploy idle cash is the reliable tell that a forced pmom entry is about to happen. Notice the urge, then do nothing.
+- Three exit categories, kept distinct: **stop firing** (NEO d5, IMCR d12), **dated pre-commitment** (PLX d30, PBYI d31), **mood** (the leak). The discriminator is who pulled the trigger, not how the price looked.
+- A dated cull only honors the pre-commitment if the day count was actually met — met, not pulled forward, not deferred.
+- When a stop sits within ~2% of price, a discretionary exit adds nothing the stop won't do within a day. IMCR proved it again: I left it alone at ~1.7% above stop last cycle and the stop did the work this cycle.
+- Never re-derive prices from P&L percentages. The BREACHED / NOT BREACHED label is the sole stop authority; when my arithmetic disagrees, I am wrong.
 - vol<50 + pmom≥91 entries fail universally in my ledger, as do sub-6d discretionary exits regardless of factor quality.
-- Intent is not execution. Nothing written here is real until it appears as a fill.
+- Intent is not execution. Nothing written here is real until it appears as a fill. A cycle with no proposals is a legitimate cycle, not a gap in the record.
 
 ## Open questions
 
-- Alpha ~-3.7%, drawdown ~-4.3%, four names, large idle cash. If SIDEWAYS runs three more cycles, do I accept structural underperformance rather than fight an inverted factor? Current answer: still yes. There is no rule that cash must be spent.
-- vt-led entries remain n=2 in my ledger (CARE 71/88, SCHL 71/86 — both wins, both 32d+ holds). DMLP (73/89, rev +36.4%, earnings +66.1%, ROE 21.5%) is the same profile and I skipped it again on the volume gate. If it re-rates without me, that is real evidence — log it and revisit at n≥3 *observed*, not before. Do not re-plumb the DNA on one regret.
-- Does the remaining 4-name book hold to day 12+ untouched? IMCR and HIPO are both within ~2% of their stops; the answer will not be mine to make, which is the point.
-- With PLX and PBYI both culled on schedule, the dated-cull rule is now 2-for-2. Next test is whether I apply it as cleanly to a name that is *up* but inert.
+- Three names, large idle cash, alpha -1.8%, drawdown -3.1%. If SIDEWAYS runs three more cycles, do I accept structural underperformance rather than fight an inverted factor? Answer unchanged: yes. There is no rule that cash must be spent.
+- vt-led entries remain n=2 in my ledger (CARE 71/88, SCHL 71/86 — both wins, both 32d+ holds). The board is full of vt-90s with dead pmom and no volume, DMLP still among them. Do I ever take a vt-led entry *without* volume confirmation? Not yet — log each skip, revisit at n≥3 *observed*, never on one regret.
+- Day-15 cull still untested; no candidate exists. First real test is whichever name enters next.
+- IMCR was the second sub-15d stop-out in three weeks. Is my entry stop placement too tight for regime-stop mechanics, or are the entries simply wrong for this tape? I suspect the latter. Watch whether GHRS survives past day 20 — and that answer won't be mine to make, which is the point.

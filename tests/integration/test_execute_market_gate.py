@@ -105,6 +105,33 @@ def test_allow_closed_override_bypasses_the_gate(seed_portfolio, mock_yfinance,
     assert not result.get("blocked")
 
 
+def test_premarket_execution_stays_blocked_before_seven(
+    seed_portfolio, mock_yfinance, mock_public_com,
+):
+    """The per-call override cannot bypass MCR's 07:00 ET start boundary."""
+    sp = seed_portfolio(starting_capital=100_000.0, config_overrides={
+        "ai_driven": True, "execution": {"allow_closed_market": True}})
+    analysis = _analysis([_proposed_buy("AAPL", 10, 175.0, 160.0, 200.0)])
+
+    import data_freshness
+    from unified_analysis import execute_approved_actions
+    with patch.object(data_freshness, "market_status", lambda *a, **k: "PRE_MARKET"), \
+         patch.object(data_freshness, "execution_window", return_value={"allowed": False}):
+        result = execute_approved_actions(
+            analysis, portfolio_id=sp.portfolio_id, allow_closed=True,
+        )
+
+    assert result.get("blocked") is True
+    assert result["market_status"] == "PRE_MARKET"
+    assert "opens at 07:00 ET" in result["message"]
+    txns = (
+        pd.read_csv(sp.transactions_path())
+        if sp.transactions_path().exists()
+        else pd.DataFrame()
+    )
+    assert txns.empty
+
+
 @pytest.mark.parametrize("status", ["CLOSED", "WEEKEND"])
 def test_no_session_stays_blocked_even_with_override(seed_portfolio, mock_yfinance,
                                                      mock_public_com, status):

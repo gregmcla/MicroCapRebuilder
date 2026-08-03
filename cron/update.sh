@@ -18,7 +18,7 @@ cd "$DIR"
 source .venv/bin/activate
 ulimit -n 8192 2>/dev/null || true  # audit 0.3
 if [ -f .env ]; then set -a; source .env; set +a; fi
-export DISABLE_SOCIAL=true
+unset DISABLE_SOCIAL
 
 # factor_learning CLI removed 2026-07-10: its __main__ only PRINTS weight
 # suggestions (never applies them) — a read-only demo burning a full

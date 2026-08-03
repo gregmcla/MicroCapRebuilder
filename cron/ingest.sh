@@ -55,11 +55,10 @@ source .venv/bin/activate
 # Same footgun as scan.sh: cron inherits maxfiles=256; the fleet-universe
 # fetch needs far more open fds than that.
 ulimit -n 8192 2>/dev/null || true
-export DISABLE_SOCIAL=true
-
 if [ -f .env ]; then
     set -a; source .env; set +a
 fi
+unset DISABLE_SOCIAL
 
 log "=== INGEST START ==="
 # Run the ingest with -e relaxed just for this call so we can capture its

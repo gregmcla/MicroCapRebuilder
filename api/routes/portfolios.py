@@ -429,20 +429,27 @@ def get_overview():
     # skip the price fetch entirely. After 4pm/pre-market we fetch (60s cache
     # per portfolio keeps repeat hits cheap).
     session_status = "closed"
+    execution_window = {
+        "allowed": False,
+        "market_status": "CLOSED",
+        "pre_market_opens_at": "07:00 ET",
+        "requires_extended_quote": False,
+        "message": "Execution window is unavailable.",
+    }
     try:
         from zoneinfo import ZoneInfo
-        from datetime import datetime as _dt, time as _time
+        from datetime import datetime as _dt
+        from data_freshness import execution_window as _execution_window
+        from data_freshness import market_status as _market_status
+
         _now_et = _dt.now(ZoneInfo("America/New_York"))
-        _is_weekday = _now_et.weekday() < 5
-        _t = _now_et.time()
-        if _is_weekday and _time(9, 30) <= _t <= _time(16, 0):
-            session_status = "regular_hours"
-        elif _is_weekday and _time(16, 0) < _t <= _time(20, 0):
-            session_status = "after_hours"
-        elif _is_weekday and _time(4, 0) <= _t < _time(9, 30):
-            session_status = "pre_market"
-        else:
-            session_status = "closed"
+        _raw_status = _market_status(_now_et)
+        session_status = {
+            "OPEN": "regular_hours",
+            "PRE_MARKET": "pre_market",
+            "AFTER_HOURS": "after_hours",
+        }.get(_raw_status, "closed")
+        execution_window = _execution_window(_now_et, status=_raw_status)
     except Exception:
         session_status = "regular_hours" if date.today().weekday() < 5 else "closed"
 
@@ -626,6 +633,7 @@ def get_overview():
         "total_cash": round(total_cash, 2),
         "total_day_pnl": round(total_day_pnl, 2),
         "session_status": session_status,
+        "execution_window": execution_window,
         "total_regular_session_pnl": round(total_regular_session_pnl, 2),
         "total_extended_hours_pnl": round(total_extended_hours_pnl, 2),
         "total_unrealized_pnl": round(total_unrealized_pnl, 2),

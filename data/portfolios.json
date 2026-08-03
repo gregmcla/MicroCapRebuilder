@@ -70,7 +70,16 @@
       "universe": "allcap",
       "created": "2026-07-29T11:46:34",
       "starting_capital": 3000000.0,
-      "status": "incubating",
+      "status": "active",
+      "exclude_from_aggregates": false
+    },
+    "trump": {
+      "id": "trump",
+      "name": "Trump Signal Desk",
+      "universe": "allcap",
+      "created": "2026-08-02T22:03:19",
+      "starting_capital": 1000000.0,
+      "status": "active",
       "exclude_from_aggregates": false
     }
   },

@@ -152,11 +152,16 @@ export const crApi = {
     selectedProposalIds: string[],
     rejected: RejectedItem[],
     mode = "full",
+    allowClosed = false,
   ): Promise<{ status: number; body: ExecuteResult & { detail?: string } }> => {
     const res = await fetch(`/api/${pid}/execute${mode !== "full" ? `?mode=${mode}` : ""}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ selected_proposal_ids: selectedProposalIds, rejected }),
+      body: JSON.stringify({
+        selected_proposal_ids: selectedProposalIds,
+        rejected,
+        allow_closed: allowClosed,
+      }),
     });
     let body: ExecuteResult & { detail?: string };
     try {

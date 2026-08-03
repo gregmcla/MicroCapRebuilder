@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 import pytest
 
-from data_freshness import market_status
+from data_freshness import execution_window, market_status
 import portfolio_state
 from portfolio_state import fetch_extended_hours_prices
 
@@ -32,6 +32,23 @@ ET = ZoneInfo("America/New_York")
 def test_market_status_distinguishes_extended_sessions(clock, expected):
     when = datetime.strptime(clock, "%Y-%m-%d %H:%M").replace(tzinfo=ET)
     assert market_status(when) == expected
+
+
+@pytest.mark.parametrize(
+    ("clock", "allowed"),
+    [
+        ("2026-07-29 06:59", False),
+        ("2026-07-29 07:00", True),
+        ("2026-07-29 09:29", True),
+        ("2026-07-29 09:30", True),
+        ("2026-07-29 19:59", True),
+        ("2026-07-29 20:00", False),
+        ("2026-08-01 10:00", False),
+    ],
+)
+def test_execution_window_starts_premarket_at_seven(clock, allowed):
+    when = datetime.strptime(clock, "%Y-%m-%d %H:%M").replace(tzinfo=ET)
+    assert execution_window(when)["allowed"] is allowed
 
 
 def _frame(at: str, price: float, volume: int = 0) -> pd.DataFrame:

@@ -26,6 +26,12 @@ WATCHLIST_STALE_SECONDS = 2 * 3600
 WATCHLIST_THIN_ENTRIES = 30
 DEGRADED_RESCAN_SECONDS = 30 * 60
 
+# MCR intentionally opens simulated pre-market execution later than the
+# exchange's full 04:00 session.  The 07:00 boundary is an operator policy,
+# separate from ``market_status``: quotes and P&L remain visible from 04:00,
+# while ledger-changing execution stays locked until 07:00 ET.
+PRE_MARKET_EXECUTION_START_MINUTE = 7 * 60
+
 _ET = ZoneInfo("America/New_York")
 
 
@@ -110,6 +116,56 @@ def market_status(now: Optional[datetime] = None) -> str:
     if 16 * 60 <= minutes < 20 * 60:
         return "AFTER_HOURS"
     return "CLOSED"
+
+
+def execution_window(
+    now: Optional[datetime] = None,
+    *,
+    status: Optional[str] = None,
+) -> dict:
+    """Return the authoritative MCR execution window for ``now``.
+
+    Market/session classification and permission are deliberately separate:
+    Nasdaq pre-market data begins at 04:00 ET, but MCR permits simulated fills
+    only from 07:00 ET.  Regular-hours and after-hours execution retain their
+    existing behavior; every extended-hours fill still has to pass the fresh
+    quote checks in :func:`portfolio_state.fetch_extended_hours_prices`.
+    """
+    now_et = (now or datetime.now(tz=_ET)).astimezone(_ET)
+    session = status or market_status(now_et)
+    minutes = now_et.hour * 60 + now_et.minute
+
+    if session == "OPEN":
+        allowed = True
+        message = "Regular-hours execution is available."
+    elif session == "PRE_MARKET":
+        allowed = minutes >= PRE_MARKET_EXECUTION_START_MINUTE
+        message = (
+            "Pre-market execution is available; every fill requires a fresh "
+            "extended-hours quote."
+            if allowed
+            else "Pre-market execution opens at 07:00 ET."
+        )
+    elif session == "AFTER_HOURS":
+        allowed = True
+        message = (
+            "After-hours execution is available; every fill requires a fresh "
+            "extended-hours quote."
+        )
+    elif session == "WEEKEND":
+        allowed = False
+        message = "Execution is unavailable on weekends."
+    else:
+        allowed = False
+        message = "Execution is unavailable outside the active trading sessions."
+
+    return {
+        "allowed": allowed,
+        "market_status": session,
+        "pre_market_opens_at": "07:00 ET",
+        "requires_extended_quote": session in {"PRE_MARKET", "AFTER_HOURS"},
+        "message": message,
+    }
 
 
 def build_freshness_context(portfolio_id: str) -> dict:

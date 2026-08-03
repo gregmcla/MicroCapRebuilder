@@ -255,7 +255,7 @@ def test_every_tracked_production_config_migrates_and_validates():
         repo / "data" / "portfolios" / pid / "config.json"
         for pid in registry["portfolios"]
     ]
-    assert len(paths) == 9
+    assert len(paths) == 10
     for path in paths:
         migrated = migrate_config_document(json.loads(path.read_text()))
         assert validate_config_document(migrated) == migrated, path

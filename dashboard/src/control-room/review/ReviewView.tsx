@@ -1,7 +1,7 @@
 /** Trade Review — the decision protocol (spec §3) and result semantics (spec §4).
  *  Undecided by default · reject needs a reason · Arm Execution gates on
  *  every line decided AND engine-truth subset feasibility (POST /execute/preview)
- *  · market closed blocks execution, not decision-making · two-phase
+ *  · the backend execution window blocks fills, not decision-making · two-phase
  *  Arm Execution (reversible) → Commit Execution (not). */
 
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
@@ -215,7 +215,25 @@ export default function ReviewView({
     [feasible, sells, model.rows],
   );
 
-  const marketOpen = overview?.session_status === "regular_hours" && devState !== "closed";
+  const sessionStatus = overview?.session_status;
+  const extendedExecution = sessionStatus === "pre_market" || sessionStatus === "after_hours";
+  const executionOpen =
+    (overview?.execution_window?.allowed ?? sessionStatus === "regular_hours") &&
+    devState !== "closed";
+  const executionMessage =
+    devState === "closed"
+      ? "Execution is unavailable in this preview state."
+      : (overview?.execution_window?.message ?? "Execution is unavailable right now.");
+  const executionSessionLabel =
+    sessionStatus === "pre_market"
+      ? "pre-market"
+      : sessionStatus === "after_hours"
+        ? "after hours"
+        : "market closed";
+  const executionBlockedLabel =
+    overview?.execution_window?.market_status === "PRE_MARKET"
+      ? "Pre-market execution opens at 07:00 ET"
+      : "Execution blocked — market closed";
   const isFallbackBatch =
     devState === "fallback" || (slot?.ai_mode ?? "").toLowerCase().includes("fallback");
 
@@ -228,12 +246,18 @@ export default function ReviewView({
   const cashAfter = previewFresh ? preview!.cash_after : (state?.cash ?? 0);
 
   const commit = useCallback(async () => {
-    if (!model.armed || !feasible || !marketOpen || busy) return;
+    if (!model.armed || !feasible || !executionOpen || busy) return;
     if (devState) return; // dev states never execute
     play("commit");
     setBusy(true);
     try {
-      const res = await crApi.execute(pid, d.approvedIds, d.rejectedComplete, mode);
+      const res = await crApi.execute(
+        pid,
+        d.approvedIds,
+        d.rejectedComplete,
+        mode,
+        extendedExecution,
+      );
       setResult(res);
       if (res.status >= 400 || res.body.blocked || (d.approvedIds.length > 0 && res.body.executed === 0)) {
         play("error");
@@ -247,7 +271,7 @@ export default function ReviewView({
     } finally {
       setBusy(false);
     }
-  }, [model.armed, feasible, marketOpen, busy, devState, pid, d.approvedIds, d.rejectedComplete, mode]);
+  }, [model.armed, feasible, executionOpen, busy, devState, pid, d.approvedIds, d.rejectedComplete, mode, extendedExecution]);
 
   /* ---------- context panel ---------- */
   const calc = state ? deskCalc(state) : null;
@@ -420,8 +444,10 @@ export default function ReviewView({
             {!noBatch ? (
               <span className="when">
                 {slot?.timestamp ? `proposed ${slot.timestamp.slice(11, 16)}` : ""}
-                {!marketOpen
-                  ? " · after hours"
+                {extendedExecution
+                  ? ` · ${executionSessionLabel}`
+                  : !executionOpen
+                    ? " · unavailable"
                   : pendingObligation?.age_s != null
                     ? ` · waiting ${age(pendingObligation.age_s)}`
                     : ""}
@@ -449,11 +475,18 @@ export default function ReviewView({
             </p>
           ) : (
             <>
-              {!marketOpen ? (
+              {!executionOpen ? (
                 <div className="statebanner calm">
-                  <b>Market closed — decide now, execute later</b>
+                  <b>{executionBlockedLabel} — decide now, execute later</b>
                   Record decisions freely; they are saved with the batch. Arm Execution and Commit
-                  Execution unlock when the market opens; prices revalidate at commit either way.
+                  Execution unlock when the execution window opens; prices revalidate at commit
+                  either way.
+                </div>
+              ) : extendedExecution ? (
+                <div className="statebanner calm">
+                  <b>{sessionStatus === "pre_market" ? "Pre-market" : "After-hours"} execution available</b>
+                  Every fill must use a fresh uncached extended-hours quote. Missing or materially
+                  changed quotes are dropped rather than replaced with the prior close.
                 </div>
               ) : null}
               {isFallbackBatch ? (
@@ -670,18 +703,18 @@ export default function ReviewView({
                         play(next ? "arm" : "disarm");
                         dispatch({ type: "arm", on: next });
                       }}
-                      disabled={!d.allDecided || !marketOpen || !previewFresh || busy}
+                      disabled={!d.allDecided || !executionOpen || !previewFresh || busy}
                     ></button>
                   </div>
                   <button
                     className={
-                      "commitbtn" + (!marketOpen ? " blocked" : model.armed ? " armed pulse" : "")
+                      "commitbtn" + (!executionOpen ? " blocked" : model.armed ? " armed pulse" : "")
                     }
-                    disabled={!model.armed || !marketOpen || busy}
+                    disabled={!model.armed || !executionOpen || busy}
                     onClick={commit}
                   >
-                    {!marketOpen
-                      ? "⏸ Execution blocked — market closed"
+                    {!executionOpen
+                      ? `⏸ ${executionBlockedLabel}`
                       : !d.allDecided
                         ? `Decide all ${d.total} to enable arming`
                         : busy
@@ -692,8 +725,8 @@ export default function ReviewView({
                   </button>
                 </div>
                 <p className="docknote">
-                  {!marketOpen
-                    ? "Decisions are recorded with the batch and will be waiting."
+                  {!executionOpen
+                    ? `${executionMessage} Decisions are recorded with the batch and will be waiting.`
                     : "Commit writes approvals and rejections to the record, revalidates under lock, fills at live prices, writes the simulated ledger atomically."}
                 </p>
               </>

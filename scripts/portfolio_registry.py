@@ -831,8 +831,10 @@ def create_portfolio(
         "hard" if config.get("enforce_max_positions") else "disabled"
     )
     config["max_invested_pct"] = 100.0
+    config["min_cash_pct"] = 0.0
     _constraint_status["max_loss_at_stop_pct"] = "hard"
     _constraint_status["max_invested_pct"] = "hard"
+    _constraint_status["min_cash_pct"] = "hard"
     _constraint_status.setdefault("sector_limit_pct", "disabled")
     _constraint_status.setdefault("top3_limit_pct", "disabled")
     _constraint_status.setdefault("max_correlated_positions", "disabled")

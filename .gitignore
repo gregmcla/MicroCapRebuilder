@@ -49,6 +49,8 @@ data/market_store/
 # Per-portfolio runtime artifacts: write locks, manual-fix backup dirs, and .bak files
 data/portfolios/*/.write.lock
 data/portfolios/*/.analyzing.lock
+data/portfolios/*/.analyze_progress.json.orphaned-*
+data/portfolios/*/.analyzing.lock.orphaned-*
 data/portfolios/*/.backup-*/
 data/portfolios/*/*.bak
 data/portfolios/*/*.csv.*

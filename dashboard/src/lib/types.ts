@@ -104,6 +104,13 @@ export interface OverviewData {
   total_cash: number;
   total_day_pnl: number;
   session_status?: SessionStatus;
+  execution_window?: {
+    allowed: boolean;
+    market_status: "OPEN" | "PRE_MARKET" | "AFTER_HOURS" | "CLOSED" | "WEEKEND" | string;
+    pre_market_opens_at: string;
+    requires_extended_quote: boolean;
+    message: string;
+  };
   total_regular_session_pnl?: number;
   total_extended_hours_pnl?: number;
   total_unrealized_pnl: number;

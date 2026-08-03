@@ -13,8 +13,8 @@
 #      the reader waiting even once this script has finished. Each service now
 #      gets `< /dev/null` and is `disown`ed.
 #
-# Unchanged on purpose: DISABLE_SOCIAL=true, the log paths, and above all the
-# LOCALHOST-ONLY binds. The API has no auth and Vite proxies /api straight to
+# The log paths and, above all, the LOCALHOST-ONLY binds remain unchanged. The
+# API has no auth and Vite proxies /api straight to
 # it, so `--host 127.0.0.1` here and `server.host` in dashboard/vite.config.ts
 # are both load-bearing (audit 9.1). Do not relax either.
 set -u
@@ -42,19 +42,19 @@ sleep 2
 # ── start the three services, fully detached ───────────────────────────────
 source .venv/bin/activate
 
-DISABLE_SOCIAL=true nohup uvicorn api.main:app --host 127.0.0.1 --port 8001 \
+env -u DISABLE_SOCIAL nohup uvicorn api.main:app --host 127.0.0.1 --port 8001 \
     > "$API_LOG" 2>&1 < /dev/null &
 API_PID=$!
 disown $API_PID
 
-DISABLE_SOCIAL=true nohup python3 scripts/telegram_bot.py \
+env -u DISABLE_SOCIAL nohup python3 scripts/telegram_bot.py \
     > "$BOT_LOG" 2>&1 < /dev/null &
 BOT_PID=$!
 disown $BOT_PID
 
 (
     cd dashboard
-    DISABLE_SOCIAL=true nohup npm run dev > "$DASH_LOG" 2>&1 < /dev/null &
+    env -u DISABLE_SOCIAL nohup npm run dev > "$DASH_LOG" 2>&1 < /dev/null &
     echo $! > /tmp/mcr_vite.pid
     disown
 )

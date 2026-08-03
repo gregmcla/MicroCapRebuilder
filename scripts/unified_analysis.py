@@ -1941,14 +1941,29 @@ def execute_approved_actions(
         _cfg_allows_closed = bool(
             (_mg_cfg.get("execution") or {}).get("allow_closed_market", False))
         try:
-            from data_freshness import market_status
+            from data_freshness import execution_window, market_status
             _market_status = market_status()
+            _execution_window = execution_window(status=_market_status)
         except Exception as _ms_exc:
             _market_status = "CLOSED"  # fail closed: can't confirm open → don't fill
+            _execution_window = {"allowed": False}
             print(f"  [execute] market_status check failed, failing closed: {_ms_exc}")
         _off_session = _market_status != "OPEN"
     if actions_to_execute and _off_session:
         _status = _market_status
+        if _status == "PRE_MARKET" and not _execution_window.get("allowed", False):
+            msg = (
+                "Execution BLOCKED: pre-market execution opens at 07:00 ET. "
+                "The batch was preserved for retry; no prior close or early-session "
+                "quote was recorded as a fill."
+            )
+            print(f"  ⛔ {msg}")
+            return {
+                "executed": 0,
+                "blocked": True,
+                "market_status": _status,
+                "message": msg,
+            }
         _off_session_allowed = bool(allow_closed or _cfg_allows_closed)
         if not _off_session_allowed:
             msg = (

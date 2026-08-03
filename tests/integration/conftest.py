@@ -445,6 +445,16 @@ def _market_open_by_default(monkeypatch):
     patch is what binds)."""
     import data_freshness
     monkeypatch.setattr(data_freshness, "market_status", lambda *a, **k: "OPEN")
+    monkeypatch.setattr(
+        data_freshness,
+        "execution_window",
+        lambda *a, **k: {
+            "allowed": True,
+            "market_status": "OPEN",
+            "requires_extended_quote": False,
+            "message": "Regular-hours execution is available.",
+        },
+    )
 
 
 @pytest.fixture(autouse=True)

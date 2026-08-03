@@ -114,11 +114,12 @@ def test_vite_config_still_pins_localhost():
 
 # ── behaviour preserved ────────────────────────────────────────────────────
 
-def test_all_three_services_still_launched_with_social_disabled():
+def test_all_three_services_launch_with_social_enabled():
     src = _src()
     for needle in ("uvicorn api.main:app", "scripts/telegram_bot.py", "npm run dev"):
         assert needle in src, f"missing service launch: {needle}"
-    assert src.count("DISABLE_SOCIAL=true") >= 3
+    assert "DISABLE_SOCIAL=true" not in src
+    assert src.count("env -u DISABLE_SOCIAL") >= 3
 
 
 def test_bot_log_path_unchanged():
