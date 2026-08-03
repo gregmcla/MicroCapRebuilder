@@ -26,12 +26,12 @@ if [ "$DOW" -ge 6 ]; then
     exit 0
 fi
 
-# Overlap guard: prevent a second concurrent ingest while recovering a lock
-# left behind by a killed/crashed wrapper. Keep this lock DISTINCT from the
-# scan lock -- sharing one would make the two jobs block unrelated work.
-LOCKDIR="/tmp/mcr_ingest.lock"
+# Shared market-data guard: ingestion and fleet scans both hit Yahoo and mutate
+# the same bar caches.  They are not safe to overlap; the catch-up supervisor
+# retries whichever job is deferred after the owner finishes.
+LOCKDIR="${MCR_MARKET_DATA_LOCKDIR:-/tmp/mcr_market_data.lock}"
 source "$DIR/cron/lockdir.sh"
-if mcr_acquire_lockdir "$LOCKDIR" "ingest" 3600; then
+if mcr_acquire_lockdir "$LOCKDIR" "market-data job" 3600; then
     log "$MCR_LOCK_MESSAGE"
 else
     LOCK_RC=$?

@@ -106,3 +106,26 @@ def test_overlap_deferral_is_visible_and_not_reported_healthy(tmp_path):
         "returncode": 75,
         "detail": "deferred: maintenance job already owns its lock",
     }
+
+
+def test_running_ingest_defers_scan_without_launching_it(tmp_path):
+    """A catch-up scan must not pile onto an ingest that already owns Yahoo."""
+    _desk(tmp_path, "desk", watchlist_age_s=3 * 3600, snapshot=True)
+    calls = []
+
+    def runner(task):
+        calls.append(task.name)
+        return 75 if task.name == "ingest" else 0
+
+    assert mc.run(_now(18), tmp_path, ["desk"], runner=runner) == 1
+    assert calls == ["backup", "ingest"]
+
+    status = json.loads(mc.status_path(tmp_path).read_text())
+    assert [row["name"] for row in status["results"]] == [
+        "backup", "ingest", "scan",
+    ]
+    assert status["results"][-1] == {
+        "name": "scan",
+        "returncode": 75,
+        "detail": "deferred: ingest already owns the shared market-data lock",
+    }

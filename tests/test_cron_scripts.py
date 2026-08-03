@@ -123,11 +123,14 @@ def test_watchdog_spares_a_live_but_busy_api():
     assert "if [ \"$RESTART\" -eq 1 ]" in body
 
 
-def test_ingest_and_scan_use_distinct_lock_dirs():
-    """Regression guard: ingest.sh's overlap lock must be its own path, never
-    scan.sh's. If a future edit made them share a lock, the two cron jobs
-    would silently no-op each other any time their schedules overlap (e.g. a
-    late-running ingest still holding the lock at the next scan)."""
+def test_ingest_and_scan_share_the_market_data_lock():
+    """Ingest and scan both hammer Yahoo and mutate the same bar caches.
+
+    They must therefore serialize at the wrapper boundary.  The catch-up
+    supervisor will retry a deferred scan after ingestion completes; allowing
+    them to overlap instead turns batch fetches into timeout-heavy per-ticker
+    fallbacks.
+    """
     ingest = CRON_DIR / "ingest.sh"
     scan = CRON_DIR / "scan.sh"
     if not ingest.exists() or not scan.exists():
@@ -137,12 +140,10 @@ def test_ingest_and_scan_use_distinct_lock_dirs():
     ingest_body = ingest.read_text()
     scan_body = scan.read_text()
 
-    assert "/tmp/mcr_ingest.lock" in ingest_body, (
-        "ingest.sh must declare its own distinct lock path"
-    )
-    assert "/tmp/mcr_scan.lock" in scan_body, (
-        "scan.sh's lock path changed out from under this regression guard"
-    )
-    # The two scripts must not reference each other's lock path anywhere.
-    assert "/tmp/mcr_scan.lock" not in ingest_body
-    assert "/tmp/mcr_ingest.lock" not in scan_body
+    shared = "/tmp/mcr_market_data.lock"
+    assert shared in ingest_body
+    assert shared in scan_body
+    assert "/tmp/mcr_ingest.lock" not in ingest_body
+    assert "/tmp/mcr_scan.lock" not in scan_body
+    assert '"market-data job"' in ingest_body
+    assert '"market-data job"' in scan_body

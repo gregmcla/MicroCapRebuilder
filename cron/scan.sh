@@ -23,12 +23,13 @@ if [ "$DOW" -ge 6 ]; then
     exit 0
 fi
 
-# Overlap guard: prevent a second concurrent scan while recovering a lock left
-# behind by a killed/crashed wrapper. A bare mkdir lock used to live forever;
-# catch-up then skipped every scan while falsely reporting success.
-LOCKDIR="/tmp/mcr_scan.lock"
+# Shared market-data guard: scans and nightly ingestion both hit Yahoo and
+# mutate the same bar caches.  Running them together causes bulk timeouts and
+# per-ticker fallback storms, so they intentionally serialize on ONE lock.
+# The catch-up supervisor retries deferred work after the owner finishes.
+LOCKDIR="${MCR_MARKET_DATA_LOCKDIR:-/tmp/mcr_market_data.lock}"
 source "$DIR/cron/lockdir.sh"
-if mcr_acquire_lockdir "$LOCKDIR" "scan" 3600; then
+if mcr_acquire_lockdir "$LOCKDIR" "market-data job" 3600; then
     log "$MCR_LOCK_MESSAGE"
 else
     LOCK_RC=$?

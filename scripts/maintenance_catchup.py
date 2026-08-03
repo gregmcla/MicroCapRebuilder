@@ -215,18 +215,29 @@ def run(now: Optional[datetime] = None, root: Optional[Path] = None,
     }
     _write_status(payload, root)
     failed = False
+    ingest_deferred = False
     for task in tasks:
-        try:
-            rc = int(runner(task))
-        except Exception as exc:
-            rc = 1
-            detail = f"{type(exc).__name__}: {exc}"
+        if task.name == "scan" and ingest_deferred:
+            # The ingest wrapper reported that another ingest already owns the
+            # shared market-data lock.  Do not even launch scan.sh: it would
+            # only rediscover the same lock, and older wrappers used distinct
+            # locks, which is how the 2026-08-03 Yahoo contention escaped.
+            rc = 75
+            detail = "deferred: ingest already owns the shared market-data lock"
         else:
-            detail = (
-                "ok" if rc == 0 else
-                "deferred: maintenance job already owns its lock" if rc == 75 else
-                f"exit {rc}"
-            )
+            try:
+                rc = int(runner(task))
+            except Exception as exc:
+                rc = 1
+                detail = f"{type(exc).__name__}: {exc}"
+            else:
+                detail = (
+                    "ok" if rc == 0 else
+                    "deferred: maintenance job already owns its lock" if rc == 75 else
+                    f"exit {rc}"
+                )
+        if task.name == "ingest" and rc == 75:
+            ingest_deferred = True
         payload["results"].append({"name": task.name, "returncode": rc, "detail": detail})
         failed = failed or rc != 0
         _write_status(payload, root)
