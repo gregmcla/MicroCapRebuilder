@@ -22,7 +22,7 @@ REPO = Path(__file__).resolve().parents[2]
 EXPECTED_DESKS = {
     "asymmetric-catalyst-hunters": {"position": 15.0, "loss": 0.70, "count": 6},
     "consensus-lag": {"position": 15.0, "loss": 0.30, "count": 10},
-    "max": {"position": 12.0, "loss": 0.56, "count": None},
+    "max": {"position": 25.0, "loss": 0.75, "count": None},
     "max2": {"position": 25.0, "loss": 1.25, "count": 8, "invested": 98.0, "cash": 2.0},
     "maxfork": {"position": 12.0, "loss": 0.56, "count": None},
     "quiet-strength": {"position": 14.0, "loss": 0.18, "count": 9},
