@@ -484,7 +484,7 @@ export default function ObservatoryView({
         {isLive ? (
           <><b>node</b> real holding or this-run candidate · <b>ring</b> near-stop · <b>line</b> named by the PM</>
         ) : (
-          <><b>size</b> value · <b>ring</b> near-stop · <b>gold</b> recorded proposal</>
+          <><b>size</b> value · <b>ring</b> near-stop · <b>violet</b> recorded proposal</>
         )}
       </div>
 

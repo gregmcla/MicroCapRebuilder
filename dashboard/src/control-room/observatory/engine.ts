@@ -65,6 +65,8 @@ const SECTOR_HUE: Record<string, number> = {
   industrials: 262, "consumer cyclical": 322, "consumer defensive": 130,
   "basic materials": 24, utilities: 196, "real estate": 282, "communication services": 232,
 };
+const SIGNAL_RGB = "168,150,255";
+const SIGNAL_HOT_RGB = "206,194,255";
 const hueOf = (sec: string | undefined) => SECTOR_HUE[(sec || "").trim().toLowerCase()] ?? 226;
 const hashN = (s: string) => {
   let h = 0;
@@ -915,7 +917,7 @@ export class ObservatoryEngine {
       const oy = (0 - this.cam.y) * this.cam.z + this.vh / 2;
       ctx.beginPath();
       ctx.arc(ox, oy, p * Math.max(this.vw, this.vh) * 0.85, 0, 7);
-      ctx.strokeStyle = `rgba(240,174,73,${0.22 * (1 - p)})`;
+      ctx.strokeStyle = `rgba(${SIGNAL_RGB},${0.22 * (1 - p)})`;
       ctx.lineWidth = 1.5;
       ctx.stroke();
     }
@@ -955,7 +957,7 @@ export class ObservatoryEngine {
         my /= hs.length;
         ctx.beginPath();
         ctx.arc(mx, my, 34 + w * 190 * this.cam.z, 0, 7);
-        ctx.strokeStyle = `rgba(240,174,73,${0.1 + w * 0.12})`;
+        ctx.strokeStyle = `rgba(${SIGNAL_RGB},${0.1 + w * 0.12})`;
         ctx.setLineDash([1, 5]);
         ctx.lineWidth = 1;
         ctx.stroke();
@@ -1057,7 +1059,7 @@ export class ObservatoryEngine {
         const rp = s.riskPulse && s.riskPulse > now ? 1 + 0.7 * Math.sin(now / 110) : 1;
         ctx.beginPath();
         ctx.arc(x, y, size + 3.5 * rp, 0, 7);
-        ctx.strokeStyle = `rgba(240,174,73,${((s.riskPulse ?? 0) > now ? 0.7 : 0.4) * a})`;
+        ctx.strokeStyle = `rgba(${SIGNAL_RGB},${((s.riskPulse ?? 0) > now ? 0.7 : 0.4) * a})`;
         ctx.lineWidth = (s.riskPulse ?? 0) > now ? 1.4 : 0.9;
         ctx.stroke();
       }
@@ -1086,7 +1088,7 @@ export class ObservatoryEngine {
         const anchor = dep && dep.from[0] ? this.byT.get(dep.from[0]) : undefined;
         if (anchor && anchor.alpha > 0.1) {
           const [ax, ay] = this.scr(anchor);
-          ctx.strokeStyle = "rgba(240,174,73,0.22)";
+          ctx.strokeStyle = `rgba(${SIGNAL_RGB},0.22)`;
           ctx.lineWidth = 0.9;
           ctx.setLineDash([2, 5]);
           ctx.beginPath();
@@ -1154,7 +1156,7 @@ export class ObservatoryEngine {
       const [x2, y2] = this.scr(B);
       const mx = (x1 + x2) / 2 - (y2 - y1) * 0.18;
       const my = (y1 + y2) / 2 + (x2 - x1) * 0.18;
-      ctx.strokeStyle = "rgba(240,174,73,0.35)";
+      ctx.strokeStyle = `rgba(${SIGNAL_RGB},0.35)`;
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(x1, y1);
@@ -1164,7 +1166,7 @@ export class ObservatoryEngine {
       const bx = q * q * x1 + 2 * q * p * mx + p * p * x2;
       const by = q * q * y1 + 2 * q * p * my + p * p * y2;
       ctx.globalCompositeOperation = "lighter";
-      this.glow(bx, by, 7, "rgba(240,190,110,0.9)");
+      this.glow(bx, by, 7, `rgba(${SIGNAL_HOT_RGB},0.9)`);
       ctx.globalCompositeOperation = "source-over";
       if (p >= 1) {
         const t = this.byT.get(bd.to);
@@ -1192,7 +1194,7 @@ export class ObservatoryEngine {
       const py = pmY + (dy / distance) * pmRadius;
       const mx = (px + x) / 2 - dy * 0.06;
       const my = (py + y) / 2 + dx * 0.06;
-      ctx.strokeStyle = `rgba(240,174,73,${0.3 * fade})`;
+      ctx.strokeStyle = `rgba(${SIGNAL_RGB},${0.3 * fade})`;
       ctx.lineWidth = 0.9;
       ctx.beginPath();
       ctx.moveTo(px, py);
@@ -1204,7 +1206,7 @@ export class ObservatoryEngine {
         const bx = q * q * px + 2 * q * p * mx + p * p * x;
         const by = q * q * py + 2 * q * p * my + p * p * y;
         ctx.globalCompositeOperation = "lighter";
-        this.glow(bx, by, 4.5, `rgba(240,200,130,${0.7 * fade})`);
+        this.glow(bx, by, 4.5, `rgba(${SIGNAL_HOT_RGB},${0.7 * fade})`);
         ctx.globalCompositeOperation = "source-over";
       }
     }
@@ -1280,7 +1282,7 @@ export class ObservatoryEngine {
       placed.push(box);
       ctx.fillStyle = "rgba(8,10,15,0.72)";
       ctx.fillRect(box.x0, box.y0, box.x1 - box.x0, box.y1 - box.y0);
-      ctx.fillStyle = l.flaring ? `rgba(240,190,110,${l.a})` : `hsla(${l.hue},26%,80%,${l.a})`;
+      ctx.fillStyle = l.flaring ? `rgba(${SIGNAL_HOT_RGB},${l.a})` : `hsla(${l.hue},26%,80%,${l.a})`;
       ctx.fillText(l.t, l.x, l.y);
     }
   }

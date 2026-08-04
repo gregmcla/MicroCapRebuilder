@@ -1,20 +1,26 @@
-/* Control Room (Direction B) — production port of the approved Phase 2 prototype
-   style.css (visual refinement pass) + approve.html/analyze.html page styles.
-   Scoped under .cr-root so the classic dashboard is untouched.
-   Design frozen per PHASE2_SPEC.md — port, don't redesign. */
+/* Control Room — a graphite operations surface with ultraviolet "signal current."
+   Violet belongs to identity, focus, active state, and operator attention;
+   green/red remain reserved for verified positive/negative outcomes. */
 .cr-root {
-  --bg: #101318;
-  --panel: #171B21;
-  --panel-2: #1E242D;
-  --inset: #13161C;
-  --line: #272E38;
-  --line-2: #3A4350;
-  --ink: #E7ECF1;
-  --ink-2: #ADB6C0;
-  --ink-3: #838D98;
-  --amber: #F0AE49;
-  --amber-dim: #9A7532;
-  --amber-wash: rgba(240,174,73,0.09);
+  --bg: #0C0F16;
+  --panel: #131822;
+  --panel-2: #1B2230;
+  --inset: #0F131C;
+  --line: #252D3A;
+  --line-2: #3B4759;
+  --ink: #ECEFF7;
+  --ink-2: #B3BCCB;
+  --ink-3: #818CA0;
+  --signal: #A896FF;
+  --signal-strong: #C1B6FF;
+  --signal-dim: #6558A6;
+  --signal-wash: rgba(168,150,255,0.11);
+  --signal-glow: rgba(168,150,255,0.48);
+  --signal-ink: #100C1E;
+  /* Compatibility aliases while older selectors are migrated by role. */
+  --amber: var(--signal);
+  --amber-dim: var(--signal-dim);
+  --amber-wash: var(--signal-wash);
   --green: #5FC093;
   --green-dim: #376A51;
   --red: #E97364;
@@ -63,7 +69,7 @@
 /* LEDs — always paired with text */
 .cr-root .led { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--ink-3); vertical-align: middle; flex: 0 0 auto; }
 .cr-root .led.ok { background: var(--green); }
-.cr-root .led.warn { background: var(--amber); box-shadow: 0 0 7px rgba(240,174,73,0.55); }
+.cr-root .led.warn { background: var(--signal); box-shadow: 0 0 9px var(--signal-glow); }
 .cr-root .led.fault { background: var(--red); }
 .cr-root .led.info { background: var(--blue); }
 .cr-root .led.off { background: #333B47; }
@@ -1135,7 +1141,7 @@
 .cr-root .pendbadge {
   position: absolute; top: 11px; right: 11px;
   font-family: var(--sans); font-size: 10.5px; font-weight: 700; letter-spacing: 0.07em;
-  background: var(--amber); color: #17110A;
+  background: var(--amber); color: var(--signal-ink);
   padding: 4px 9px; border-radius: 3px; white-space: nowrap;
 }
 .cr-root .tile .analyzing { font-family: var(--mono); font-size: 10.5px; color: var(--blue); margin-top: 3px; letter-spacing: 0.03em; }
@@ -1392,14 +1398,14 @@
 .cr-root .armswitch { display: flex; align-items: center; gap: 9px; font-size: 11.5px; font-weight: 600; letter-spacing: 0.09em; color: var(--ink-2); white-space: nowrap; }
 .cr-root .armswitch .switch { width: 40px; height: 20px; }
 .cr-root .armswitch .switch::after { width: 14px; height: 14px; top: 2px; }
-.cr-root .armswitch .switch.on { background: rgba(240,174,73,0.25); border-color: var(--amber-dim); }
+.cr-root .armswitch .switch.on { background: rgba(168,150,255,0.24); border-color: var(--signal-dim); }
 .cr-root .armswitch .switch.on::after { transform: translateX(19px); background: var(--amber); }
 .cr-root .armswitch .switch:disabled { opacity: 0.4; }
 .cr-root .commitbtn {
   flex: 1; padding: 11px; border-radius: 3px; font-size: 12.5px; font-weight: 700; letter-spacing: 0.1em;
   background: #262D38; color: var(--ink-3); text-transform: uppercase; min-width: 0; text-align: center;
 }
-.cr-root .commitbtn.armed { background: var(--amber); color: #17110A; }
+.cr-root .commitbtn.armed { background: var(--amber); color: var(--signal-ink); }
 .cr-root .commitbtn.blocked { background: rgba(233,115,100,0.12); color: var(--red); border: 1px solid var(--red-dim); }
 .cr-root .docknote { font-size: 10.5px; color: var(--ink-3); line-height: 1.5; margin-top: 7px; }
 
@@ -1742,7 +1748,7 @@
 .cr-root .obs-caret { display: inline-block; width: 7px; height: 15px; background: var(--blue); vertical-align: -2px; }
 @media (prefers-reduced-motion: reduce) { .cr-root .obs-caret { display: none; } .cr-root .obs-write { transition: none; } }
 .cr-root .obs-live { position: absolute; right: 24px; bottom: 18px; z-index: 5; font-size: 11px; font-weight: 700; letter-spacing: 0.09em;
-  color: #17110A; background: var(--amber); border-radius: 3px; padding: 8px 14px; }
+  color: var(--signal-ink); background: var(--amber); border-radius: 3px; padding: 8px 14px; }
 .cr-root .obs-wfoot { padding: 9px 26px; border-top: 1px solid var(--line); font-size: 10.5px; color: var(--ink-3); }
 
 /* the freeze: proposed future state */
@@ -1758,7 +1764,7 @@
 .cr-root .obs-freeze .obs-scrubrow, .cr-root .obs-freeze .obs-scrubrow * { pointer-events: auto; }
 .cr-root #obs-scrub-label { font-family: var(--mono); font-size: 11px; color: var(--ink); width: 84px; text-align: left; }
 .cr-root .obs-resolve { font-size: 13px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase;
-  background: var(--amber); color: #17110A; border-radius: 3px; padding: 12px 26px; }
+  background: var(--amber); color: var(--signal-ink); border-radius: 3px; padding: 12px 26px; }
 
 /* the decision ledger forms beside the constellation — the observatory is never abandoned */
 .cr-root .obs-ledger {
@@ -1796,7 +1802,7 @@
 
 /* ---------- the Analyze stage (funnel view, kept for the compact live panel) ---------- */
 .cr-root .gobtn {
-  margin-left: auto; padding: 12px 24px; background: var(--amber); color: #17110A; border-radius: 3px;
+  margin-left: auto; padding: 12px 24px; background: var(--amber); color: var(--signal-ink); border-radius: 3px;
   font-size: 13px; font-weight: 700; letter-spacing: 0.09em; text-transform: uppercase; white-space: nowrap;
 }
 
@@ -2143,7 +2149,7 @@
 .cr-root .management-confirm > div { display: grid; gap: 3px; }
 .cr-root .management-confirm b { color: var(--ink); font-size: 12px; }
 .cr-root .management-confirm p { color: var(--ink-2); font-size: 9.5px; line-height: 1.4; }
-.cr-root .management-confirm button.armed { color: #17110A; border-color: var(--amber); background: var(--amber); }
+.cr-root .management-confirm button.armed { color: var(--signal-ink); border-color: var(--amber); background: var(--amber); }
 .cr-root .bulk-job { margin-top: 22px; border-top: 1px solid var(--line-2); }
 .cr-root .bulk-job > header { display: flex; align-items: center; gap: 14px; padding: 15px 0 12px; }
 .cr-root .bulk-job-progress { display: grid; margin-left: auto; text-align: right; }
@@ -2249,7 +2255,7 @@
   transition: border-color 120ms ease, background 120ms ease;
 }
 .cr-root .holding-card.hot { box-shadow: inset 3px 0 0 var(--amber); }
-.cr-root .holding-card.selected { border-color: var(--amber); background: rgba(201,145,59,.08); }
+.cr-root .holding-card.selected { border-color: var(--signal); background: var(--signal-wash); }
 .cr-root .holding-card:hover,
 .cr-root .holding-card:focus-visible { border-color: #667789; background-color: #222c36; }
 .cr-root .holding-card > header { display: flex; align-items: center; gap: 8px; }
@@ -2302,7 +2308,7 @@
   background: var(--blue-dim);
   box-shadow: inset 0 1px 0 rgba(130,172,219,.36), inset 0 -1px 0 rgba(130,172,219,.36);
 }
-.cr-root .microtable tbody tr.selected td { background: rgba(201,145,59,.095); }
+.cr-root .microtable tbody tr.selected td { background: var(--signal-wash); }
 .cr-root .microtable tbody tr.selected td:first-child { box-shadow: inset 3px 0 0 var(--amber); }
 .cr-root .microtable tbody tr.quote-stale td,
 .cr-root .microtable tbody tr.quote-failed td,
@@ -3758,7 +3764,7 @@
   padding: 0 18px;
   border: 1px solid var(--amber);
   background: var(--amber);
-  color: #17110A;
+  color: var(--signal-ink);
   font-size: 11px;
   font-weight: 750;
   letter-spacing: .1em;
@@ -3771,7 +3777,7 @@
   border: 1px solid var(--amber);
   border-left-color: rgba(23,17,10,.35);
   background: var(--amber);
-  color: #17110A;
+  color: var(--signal-ink);
   font-family: var(--mono);
   font-size: 8.5px;
   font-weight: 700;
@@ -4380,7 +4386,7 @@
 .cr-root .hire-result-actions a {
   border-color: var(--amber);
   background: var(--amber);
-  color: #17110A;
+  color: var(--signal-ink);
 }
 .cr-root .hire-actions button:disabled { opacity: .35; cursor: not-allowed; }
 .cr-root .hire-review-summary {
@@ -4646,7 +4652,7 @@
   font-size: 8.5px;
 }
 .cr-root .registry-confirm > div:last-child button.confirm {
-  color: #17110A;
+  color: var(--signal-ink);
   border-color: var(--amber);
   background: var(--amber);
 }

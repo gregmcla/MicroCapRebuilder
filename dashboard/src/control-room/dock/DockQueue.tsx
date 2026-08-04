@@ -229,7 +229,7 @@ export default function DockQueue({
                 textAlign: "center",
                 padding: 11,
                 background: "var(--amber)",
-                color: "#17110A",
+                color: "var(--signal-ink)",
                 borderRadius: 3,
                 fontSize: 12.5,
                 fontWeight: 700,
