@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import type {
   CrossPortfolioMover,
   DigestData,
@@ -96,6 +96,7 @@ export function FleetCurve({
   compact?: boolean;
   axisLabels?: string[];
 }) {
+  const paintId = useId().replace(/:/g, "");
   const bookReturn = normalizeIndexSeries(book);
   const spyReturn = normalizeIndexSeries(spy);
   const all = [...bookReturn, ...spyReturn];
@@ -115,6 +116,7 @@ export function FleetCurve({
     : null;
   const bookPath = seriesPath(bookReturn, min, max);
   const spyPath = seriesPath(spyReturn, min, max);
+  const bookAreaPath = bookPath ? `${bookPath} L100,100 L0,100 Z` : "";
   const lastBook = bookReturn[bookReturn.length - 1];
   const lastSpy = spyReturn.length ? spyReturn[spyReturn.length - 1] : null;
   const zeroY = 92 - ((0 - min) / (max - min || 1)) * 82;
@@ -139,8 +141,24 @@ export function FleetCurve({
           </div>
         ) : null}
         <svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label={`${range} fleet performance`}>
+          <defs>
+            <linearGradient id={`${paintId}-book-area`} x1="0" x2="0" y1="0" y2="1">
+              <stop offset="0%" stopColor="#A896FF" stopOpacity="0.24" />
+              <stop offset="60%" stopColor="#A896FF" stopOpacity="0.055" />
+              <stop offset="100%" stopColor="#A896FF" stopOpacity="0" />
+            </linearGradient>
+            <filter id={`${paintId}-book-glow`} x="-10%" y="-30%" width="120%" height="160%">
+              <feGaussianBlur stdDeviation="1.35" />
+            </filter>
+          </defs>
+          <path
+            className="book-area"
+            d={bookAreaPath}
+            style={{ fill: `url(#${paintId}-book-area)` }}
+          />
           <line className="zero" x1="0" x2="100" y1={zeroY} y2={zeroY} />
           <path className="spy" d={spyPath} />
+          <path className="book-glow" d={bookPath} filter={`url(#${paintId}-book-glow)`} />
           <path className="book" d={bookPath} />
         </svg>
         {axisLabels ? (

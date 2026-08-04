@@ -306,7 +306,11 @@ export default function FleetHomeSummary({
     <main className="fleet-command-home" aria-label="Fleet briefing and portfolio ledger">
       <section className="fleet-briefing-hero" aria-labelledby="fleet-briefing-title">
         <header>
-          <h1 id="fleet-briefing-title">Fleet Briefing</h1>
+          <div>
+            <span className="microlabel">Supervisory layer</span>
+            <h1 id="fleet-briefing-title">Fleet Briefing</h1>
+          </div>
+          <span className="fleet-verified-state"><i aria-hidden="true" /> VERIFIED LEDGER STATE</span>
         </header>
         <FleetFacts overview={overview} />
         <nav className="fleet-briefing-tabs" aria-label="Fleet briefing section">
