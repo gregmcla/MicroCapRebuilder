@@ -566,21 +566,27 @@
   gap: 9px;
 }
 .cr-root .fleet-portfolio-card {
+  --return-color: var(--ink-2);
+  --return-rgb: 173, 182, 192;
   position: relative;
   display: flex;
   min-width: 0;
-  min-height: 207px;
+  min-height: 226px;
   flex-direction: column;
-  padding: 14px 14px 11px;
+  padding: 13px 14px 10px;
   overflow: hidden;
   border: 1px solid #526171;
   background:
-    linear-gradient(145deg, rgba(130,172,219,.09), transparent 44%),
+    radial-gradient(ellipse at 91% 20%, rgba(var(--return-rgb), .13), transparent 34%),
+    linear-gradient(145deg, rgba(130,172,219,.08), transparent 44%),
     #222c36;
   color: var(--ink-2);
   box-shadow: 0 5px 18px rgba(0,0,0,.16), inset 0 1px 0 rgba(255,255,255,.035);
-  transition: border-color 140ms ease, background 140ms ease, transform 140ms ease;
+  transition: border-color 160ms ease, background 160ms ease, box-shadow 160ms ease, transform 160ms ease;
 }
+.cr-root .fleet-portfolio-card.return-pos { --return-color: var(--green); --return-rgb: 95, 192, 147; }
+.cr-root .fleet-portfolio-card.return-neg { --return-color: var(--red); --return-rgb: 233, 115, 100; }
+.cr-root .fleet-portfolio-card.return-flat { --return-color: var(--ink-2); --return-rgb: 173, 182, 192; }
 .cr-root .fleet-portfolio-card::before {
   position: absolute;
   inset: 0 auto 0 0;
@@ -594,15 +600,16 @@
 .cr-root .fleet-portfolio-card:focus-visible {
   border-color: #718398;
   background:
-    linear-gradient(145deg, rgba(130,172,219,.13), transparent 48%),
+    radial-gradient(ellipse at 91% 20%, rgba(var(--return-rgb), .19), transparent 38%),
+    linear-gradient(145deg, rgba(130,172,219,.12), transparent 48%),
     #28333e;
+  box-shadow: 0 8px 24px rgba(0,0,0,.22), 0 0 22px rgba(var(--return-rgb), .08), inset 0 1px 0 rgba(255,255,255,.05);
   transform: translateY(-1px);
 }
 .cr-root .fleet-portfolio-card > header,
-.cr-root .fleet-card-primary,
-.cr-root .fleet-card-curve,
+.cr-root .fleet-card-performance,
 .cr-root .fleet-portfolio-card > footer { display: flex; align-items: center; }
-.cr-root .fleet-portfolio-card > header { gap: 9px; min-height: 31px; }
+.cr-root .fleet-portfolio-card > header { gap: 9px; min-height: 29px; }
 .cr-root .fleet-card-identity { display: grid; min-width: 0; }
 .cr-root .fleet-card-identity i {
   color: var(--ink-3);
@@ -629,10 +636,9 @@
 }
 .cr-root .fleet-card-state.nominal { color: var(--green); }
 .cr-root .fleet-card-state.warn { color: var(--amber); }
-.cr-root .fleet-card-primary { justify-content: space-between; gap: 14px; margin-top: 13px; }
-.cr-root .fleet-card-primary > span { display: grid; gap: 2px; }
-.cr-root .fleet-card-primary > span:last-child { justify-items: end; }
-.cr-root .fleet-card-primary small,
+.cr-root .fleet-card-performance { align-items: end; justify-content: space-between; gap: 14px; margin-top: 6px; }
+.cr-root .fleet-card-equity { display: grid; gap: 3px; min-width: 0; padding-bottom: 4px; }
+.cr-root .fleet-card-performance small,
 .cr-root .fleet-card-facts dt,
 .cr-root .holding-card small,
 .cr-root .holding-card-facts dt {
@@ -643,19 +649,84 @@
   letter-spacing: .09em;
   text-transform: uppercase;
 }
-.cr-root .fleet-card-primary strong { color: #f7f9fa; font-size: 18px; font-weight: 500; }
-.cr-root .fleet-card-day b { font-size: 11px; font-weight: 500; }
+.cr-root .fleet-card-equity strong {
+  overflow: hidden;
+  color: #f7f9fa;
+  font-size: 17px;
+  font-weight: 500;
+  letter-spacing: -.035em;
+  text-overflow: ellipsis;
+}
+.cr-root .fleet-card-return {
+  position: relative;
+  display: grid;
+  min-width: 126px;
+  padding: 5px 10px 4px 20px;
+  justify-items: end;
+  border-right: 1px solid rgba(var(--return-rgb), .48);
+  background: linear-gradient(90deg, transparent, rgba(var(--return-rgb), .08));
+  color: var(--return-color);
+  isolation: isolate;
+}
+.cr-root .fleet-card-return::before {
+  position: absolute;
+  top: 7px;
+  bottom: 7px;
+  left: 8px;
+  width: 1px;
+  background: linear-gradient(transparent, rgba(var(--return-rgb), .7), transparent);
+  content: "";
+}
+.cr-root .fleet-card-return small {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--return-color);
+  font-size: 7px;
+  opacity: .8;
+}
+.cr-root .fleet-card-return small i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--return-color);
+  box-shadow: 0 0 7px rgba(var(--return-rgb), .8);
+}
+.cr-root .fleet-card-return strong {
+  margin-top: 1px;
+  color: var(--return-color);
+  font-size: clamp(22px, 1.45vw, 26px);
+  font-weight: 560;
+  letter-spacing: -.065em;
+  line-height: .92;
+  text-shadow: 0 0 16px rgba(var(--return-rgb), .16);
+}
+.cr-root .fleet-card-return em {
+  margin-top: 2px;
+  color: var(--ink-3);
+  font-size: 7px;
+  font-style: normal;
+  letter-spacing: .035em;
+}
+.cr-root .fleet-card-day { display: flex; align-items: baseline; gap: 5px; justify-self: end; }
+.cr-root .fleet-card-day b { font-size: 10px; font-weight: 550; }
 .cr-root .fleet-card-day em { font-size: 8px; font-style: normal; }
-.cr-root .fleet-card-curve { position: relative; min-height: 49px; margin: 9px 0 8px; }
-.cr-root .fleet-card-curve .microlabel { position: absolute; top: 0; left: 0; font-size: 7px; }
-.cr-root .fleet-card-curve .spark { width: 100%; height: 41px; margin-top: 7px; }
-.cr-root .fleet-card-curve > b { position: absolute; right: 0; top: 0; font-size: 8px; font-weight: 500; }
+.cr-root .fleet-card-curve { position: relative; min-height: 47px; margin: 5px 0 6px; }
+.cr-root .fleet-card-curve-meta {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 7px;
+}
+.cr-root .fleet-card-curve .microlabel { font-size: 7px; }
+.cr-root .fleet-card-trend { font-size: 8px; font-weight: 500; }
+.cr-root .fleet-card-curve .spark { display: block; width: 100%; height: 35px; margin-top: 3px; }
 .cr-root .fleet-card-facts,
 .cr-root .holding-card-facts {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   margin: 0;
-  padding: 8px 0;
+  padding: 6px 0;
   border-top: 1px solid #3c4855;
   border-bottom: 1px solid #3c4855;
 }
@@ -666,13 +737,28 @@
 .cr-root .fleet-card-facts dd,
 .cr-root .holding-card-facts dd { margin: 0; color: var(--ink); font-size: 9px; }
 .cr-root .fleet-portfolio-card > footer {
-  min-height: 25px;
+  min-height: 24px;
   gap: 8px;
-  padding-top: 8px;
+  padding-top: 7px;
   font-size: 7.5px;
   letter-spacing: .07em;
 }
 .cr-root .fleet-portfolio-card > footer > span:last-child { margin-left: auto; color: var(--blue); }
+@keyframes cr-return-reveal {
+  from { opacity: 0; transform: translateY(7px); filter: blur(3px); }
+  to { opacity: 1; transform: none; filter: none; }
+}
+.cr-root.arrive .fleet-card-return strong { animation: cr-return-reveal 520ms cubic-bezier(.2,.75,.2,1) both; }
+.cr-root.arrive .fleet-card-grid .fleet-portfolio-card:nth-child(2) .fleet-card-return strong { animation-delay: 45ms; }
+.cr-root.arrive .fleet-card-grid .fleet-portfolio-card:nth-child(3) .fleet-card-return strong { animation-delay: 90ms; }
+.cr-root.arrive .fleet-card-grid .fleet-portfolio-card:nth-child(4) .fleet-card-return strong { animation-delay: 135ms; }
+.cr-root.arrive .fleet-card-grid .fleet-portfolio-card:nth-child(5) .fleet-card-return strong { animation-delay: 180ms; }
+.cr-root.arrive .fleet-card-grid .fleet-portfolio-card:nth-child(6) .fleet-card-return strong { animation-delay: 225ms; }
+.cr-root.arrive .fleet-card-grid .fleet-portfolio-card:nth-child(7) .fleet-card-return strong { animation-delay: 270ms; }
+.cr-root.arrive .fleet-card-grid .fleet-portfolio-card:nth-child(8) .fleet-card-return strong { animation-delay: 315ms; }
+@media (prefers-reduced-motion: reduce) {
+  .cr-root.arrive .fleet-card-return strong { animation: none; }
+}
 @media (max-width: 1050px) {
   .cr-root .fleet-briefing-hero { padding-inline: 12px; }
   .cr-root .fleet-ledger { padding-inline: 12px; }
@@ -4717,7 +4803,7 @@
 .cr-root.cr-root .tile.focus .tname { font-size: 17px; }
 .cr-root.cr-root .minitile .tname { font-size: 11.5px; }
 
-.cr-root.cr-root :is(.fleet-card-primary small, .fleet-card-facts dt, .holding-card small, .holding-card-facts dt) {
+.cr-root.cr-root :is(.fleet-card-performance small, .fleet-card-facts dt, .holding-card small, .holding-card-facts dt) {
   letter-spacing: .035em;
   text-transform: none;
 }

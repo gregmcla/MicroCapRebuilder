@@ -112,12 +112,15 @@ function PortfolioCard({
   const deployed = summary.deployed_pct ?? calc?.deployPct ?? 0;
   const nearStop = state ? state.positions.filter(isHot).length : 0;
   const hasAlert = nearStop > 0 || status?.exceptions.some((item) => !item.info);
+  const lifetimeReturn = Number.isFinite(summary.total_return_pct) ? summary.total_return_pct : 0;
+  const lifetimePnl = Number.isFinite(summary.all_time_pnl) ? summary.all_time_pnl : 0;
+  const returnTone = sgn(lifetimeReturn);
 
   return (
     <a
-      className={`fleet-portfolio-card${hasAlert ? " attention" : ""}`}
+      className={`fleet-portfolio-card return-${returnTone}${hasAlert ? " attention" : ""}`}
       href={to.desk(summary.id)}
-      aria-label={`Open ${summary.name}`}
+      aria-label={`Open ${summary.name}, all-time return ${pct(lifetimeReturn)}`}
     >
       <header>
         <span className="fleet-card-identity">
@@ -128,25 +131,36 @@ function PortfolioCard({
           {hasAlert ? "ATTENTION" : summary.status === "incubating" ? "INCUBATING" : "NOMINAL"}
         </span>
       </header>
-      <div className="fleet-card-primary">
-        <span>
+      <div className="fleet-card-performance">
+        <span className="fleet-card-equity">
           <small>Equity</small>
           <strong className="mono">{usd(summary.equity)}</strong>
         </span>
-        <span className={`fleet-card-day mono ${sgn(summary.day_pnl)}`}>
-          <small>Today</small>
-          <b>{usd(summary.day_pnl, { sign: true })}</b>
-          <em>{pct(dayPct)}</em>
+        <span
+          className={`fleet-card-return mono ${returnTone}`}
+          data-testid="portfolio-all-time-return"
+          title={`${usd(lifetimePnl, { sign: true })} all-time P&L`}
+        >
+          <small><i aria-hidden="true" />All-time return</small>
+          <strong>{pct(lifetimeReturn)}</strong>
+          <em>{usd(lifetimePnl, { compact: true, sign: true })} P&amp;L</em>
         </span>
       </div>
       <div className="fleet-card-curve">
-        <span className="microlabel">30D path</span>
+        <div className="fleet-card-curve-meta">
+          <span className="microlabel">30D path</span>
+          <span className={`fleet-card-day mono ${sgn(summary.day_pnl)}`}>
+            <small>Today</small>
+            <b>{usd(summary.day_pnl, { sign: true })}</b>
+            <em>{pct(dayPct)}</em>
+          </span>
+          <b className={`fleet-card-trend mono ${sgn(trend)}`}>{path.length > 2 ? pct(trend, { dp: 1 }) : "—"}</b>
+        </div>
         {path.length > 2 ? (
           <Spark values={path} w={220} h={42} cls={`fleet-ledger-spark ${sgn(trend)}`} />
         ) : (
           <span className="fleet-ledger-no-history mono">AWAITING HISTORY</span>
         )}
-        <b className={`mono ${sgn(trend)}`}>{path.length > 2 ? pct(trend, { dp: 1 }) : "—"}</b>
       </div>
       <dl className="fleet-card-facts">
         <div><dt>Deployed</dt><dd className="mono">{deployed.toFixed(0)}%</dd></div>
