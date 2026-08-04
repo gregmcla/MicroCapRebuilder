@@ -31,9 +31,10 @@ class ExecuteRequest(BaseModel):
     # ticker. One analyze cycle can legitimately contain more than one action
     # for the same ticker; ticker selection would approve/reject them together.
     selected_proposal_ids: Optional[list[str]] = None
-    # Off-session override. Desks can also opt in permanently via
-    # config execution.allow_closed_market; this is the per-call escape hatch
-    # the error message always advertised but nothing could actually pass.
+    # Off-session override. The human dashboard sends it outside regular hours;
+    # desks can also opt in via config execution.allow_closed_market. Active
+    # extended sessions require a fresh quote; closed periods use a timestamped
+    # last observed minute and never a silent daily-close substitution.
     allow_closed: bool = False
     # Control Room task 1.6: optional reason annotations for the proposals the
     # operator left unchecked. Never changes WHICH proposals execute — that is

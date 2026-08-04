@@ -107,8 +107,8 @@ export interface OverviewData {
   execution_window?: {
     allowed: boolean;
     market_status: "OPEN" | "PRE_MARKET" | "AFTER_HOURS" | "CLOSED" | "WEEKEND" | string;
-    pre_market_opens_at: string;
     requires_extended_quote: boolean;
+    quote_policy?: "live_cross_checked" | "fresh_extended_1m" | "last_observed_1m" | string;
     message: string;
   };
   total_regular_session_pnl?: number;

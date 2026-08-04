@@ -59,6 +59,7 @@ from portfolio_state import (
     save_positions,
     fetch_prices_batch,
     fetch_extended_hours_prices,
+    fetch_last_observed_prices,
 )
 from public_quotes import fetch_live_quotes, is_configured as public_api_configured
 
@@ -233,7 +234,7 @@ def _refresh_ai_candidate_prices(scored_candidates: list) -> list:
     proposed trade cannot. During an active session, candidates without a
     trustworthy current quote are removed rather than shown with an old price.
     Closed/weekend analyses retain the last regular bar and label it honestly;
-    execution will still require a fresh quote later.
+    execution will re-price from the latest observed one-minute market print.
     """
     if not scored_candidates:
         return scored_candidates
@@ -1925,11 +1926,12 @@ def execute_approved_actions(
 
     # ── Market-status gate (audit 0.1, hardened after CBZ 2026-07-29) ────────
     # Regular hours use the cross-validated Public/yfinance path below.
-    # PRE_MARKET / AFTER_HOURS may execute only with the existing explicit
-    # opt-in AND a fresh one-minute extended-hours quote. CLOSED / WEEKEND can
-    # never execute: yesterday's regular close is historical context, not a
-    # simulated fill. CBZ proved the old policy wrong when an 08:29 sale booked
-    # $46.70 (prior close) while the current extended quote was $54.50.
+    # Off-session execution requires an explicit human/policy opt-in. Active
+    # PRE_MARKET / AFTER_HOURS sessions require a fresh one-minute quote;
+    # CLOSED / WEEKEND use the latest actual one-minute print and persist its
+    # timestamp. A daily close is never silently promoted to a fill. CBZ proved
+    # that policy necessary when an 08:29 sale booked $46.70 (prior close)
+    # while the current extended quote was $54.50.
     _market_status = "OPEN"
     _off_session = False
     if actions_to_execute:
@@ -1951,40 +1953,22 @@ def execute_approved_actions(
         _off_session = _market_status != "OPEN"
     if actions_to_execute and _off_session:
         _status = _market_status
-        if _status == "PRE_MARKET" and not _execution_window.get("allowed", False):
-            msg = (
-                "Execution BLOCKED: pre-market execution opens at 07:00 ET. "
-                "The batch was preserved for retry; no prior close or early-session "
-                "quote was recorded as a fill."
-            )
-            print(f"  ⛔ {msg}")
-            return {
-                "executed": 0,
-                "blocked": True,
-                "market_status": _status,
-                "message": msg,
-            }
         _off_session_allowed = bool(allow_closed or _cfg_allows_closed)
         if not _off_session_allowed:
             msg = (
                 f"Execution BLOCKED: market is {_status}, not OPEN. Re-run during "
                 f"the regular session, or enable execution.allow_closed_market / "
-                f"pass allow_closed to permit a fresh extended-hours quote."
+                f"pass allow_closed to permit an explicitly sourced off-session fill."
             )
             print(f"  ⛔ {msg}")
             return {"executed": 0, "blocked": True, "market_status": _status, "message": msg}
-        if _status not in {"PRE_MARKET", "AFTER_HOURS"}:
-            msg = (
-                f"Execution BLOCKED: market is {_status}; there is no current "
-                f"extended-hours session to price a fill. A prior close will not "
-                f"be substituted, even with allow_closed enabled."
-            )
-            print(f"  ⛔ {msg}")
-            return {"executed": 0, "blocked": True, "market_status": _status, "message": msg}
+        if _status in {"PRE_MARKET", "AFTER_HOURS"}:
+            _quote_rule = "an uncached one-minute quote no more than 5 minutes old"
+        else:
+            _quote_rule = "the latest actual one-minute market print (timestamp recorded)"
         print(
-            f"  🌙 Market is {_status} — extended-hours execution allowed by "
-            f"{'caller override' if allow_closed else 'desk policy'}. "
-            f"Every fill requires an uncached quote no more than 5 minutes old."
+            f"  🌙 Market is {_status} — off-session execution allowed by "
+            f"{'caller override' if allow_closed else 'desk policy'}; requires {_quote_rule}."
         )
 
     # Pre-trade snapshot (P0, 2026-07-05): the book CSVs are gitignored — this
@@ -2058,19 +2042,27 @@ def execute_approved_actions(
         # to exist here too, or opening the gate re-opens that incident.
         live_prices: dict = {}
         public_tickers: set[str] = set()
+        quote_times: dict[str, str] = {}
+        _off_session_price_source = ""
         if _off_session:
             # The daily bars are a sanity baseline only. Never promote them to
             # live_prices: before the open they are yesterday's close, which is
             # exactly how the CBZ fill was misbooked.
             regular_closes, _, _, _ = fetch_prices_batch(all_tickers)
             prev_closes = regular_closes
-            live_prices, _, quote_times = fetch_extended_hours_prices(
-                all_tickers, session_status=_market_status,
-            )
+            if _market_status in {"PRE_MARKET", "AFTER_HOURS"}:
+                live_prices, _, quote_times = fetch_extended_hours_prices(
+                    all_tickers, session_status=_market_status,
+                )
+                _off_session_price_source = "yfinance_extended_1m"
+                _price_label = "Fresh extended-hours prices"
+            else:
+                live_prices, _, quote_times = fetch_last_observed_prices(all_tickers)
+                _off_session_price_source = "yfinance_last_observed_1m"
+                _price_label = "Last observed one-minute prices"
             print(
-                f"  🌙 Fresh extended-hours prices: {len(live_prices)} of "
-                f"{len(all_tickers)} requested (Public.com and daily-close "
-                f"fallback disabled)"
+                f"  🌙 {_price_label}: {len(live_prices)} of {len(all_tickers)} "
+                f"requested (Public.com and daily-close fallback disabled)"
             )
             for ticker, quote_at in quote_times.items():
                 print(f"     {ticker}: ${live_prices[ticker]:.2f} @ {quote_at}")
@@ -2358,7 +2350,7 @@ def execute_approved_actions(
                 "regime": action.regime or "",
                 "top_factors": _top_factors,
                 "fill_price_source": (
-                    "yfinance_extended_1m" if _off_session else
+                    _off_session_price_source if _off_session else
                     "public.com" if action.ticker in public_tickers else
                     "yfinance"
                 ),
@@ -2378,9 +2370,9 @@ def execute_approved_actions(
                 "total_value": round(shares * _booked_price, 2),
                 "stop_loss": round(stop_loss, 2) if action.action_type == "BUY" else "",
                 "take_profit": round(take_profit, 2) if action.action_type == "BUY" else "",
-                # OFF-SESSION marker identifies a fresh extended-hours quote.
-                # CLOSED/WEEKEND never reach this point, and daily last-close
-                # values are forbidden as fills.
+                # OFF-SESSION plus the rationale source/timestamp distinguish
+                # a fresh extended quote from a closed-market last observation.
+                # Daily bars are forbidden as fills on both paths.
                 "reason": ("SIGNAL" if action.action_type == "BUY" else (
                     "STOP_LOSS" if "STOP LOSS" in action.reason else
                     "TAKE_PROFIT" if "TAKE PROFIT" in action.reason else
@@ -2624,7 +2616,7 @@ def execute_approved_actions(
                     "price": tx.get("price"),
                     "decision_price": tx.get("decision_price"),
                     "fill_price_source": (
-                        "yfinance_extended_1m" if _off_session else
+                        _off_session_price_source if _off_session else
                         "public.com" if tx.get("ticker") in public_tickers else
                         "yfinance"
                     ),

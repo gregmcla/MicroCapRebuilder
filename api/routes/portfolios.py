@@ -432,8 +432,8 @@ def get_overview():
     execution_window = {
         "allowed": False,
         "market_status": "CLOSED",
-        "pre_market_opens_at": "07:00 ET",
         "requires_extended_quote": False,
+        "quote_policy": "unknown",
         "message": "Execution window is unavailable.",
     }
     try:

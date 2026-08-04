@@ -673,8 +673,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     ap.add_argument("--yes", action="store_true", help="skip confirmation prompt")
     ap.add_argument("--allow-closed", dest="allow_closed", action="store_true",
-                    help="permit pre/post-market execution when a fresh quote "
-                         "exists (overnight/weekend remains blocked)")
+                    help="permit off-session execution: fresh minute quotes in "
+                         "pre/post-market, timestamped last observation when closed")
     ap.set_defaults(fn=cmd_approve)
 
     t = sub.add_parser("trade", help="manual buy/sell through the guarded money path")

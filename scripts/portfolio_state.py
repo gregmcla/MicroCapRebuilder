@@ -763,6 +763,83 @@ def fetch_extended_hours_prices(
     return prices, failures, quote_times
 
 
+def fetch_last_observed_prices(
+    tickers: list,
+    *,
+    now: Optional[datetime] = None,
+    max_age_seconds: int = 7 * 24 * 60 * 60,
+) -> tuple[dict, list, dict]:
+    """Fetch the latest actual one-minute market print for closed execution.
+
+    This is the 24/7 simulated-ledger price path.  It deliberately never falls
+    back to a daily bar: accepted prices must come from an observed one-minute
+    regular, pre-market, or after-hours bar and be no more than seven calendar
+    days old.  The returned timestamp is persisted with every fill so a weekend
+    booking cannot be mistaken for a live quote.
+    """
+    requested = list(dict.fromkeys(str(t).upper() for t in tickers if t))
+    if not requested:
+        return {}, [], {}
+
+    from yf_session import uncached_download
+
+    df = uncached_download(
+        requested,
+        period="5d",
+        interval="1m",
+        prepost=True,
+        progress=False,
+        auto_adjust=True,
+        threads=False,
+    )
+    if df.empty or "Close" not in df:
+        return {}, requested, {}
+
+    now_et = now or datetime.now(tz=ZoneInfo("America/New_York"))
+    if now_et.tzinfo is None:
+        now_et = now_et.replace(tzinfo=ZoneInfo("America/New_York"))
+    else:
+        now_et = now_et.astimezone(ZoneInfo("America/New_York"))
+
+    from data_freshness import market_status
+
+    close = df["Close"]
+    prices: dict[str, float] = {}
+    quote_times: dict[str, str] = {}
+    for ticker in requested:
+        if isinstance(close, pd.Series):
+            series = close if len(requested) == 1 else pd.Series(dtype=float)
+        elif ticker in close.columns:
+            series = close[ticker]
+        else:
+            series = pd.Series(dtype=float)
+
+        for index, raw_price in reversed(list(series.dropna().items())):
+            quote_at = pd.Timestamp(index)
+            if quote_at.tzinfo is None:
+                quote_at = quote_at.tz_localize(ZoneInfo("America/New_York"))
+            else:
+                quote_at = quote_at.tz_convert(ZoneInfo("America/New_York"))
+            quote_dt = quote_at.to_pydatetime()
+            if market_status(quote_dt) not in {"PRE_MARKET", "OPEN", "AFTER_HOURS"}:
+                continue
+            age = (now_et - quote_dt).total_seconds()
+            if age < -60 or age > max_age_seconds:
+                continue
+            try:
+                price = float(raw_price)
+            except (TypeError, ValueError):
+                continue
+            if not math.isfinite(price) or price <= 0:
+                continue
+            prices[ticker] = price
+            quote_times[ticker] = quote_at.isoformat()
+            break
+
+    failures = [ticker for ticker in requested if ticker not in prices]
+    return prices, failures, quote_times
+
+
 # ─── Stale Price Tracking ───────────────────────────────────────────────────
 
 _STALE_TRACKER_FILE = Path(__file__).parent.parent / "data" / "stale_prices.json"

@@ -105,48 +105,61 @@ def test_allow_closed_override_bypasses_the_gate(seed_portfolio, mock_yfinance,
     assert not result.get("blocked")
 
 
-def test_premarket_execution_stays_blocked_before_seven(
+def test_premarket_execution_is_available_before_seven_with_human_override(
     seed_portfolio, mock_yfinance, mock_public_com,
 ):
-    """The per-call override cannot bypass MCR's 07:00 ET start boundary."""
+    """Explicit human approval is available throughout pre-market."""
+    mock_yfinance.prices = {"AAPL": 175.0}
+    mock_yfinance.prev_closes = {"AAPL": 175.0}
     sp = seed_portfolio(starting_capital=100_000.0, config_overrides={
         "ai_driven": True, "execution": {"allow_closed_market": True}})
     analysis = _analysis([_proposed_buy("AAPL", 10, 175.0, 160.0, 200.0)])
 
     import data_freshness
     from unified_analysis import execute_approved_actions
+    extended = ({"AAPL": 175.0}, [], {"AAPL": "2026-07-29T06:30:00-04:00"})
     with patch.object(data_freshness, "market_status", lambda *a, **k: "PRE_MARKET"), \
-         patch.object(data_freshness, "execution_window", return_value={"allowed": False}):
+         patch("unified_analysis.fetch_extended_hours_prices", return_value=extended):
         result = execute_approved_actions(
             analysis, portfolio_id=sp.portfolio_id, allow_closed=True,
         )
 
-    assert result.get("blocked") is True
-    assert result["market_status"] == "PRE_MARKET"
-    assert "opens at 07:00 ET" in result["message"]
+    assert not result.get("blocked")
+    assert result["executed"] == 1
     txns = (
         pd.read_csv(sp.transactions_path())
         if sp.transactions_path().exists()
         else pd.DataFrame()
     )
-    assert txns.empty
+    assert not txns.empty
 
 
 @pytest.mark.parametrize("status", ["CLOSED", "WEEKEND"])
-def test_no_session_stays_blocked_even_with_override(seed_portfolio, mock_yfinance,
-                                                     mock_public_com, status):
-    """An override permits extended trading, not a fictional overnight fill."""
+def test_no_session_uses_last_observed_quote_with_override(
+    seed_portfolio, mock_yfinance, mock_public_com, status,
+):
+    """A human can book a simulated fill at the last actual market print."""
+    mock_yfinance.prices = {"AAPL": 151.25}
+    mock_yfinance.prev_closes = {"AAPL": 151.25}
     sp = seed_portfolio(starting_capital=100_000.0, config_overrides={"ai_driven": True})
     analysis = _analysis([_proposed_buy("AAPL", 10, 150.0, 138.0, 180.0)])
 
     import data_freshness
     from unified_analysis import execute_approved_actions
-    with patch.object(data_freshness, "market_status", lambda *a, **k: status):
+    observed = ({"AAPL": 151.25}, [], {"AAPL": "2026-07-31T19:59:00-04:00"})
+    with patch.object(data_freshness, "market_status", lambda *a, **k: status), \
+         patch("unified_analysis.fetch_last_observed_prices", return_value=observed):
         result = execute_approved_actions(
             analysis, portfolio_id=sp.portfolio_id, allow_closed=True,
         )
-    assert result.get("blocked") is True
-    assert "prior close will not be substituted" in result["message"]
+    assert not result.get("blocked")
+    assert result["executed"] == 1
+    row = pd.read_csv(sp.transactions_path()).iloc[-1]
+    assert float(row["price"]) == 151.25
+    assert f"OFF-SESSION {status}" in str(row["reason"])
+    rationale = json.loads(row["trade_rationale"])
+    assert rationale["fill_price_source"] == "yfinance_last_observed_1m"
+    assert rationale["fill_quote_at"] == "2026-07-31T19:59:00-04:00"
 
 
 def _read_fill_price(sp, ticker):
@@ -270,10 +283,10 @@ def test_fresh_buy_persists_nonzero_composite(seed_portfolio, mock_yfinance, moc
 # lock with no key. Greg executes manually, often after the close, and there is
 # no real broker: the recorded price IS the simulated fill.
 #
-# Policy now: explicit opt-in allows PRE_MARKET / AFTER_HOURS only, and only
-# with a fresh uncached one-minute extended quote. CLOSED / WEEKEND remains
-# blocked even with an override. Public.com and daily last-close fallback are
-# both forbidden on the extended-hours fill path.
+# Policy now: explicit opt-in allows execution at any hour. PRE_MARKET /
+# AFTER_HOURS require a fresh uncached one-minute quote; CLOSED / WEEKEND use
+# the latest actual one-minute print and persist its timestamp. Public.com and
+# daily last-close fallback are forbidden on every off-session fill path.
 
 def test_config_allows_off_session_execution(seed_portfolio, mock_yfinance,
                                              mock_public_com):

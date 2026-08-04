@@ -216,7 +216,7 @@ export default function ReviewView({
   );
 
   const sessionStatus = overview?.session_status;
-  const extendedExecution = sessionStatus === "pre_market" || sessionStatus === "after_hours";
+  const offSessionExecution = Boolean(sessionStatus && sessionStatus !== "regular_hours");
   const executionOpen =
     (overview?.execution_window?.allowed ?? sessionStatus === "regular_hours") &&
     devState !== "closed";
@@ -230,10 +230,7 @@ export default function ReviewView({
       : sessionStatus === "after_hours"
         ? "after hours"
         : "market closed";
-  const executionBlockedLabel =
-    overview?.execution_window?.market_status === "PRE_MARKET"
-      ? "Pre-market execution opens at 07:00 ET"
-      : "Execution blocked — market closed";
+  const executionBlockedLabel = "Execution unavailable";
   const isFallbackBatch =
     devState === "fallback" || (slot?.ai_mode ?? "").toLowerCase().includes("fallback");
 
@@ -256,7 +253,7 @@ export default function ReviewView({
         d.approvedIds,
         d.rejectedComplete,
         mode,
-        extendedExecution,
+        offSessionExecution,
       );
       setResult(res);
       if (res.status >= 400 || res.body.blocked || (d.approvedIds.length > 0 && res.body.executed === 0)) {
@@ -271,7 +268,7 @@ export default function ReviewView({
     } finally {
       setBusy(false);
     }
-  }, [model.armed, feasible, executionOpen, busy, devState, pid, d.approvedIds, d.rejectedComplete, mode, extendedExecution]);
+  }, [model.armed, feasible, executionOpen, busy, devState, pid, d.approvedIds, d.rejectedComplete, mode, offSessionExecution]);
 
   /* ---------- context panel ---------- */
   const calc = state ? deskCalc(state) : null;
@@ -444,7 +441,7 @@ export default function ReviewView({
             {!noBatch ? (
               <span className="when">
                 {slot?.timestamp ? `proposed ${slot.timestamp.slice(11, 16)}` : ""}
-                {extendedExecution
+                {offSessionExecution
                   ? ` · ${executionSessionLabel}`
                   : !executionOpen
                     ? " · unavailable"
@@ -482,11 +479,12 @@ export default function ReviewView({
                   Execution unlock when the execution window opens; prices revalidate at commit
                   either way.
                 </div>
-              ) : extendedExecution ? (
+              ) : offSessionExecution ? (
                 <div className="statebanner calm">
-                  <b>{sessionStatus === "pre_market" ? "Pre-market" : "After-hours"} execution available</b>
-                  Every fill must use a fresh uncached extended-hours quote. Missing or materially
-                  changed quotes are dropped rather than replaced with the prior close.
+                  <b>{executionSessionLabel} execution available</b>
+                  {sessionStatus === "closed"
+                    ? " Fills use the latest actual one-minute market print and record its timestamp. Missing, old, or materially changed prices are dropped."
+                    : " Every fill must use a fresh uncached extended-hours quote. Missing or materially changed quotes are dropped rather than replaced with the prior close."}
                 </div>
               ) : null}
               {isFallbackBatch ? (
@@ -727,7 +725,9 @@ export default function ReviewView({
                 <p className="docknote">
                   {!executionOpen
                     ? `${executionMessage} Decisions are recorded with the batch and will be waiting.`
-                    : "Commit writes approvals and rejections to the record, revalidates under lock, fills at live prices, writes the simulated ledger atomically."}
+                    : offSessionExecution
+                      ? "Commit revalidates under lock and writes the simulated ledger atomically. Closed-market fills use a timestamped observed market print, not a live quote."
+                      : "Commit writes approvals and rejections to the record, revalidates under lock, fills at live prices, writes the simulated ledger atomically."}
                 </p>
               </>
             )}

@@ -26,11 +26,8 @@ WATCHLIST_STALE_SECONDS = 2 * 3600
 WATCHLIST_THIN_ENTRIES = 30
 DEGRADED_RESCAN_SECONDS = 30 * 60
 
-# MCR intentionally opens simulated pre-market execution later than the
-# exchange's full 04:00 session.  The 07:00 boundary is an operator policy,
-# separate from ``market_status``: quotes and P&L remain visible from 04:00,
-# while ledger-changing execution stays locked until 07:00 ET.
-PRE_MARKET_EXECUTION_START_MINUTE = 7 * 60
+# Human-approved simulated execution is available at every hour. Session status
+# selects the pricing policy; it no longer doubles as an execution lock.
 
 _ET = ZoneInfo("America/New_York")
 
@@ -123,47 +120,38 @@ def execution_window(
     *,
     status: Optional[str] = None,
 ) -> dict:
-    """Return the authoritative MCR execution window for ``now``.
+    """Return the authoritative human execution window for ``now``.
 
-    Market/session classification and permission are deliberately separate:
-    Nasdaq pre-market data begins at 04:00 ET, but MCR permits simulated fills
-    only from 07:00 ET.  Regular-hours and after-hours execution retain their
-    existing behavior; every extended-hours fill still has to pass the fresh
-    quote checks in :func:`portfolio_state.fetch_extended_hours_prices`.
+    MCR records simulated ledger fills, so a human-approved batch is available
+    at any hour.  The session still selects the price policy: regular hours use
+    cross-checked live prices, active extended sessions require a fresh minute
+    quote, and fully closed periods use the most recent actual one-minute print
+    with its timestamp recorded.  Price validation remains the final guard.
     """
     now_et = (now or datetime.now(tz=_ET)).astimezone(_ET)
     session = status or market_status(now_et)
-    minutes = now_et.hour * 60 + now_et.minute
 
     if session == "OPEN":
-        allowed = True
         message = "Regular-hours execution is available."
+        quote_policy = "live_cross_checked"
     elif session == "PRE_MARKET":
-        allowed = minutes >= PRE_MARKET_EXECUTION_START_MINUTE
-        message = (
-            "Pre-market execution is available; every fill requires a fresh "
-            "extended-hours quote."
-            if allowed
-            else "Pre-market execution opens at 07:00 ET."
-        )
+        message = "Pre-market execution is available; every fill requires a fresh minute quote."
+        quote_policy = "fresh_extended_1m"
     elif session == "AFTER_HOURS":
-        allowed = True
-        message = (
-            "After-hours execution is available; every fill requires a fresh "
-            "extended-hours quote."
-        )
-    elif session == "WEEKEND":
-        allowed = False
-        message = "Execution is unavailable on weekends."
+        message = "After-hours execution is available; every fill requires a fresh minute quote."
+        quote_policy = "fresh_extended_1m"
     else:
-        allowed = False
-        message = "Execution is unavailable outside the active trading sessions."
+        message = (
+            "Closed-market execution is available using the most recent actual "
+            "one-minute market print; its source and timestamp will be recorded."
+        )
+        quote_policy = "last_observed_1m"
 
     return {
-        "allowed": allowed,
+        "allowed": True,
         "market_status": session,
-        "pre_market_opens_at": "07:00 ET",
-        "requires_extended_quote": session in {"PRE_MARKET", "AFTER_HOURS"},
+        "requires_extended_quote": session != "OPEN",
+        "quote_policy": quote_policy,
         "message": message,
     }
 
