@@ -18,14 +18,19 @@ def _now(hour: int, minute: int = 0, day: int = 29) -> datetime:
 
 def _desk(root: Path, name: str, *, watchlist_age_s: int = 0,
           snapshot: bool = False, degraded: bool = False,
-          observed_at: datetime | None = None) -> None:
+          observed_at: datetime | None = None,
+          health_finished_at: datetime | None = None) -> None:
     desk = root / "portfolios" / name
     desk.mkdir(parents=True)
     watchlist = desk / "watchlist.jsonl"
     watchlist.write_text("".join('{"ticker":"T%02d"}\n' % i for i in range(40)))
     stamp = (observed_at or _now(10)).timestamp() - watchlist_age_s
     os.utime(watchlist, (stamp, stamp))
-    (desk / ".scan_health.json").write_text(json.dumps({"status": "degraded" if degraded else "healthy", "degraded": degraded}))
+    (desk / ".scan_health.json").write_text(json.dumps({
+        "status": "degraded" if degraded else "healthy",
+        "degraded": degraded,
+        "finished_at": health_finished_at.isoformat() if health_finished_at else None,
+    }))
     if snapshot:
         (desk / "daily_snapshots.csv").write_text("date,cash\n2026-07-29,100\n")
 
@@ -60,6 +65,43 @@ def test_stale_scan_and_missing_snapshot_are_replayed(tmp_path):
     tasks = mc.plan(_now(10), tmp_path, ["desk"])
     assert [t.name for t in tasks] == ["backup", "scan", "books"]
     assert "desk" in tasks[1].reason and "desk" in tasks[2].reason
+    assert tasks[1].command[-1] == "desk"
+
+
+def test_catchup_targets_only_the_stale_desks(tmp_path):
+    _desk(tmp_path, "stale-a", watchlist_age_s=3 * 3600, snapshot=True)
+    _desk(tmp_path, "fresh", observed_at=_now(10), snapshot=True)
+    _desk(tmp_path, "stale-b", watchlist_age_s=3 * 3600, snapshot=True)
+    _ingest(tmp_path, "2026-07-29T17:30:00")
+
+    scan = next(t for t in mc.plan(
+        _now(10), tmp_path, ["stale-a", "fresh", "stale-b"]
+    ) if t.name == "scan")
+
+    assert scan.command == (
+        "bash", str(mc.REPO / "cron" / "scan.sh"), "stale-a", "stale-b")
+
+
+def test_recent_degraded_scan_is_cooled_down_instead_of_retried_every_tick(tmp_path):
+    now = _now(10)
+    _desk(tmp_path, "desk", watchlist_age_s=3 * 3600, snapshot=True,
+          degraded=True, health_finished_at=now - mc.timedelta(minutes=15))
+    _ingest(tmp_path, "2026-07-29T17:30:00")
+
+    assert [t.name for t in mc.plan(now, tmp_path, ["desk"])] == ["backup"]
+
+
+def test_degraded_scan_becomes_retryable_after_cooldown(tmp_path):
+    now = _now(10)
+    _desk(tmp_path, "desk", watchlist_age_s=3 * 3600, snapshot=True,
+          degraded=True,
+          health_finished_at=now - mc.timedelta(
+              seconds=mc.FAILED_SCAN_RETRY_SECONDS + 1))
+    _ingest(tmp_path, "2026-07-29T17:30:00")
+
+    tasks = mc.plan(now, tmp_path, ["desk"])
+    scan = next(t for t in tasks if t.name == "scan")
+    assert scan.command[-1] == "desk"
 
 
 def test_fundamentals_only_does_not_masquerade_as_full_ingest(tmp_path):

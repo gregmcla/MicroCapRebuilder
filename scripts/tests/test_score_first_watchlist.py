@@ -85,6 +85,53 @@ def test_watchlist_api_includes_score_delta(tmp_path):
     assert candidates[1]["score_delta"] == -3.0
 
 
+def test_specialized_discovery_replaces_stale_scorestore_rows_and_adds_new_names():
+    """MAX2's scan-led results are authoritative; ScoreStore is score-all data."""
+    from types import SimpleNamespace
+    from watchlist_manager import WatchlistManager
+
+    mgr = WatchlistManager.__new__(WatchlistManager)
+    mgr.config = {"discovery": {"score_all_enabled": False}}
+    pool = {
+        "MATCH": {"composite": 12, "delta": -5, "source": "SCORE_ALL"},
+    }
+    discovered = [
+        SimpleNamespace(ticker="MATCH", discovery_score=81,
+                        source="MOMENTUM_BREAKOUT"),
+        SimpleNamespace(ticker="NEW", discovery_score=77,
+                        source="VOLUME_ANOMALY"),
+    ]
+
+    assert mgr._merge_discovered_candidates(pool, discovered) == 2
+    assert pool == {
+        "MATCH": {"composite": 81, "delta": 0.0,
+                  "source": "MOMENTUM_BREAKOUT"},
+        "NEW": {"composite": 77, "delta": 0.0,
+                "source": "VOLUME_ANOMALY"},
+    }
+
+
+def test_score_all_discovery_does_not_replace_blended_scorestore_ranking():
+    from types import SimpleNamespace
+    from watchlist_manager import WatchlistManager
+
+    mgr = WatchlistManager.__new__(WatchlistManager)
+    mgr.config = {"discovery": {"score_all_enabled": True}}
+    pool = {
+        "MATCH": {"composite": 88, "delta": 9, "source": "SCORE_ALL"},
+    }
+
+    merged = mgr._merge_discovered_candidates(pool, [
+        SimpleNamespace(ticker="MATCH", discovery_score=70, source="SCORE_ALL"),
+        SimpleNamespace(ticker="NEW", discovery_score=65, source="SCORE_ALL"),
+    ])
+
+    assert merged == 1
+    assert pool["MATCH"] == {"composite": 88, "delta": 9,
+                             "source": "SCORE_ALL"}
+    assert pool["NEW"]["composite"] == 65
+
+
 def test_update_watchlist_does_not_inject_cross_portfolio_candidates(tmp_path):
     """update_watchlist() must not add tickers from other portfolios' scans.
 

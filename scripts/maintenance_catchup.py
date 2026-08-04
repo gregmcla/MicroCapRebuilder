@@ -36,6 +36,7 @@ from zoneinfo import ZoneInfo
 REPO = Path(__file__).resolve().parent.parent
 ET = ZoneInfo("America/New_York")
 LOCK_PATH = Path(os.environ.get("MCR_CATCHUP_LOCK") or "/tmp/mcr_catchup.lock")
+FAILED_SCAN_RETRY_SECONDS = 2 * 3600
 
 
 def data_dir() -> Path:
@@ -103,6 +104,28 @@ def last_full_ingest_day(root: Path) -> Optional[date]:
 
 
 def watchlist_stale(root: Path, portfolio_id: str, now: datetime) -> bool:
+    health_path = root / "portfolios" / portfolio_id / ".scan_health.json"
+    try:
+        health = json.loads(health_path.read_text())
+    except (OSError, ValueError):
+        health = {}
+
+    # A failed scan deliberately preserves the old board, so its mtime remains
+    # stale.  Without a cooldown that preservation signal becomes a retry
+    # storm: the 15-minute watchdog launches the same doomed scan forever.
+    # Retry terminal failures, but no more than once per two hours.
+    if health.get("status") in {"degraded", "aborted"}:
+        raw_finished = health.get("finished_at")
+        try:
+            finished = datetime.fromisoformat(str(raw_finished))
+            if finished.tzinfo is None:
+                finished = finished.replace(tzinfo=ET)
+            retry_age = (now.astimezone(ET) - finished.astimezone(ET)).total_seconds()
+        except (TypeError, ValueError):
+            retry_age = FAILED_SCAN_RETRY_SECONDS
+        if 0 <= retry_age < FAILED_SCAN_RETRY_SECONDS:
+            return False
+
     path = root / "portfolios" / portfolio_id / "watchlist.jsonl"
     if not path.exists():
         return True
@@ -111,11 +134,6 @@ def watchlist_stale(root: Path, portfolio_id: str, now: datetime) -> bool:
         return True
     if age < 30 * 60:
         return False
-    health_path = root / "portfolios" / portfolio_id / ".scan_health.json"
-    try:
-        health = json.loads(health_path.read_text())
-    except (OSError, ValueError):
-        health = {}
     if health.get("degraded") or health.get("status") in {"degraded", "aborted", "running"}:
         return True
     try:
@@ -164,7 +182,7 @@ def plan(now: Optional[datetime] = None, root: Optional[Path] = None,
             tasks.append(Task(
                 "scan",
                 "stale watchlist: " + ", ".join(stale),
-                ("bash", str(REPO / "cron" / "scan.sh")),
+                ("bash", str(REPO / "cron" / "scan.sh"), *stale),
             ))
 
     if now.time() >= time(9, 32):

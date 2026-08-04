@@ -1115,6 +1115,31 @@ class WatchlistManager:
         except Exception as he:
             print(f"[watchlist] preserved-run health write failed (non-fatal): {he}")
 
+    def _merge_discovered_candidates(self, pool: Dict[str, Dict],
+                                     discovered_stocks) -> int:
+        """Merge this run's discovery output into the rebuild candidate pool.
+
+        Score-all writes every score to ScoreStore, so its blended rows remain
+        the preferred ranking source and discovery is only a first-run
+        fallback.  Specialized scan mode does not write ScoreStore; its live
+        discoveries are therefore the authoritative candidate set and must
+        replace any intersecting stale score rows.  The old empty-pool-only
+        fallback silently discarded almost every MAX2 result whenever an old
+        ScoreStore happened to exist.
+        """
+        discovery = self.config.get("discovery") or {}
+        scan_led = not discovery.get("score_all_enabled", True)
+        merged = 0
+        for stock in discovered_stocks:
+            if scan_led or stock.ticker not in pool:
+                pool[stock.ticker] = {
+                    "composite": stock.discovery_score,
+                    "delta": 0.0,
+                    "source": stock.source,
+                }
+                merged += 1
+        return merged
+
     def update_watchlist(self, run_discovery: bool = True, full_universe: bool = False) -> Dict:
         """Run one update cycle, guaranteeing the write barrier is released.
 
@@ -1343,16 +1368,15 @@ class WatchlistManager:
             except Exception as e:
                 print(f"  ScoreStore read failed (non-fatal): {e}")
 
-        # Fall back to discovered_stocks list if ScoreStore is empty
-        # (happens on first run before any scores are persisted)
-        if not candidate_tickers_with_meta and discovered_stocks:
-            print("  No ScoreStore data yet — using discovered_stocks directly")
-            for stock in discovered_stocks:
-                candidate_tickers_with_meta[stock.ticker] = {
-                    "composite": stock.discovery_score,
-                    "delta": 0.0,
-                    "source": stock.source,
-                }
+        # Merge the live scan output. Score-all keeps ScoreStore's blended
+        # ranking; specialized scan mode has no ScoreStore writer, so the live
+        # results are authoritative even when stale score rows already exist.
+        if discovered_stocks:
+            merged = self._merge_discovered_candidates(
+                candidate_tickers_with_meta, discovered_stocks)
+            if merged and not (self.config.get("discovery") or {}).get(
+                    "score_all_enabled", True):
+                print(f"  Specialized discovery: merged {merged} live candidate(s)")
 
         # Candidates actually evaluated for the watchlist this run (ScoreStore
         # pool + any live discovery). This is the meaningful "how many were in
@@ -1590,6 +1614,12 @@ class WatchlistManager:
                     extra_reasons=legacy_reasons,
                     board_after=stats.get("total_active"),
                     full_universe=bool(full_universe),
+                    # A configured max reduction intentionally contracts an
+                    # oversized legacy board.  That is not the accidental
+                    # board-collapse G3 exists to catch.
+                    force_rebuild=bool(
+                        _board_before is not None
+                        and _board_before > self.max_tickers),
                     metadata_classified_pct=_cov.get("classified_pct"),
                     metadata_coverage=(_cov or None),
                 )

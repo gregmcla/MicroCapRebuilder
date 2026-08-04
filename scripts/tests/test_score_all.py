@@ -105,6 +105,62 @@ def test_configured_scan_mode_does_not_return_early_to_score_all():
     score_all.assert_not_called()
 
 
+def test_scan_led_mode_accounts_for_every_survivor_and_excludes_degraded_names():
+    """The specialized-scan path must satisfy the same fail-closed contract.
+
+    MAX2 is the live regression: score_all_enabled=False used to return no
+    reconciliation at all, so its healthy scan was blocked and retried forever.
+    """
+    from stock_discovery import DiscoveredStock, StockDiscovery
+    import scan_resolution as sr
+
+    with patch.object(StockDiscovery, '__init__', lambda self, **kw: None):
+        sd = StockDiscovery()
+        sd.scan_universe = ["MATCH", "NO_MATCH", "DEGRADED"]
+        sd.discovery_config = {
+            "score_all_enabled": False,
+            "scan_types": {
+                "momentum_breakouts": True,
+                "oversold_bounces": False,
+                "sector_leaders": False,
+                "volume_anomalies": False,
+                "relative_volume_surge": False,
+            },
+        }
+        sd.config = {"discovery": sd.discovery_config}
+        sd._price_cache = {}
+        sd._info_cache = {}
+        sd._live_prices = {}
+        sd._degraded_info = {}
+        sd.portfolio_id = None
+
+        matched = DiscoveredStock(
+            "MATCH", "MOMENTUM_BREAKOUT", 70, "Technology", 1000,
+            500_000, 20, 5, 55, 2, 3, "2026-08-03", "test")
+
+        def mark_degraded(_tickers):
+            sd._degraded_info = {
+                "DEGRADED": sr.REASON_REFRESH_FAILED,
+            }
+
+        with patch.object(sd, '_score_all_universe') as score_all, \
+             patch.object(sd, '_prewarm_cache'), \
+             patch.object(sd, '_prewarm_info_cache', side_effect=mark_degraded), \
+             patch.object(sd, '_passes_price_volume_filter', return_value=True), \
+             patch.object(sd, 'scan_momentum_breakouts', return_value=[matched]) as momentum:
+            got = sd.run_all_scans()
+
+    score_all.assert_not_called()
+    assert [c.ticker for c in got] == ["MATCH"]
+    momentum.assert_called_once_with(["MATCH", "NO_MATCH"])
+    recon = sd._reconciliation
+    assert recon.survivors == 3
+    assert recon.scored == 1
+    assert recon.degraded == {"DEGRADED": sr.REASON_REFRESH_FAILED}
+    assert recon.rejected == {"NO_MATCH": "scan_no_match"}
+    assert recon.balanced is True
+
+
 def test_max2_rank_includes_fresh_candidate_news_and_short_horizon_signals():
     from stock_discovery import DiscoveredStock, StockDiscovery
 

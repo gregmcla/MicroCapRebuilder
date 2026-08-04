@@ -147,3 +147,12 @@ def test_ingest_and_scan_share_the_market_data_lock():
     assert "/tmp/mcr_scan.lock" not in scan_body
     assert '"market-data job"' in ingest_body
     assert '"market-data job"' in scan_body
+
+
+def test_scan_wrapper_accepts_target_portfolios_for_catchup():
+    """A stale desk must not make catch-up rescan the entire active fleet."""
+    body = (CRON_DIR / "scan.sh").read_text()
+    assert 'TARGETS=("$@")' in body
+    assert '--portfolio "$portfolio_id" --scan --scan-only' in body
+    assert 'OK_TARGETS=""' in body and 'FAILED_TARGETS=""' in body
+    assert 'FAILED_TARGETS[*]' not in body

@@ -10,6 +10,7 @@
 set -euo pipefail
 
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
+TARGETS=("$@")
 LOG_DIR="$DIR/cron/logs"
 LOG="$LOG_DIR/scan_$(date +%Y%m%d)_$$.log"
 mkdir -p "$LOG_DIR"
@@ -60,16 +61,39 @@ log "=== PRE-MARKET SCAN START ==="
 # P1 (2026-07-05): one mcr call — serial per-portfolio scans inside,
 # watchlist freshness stamped for the 9:35 analyze.
 set +e
-"$DIR/mcr" fetch --scan --scan-only >> "$LOG" 2>&1
-RC=$?
+RC=0
+OK_TARGETS=""
+FAILED_TARGETS=""
+if [ "${#TARGETS[@]}" -gt 0 ]; then
+    # Catch-up passes only the stale desks.  The scheduled 6:30 invocation has
+    # no arguments and retains the intentional fleet-wide scan below.
+    for portfolio_id in "${TARGETS[@]}"; do
+        "$DIR/mcr" fetch --portfolio "$portfolio_id" --scan --scan-only >> "$LOG" 2>&1
+        ONE_RC=$?
+        if [ "$ONE_RC" -eq 0 ]; then
+            OK_TARGETS="${OK_TARGETS}${OK_TARGETS:+ }${portfolio_id}"
+        else
+            FAILED_TARGETS="${FAILED_TARGETS}${FAILED_TARGETS:+ }${portfolio_id}"
+            RC=$ONE_RC
+        fi
+    done
+else
+    "$DIR/mcr" fetch --scan --scan-only >> "$LOG" 2>&1
+    RC=$?
+fi
 set -e
 log "=== SCAN COMPLETE (rc=$RC) ==="
 
 # Telegram scan summary (non-fatal)
-PORTFOLIOS=$(python3 scripts/list_portfolios.py 2>>"$LOG" || true)
-if [ "$RC" -eq 0 ]; then
-    python3 scripts/telegram_notifier.py scan-summary --ok "$(echo $PORTFOLIOS | tr '\n' ' ')" --failed "" >> "$LOG" 2>&1 || true
+if [ "${#TARGETS[@]}" -gt 0 ]; then
+    python3 scripts/telegram_notifier.py scan-summary \
+        --ok "$OK_TARGETS" --failed "$FAILED_TARGETS" >> "$LOG" 2>&1 || true
 else
-    python3 scripts/telegram_notifier.py scan-summary --ok "" --failed "$(echo $PORTFOLIOS | tr '\n' ' ')" >> "$LOG" 2>&1 || true
+    PORTFOLIOS=$(python3 scripts/list_portfolios.py 2>>"$LOG" || true)
+    if [ "$RC" -eq 0 ]; then
+        python3 scripts/telegram_notifier.py scan-summary --ok "$(echo $PORTFOLIOS | tr '\n' ' ')" --failed "" >> "$LOG" 2>&1 || true
+    else
+        python3 scripts/telegram_notifier.py scan-summary --ok "" --failed "$(echo $PORTFOLIOS | tr '\n' ' ')" >> "$LOG" 2>&1 || true
+    fi
 fi
 exit $RC

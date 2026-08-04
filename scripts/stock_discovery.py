@@ -1947,8 +1947,24 @@ class StockDiscovery:
         print(f"  Price data cached: {cached_count}/{len(self.scan_universe)} tickers")
         print(f"  Price/volume pre-filter: {len(self.scan_universe)} → {len(price_vol_survivors)} survivors")
 
+        # The scan contract needs the same real coverage signal in both scan
+        # modes.  Previously only score-all emitted it, leaving specialized
+        # desks with an incomplete health record.
+        if self.portfolio_id:
+            try:
+                import scan_health
+                scan_health.heartbeat(
+                    self.portfolio_id, "bars_ready",
+                    universe=len(self.scan_universe),
+                    bars_covered=cached_count,
+                )
+            except Exception as he:
+                print(f"  Scan health heartbeat failed (non-fatal): {he}")
+
         if not price_vol_survivors:
             print("  WARNING: 0 survivors after price/volume filter — data fetch may have failed")
+            import scan_resolution
+            self._reconciliation = scan_resolution.Reconciliation(survivors=0)
             return []
 
         # Phase 3: Pre-warm .info for survivors only (not the full universe).
@@ -1958,43 +1974,57 @@ class StockDiscovery:
         _random.shuffle(shuffled_survivors)
         self._prewarm_info_cache(shuffled_survivors)
 
+        # Deterministic resolution marks names whose fundamentals could not be
+        # established.  Specialized scans must not feed those names through
+        # `_analyze_stock`, whose legacy fallback can otherwise neutral-fill
+        # missing metadata.  All scan types now operate on the same explicitly
+        # resolved population that the reconciliation accounts for.
+        degraded = {
+            ticker: reason
+            for ticker, reason in getattr(self, "_degraded_info", {}).items()
+            if ticker in price_vol_survivors
+        }
+        scan_survivors = [
+            ticker for ticker in price_vol_survivors if ticker not in degraded
+        ]
+
         # Phase 4: Run scans — each wrapped independently so one crash doesn't kill the rest
-        if scan_types.get("momentum_breakouts", True):
+        if scan_survivors and scan_types.get("momentum_breakouts", True):
             t0 = time.time()
             try:
-                all_candidates.extend(self.scan_momentum_breakouts())
+                all_candidates.extend(self.scan_momentum_breakouts(scan_survivors))
             except Exception as e:
                 print(f"    Momentum scan error (skipped): {e}")
             print(f"    Momentum scan: {time.time() - t0:.1f}s")
 
-        if scan_types.get("oversold_bounces", True):
+        if scan_survivors and scan_types.get("oversold_bounces", True):
             t0 = time.time()
             try:
-                all_candidates.extend(self.scan_oversold_bounces())
+                all_candidates.extend(self.scan_oversold_bounces(scan_survivors))
             except Exception as e:
                 print(f"    Oversold scan error (skipped): {e}")
             print(f"    Oversold scan: {time.time() - t0:.1f}s")
 
-        if scan_types.get("sector_leaders", True):
+        if scan_survivors and scan_types.get("sector_leaders", True):
             t0 = time.time()
             try:
-                all_candidates.extend(self.scan_sector_leaders())
+                all_candidates.extend(self.scan_sector_leaders(scan_survivors))
             except Exception as e:
                 print(f"    Sector scan error (skipped): {e}")
             print(f"    Sector scan: {time.time() - t0:.1f}s")
 
-        if scan_types.get("volume_anomalies", True):
+        if scan_survivors and scan_types.get("volume_anomalies", True):
             t0 = time.time()
             try:
-                all_candidates.extend(self.scan_volume_anomalies())
+                all_candidates.extend(self.scan_volume_anomalies(scan_survivors))
             except Exception as e:
                 print(f"    Volume scan error (skipped): {e}")
             print(f"    Volume scan: {time.time() - t0:.1f}s")
 
-        if scan_types.get("relative_volume_surge", True):
+        if scan_survivors and scan_types.get("relative_volume_surge", True):
             t0 = time.time()
             try:
-                all_candidates.extend(self.scan_relative_volume_surge())
+                all_candidates.extend(self.scan_relative_volume_surge(scan_survivors))
             except Exception as e:
                 print(f"    Relative volume surge scan error (skipped): {e}")
             print(f"    Relative volume surge scan: {time.time() - t0:.1f}s")
@@ -2027,6 +2057,46 @@ class StockDiscovery:
         max_candidates = self.discovery_config.get("max_candidates")
         if max_candidates is not None:
             result = result[:max(0, int(max_candidates))]
+
+        # Specialized scans used to be the sole discovery path that returned
+        # no population accounting.  That made the fail-closed write guard
+        # preserve the board forever even when the scan itself succeeded.
+        # Account for the exact deterministic population: a survivor either
+        # produced a selected scan candidate, was explicitly degraded, or
+        # matched none of the enabled scans.
+        import scan_resolution
+        survivor_set = set(price_vol_survivors)
+        selected = {
+            candidate.ticker for candidate in result
+            if candidate.ticker in survivor_set and candidate.ticker not in degraded
+        }
+        recon = scan_resolution.Reconciliation(
+            survivors=len(price_vol_survivors),
+            scored=len(selected),
+            degraded=degraded,
+        )
+        for ticker in scan_survivors:
+            if ticker not in selected:
+                recon.rejected[ticker] = "scan_no_match"
+        self._reconciliation = recon
+
+        if not recon.balanced:
+            print(f"  [scan_resolution] RECONCILIATION MISMATCH: "
+                  f"survivors={recon.survivors} scored={recon.scored} "
+                  f"degraded={len(recon.degraded)} rejected={len(recon.rejected)}")
+
+        if self.portfolio_id:
+            try:
+                import scan_health
+                scan_health.heartbeat(
+                    self.portfolio_id, "scored",
+                    universe=len(self.scan_universe),
+                    survivors=len(price_vol_survivors),
+                    candidates=len(result),
+                    full_universe=bool(self.full_universe),
+                )
+            except Exception as he:
+                print(f"  Scan health heartbeat failed (non-fatal): {he}")
 
         total_elapsed = time.time() - scan_start
         print(f"\nTotal unique candidates: {len(result)} (scan completed in {total_elapsed:.1f}s)")
