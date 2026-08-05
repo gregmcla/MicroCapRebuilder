@@ -164,6 +164,58 @@ def _write_slot(portfolio_id: str, mode: str, serialized: dict) -> None:
         raise
 
 
+def _restore_retryable_slot(
+    executing_file: Path,
+    analysis_file: Path,
+    slot: dict,
+) -> None:
+    """Atomically replace the claimed payload, then return it to the slot.
+
+    Partial execution must not restore completed proposals. Writing through the
+    claim file keeps the slot absent until the reduced retry payload is fully
+    durable, preserving the same one-winner execute semantics as the initial
+    atomic rename.
+    """
+    tmp = executing_file.with_name(executing_file.name + ".retry.tmp")
+    try:
+        with open(tmp, "w") as fh:
+            json.dump(slot, fh)
+        tmp.replace(executing_file)
+        executing_file.rename(analysis_file)
+    except Exception:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
+def _retain_retryable_decisions(
+    portfolio_id: str,
+    mode: str,
+    trace_id: str,
+    proposal_ids: set[str],
+) -> None:
+    """Prune the sidecar to decisions that still belong to the retry slot."""
+    existing = _read_decisions_file(portfolio_id, mode)
+    if not existing or str(existing.get("trace_id") or "") != trace_id:
+        return
+    decisions = existing.get("decisions")
+    if not isinstance(decisions, dict):
+        return
+    existing["decisions"] = {
+        proposal_id: entry for proposal_id, entry in decisions.items()
+        if proposal_id in proposal_ids
+    }
+    existing["updated_at"] = datetime.now().isoformat(timespec="seconds")
+    path = decisions_path(portfolio_id, mode)
+    tmp = path.with_name(path.name + ".tmp")
+    try:
+        with open(tmp, "w") as fh:
+            json.dump(existing, fh)
+        tmp.replace(path)
+    except Exception:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
 def _is_incubating(portfolio_id: str) -> bool:
     from portfolio_registry import get_portfolio_status
     return get_portfolio_status(portfolio_id) == "incubating"
@@ -566,6 +618,62 @@ def execute_slot(
                 print("  ↩️  Execution blocked — analysis slot restored for retry")
             except OSError as restore_exc:
                 print(f"[execute] Could not restore slot after block: {restore_exc}")
+            return serializer(result)
+        if result.get("retryable"):
+            retryable_ids = {
+                str(proposal_id).strip()
+                for proposal_id in (result.get("retryable_proposal_ids") or [])
+                if str(proposal_id).strip()
+            }
+            progress = result.pop("_execution_progress", None)
+            if not retryable_ids or not isinstance(progress, dict):
+                raise RuntimeError(
+                    "retryable execution result omitted its retained proposal "
+                    "identities or progress state"
+                )
+            for bucket in ("approved", "modified"):
+                last_analysis[bucket] = [
+                    action for action in (last_analysis.get(bucket) or [])
+                    if str((action.get("original") or {}).get("proposal_id") or "").strip()
+                    in retryable_ids
+                ]
+            retained = {
+                str((action.get("original") or {}).get("proposal_id") or "").strip()
+                for bucket in ("approved", "modified")
+                for action in (last_analysis.get(bucket) or [])
+            }
+            if retained != retryable_ids:
+                missing = sorted(retryable_ids.difference(retained))
+                raise RuntimeError(
+                    "retryable result referenced proposals absent from the claimed slot: "
+                    + ", ".join(missing)
+                )
+            last_analysis["_execution_progress"] = progress
+            last_analysis["retry_state"] = {
+                "status": "RETRYABLE",
+                "attempts": progress.get("attempts", 1),
+                "completed": len(progress.get("completed_transactions") or []),
+                "remaining": len(retryable_ids),
+                "last_attempt_at": datetime.now().isoformat(timespec="seconds"),
+                "message": result.get("message"),
+            }
+            _restore_retryable_slot(executing_file, analysis_file, last_analysis)
+            try:
+                _retain_retryable_decisions(
+                    portfolio_id,
+                    mode,
+                    str(last_analysis.get("trace_id") or ""),
+                    retryable_ids,
+                )
+            except Exception as decisions_exc:
+                print(
+                    "[decisions] retry-sidecar pruning failed (non-fatal): "
+                    f"{decisions_exc}"
+                )
+            print(
+                f"  ↩️  Execution retryable — retained {len(retryable_ids)} "
+                "unfilled proposal(s); completed fills cannot replay"
+            )
             return serializer(result)
         executing_file.unlink(missing_ok=True)
         # Slot consumed → the operator's staged decisions are spent. (A blocked

@@ -63,6 +63,13 @@ _REGIME_CACHE_TTL = 3600  # 1 hour
 _price_cache: dict = {}  # (portfolio_id, session) -> fetch tuple
 _PRICE_CACHE_TTL = 60    # seconds
 
+# A simulated off-session fill may fall back only to an actually observed
+# one-minute market bar inside this window. Seven calendar days spans an
+# ordinary weekend plus common US-market holiday closures while remaining
+# finite and auditable. Daily bars, portfolio caches, and proposal prices are
+# deliberately outside this contract.
+LAST_OBSERVED_MAX_AGE_SECONDS = 7 * 24 * 60 * 60
+
 from cache_layer import get_logger as _cl_get_logger
 # Guarded OHLCV path — carries the mismatched-ticker check that raw
 # yf.download lacks (see fetch_benchmark_value).
@@ -767,15 +774,16 @@ def fetch_last_observed_prices(
     tickers: list,
     *,
     now: Optional[datetime] = None,
-    max_age_seconds: int = 7 * 24 * 60 * 60,
+    max_age_seconds: int = LAST_OBSERVED_MAX_AGE_SECONDS,
 ) -> tuple[dict, list, dict]:
     """Fetch the latest actual one-minute market print for closed execution.
 
     This is the 24/7 simulated-ledger price path.  It deliberately never falls
     back to a daily bar: accepted prices must come from an observed one-minute
-    regular, pre-market, or after-hours bar and be no more than seven calendar
-    days old.  The returned timestamp is persisted with every fill so a weekend
-    booking cannot be mistaken for a live quote.
+    regular, pre-market, or after-hours bar and be no more than
+    ``LAST_OBSERVED_MAX_AGE_SECONDS`` old (seven calendar days by default).
+    The returned timestamp is persisted with every fill so an older observed
+    price cannot be mistaken for a live quote.
     """
     requested = list(dict.fromkeys(str(t).upper() for t in tickers if t))
     if not requested:

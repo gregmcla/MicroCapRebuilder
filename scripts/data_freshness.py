@@ -123,10 +123,11 @@ def execution_window(
     """Return the authoritative human execution window for ``now``.
 
     MCR records simulated ledger fills, so a human-approved batch is available
-    at any hour.  The session still selects the price policy: regular hours use
-    cross-checked live prices, active extended sessions require a fresh minute
-    quote, and fully closed periods use the most recent actual one-minute print
-    with its timestamp recorded.  Price validation remains the final guard.
+    at any hour. The session still selects the price policy: regular hours use
+    cross-checked live prices; active extended sessions prefer a minute quote no
+    more than five minutes old, then use the bounded last-observed one-minute
+    policy; and fully closed periods use that same bounded observed-price path.
+    Price validation remains the final guard.
     """
     now_et = (now or datetime.now(tz=_ET)).astimezone(_ET)
     session = status or market_status(now_et)
@@ -135,11 +136,17 @@ def execution_window(
         message = "Regular-hours execution is available."
         quote_policy = "live_cross_checked"
     elif session == "PRE_MARKET":
-        message = "Pre-market execution is available; every fill requires a fresh minute quote."
-        quote_policy = "fresh_extended_1m"
+        message = (
+            "Pre-market execution is available; fills prefer a quote no more than "
+            "five minutes old and otherwise use a timestamped, bounded one-minute observation."
+        )
+        quote_policy = "fresh_extended_then_last_observed_1m"
     elif session == "AFTER_HOURS":
-        message = "After-hours execution is available; every fill requires a fresh minute quote."
-        quote_policy = "fresh_extended_1m"
+        message = (
+            "After-hours execution is available; fills prefer a quote no more than "
+            "five minutes old and otherwise use a timestamped, bounded one-minute observation."
+        )
+        quote_policy = "fresh_extended_then_last_observed_1m"
     else:
         message = (
             "Closed-market execution is available using the most recent actual "

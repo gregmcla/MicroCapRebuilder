@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { derive, reviewReducer, type ReviewModel } from "../state";
+import {
+  derive,
+  executionDisposition,
+  quoteProvenanceLabel,
+  reviewReducer,
+  type ReviewModel,
+} from "../state";
 import type { ReviewedAction } from "../../lib/types";
 
 const ra = (id: string, action: "BUY" | "SELL", ticker: string): ReviewedAction => ({
@@ -108,5 +114,48 @@ describe("tri-state protocol (spec §3)", () => {
     let m = reviewReducer(empty, { type: "decide", id: "p1", decision: "accept" });
     m = reviewReducer(m, { type: "decide", id: "p1", decision: null });
     expect(derive(rows, m).decidedCount).toBe(0);
+  });
+});
+
+describe("execution result semantics", () => {
+  it("never presents a retryable zero-fill attempt as execution-dropped success", () => {
+    expect(executionDisposition(200, 0, 4, { retryable: true })).toEqual({
+      label: "RETRYABLE",
+      cls: "mixed",
+    });
+    expect(executionDisposition(200, 0, 4)).toEqual({
+      label: "EXECUTION_DROPPED",
+      cls: "bad",
+    });
+  });
+
+  it("keeps HTTP failure, blocked, partial, and full outcomes distinct", () => {
+    expect(executionDisposition(500, 0, 2).label).toBe("FAILED");
+    expect(executionDisposition(200, 0, 2, { blocked: true }).label).toBe("RETRYABLE");
+    expect(executionDisposition(200, 1, 2).label).toBe("PARTIALLY_FILLED");
+    expect(executionDisposition(200, 2, 2).label).toBe("FILLED");
+  });
+
+  it("surfaces observed-price provenance without calling it live", () => {
+    expect(quoteProvenanceLabel({
+      source: "yfinance_last_observed_1m",
+      quote_at: "2026-08-04T19:20:00-04:00",
+      age_seconds: 1_020,
+      quote_session: "AFTER_HOURS",
+      execution_session: "AFTER_HOURS",
+      is_live: false,
+      policy: "bounded_last_observed_1m",
+    })).toBe(
+      "last observed 1m · AFTER_HOURS · 17m old · 2026-08-04T19:20:00-04:00",
+    );
+    expect(quoteProvenanceLabel({
+      source: "yfinance_extended_1m",
+      quote_at: "2026-08-04T19:20:00-04:00",
+      age_seconds: 1_020,
+      quote_session: "AFTER_HOURS",
+      execution_session: "AFTER_HOURS",
+      is_live: false,
+      policy: "bounded_last_observed_1m",
+    })).toContain("observed extended 1m");
   });
 });

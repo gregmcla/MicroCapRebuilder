@@ -2,7 +2,7 @@
 
 > **Current snapshot, not a session log.** Read this first; derive volatile facts
 > from code/data rather than trusting remembered counts. Historical detail lives in
-> `docs/state_archive/`. **Last verified: 2026-07-31.**
+> `docs/state_archive/`. **Last verified: 2026-08-04.**
 
 ## 1. What MCR is
 
@@ -21,10 +21,10 @@ book. Lifecycle exists only in `data/portfolios.json`:
 | `paused` | no | no | no |
 | `retired` | no | no | no |
 
-Current registry: **7 active** desks (`max`, `max2`,
+Current registry: **8 active** desks (`max`, `max2`,
 `asymmetric-catalyst-hunters`, `unloved-microcap-cash-cows`, `quiet-strength`,
-`consensus-lag`, `maxfork`) and **1 incubating** desk (`reinvestment-engines`).
-All eight tracked configs validate against schema version 5. Re-derive the roster
+`consensus-lag`, `reinvestment-engines`, `trump`) and **1 paused** desk (`maxfork`).
+All nine tracked configs validate against schema version 5. Re-derive the roster
 before quoting it; it is intentionally not duplicated into desk configs.
 
 The removed `max-b`, `gov-infra`, and `manualbuy` desks and retired paper-mode data
@@ -73,6 +73,16 @@ the 2026-07-29 remediation.
 - `execute_approved_actions` fetches current execution prices, cross-checks quote
   sources, and writes positions/transactions/snapshots atomically. Transactions are
   saved before positions are mutated.
+- Off-session fills prefer an uncached one-minute quote no more than five minutes
+  old. A missing name may use only the existing bounded last-observed one-minute
+  path (seven calendar days); the ledger persists its source, timestamp, age, and
+  quote session. Daily bars, portfolio caches, and proposal/model prices are never
+  fill-price fallbacks.
+- Temporary price misses, and dynamic BUY constraints caused by missing executable
+  sells, leave the batch RETRYABLE. The slot retains only unfilled proposals and
+  operator decisions; completed proposal IDs are guarded against ledger replay.
+  Permanent constraint rejections remain terminal, and every retry re-runs the
+  normal portfolio constraint engine with refreshed executable prices.
 - No narrative is execution truth. The simulated transaction ledger is authoritative.
 
 The old generic “deploy the cash” pressure has been removed from authority. The PM
@@ -83,7 +93,9 @@ maximum exposure comes only from validated config.
 
 `journal.md` remains the desk’s working memory, including incubating research. It is
 not written as if a proposed trade occurred. Transactional text is finalized only
-after a cycle resolves from actual fills and dispositions.
+after a cycle resolves from actual fills and terminal dispositions. A zero-fill or
+partial retryable execution attempt leaves the journal draft and evaluation cycle
+open; terminal finalization uses cumulative completed fills and permanent drops.
 
 Durable outcomes distinguish intentional hold, validation rejection, operator
 rejection, filled/partially filled, execution dropped, system fallback, superseded,
@@ -199,6 +211,10 @@ the local store and cached fundamentals; cold Yahoo fetches remain the slow path
   Trade Review persists tri-state decisions beside the current slot, previews the
   approved subset through the existing constraint engine, and retains the existing
   Arm → Commit execution lock and slot-claim semantics.
+- Trade Review labels temporary zero-fill attempts RETRYABLE rather than successful,
+  lists proposal-level reasons, surfaces quote provenance on fills, and offers an
+  explicit retry of the retained decisions. Completed partial fills are shown as
+  durable and non-replayable.
 - The unused Overview/Daily Digest “GScott’s Read” narrative is removed.
 - Portfolio journals, decision traces, Intelligence Brief, Logs, and execution
   records remain.
@@ -259,6 +275,13 @@ passed, 5 skipped**; **81 Control Room frontend tests passed**; dashboard lint,
 TypeScript, production build, dependency-tree, and `git diff --check` passed.
 The canonical main data tree passed all 32 operational checks and its portfolio
 tree was byte-for-byte unchanged by the full gate.
+
+After-hours retry lifecycle gate on 2026-08-04: **1,942 backend tests passed**;
+**194 integration tests passed** when run first; **91 dashboard tests passed**;
+dashboard lint, TypeScript/production build, dependency-tree, and `git diff --check`
+passed. The exact Consensus Lag missing-sells/dependent-BKNG sequence, bounded
+observed-price provenance, zero-fill decision retention, terminal retry, and partial
+fill idempotency have isolated regressions.
 
 Tests must leave production `data/` unchanged. Use `MCR_DATA_DIR` isolation and the
 existing production-cache guards. Do not run the full and integration suites in

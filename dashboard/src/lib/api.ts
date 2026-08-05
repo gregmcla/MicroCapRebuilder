@@ -37,6 +37,7 @@ import type {
   LineageSummary,
   DnaProfile,
   DnaCluster,
+  ExecuteResponse,
 } from "./types";
 
 /** Analysis Theater progress document — mirrors scripts/analysis_progress.py.
@@ -180,9 +181,14 @@ export const api = {
     return post<AnalysisResult>(`/${pid}/analyze${suffix}`);
   },
   execute: (pid: string, mode: "full" | "buys_only" | "sells_only" = "full", selectedProposalIds?: string[]) =>
-    post<Record<string, unknown>>(
+    post<ExecuteResponse>(
       `/${pid}/execute${mode !== "full" ? `?mode=${mode}` : ""}`,
-      selectedProposalIds != null ? { selected_proposal_ids: selectedProposalIds } : undefined,
+      {
+        selected_proposal_ids: selectedProposalIds,
+        // Clicking Execute is the operator's explicit off-session opt-in.
+        // Regular-hours requests ignore this flag.
+        allow_closed: true,
+      },
     ),
   /** Persist a books update through the guarded pipeline (positions + daily
    *  snapshot, under the portfolio lock). The UPDATE button's real writer —

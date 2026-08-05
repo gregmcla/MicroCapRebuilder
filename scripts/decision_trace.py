@@ -138,6 +138,7 @@ class ExecuteStep(BaseStep):
     proposal_ids_processed: list
     transactions_written: list # [{proposal_id, transaction_id, ticker, action, shares, price}]
     drops: list                # [{proposal_id, ticker, reason, dropped_at}]
+    attempts: list = field(default_factory=list)  # immutable per-attempt summaries
 
 
 # ─── Discriminator registry ──────────────────────────────────────────────────
@@ -422,7 +423,50 @@ def attach_execute_step(
         return False
     with path.open() as f:
         data = json.load(f)
-    data["execute_step"] = {**asdict(step), "step_type": "execute"}
+    incoming = {**asdict(step), "step_type": "execute"}
+    existing = data.get("execute_step") or {}
+    attempt = {
+        "started_at": step.started_at,
+        "duration_ms": step.duration_ms,
+        "proposal_ids_processed": list(step.proposal_ids_processed),
+        "transactions_written": list(step.transactions_written),
+        "drops": list(step.drops),
+    }
+    if existing:
+        def _unique(records, keys):
+            out, seen = [], set()
+            for record in records:
+                marker = tuple(str(record.get(key) or "") for key in keys)
+                if marker in seen:
+                    continue
+                seen.add(marker)
+                out.append(record)
+            return out
+
+        incoming["started_at"] = existing.get("started_at") or step.started_at
+        incoming["duration_ms"] = int(existing.get("duration_ms") or 0) + int(
+            step.duration_ms or 0
+        )
+        incoming["proposal_ids_processed"] = list(dict.fromkeys(
+            list(existing.get("proposal_ids_processed") or [])
+            + list(step.proposal_ids_processed)
+        ))
+        incoming["transactions_written"] = _unique(
+            list(existing.get("transactions_written") or [])
+            + list(step.transactions_written),
+            ("transaction_id", "proposal_id"),
+        )
+        # ``drops`` is the latest lifecycle view supplied by execution. The
+        # caller supplies cumulative *terminal* drops when a batch resolves,
+        # so temporary quote misses must not linger beside later fills. The
+        # immutable attempt history below still preserves every retry reason.
+        incoming["drops"] = _unique(list(step.drops), (
+            "proposal_id", "dropped_at", "reason",
+        ))
+        incoming["attempts"] = list(existing.get("attempts") or []) + [attempt]
+    else:
+        incoming["attempts"] = [attempt]
+    data["execute_step"] = incoming
 
     tmp_path = path.with_suffix(".json.tmp")
     with tmp_path.open("w") as f:

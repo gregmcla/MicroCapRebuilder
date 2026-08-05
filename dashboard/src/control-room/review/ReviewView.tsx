@@ -19,6 +19,7 @@ import type {
   OperatorDecision,
   PendingSlot,
   PreviewResult,
+  QuoteProvenance,
   ReviewedAction,
 } from "../lib/types";
 import { age, num, pct, sgn, usd } from "../lib/format";
@@ -26,7 +27,14 @@ import { deskCalc, deskCodes, mandateHint, prettyModel } from "../lib/derive";
 import { Spark } from "../lib/spark";
 import MiniTile from "../fleet/MiniTile";
 import ProposalRow from "./ProposalRow";
-import { derive, reviewReducer, type ReviewModel, type RowDecision } from "./state";
+import {
+  derive,
+  executionDisposition,
+  quoteProvenanceLabel,
+  reviewReducer,
+  type ReviewModel,
+  type RowDecision,
+} from "./state";
 import { to, type AnalysisMode } from "../router";
 import { play } from "../../lib/sounds";
 
@@ -46,7 +54,7 @@ const DEV_STATES: Array<[string, string]> = [
   ["infeasible", "INFEASIBLE"],
   ["closed", "MARKET CLOSED"],
   ["executed", "PARTIAL FILL"],
-  ["alldrops", "ALL DROPPED"],
+  ["alldrops", "RETRYABLE ZERO-FILL"],
   ["conflict", "CONFLICT"],
   ["fallback", "FALLBACK"],
 ];
@@ -85,6 +93,7 @@ export default function ReviewView({
   const sells = rows.filter((r) => r.original.action_type === "SELL");
   const buys = rows.filter((r) => r.original.action_type === "BUY");
   const vetoed = slot?.vetoed ?? [];
+  const retryState = slot?.retry_state;
 
   const [model, dispatch] = useReducer(reviewReducer, { rows: {}, armed: false } as ReviewModel);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
@@ -464,7 +473,7 @@ export default function ReviewView({
           {isConflict ? (
             <ConflictPanel pid={pid} name={name} detail={result?.body?.detail} />
           ) : committed ? (
-            <ResultPanel result={result} devState={devState} rows={rows} d={d} pid={pid} />
+            <ResultPanel result={result} devState={devState} rows={rows} d={d} pid={pid} mode={mode} />
           ) : noBatch ? (
             <p className="docknote" style={{ fontSize: 12 }}>
               No proposed trades are pending for {name}. Run Analyze to produce a batch — proposals
@@ -472,6 +481,15 @@ export default function ReviewView({
             </p>
           ) : (
             <>
+              {retryState?.status === "RETRYABLE" ? (
+                <div className="statebanner warned" role="status">
+                  <b>Retryable execution batch · attempt {retryState.attempts}</b>
+                  {retryState.completed} trade{retryState.completed === 1 ? "" : "s"} already
+                  completed and cannot replay. {retryState.remaining} unfilled proposal
+                  {retryState.remaining === 1 ? " remains" : "s remain"}; your decisions survived.
+                  Re-arm when you are ready to refresh observed prices and retry.
+                </div>
+              ) : null}
               {!executionOpen ? (
                 <div className="statebanner calm">
                   <b>{executionBlockedLabel} — decide now, execute later</b>
@@ -483,8 +501,8 @@ export default function ReviewView({
                 <div className="statebanner calm">
                   <b>{executionSessionLabel} execution available</b>
                   {sessionStatus === "closed"
-                    ? " Fills use the latest actual one-minute market print and record its timestamp. Missing, old, or materially changed prices are dropped."
-                    : " Every fill must use a fresh uncached extended-hours quote. Missing or materially changed quotes are dropped rather than replaced with the prior close."}
+                    ? " Fills use the latest bounded one-minute market observation and record its source, timestamp, session, and age."
+                    : " Fills prefer a fresh uncached extended-hours quote, then use the bounded last-observed one-minute fallback. Older observations are explicitly labeled; daily closes and model prices stay forbidden."}
                 </div>
               ) : null}
               {isFallbackBatch ? (
@@ -745,13 +763,15 @@ function dispositionOf(
   devState: DevState,
   totalApproved: number,
 ): { label: string; cls: string } {
-  if (devState === "alldrops") return { label: "EXECUTION_DROPPED", cls: "bad" };
+  if (devState === "alldrops") return { label: "RETRYABLE", cls: "mixed" };
   if (devState === "executed") return { label: "PARTIALLY_FILLED", cls: "mixed" };
   const body = result?.body;
-  const executed = body?.executed ?? 0;
-  if (executed === 0) return { label: "EXECUTION_DROPPED", cls: "bad" };
-  if (executed < totalApproved) return { label: "PARTIALLY_FILLED", cls: "mixed" };
-  return { label: "FILLED", cls: "good" };
+  return executionDisposition(
+    result?.status ?? 0,
+    body?.executed ?? 0,
+    totalApproved,
+    { retryable: body?.retryable, blocked: body?.blocked },
+  );
 }
 
 function ResultHead({
@@ -774,7 +794,7 @@ function ResultHead({
       <h2>Result — {name}</h2>
       <span className={"dispo " + dispo.cls}>{dispo.label}</span>
       <span className="when">
-        executed{" "}
+        {dispo.label === "RETRYABLE" ? "attempted" : "executed"}{" "}
         {new Intl.DateTimeFormat("en-US", {
           timeZone: "America/New_York",
           hour12: false,
@@ -792,38 +812,43 @@ function ResultPanel({
   rows,
   d,
   pid,
+  mode,
 }: {
   result: { status: number; body: ExecuteResult & { detail?: string } } | null;
   devState: DevState;
   rows: ReviewedAction[];
   d: ReturnType<typeof derive>;
   pid: string;
+  mode: AnalysisMode;
 }) {
   /* dev display states synthesize CLEARLY-LABELED display rows from the real batch */
   if (devState === "alldrops") {
     return (
       <div className="execresult bad">
-        <h3>0 of {rows.length} executed — every order dropped</h3>
+        <h3>0 of {rows.length} executed — batch remains retryable</h3>
         {rows.map((v, i) => (
           <div key={v.original.proposal_id} className="fr dropped reveal" style={{ animationDelay: `${i * 55}ms` }}>
             <span>
               {v.original.action_type} {num(v.original.shares)} {v.original.ticker}
             </span>
-            <span className="st">DROPPED · price_validation</span>
+            <span className="st">RETRYABLE · price_validation</span>
           </div>
         ))}
         <p className="note">
           Cross-source quote confirmation failed. <b>No simulated fills were recorded; the ledger is untouched.</b>{" "}
-          Every drop keeps its proposal ID and{" "}
+          Every retained proposal keeps its immutable ID and{" "}
           <span className="mono" style={{ fontSize: 10.5 }}>dropped_at=price_validation</span>. The PM
-          sees the drops next cycle.
+          remains in this cycle.
         </p>
         <p className="note">
-          <b>Slot: consumed · disposition EXECUTION_DROPPED.</b> These exact proposals cannot be
-          retried — decision prices are stale anyway.
+          <b>Slot: retained · state RETRYABLE.</b> Decisions survive, the journal and evaluation
+          cycle remain open, and no completed fill can replay.
         </p>
         <div className="nextaction">
-          <a href={to.commands(pid)}>RE-RUN ANALYZE WHEN QUOTES RECOVER →</a>
+          <a href={to.review(pid)} onClick={(event) => {
+            event.preventDefault();
+            window.location.reload();
+          }}>RETRY RETAINED PROPOSALS →</a>
           <a href={to.fleet}>BACK TO FLEET</a>
         </div>
       </div>
@@ -858,6 +883,7 @@ function ResultPanel({
         rejectedN={0}
         totalApproved={pool.length}
         pid={pid}
+        mode={mode}
       />
     );
   }
@@ -893,11 +919,15 @@ function ResultPanel({
         ticker: t.ticker,
         price: t.price,
         tx: t.transaction_id,
+        quote: t.quote_provenance,
       }))}
       drops={drops}
       rejectedN={d.rejectedCount}
       totalApproved={d.approvedIds.length}
       pid={pid}
+      mode={mode}
+      retryable={body.retryable}
+      retryableCount={body.retryable_proposal_ids?.length ?? 0}
     />
   );
 }
@@ -908,22 +938,45 @@ function FillList({
   rejectedN,
   totalApproved,
   pid,
+  mode,
+  retryable = false,
+  retryableCount = 0,
 }: {
-  fills: Array<{ action: string; shares: number; ticker: string; price: number; tx: string }>;
-  drops: Array<{ ticker: string; reason: string; dropped_at?: string; action_type?: string; shares?: number }>;
+  fills: Array<{
+    action: string;
+    shares: number;
+    ticker: string;
+    price: number;
+    tx: string;
+    quote?: QuoteProvenance | null;
+  }>;
+  drops: Array<{
+    ticker: string;
+    reason: string;
+    dropped_at?: string;
+    action_type?: string;
+    shares?: number;
+    retryable?: boolean;
+    retry_reason?: string | null;
+  }>;
   rejectedN: number;
   totalApproved: number;
   pid: string;
+  mode: AnalysisMode;
+  retryable?: boolean;
+  retryableCount?: number;
 }) {
   const partial = drops.length > 0 || fills.length < totalApproved;
   const allDropped = fills.length === 0;
   return (
     <div className={"execresult" + (allDropped ? " bad" : "")}>
       <h3>
-        {allDropped
-          ? `0 of ${totalApproved} executed — every order dropped`
+        {retryable && allDropped
+          ? `0 of ${totalApproved} executed — batch remains retryable`
+          : allDropped
+            ? `0 of ${totalApproved} executed — every order reached a terminal drop`
           : partial
-            ? `Partial — ${fills.length} of ${totalApproved} executed`
+            ? `Partial — ${fills.length} of ${totalApproved} executed${retryable ? ` · ${retryableCount} retained` : ""}`
             : `Full — ${fills.length} of ${fills.length} executed`}
       </h3>
       {fills.map((f, i) => (
@@ -931,7 +984,10 @@ function FillList({
           <span>
             {f.action} {num(f.shares)} {f.ticker} @ {usd(f.price, { cents: true })}
           </span>
-          <span className="st">RECORDED · txn {f.tx}</span>
+          <span className="st">
+            RECORDED · txn {f.tx}
+            {quoteProvenanceLabel(f.quote) ? ` · ${quoteProvenanceLabel(f.quote)}` : ""}
+          </span>
         </div>
       ))}
       {drops.map((dr, i) => (
@@ -944,7 +1000,7 @@ function FillList({
             {dr.action_type ?? ""} {dr.shares ? num(dr.shares) : ""} {dr.ticker}
           </span>
           <span className="st">
-            DROPPED · {dr.dropped_at ?? "validation"}
+            {dr.retryable ? "RETRYABLE" : "DROPPED"} · {dr.dropped_at ?? "validation"}
             {dr.reason ? ` — ${dr.reason}` : ""}
           </span>
         </div>
@@ -959,20 +1015,36 @@ function FillList({
           ? ` Your ${rejectedN} reject${rejectedN > 1 ? "s" : ""} went to the record with reasons.`
           : ""}
       </p>
-      <p className="note">
-        <b>
-          Slot: consumed · disposition{" "}
-          {allDropped ? "EXECUTION_DROPPED" : partial ? "PARTIALLY_FILLED" : "FILLED"}.
-        </b>{" "}
-        Journal finalization queued from the fills; evaluation events appended, chain intact.
-        {drops.length
-          ? " Want the dropped exposure? That’s a fresh cycle — these decision prices are done."
-          : ""}
-      </p>
-      <div className="nextaction">
-        <a href={to.desk(pid)}>VIEW THE UPDATED BOOK →</a>
-        <a href={to.commands(pid)}>NEW ANALYZE</a>
-      </div>
+      {retryable ? (
+        <>
+          <p className="note">
+            <b>Slot: retained · state RETRYABLE.</b> Operator decisions survived. Journal
+            finalization and evaluation closure are deferred until the retained batch resolves.
+            Any completed fills are durable and excluded from the retry slot, so they cannot replay.
+          </p>
+          <div className="nextaction">
+            <a href={to.review(pid, undefined, mode)} onClick={(event) => {
+              event.preventDefault();
+              window.location.reload();
+            }}>RETRY RETAINED PROPOSALS →</a>
+            {fills.length ? <a href={to.desk(pid)}>VIEW COMPLETED FILLS</a> : null}
+          </div>
+        </>
+      ) : (
+        <>
+          <p className="note">
+            <b>
+              Slot: consumed · disposition{" "}
+              {allDropped ? "EXECUTION_DROPPED" : partial ? "PARTIALLY_FILLED" : "FILLED"}.
+            </b>{" "}
+            Journal finalization queued from the terminal result; evaluation events appended.
+          </p>
+          <div className="nextaction">
+            <a href={to.desk(pid)}>VIEW THE UPDATED BOOK →</a>
+            <a href={to.commands(pid)}>NEW ANALYZE</a>
+          </div>
+        </>
+      )}
     </div>
   );
 }

@@ -412,9 +412,11 @@ def test_premarket_large_drift_defers_even_without_desk_flag(seed_portfolio,
                for d in result["execution_summary"]["dropped"])
 
 
-def test_missing_extended_quote_drops_instead_of_falling_back(seed_portfolio,
-                                                              mock_yfinance,
-                                                              mock_public_com):
+def test_missing_extended_and_observed_quotes_never_use_daily_or_model_price(
+    seed_portfolio,
+    mock_yfinance,
+    mock_public_com,
+):
     mock_yfinance.prices = {"AAPL": 100.0}  # daily close must not become fill
     sp = seed_portfolio(starting_capital=100_000.0, config_overrides={
         "ai_driven": True, "execution": {"allow_closed_market": True}})
@@ -424,10 +426,13 @@ def test_missing_extended_quote_drops_instead_of_falling_back(seed_portfolio,
     from unified_analysis import execute_approved_actions
     with patch.object(data_freshness, "market_status", lambda *a, **k: "PRE_MARKET"), \
          patch("unified_analysis.fetch_extended_hours_prices",
+               return_value=({}, ["AAPL"], {})), \
+         patch("unified_analysis.fetch_last_observed_prices",
                return_value=({}, ["AAPL"], {})):
         result = execute_approved_actions(analysis, portfolio_id=sp.portfolio_id)
 
     assert result["executed"] == 0
+    assert result["retryable"] is True
     assert _read_fill_price(sp, "AAPL") is None
 
 

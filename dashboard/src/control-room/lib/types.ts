@@ -180,6 +180,14 @@ export interface PendingSlot {
     committed?: boolean;
   } | null;
   portfolio_thesis?: string | null;
+  retry_state?: {
+    status: "RETRYABLE" | string;
+    attempts: number;
+    completed: number;
+    remaining: number;
+    last_attempt_at: string;
+    message?: string;
+  };
 }
 
 /* ---------- POST /api/{pid}/execute ---------- */
@@ -191,7 +199,11 @@ export interface RejectedItem {
 
 export interface ExecuteResult {
   executed: number;
+  completed?: number;
   blocked?: boolean;
+  retryable?: boolean;
+  terminal?: boolean;
+  retryable_proposal_ids?: string[];
   market_status?: string;
   message?: string;
   trace_id?: string | null;
@@ -202,6 +214,8 @@ export interface ExecuteResult {
     shares: number;
     price: number;
     total_value: number;
+    trade_rationale?: string;
+    quote_provenance?: QuoteProvenance | null;
   }>;
   execution_summary?: {
     proposed: { buys: number; sells: number };
@@ -214,9 +228,22 @@ export interface ExecuteResult {
       action_type?: string;
       shares?: number;
       price?: number;
+      reason_codes?: string[];
+      retryable?: boolean;
+      retry_reason?: string | null;
     }>;
     ai_mode?: string;
   };
+}
+
+export interface QuoteProvenance {
+  source: string;
+  quote_at: string;
+  age_seconds: number | null;
+  quote_session: string;
+  execution_session: string;
+  is_live: boolean;
+  policy: "fresh_extended_1m" | "bounded_last_observed_1m" | string;
 }
 
 /* ---------- decision traces (existing /api/{pid}/decisions/*) ---------- */

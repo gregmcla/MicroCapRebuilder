@@ -33,8 +33,9 @@ class ExecuteRequest(BaseModel):
     selected_proposal_ids: Optional[list[str]] = None
     # Off-session override. The human dashboard sends it outside regular hours;
     # desks can also opt in via config execution.allow_closed_market. Active
-    # extended sessions require a fresh quote; closed periods use a timestamped
-    # last observed minute and never a silent daily-close substitution.
+    # extended sessions prefer a <=5-minute quote, then use a timestamped,
+    # bounded last-observed minute; closed periods use the same observed path.
+    # Neither may silently substitute a daily close or model price.
     allow_closed: bool = False
     # Control Room task 1.6: optional reason annotations for the proposals the
     # operator left unchecked. Never changes WHICH proposals execute — that is

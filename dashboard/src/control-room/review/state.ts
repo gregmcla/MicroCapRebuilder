@@ -4,7 +4,7 @@
  *  subset is engine-feasible. Internal values ("accept"/"reject") match the
  *  backend decision API and are NOT UI labels (UI says Approve / Undecided / Reject). */
 
-import type { ReasonCode, ReviewedAction } from "../lib/types";
+import type { QuoteProvenance, ReasonCode, ReviewedAction } from "../lib/types";
 
 export type TriDecision = "accept" | "reject" | null;
 
@@ -116,4 +116,34 @@ export function derive(rows: ReviewedAction[], model: ReviewModel): ReviewDerive
     rejectedComplete,
     rejectedCount: rejectedComplete.length,
   };
+}
+
+export function executionDisposition(
+  status: number,
+  executed: number,
+  totalApproved: number,
+  options: { retryable?: boolean; blocked?: boolean } = {},
+): { label: string; cls: string } {
+  if (status >= 400) return { label: "FAILED", cls: "bad" };
+  if (options.retryable || options.blocked) return { label: "RETRYABLE", cls: "mixed" };
+  if (executed === 0) return { label: "EXECUTION_DROPPED", cls: "bad" };
+  if (executed < totalApproved) return { label: "PARTIALLY_FILLED", cls: "mixed" };
+  return { label: "FILLED", cls: "good" };
+}
+
+export function quoteProvenanceLabel(quote?: QuoteProvenance | null): string | null {
+  if (!quote) return null;
+  const source = quote.source === "yfinance_extended_1m"
+    ? quote.is_live ? "fresh extended 1m" : "observed extended 1m"
+    : quote.source === "yfinance_last_observed_1m"
+      ? "last observed 1m"
+      : quote.source;
+  const ageLabel = quote.age_seconds == null
+    ? "age unknown"
+    : quote.age_seconds < 60
+      ? `${quote.age_seconds}s old`
+      : quote.age_seconds < 3600
+        ? `${Math.floor(quote.age_seconds / 60)}m old`
+        : `${Math.floor(quote.age_seconds / 3600)}h old`;
+  return `${source} · ${quote.quote_session} · ${ageLabel} · ${quote.quote_at}`;
 }

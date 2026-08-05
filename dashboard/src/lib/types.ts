@@ -688,6 +688,27 @@ export interface ExecutionSummary {
   ai_mode: string;
 }
 
+export interface ExecuteResponse {
+  executed: number;
+  completed?: number;
+  blocked?: boolean;
+  retryable?: boolean;
+  terminal?: boolean;
+  retryable_proposal_ids?: string[];
+  market_status?: string;
+  message?: string;
+  execution_summary?: ExecutionSummary & {
+    dropped: Array<{
+      ticker: string;
+      reason: string;
+      proposal_id?: string;
+      dropped_at?: string;
+      retryable?: boolean;
+      retry_reason?: string | null;
+    }>;
+  };
+}
+
 // --- Strategy generation types ---
 
 export interface AiConfig {

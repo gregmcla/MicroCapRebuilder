@@ -210,10 +210,29 @@ export const useAnalysisStore = create<AnalysisStore>((set, get) => {
         (slot.result.approved.length + slot.result.modified.length);
       writeSlot(portfolioId, mode, { status: "executing", error: null });
       try {
-        const res = (await api.execute(portfolioId, mode, selectedProposalIds)) as {
-          message?: string;
-          executed?: number;
-        };
+        const res = await api.execute(portfolioId, mode, selectedProposalIds);
+        if (res.retryable || res.blocked) {
+          const pending = await api.analyzePending(portfolioId, mode);
+          writeSlot(portfolioId, mode, {
+            status: "complete",
+            result: "summary" in pending ? pending : slot.result,
+            error: res.message ?? "No trades executed; the batch remains available to retry.",
+          });
+          toast.warning(
+            "Execution retry available",
+            res.message ?? "Zero trades filled. Decisions and retryable proposals were retained.",
+          );
+          return;
+        }
+        if (res.executed === 0) {
+          writeSlot(portfolioId, mode, {
+            status: "error",
+            result: null,
+            error: res.message ?? "Zero trades executed; every proposal reached a terminal rejection.",
+          });
+          toast.error("Zero trades executed", res.message);
+          return;
+        }
         writeSlot(portfolioId, mode, {
           status: "executed",
           result: null,

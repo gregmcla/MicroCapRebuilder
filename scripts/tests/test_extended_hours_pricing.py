@@ -56,6 +56,15 @@ def test_closed_window_advertises_last_observed_policy():
     assert "timestamp" in window["message"]
 
 
+@pytest.mark.parametrize("clock", ["2026-07-29 08:00", "2026-07-29 18:00"])
+def test_extended_window_advertises_fresh_then_observed_policy(clock):
+    when = datetime.strptime(clock, "%Y-%m-%d %H:%M").replace(tzinfo=ET)
+    window = execution_window(when)
+    assert window["quote_policy"] == "fresh_extended_then_last_observed_1m"
+    assert "five minutes" in window["message"]
+    assert "bounded one-minute observation" in window["message"]
+
+
 def _frame(at: str, price: float, volume: int = 0) -> pd.DataFrame:
     index = pd.DatetimeIndex([pd.Timestamp(at, tz=ET)])
     columns = pd.MultiIndex.from_tuples([

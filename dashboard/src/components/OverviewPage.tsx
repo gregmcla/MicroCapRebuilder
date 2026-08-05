@@ -1285,7 +1285,24 @@ export default function OverviewPage() {
   const handleExecutePortfolio = async (pid: string) => {
     setPortfolioAnalysis(pid, "full", { status: "executing" });
     try {
-      await api.execute(pid);
+      const execution = await api.execute(pid);
+      if (execution.retryable || execution.blocked) {
+        const pending = await api.analyzePending(pid);
+        setPortfolioAnalysis(pid, "full", {
+          status: "complete",
+          result: "summary" in pending ? pending : null,
+          error: execution.message ?? "Execution remains available to retry.",
+        });
+        return;
+      }
+      if (execution.executed === 0) {
+        setPortfolioAnalysis(pid, "full", {
+          status: "error",
+          result: null,
+          error: execution.message ?? "Zero trades executed.",
+        });
+        return;
+      }
       setPortfolioAnalysis(pid, "full", { status: "executed", result: null });
       queryClient.invalidateQueries({ queryKey: ["overview"] });
     } catch (err) {
