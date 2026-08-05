@@ -122,6 +122,7 @@ function PortfolioCard({
       href={to.desk(summary.id)}
       aria-label={`Open ${summary.name}, all-time return ${pct(lifetimeReturn)}`}
     >
+      <span className="fleet-card-watermark mono" aria-hidden="true">{code.replace("D-", "")}</span>
       <header>
         <span className="fleet-card-identity">
           <i>{code}</i>
@@ -148,7 +149,7 @@ function PortfolioCard({
       </div>
       <div className="fleet-card-curve">
         <div className="fleet-card-curve-meta">
-          <span className="microlabel">30D path</span>
+          <span className="microlabel"><i aria-hidden="true" /> 30D signal</span>
           <span className={`fleet-card-day mono ${sgn(summary.day_pnl)}`}>
             <small>Today</small>
             <b>{usd(summary.day_pnl, { sign: true })}</b>

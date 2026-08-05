@@ -206,6 +206,10 @@ the local store and cached fundamentals; cold Yahoo fetches remain the slow path
   Its primary paths are Fleet, Portfolio Focus/Journal, Trade Review, and the
   Observatory Analyze experience. Observatory replays the real decision trace and
   PM transcript when stored; legacy traces are labeled when no transcript exists.
+- Fleet performance is a capital-flow-neutral BOOK index overlaid with aligned SPY
+  history. The Control Room renders the verified alpha gap and current endpoint;
+  its SVG trace animation uses a normalized path length so wide viewports cannot
+  turn the line into a partial dash or imply that history ends early.
 - Control Room supervision contracts are thin, read-mostly routes:
   `/api/fleet/status-vector`, `/api/fleet/obligations`, and `/api/system/events`.
   Trade Review persists tri-state decisions beside the current slot, previews the
@@ -277,7 +281,7 @@ The canonical main data tree passed all 32 operational checks and its portfolio
 tree was byte-for-byte unchanged by the full gate.
 
 After-hours retry lifecycle gate on 2026-08-04: **1,942 backend tests passed**;
-**194 integration tests passed** when run first; **91 dashboard tests passed**;
+**194 integration tests passed** when run first; **92 dashboard tests passed**;
 dashboard lint, TypeScript/production build, dependency-tree, and `git diff --check`
 passed. The exact Consensus Lag missing-sells/dependent-BKNG sequence, bounded
 observed-price provenance, zero-fill decision retention, terminal retry, and partial

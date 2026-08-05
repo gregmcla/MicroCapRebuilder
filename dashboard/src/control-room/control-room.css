@@ -294,13 +294,33 @@
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
-  background: #0d1118;
+  background:
+    radial-gradient(circle at 72% 18%, rgba(121,94,255,.09), transparent 29%),
+    linear-gradient(rgba(168,150,255,.018) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(168,150,255,.018) 1px, transparent 1px),
+    #090d14;
+  background-size: auto, 32px 32px, 32px 32px, auto;
   scrollbar-color: var(--line-2) transparent;
   scrollbar-width: thin;
 }
 .cr-root .fleet-command-home::-webkit-scrollbar { width: 5px; }
 .cr-root .fleet-command-home::-webkit-scrollbar-thumb { background: var(--line-2); }
-.cr-root .fleet-briefing-hero { padding: 22px 20px 0; }
+.cr-root .fleet-briefing-hero {
+  position: relative;
+  padding: 24px 20px 0;
+  isolation: isolate;
+}
+.cr-root .fleet-briefing-hero::before {
+  position: absolute;
+  z-index: -1;
+  top: -110px;
+  right: -80px;
+  width: min(52vw, 820px);
+  height: 330px;
+  pointer-events: none;
+  background: radial-gradient(ellipse, rgba(121,94,255,.12), transparent 66%);
+  content: "";
+}
 .cr-root .fleet-briefing-hero > header {
   display: flex;
   align-items: end;
@@ -329,18 +349,19 @@
 .cr-root .fleet-briefing-hero h1,
 .cr-root .fleet-ledger h2 {
   color: var(--ink);
-  font-size: 20px;
+  font-size: 25px;
   font-weight: 650;
-  letter-spacing: .11em;
+  letter-spacing: -.035em;
   line-height: 1;
-  text-transform: uppercase;
+  text-transform: none;
 }
 .cr-root .fleet-home-facts {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
-  border-block: 1px solid #323b4d;
-  background: #10151e;
-  box-shadow: inset 0 1px rgba(255,255,255,.02), 0 12px 34px rgba(0,0,0,.11);
+  border: 1px solid #354157;
+  border-bottom-color: #222b3a;
+  background: linear-gradient(180deg, rgba(25,32,45,.82), rgba(13,18,27,.91));
+  box-shadow: inset 0 1px rgba(255,255,255,.03), 0 18px 45px rgba(0,0,0,.16);
 }
 .cr-root .fleet-home-facts > div {
   position: relative;
@@ -376,8 +397,9 @@
 .cr-root .fleet-home-facts dd {
   overflow: hidden;
   color: var(--ink);
-  font-size: 15px;
-  font-weight: 520;
+  font-size: 16px;
+  font-weight: 560;
+  letter-spacing: -.035em;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -387,7 +409,7 @@
   align-items: center;
   gap: 4px;
   min-height: 40px;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid #2f3849;
 }
 .cr-root .fleet-briefing-tabs a {
   align-self: stretch;
@@ -405,6 +427,7 @@
 .cr-root .fleet-briefing-tabs a.on {
   color: var(--ink);
   border-bottom-color: var(--signal);
+  box-shadow: 0 8px 20px -9px var(--signal);
   text-shadow: 0 0 14px rgba(168,150,255,.34);
 }
 .cr-root .fleet-inline-briefing {
@@ -437,24 +460,29 @@
   position: static;
   min-height: 38px;
   padding: 0 12px;
-  border: 1px solid var(--line-2);
+  border: 1px solid #374257;
   border-bottom: 0;
-  background: #11161c;
+  background: rgba(10,14,22,.94);
   backdrop-filter: none;
 }
 .cr-root .fleet-briefing-hero .brief-curve.compact {
-  min-height: 202px;
+  min-height: 232px;
   margin: 0;
-  border: 1px solid #30394a;
-  border-top-color: #46526a;
-  box-shadow: inset 0 0 48px rgba(3,5,10,.32), 0 12px 38px rgba(0,0,0,.16);
+  border: 1px solid #3b4760;
+  border-top-color: #56627c;
+  background-color: rgba(7,11,18,.84);
+  box-shadow:
+    inset 0 0 70px rgba(3,5,10,.5),
+    inset 0 1px 0 rgba(255,255,255,.025),
+    0 20px 55px rgba(0,0,0,.23),
+    0 0 55px rgba(121,94,255,.045);
 }
-.cr-root .fleet-briefing-hero .brief-curve.compact svg { height: 166px; }
+.cr-root .fleet-briefing-hero .brief-curve.compact svg { height: 196px; }
 .cr-root .brief-curve-plot { position: relative; }
 .cr-root .fleet-briefing-hero .brief-curve.compact.with-axes .brief-curve-plot {
   padding: 0 10px 17px 36px;
 }
-.cr-root .fleet-briefing-hero .brief-curve.compact.with-axes svg { height: 149px; }
+.cr-root .fleet-briefing-hero .brief-curve.compact.with-axes svg { height: 179px; }
 .cr-root .brief-curve-y-axis {
   position: absolute;
   top: 6px;
@@ -495,8 +523,9 @@
   padding: 25px 20px 32px;
   border-top: 1px solid #46515d;
   background:
-    linear-gradient(180deg, rgba(168,150,255,.035), transparent 110px),
-    #151c26;
+    radial-gradient(ellipse at 50% 0, rgba(168,150,255,.07), transparent 34%),
+    linear-gradient(180deg, rgba(168,150,255,.045), transparent 150px),
+    #111823;
 }
 .cr-root .fleet-ledger > header {
   display: flex;
@@ -649,7 +678,7 @@
 .cr-root .fleet-card-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 11px;
+  gap: 13px;
 }
 .cr-root .fleet-portfolio-card {
   --return-color: var(--ink-2);
@@ -657,15 +686,19 @@
   position: relative;
   display: flex;
   min-width: 0;
-  min-height: 232px;
+  min-height: 244px;
   flex-direction: column;
-  padding: 14px 15px 11px;
+  padding: 15px 16px 12px;
   overflow: hidden;
-  border: 1px solid #465368;
+  border: 1px solid #4a5871;
   background:
-    radial-gradient(ellipse at 91% 20%, rgba(var(--return-rgb), .15), transparent 35%),
-    linear-gradient(145deg, rgba(168,150,255,.055), transparent 48%),
-    #1b2430;
+    linear-gradient(rgba(168,150,255,.024) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(168,150,255,.024) 1px, transparent 1px),
+    radial-gradient(ellipse at 88% 24%, rgba(var(--return-rgb), .18), transparent 37%),
+    linear-gradient(145deg, rgba(168,150,255,.08), transparent 49%),
+    #182230;
+  background-size: 18px 18px, 18px 18px, auto, auto, auto;
+  clip-path: polygon(0 0, calc(100% - 15px) 0, 100% 15px, 100% 100%, 0 100%);
   color: var(--ink-2);
   box-shadow: 0 8px 22px rgba(0,0,0,.2), inset 0 1px 0 rgba(255,255,255,.035);
   transition: border-color 180ms ease, background 180ms ease, box-shadow 220ms ease, transform 220ms cubic-bezier(.2,.75,.2,1);
@@ -676,33 +709,37 @@
 .cr-root .fleet-portfolio-card::before {
   position: absolute;
   inset: 0 auto 0 0;
-  width: 2px;
-  background: var(--blue);
+  width: 3px;
+  background: linear-gradient(transparent 4%, var(--signal) 28%, var(--blue) 76%, transparent 96%);
   content: "";
-  opacity: .55;
+  opacity: .8;
+  box-shadow: 0 0 14px rgba(168,150,255,.45);
 }
-.cr-root .fleet-portfolio-card.attention::before { background: var(--amber); opacity: 1; }
+.cr-root .fleet-portfolio-card.attention::before {
+  background: linear-gradient(transparent 4%, var(--signal) 28%, var(--red) 76%, transparent 96%);
+  opacity: 1;
+}
 .cr-root .fleet-portfolio-card::after {
   position: absolute;
   top: 0;
   right: 0;
-  width: 42px;
-  height: 42px;
-  border-top: 1px solid var(--signal);
-  border-right: 1px solid var(--signal);
+  width: 56px;
+  height: 56px;
+  border-top: 1px solid var(--signal-strong);
+  border-right: 1px solid var(--signal-strong);
   content: "";
-  opacity: .24;
+  opacity: .34;
   transition: width 220ms ease, height 220ms ease, opacity 180ms ease, filter 180ms ease;
 }
 .cr-root .fleet-portfolio-card:hover,
 .cr-root .fleet-portfolio-card:focus-visible {
-  border-color: var(--signal-dim);
+  border-color: #8a7fd0;
   background:
     radial-gradient(ellipse at 91% 20%, rgba(var(--return-rgb), .22), transparent 40%),
     linear-gradient(145deg, rgba(168,150,255,.095), transparent 52%),
-    #202a37;
-  box-shadow: 0 14px 38px rgba(0,0,0,.3), 0 0 28px rgba(168,150,255,.09), inset 0 1px 0 rgba(255,255,255,.055);
-  transform: translateY(-3px);
+    #202c3b;
+  box-shadow: 0 18px 46px rgba(0,0,0,.34), 0 0 34px rgba(168,150,255,.14), inset 0 1px 0 rgba(255,255,255,.065);
+  transform: translateY(-4px) scale(1.006);
 }
 .cr-root .fleet-portfolio-card:hover::after,
 .cr-root .fleet-portfolio-card:focus-visible::after {
@@ -741,6 +778,24 @@
 }
 .cr-root .fleet-card-state.nominal { color: var(--green); }
 .cr-root .fleet-card-state.warn { color: var(--amber); }
+.cr-root .fleet-card-watermark {
+  position: absolute;
+  z-index: -1;
+  top: -15px;
+  right: 9px;
+  color: rgba(193,182,255,.055);
+  font-size: 76px;
+  font-weight: 760;
+  letter-spacing: -.09em;
+  line-height: 1;
+  pointer-events: none;
+  transition: color 200ms ease, transform 240ms ease;
+}
+.cr-root .fleet-portfolio-card:hover .fleet-card-watermark,
+.cr-root .fleet-portfolio-card:focus-visible .fleet-card-watermark {
+  color: rgba(193,182,255,.10);
+  transform: translate(-4px, 4px);
+}
 .cr-root .fleet-card-performance { align-items: end; justify-content: space-between; gap: 14px; margin-top: 6px; }
 .cr-root .fleet-card-equity { display: grid; gap: 3px; min-width: 0; padding-bottom: 4px; }
 .cr-root .fleet-card-performance small,
@@ -769,7 +824,9 @@
   padding: 5px 10px 4px 20px;
   justify-items: end;
   border-right: 1px solid rgba(var(--return-rgb), .48);
-  background: linear-gradient(90deg, transparent, rgba(var(--return-rgb), .08));
+  background:
+    radial-gradient(ellipse at 100% 50%, rgba(var(--return-rgb), .16), transparent 64%),
+    linear-gradient(90deg, transparent, rgba(var(--return-rgb), .06));
   color: var(--return-color);
   isolation: isolate;
 }
@@ -800,8 +857,8 @@
 .cr-root .fleet-card-return strong {
   margin-top: 1px;
   color: var(--return-color);
-  font-size: clamp(22px, 1.45vw, 26px);
-  font-weight: 560;
+  font-size: clamp(24px, 1.62vw, 30px);
+  font-weight: 590;
   letter-spacing: -.065em;
   line-height: .92;
   text-shadow: 0 0 16px rgba(var(--return-rgb), .24);
@@ -831,11 +888,20 @@
   gap: 7px;
 }
 .cr-root .fleet-card-curve .microlabel { font-size: 7px; }
+.cr-root .fleet-card-curve .microlabel i {
+  display: inline-block;
+  width: 12px;
+  height: 1px;
+  margin-right: 3px;
+  background: var(--signal);
+  box-shadow: 0 0 7px var(--signal);
+  vertical-align: middle;
+}
 .cr-root .fleet-card-trend { font-size: 8px; font-weight: 500; }
 .cr-root .fleet-card-curve .spark {
   display: block;
   width: 100%;
-  height: 35px;
+  height: 40px;
   margin-top: 3px;
   transition: filter 180ms ease, opacity 180ms ease;
 }
@@ -849,8 +915,8 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
   margin: 0;
   padding: 6px 0;
-  border-top: 1px solid #3c4855;
-  border-bottom: 1px solid #3c4855;
+  border-top: 1px solid #48566a;
+  border-bottom: 1px solid #48566a;
 }
 .cr-root .fleet-card-facts > div,
 .cr-root .holding-card-facts > div { display: grid; gap: 2px; min-width: 0; }
@@ -2034,52 +2100,116 @@
   position: relative;
   min-height: 250px;
   margin-top: 14px;
-  border-top: 1px solid var(--line);
-  border-bottom: 1px solid var(--line);
+  overflow: hidden;
+  border-top: 1px solid #38445a;
+  border-bottom: 1px solid #303a4d;
   background:
-    repeating-linear-gradient(90deg, transparent 0, transparent calc(25% - 1px), rgba(57,67,79,.25) 25%),
-    repeating-linear-gradient(0deg, transparent 0, transparent calc(25% - 1px), rgba(57,67,79,.2) 25%);
+    radial-gradient(ellipse at 74% 45%, rgba(121,94,255,.10), transparent 33%),
+    repeating-linear-gradient(90deg, transparent 0, transparent calc(25% - 1px), rgba(84,96,124,.22) 25%),
+    repeating-linear-gradient(0deg, transparent 0, transparent calc(25% - 1px), rgba(84,96,124,.18) 25%),
+    #080d14;
 }
 .cr-root .brief-curve.compact { min-height: 170px; margin: 16px 24px 0; }
 .cr-root .brief-curve svg { display: block; width: 100%; height: 216px; overflow: visible; }
 .cr-root .brief-curve.compact svg { height: 138px; }
+.cr-root .brief-curve-stage { position: relative; z-index: 1; }
+.cr-root .brief-curve-stage::after {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent 0%, rgba(193,182,255,.025) 50%, transparent 100%);
+  content: "";
+  mix-blend-mode: screen;
+}
 .cr-root .brief-curve path,
 .cr-root .brief-curve line { vector-effect: non-scaling-stroke; fill: none; }
 .cr-root .brief-curve path.book-area { stroke: none; }
+.cr-root .brief-curve path.alpha-field {
+  stroke: none;
+  opacity: .82;
+  mix-blend-mode: screen;
+}
 .cr-root .brief-curve path.book-glow {
   stroke: var(--signal);
-  stroke-width: 7;
-  opacity: .25;
+  stroke-width: 8;
+  opacity: .30;
 }
 .cr-root .brief-curve path.book {
   stroke: var(--signal-strong);
-  stroke-width: 2.25;
-  stroke-dasharray: 900;
-  filter: drop-shadow(0 0 2px rgba(168,150,255,.65));
+  stroke-width: 2.45;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+  filter: drop-shadow(0 0 3px rgba(168,150,255,.82));
   animation: briefDraw 850ms cubic-bezier(.16,1,.3,1) both;
 }
-.cr-root .brief-curve path.spy { stroke: #7891AF; stroke-width: 1.2; opacity: 0.8; }
+.cr-root .brief-curve path.spy { stroke: #7189AA; stroke-width: 1.25; opacity: 0.82; }
 .cr-root .brief-curve line.zero { stroke: rgba(240,244,248,0.22); stroke-width: 1; stroke-dasharray: 2 4; }
+.cr-root .brief-curve line.current {
+  stroke: rgba(193,182,255,.38);
+  stroke-width: 1;
+  stroke-dasharray: 2 5;
+}
 .cr-root .brief-curve-legend {
   display: flex;
   align-items: center;
   gap: 16px;
-  height: 34px;
-  padding: 0 12px;
+  min-height: 40px;
+  padding: 0 14px;
   border-bottom: 1px solid var(--line);
-  background: rgba(14,17,22,0.72);
+  background: rgba(8,12,19,.86);
   color: var(--ink-2);
   font-family: var(--mono);
   font-size: 9.5px;
   letter-spacing: 0.07em;
 }
 .cr-root .brief-curve-legend span { display: inline-flex; align-items: center; gap: 6px; }
-.cr-root .brief-curve-legend i { width: 18px; height: 2px; background: var(--signal-strong); box-shadow: 0 0 7px rgba(168,150,255,.62); }
+.cr-root .brief-curve-legend i { width: 22px; height: 2px; background: var(--signal-strong); box-shadow: 0 0 9px rgba(168,150,255,.8); }
 .cr-root .brief-curve-legend i.spy { height: 1px; background: #7891AF; }
 .cr-root .brief-curve-legend b { font-weight: 600; }
 .cr-root .brief-curve-legend .range { margin-left: auto; color: var(--ink-3); }
 .cr-root .brief-curve-legend .muted { color: var(--ink-3); }
-@keyframes briefDraw { from { stroke-dashoffset: 900; opacity: 0.3; } to { stroke-dashoffset: 0; opacity: 1; } }
+.cr-root .brief-alpha-readout {
+  gap: 7px !important;
+  min-height: 24px;
+  margin-left: 4px;
+  padding: 0 9px;
+  border: 1px solid rgba(95,192,147,.34);
+  background: rgba(95,192,147,.07);
+}
+.cr-root .brief-alpha-readout.neg { border-color: rgba(233,115,100,.34); background: rgba(233,115,100,.07); }
+.cr-root .brief-alpha-readout small { color: var(--ink-3); font-size: 7px; letter-spacing: .12em; }
+.cr-root .brief-alpha-readout b { font-size: 9px; }
+.cr-root .brief-current-point {
+  position: absolute;
+  z-index: 4;
+  right: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding-right: 7px;
+  color: var(--signal-strong);
+  font-family: var(--mono);
+  font-size: 8px;
+  transform: translateY(-50%);
+  text-shadow: 0 0 9px rgba(168,150,255,.75);
+}
+.cr-root .brief-current-point i {
+  width: 7px;
+  height: 7px;
+  border: 1px solid #e0dbff;
+  border-radius: 50%;
+  background: var(--signal);
+  box-shadow: 0 0 0 4px rgba(168,150,255,.12), 0 0 15px rgba(168,150,255,.9);
+  animation: briefBeacon 2.2s ease-in-out infinite;
+}
+.cr-root .brief-current-point b {
+  padding: 3px 5px;
+  border: 1px solid rgba(168,150,255,.25);
+  background: rgba(8,12,19,.84);
+  font-weight: 600;
+}
+@keyframes briefDraw { from { stroke-dashoffset: 1; opacity: 0.25; } to { stroke-dashoffset: 0; opacity: 1; } }
+@keyframes briefBeacon { 0%,100% { box-shadow: 0 0 0 3px rgba(168,150,255,.10), 0 0 12px rgba(168,150,255,.74); } 50% { box-shadow: 0 0 0 6px rgba(168,150,255,.04), 0 0 20px rgba(168,150,255,1); } }
 .cr-root .brief-empty {
   display: grid;
   min-height: 190px;

@@ -83,6 +83,20 @@ function seriesPath(values: number[], min: number, max: number): string {
     .join(" ");
 }
 
+function areaBetweenSeries(first: number[], second: number[], min: number, max: number): string {
+  if (first.length < 2 || second.length < 2) return "";
+  const span = max - min || 1;
+  const points = (values: number[]) => values.map((value, index) => ({
+    x: (index / (values.length - 1)) * 100,
+    y: 92 - ((value - min) / span) * 82,
+  }));
+  const upper = points(first);
+  const lower = points(second).reverse();
+  return [...upper, ...lower]
+    .map((point, index) => `${index === 0 ? "M" : "L"}${point.x.toFixed(2)},${point.y.toFixed(2)}`)
+    .join(" ") + " Z";
+}
+
 export function FleetCurve({
   book,
   spy,
@@ -119,17 +133,26 @@ export function FleetCurve({
   const bookAreaPath = bookPath ? `${bookPath} L100,100 L0,100 Z` : "";
   const lastBook = bookReturn[bookReturn.length - 1];
   const lastSpy = spyReturn.length ? spyReturn[spyReturn.length - 1] : null;
+  const alpha = lastSpy == null ? null : lastBook - lastSpy;
+  const alphaPath = lastSpy == null ? "" : areaBetweenSeries(bookReturn, spyReturn, min, max);
+  const lastBookY = 92 - ((lastBook - min) / (max - min || 1)) * 82;
   const zeroY = 92 - ((0 - min) / (max - min || 1)) * 82;
 
   return (
     <div className={`brief-curve${compact ? " compact" : ""}${axisLabels ? " with-axes" : ""}`}>
       <div className="brief-curve-legend">
-        <span><i className="book" />BOOK <b className={sgn(lastBook)}>{pct(lastBook)}</b></span>
+        <span className="brief-signal-label"><i className="book" />BOOK <b className={sgn(lastBook)}>{pct(lastBook)}</b></span>
         {lastSpy != null ? (
           <span><i className="spy" />SPY <b className={sgn(lastSpy)}>{pct(lastSpy)}</b></span>
         ) : (
           <span className="muted">SPY HISTORY UNAVAILABLE</span>
         )}
+        {alpha != null ? (
+          <span className={`brief-alpha-readout ${sgn(alpha)}`}>
+            <small>ALPHA</small>
+            <b>{alpha >= 0 ? "+" : ""}{alpha.toFixed(2)} PTS</b>
+          </span>
+        ) : null}
         <span className="range">{range} · {bookReturn.length} SESSIONS</span>
       </div>
       <div className="brief-curve-plot">
@@ -140,27 +163,46 @@ export function FleetCurve({
             ))}
           </div>
         ) : null}
-        <svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label={`${range} fleet performance`}>
-          <defs>
-            <linearGradient id={`${paintId}-book-area`} x1="0" x2="0" y1="0" y2="1">
-              <stop offset="0%" stopColor="#A896FF" stopOpacity="0.24" />
-              <stop offset="60%" stopColor="#A896FF" stopOpacity="0.055" />
-              <stop offset="100%" stopColor="#A896FF" stopOpacity="0" />
-            </linearGradient>
-            <filter id={`${paintId}-book-glow`} x="-10%" y="-30%" width="120%" height="160%">
-              <feGaussianBlur stdDeviation="1.35" />
-            </filter>
-          </defs>
-          <path
-            className="book-area"
-            d={bookAreaPath}
-            style={{ fill: `url(#${paintId}-book-area)` }}
-          />
-          <line className="zero" x1="0" x2="100" y1={zeroY} y2={zeroY} />
-          <path className="spy" d={spyPath} />
-          <path className="book-glow" d={bookPath} filter={`url(#${paintId}-book-glow)`} />
-          <path className="book" d={bookPath} />
-        </svg>
+        <div className="brief-curve-stage">
+          <svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label={`${range} fleet performance`}>
+            <defs>
+              <linearGradient id={`${paintId}-book-area`} x1="0" x2="0" y1="0" y2="1">
+                <stop offset="0%" stopColor="#A896FF" stopOpacity="0.18" />
+                <stop offset="52%" stopColor="#795EFF" stopOpacity="0.045" />
+                <stop offset="100%" stopColor="#A896FF" stopOpacity="0" />
+              </linearGradient>
+              <linearGradient id={`${paintId}-alpha-area`} x1="0" x2="1" y1="0" y2="0">
+                <stop offset="0%" stopColor="#A896FF" stopOpacity="0.02" />
+                <stop offset="62%" stopColor="#B9A9FF" stopOpacity="0.12" />
+                <stop offset="100%" stopColor={alpha != null && alpha < 0 ? "#E97364" : "#5FC093"} stopOpacity="0.30" />
+              </linearGradient>
+              <filter id={`${paintId}-book-glow`} x="-10%" y="-30%" width="120%" height="160%">
+                <feGaussianBlur stdDeviation="1.35" />
+              </filter>
+            </defs>
+            <path
+              className="book-area"
+              d={bookAreaPath}
+              style={{ fill: `url(#${paintId}-book-area)` }}
+            />
+            {alphaPath ? (
+              <path
+                className={`alpha-field ${sgn(alpha ?? 0)}`}
+                d={alphaPath}
+                style={{ fill: `url(#${paintId}-alpha-area)` }}
+              />
+            ) : null}
+            <line className="zero" x1="0" x2="100" y1={zeroY} y2={zeroY} />
+            <line className="current" x1="99.88" x2="99.88" y1="5" y2="96" />
+            <path className="spy" d={spyPath} />
+            <path className="book-glow" d={bookPath} filter={`url(#${paintId}-book-glow)`} />
+            <path className="book" pathLength={1} d={bookPath} />
+          </svg>
+          <span className="brief-current-point" style={{ top: `${lastBookY}%` }} aria-hidden="true">
+            <i />
+            <b>{pct(lastBook)}</b>
+          </span>
+        </div>
         {axisLabels ? (
           <div className="brief-curve-x-axis" aria-hidden="true">
             {axisLabels.map((label) => <span key={label}>{label}</span>)}
