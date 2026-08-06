@@ -21,6 +21,7 @@ Mechanics:
 """
 import contextvars
 import json
+import os
 import time
 from datetime import datetime
 from pathlib import Path
@@ -31,6 +32,15 @@ DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 # Bound the live thinking transcript kept in the file — pollers re-read the
 # whole file every ~500ms, so keep it cheap.
 MAX_THINKING_CHARS = 6000
+
+# A `running` doc is only ever cleared from inside the owning process, so a
+# process that dies abruptly (OOM kill, uvicorn restart, SIGKILL) leaves it
+# frozen at "running" and every consumer reads a phantom live run. The read
+# path decides liveness instead. Deliberately the same window as
+# analysis_service.ANALYZE_LOCK_STALE_SECONDS: past it the analyze lock is
+# already stealable, so continuing to render a run as live is the UI
+# disagreeing with what the backend will actually let you do.
+ORPHAN_HEARTBEAT_SECONDS = 15 * 60
 
 _MODE_SUFFIX = {"full": "", "buys_only": ".buys", "sells_only": ".sells"}
 
@@ -111,6 +121,9 @@ class ProgressEmitter:
             "portfolio_id": portfolio_id,
             "mode": mode,
             "status": "running",
+            # Owner of the run — lets read_progress tell a live analyze from
+            # one whose process died without ever reaching done()/failed().
+            "pid": os.getpid(),
             # Milliseconds let the UI distinguish a just-launched run from the
             # previous completed progress document during the navigation race.
             "started_at": datetime.now().isoformat(timespec="milliseconds"),
@@ -250,12 +263,63 @@ def emit_output_progress(chars: int) -> None:
         em.output_progress(chars)
 
 
+def _pid_is_gone(pid) -> bool:
+    """True only when `pid` is definitely not running.
+
+    A live pid proves nothing (pids are reused), so ambiguity resolves to
+    False and the heartbeat check decides.
+    """
+    try:
+        os.kill(int(pid), 0)
+    except ProcessLookupError:
+        return True
+    except (PermissionError, OSError, TypeError, ValueError):
+        return False  # exists but not ours, or unusable pid → not proof of death
+    return False
+
+
+def _orphaned_reason(doc: dict, path: Path) -> Optional[str]:
+    """Why this `running` doc is not a live run, or None if it still is."""
+    if doc.get("status") != "running":
+        return None
+    pid = doc.get("pid")
+    if pid is not None and _pid_is_gone(pid):
+        return f"analyze process {pid} is gone; the run died without reporting"
+    try:
+        silent_for = time.time() - path.stat().st_mtime
+    except OSError:
+        return None
+    if silent_for > ORPHAN_HEARTBEAT_SECONDS:
+        return f"no progress written for {int(silent_for)}s; the run is not alive"
+    return None
+
+
 def read_progress(portfolio_id: str, mode: str = "full") -> Optional[dict]:
-    """Current progress doc, or None when no run has ever been recorded."""
+    """Current progress doc, or None when no run has ever been recorded.
+
+    A `running` doc whose process is gone (or that has stopped ticking) is
+    reported as a failed run, not a live one — otherwise a crashed analyze
+    pins the desk's Analyze button to "running" forever (MAX, 2026-08-05:
+    24h). The file is left alone; this is a read-time judgement, and the next
+    real run overwrites it.
+    """
     p = progress_path(portfolio_id, mode)
     if not p.exists():
         return None
     try:
-        return json.loads(p.read_text())
+        doc = json.loads(p.read_text())
     except Exception:
         return None
+    try:
+        reason = _orphaned_reason(doc, p)
+        if reason:
+            doc["status"] = "failed"
+            doc["orphaned"] = True
+            doc.setdefault("stages", []).append({
+                "name": "failed",
+                "at_ms": doc.get("elapsed_ms", 0),
+                "payload": {"error": reason, "orphaned": True},
+            })
+    except Exception:
+        pass  # a liveness bug must never take down the progress channel
+    return doc

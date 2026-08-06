@@ -62,6 +62,9 @@ export interface AnalyzeProgressDoc {
   counters?: Record<string, { current: number; total: number | null }>;
   /** The previous run's candidate cast — carried forward for ghost rings. */
   previous?: { started_at?: string; candidates?: string[] } | null;
+  /** Set when the run's process died without reporting — reported as failed
+   *  rather than left pinned at "running". See scripts/analysis_progress.py. */
+  orphaned?: boolean;
 }
 
 const BASE = "/api";

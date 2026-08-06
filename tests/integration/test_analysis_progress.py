@@ -6,6 +6,7 @@ stages arrive in pipeline order, streaming deltas land as thinking text, and
 a progress failure can never break an analyze.
 """
 import json
+import time
 
 from unittest.mock import MagicMock
 
@@ -335,3 +336,147 @@ def test_typical_call_ms_from_traces(seed_portfolio):
     assert t is not None and t["n"] == 5
     assert t["p25"] <= t["p50"] <= t["p75"] <= t["p90"]
     assert 30_000 <= t["p50"] <= 90_000
+
+
+# ── Orphan detection ─────────────────────────────────────────────────────────
+# Law: `status: "running"` is only ever cleared from INSIDE the running process
+# (done()/failed()). A process that dies abruptly — OOM kill, uvicorn restart,
+# SIGKILL — leaves the doc frozen at "running" forever, and every consumer
+# (Control Room Analyze button, fleet_status.analyzing) reads that as a live
+# run and locks the desk out. The read path must decide liveness itself.
+
+
+def _write_running_doc(tmp_path, monkeypatch, pid=None, age_s=0.0):
+    """Plant a `running` progress doc for a fake desk and point the module at it."""
+    import os
+    import analysis_progress
+
+    monkeypatch.setattr(analysis_progress, "DATA_DIR", tmp_path)
+    pdir = tmp_path / "portfolios" / "orphan-desk"
+    pdir.mkdir(parents=True, exist_ok=True)
+    doc = {
+        "portfolio_id": "orphan-desk",
+        "mode": "full",
+        "status": "running",
+        "started_at": "2026-08-05T11:16:37.581",
+        "stages": [{"name": "pm_reading", "at_ms": 105630, "payload": {}}],
+        "thinking": "",
+        "output_chars": 0,
+        "counters": {},
+        "previous": None,
+    }
+    if pid is not None:
+        doc["pid"] = pid
+    p = pdir / ".analyze_progress.json"
+    p.write_text(json.dumps(doc))
+    if age_s:
+        old = time.time() - age_s
+        os.utime(p, (old, old))
+    return p
+
+
+def _dead_pid():
+    """A PID that is certain to be gone: run a child to completion and reap it.
+
+    subprocess, not os.fork() — pytest runs multi-threaded and forking a
+    threaded process can deadlock in the child.
+    """
+    import subprocess
+    import sys
+    proc = subprocess.Popen([sys.executable, "-c", ""])
+    proc.wait()
+    return proc.pid
+
+
+def test_running_doc_from_a_dead_process_reads_as_failed(tmp_path, monkeypatch):
+    """The MAX incident (2026-08-05): the analyze process died mid-PM-call and
+    the doc said `running` for 24h, disabling the desk's Analyze button."""
+    from analysis_progress import read_progress
+
+    _write_running_doc(tmp_path, monkeypatch, pid=_dead_pid())
+
+    doc = read_progress("orphan-desk")
+    assert doc is not None
+    assert doc["status"] == "failed", "a dead process must not read as a live run"
+    assert doc.get("orphaned") is True
+    assert doc["stages"][-1]["name"] == "failed"
+
+
+def test_running_doc_with_no_heartbeat_reads_as_failed(tmp_path, monkeypatch):
+    """Legacy docs carry no pid — a doc that has not been flushed in longer
+    than the analyze lock's own stale window is not a live run either."""
+    from analysis_progress import read_progress, ORPHAN_HEARTBEAT_SECONDS
+
+    _write_running_doc(tmp_path, monkeypatch, pid=None, age_s=ORPHAN_HEARTBEAT_SECONDS + 60)
+
+    doc = read_progress("orphan-desk")
+    assert doc["status"] == "failed"
+    assert doc.get("orphaned") is True
+
+
+def test_live_run_is_left_alone(tmp_path, monkeypatch):
+    """A genuinely running analyze — our own live pid, ticking heartbeat —
+    must still read as running. False orphaning would let the operator launch
+    a duplicate PM call on top of one already in flight."""
+    import os
+    from analysis_progress import read_progress
+
+    _write_running_doc(tmp_path, monkeypatch, pid=os.getpid(), age_s=0.0)
+
+    doc = read_progress("orphan-desk")
+    assert doc["status"] == "running"
+    assert "orphaned" not in doc
+
+
+def test_stale_heartbeat_orphans_even_a_live_pid(tmp_path, monkeypatch):
+    """PID reuse means an *alive* pid proves nothing on its own. A doc that
+    stopped ticking past the stale window is dead regardless — the same
+    threshold at which analysis_service already lets the lock be stolen."""
+    import os
+    from analysis_progress import read_progress, ORPHAN_HEARTBEAT_SECONDS
+
+    _write_running_doc(tmp_path, monkeypatch, pid=os.getpid(),
+                       age_s=ORPHAN_HEARTBEAT_SECONDS + 60)
+
+    doc = read_progress("orphan-desk")
+    assert doc["status"] == "failed"
+
+
+def test_orphan_check_never_masks_a_finished_run(tmp_path, monkeypatch):
+    """complete/failed docs pass through untouched, however old."""
+    import os
+    import analysis_progress
+    from analysis_progress import read_progress
+
+    p = _write_running_doc(tmp_path, monkeypatch, pid=_dead_pid(), age_s=86_400)
+    doc = json.loads(p.read_text())
+    doc["status"] = "complete"
+    p.write_text(json.dumps(doc))
+    old = time.time() - 86_400
+    os.utime(p, (old, old))
+
+    out = read_progress("orphan-desk")
+    assert out["status"] == "complete"
+    assert "orphaned" not in out
+
+
+def test_emitter_records_its_pid(tmp_path, monkeypatch):
+    """Liveness needs an owner on the doc; without it only the heartbeat
+    fallback works and a fast crash stays 'running' for the full window."""
+    import os
+    import analysis_progress
+
+    monkeypatch.setattr(analysis_progress, "DATA_DIR", tmp_path)
+    em = analysis_progress.ProgressEmitter("orphan-desk", "full")
+    doc = json.loads(em.path.read_text())
+    assert doc["pid"] == os.getpid()
+
+
+def test_orphaned_run_clears_the_fleet_analyzing_flag(tmp_path, monkeypatch):
+    """The second consumer: fleet_status.analyzing feeds the desk tiles and
+    the Control Room button state through the same read seam."""
+    import analysis_progress
+    from fleet_status import _running_analyses
+
+    _write_running_doc(tmp_path, monkeypatch, pid=_dead_pid())
+    assert _running_analyses("orphan-desk") == []
