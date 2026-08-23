@@ -251,11 +251,12 @@ def test_invalid_atomic_write_preserves_existing_bytes(tmp_path):
 def test_every_tracked_production_config_migrates_and_validates():
     repo = Path(__file__).resolve().parents[2]
     registry = json.loads((repo / "data" / "portfolios.json").read_text())
+    portfolio_ids = registry["portfolios"]
+    assert len(portfolio_ids) == len(set(portfolio_ids)), "duplicate portfolio ids"
     paths = [repo / "data" / "config.json"] + [
         repo / "data" / "portfolios" / pid / "config.json"
-        for pid in registry["portfolios"]
+        for pid in portfolio_ids
     ]
-    assert len(paths) == 10
     for path in paths:
         migrated = migrate_config_document(json.loads(path.read_text()))
         assert validate_config_document(migrated) == migrated, path
