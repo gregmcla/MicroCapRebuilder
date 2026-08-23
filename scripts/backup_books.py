@@ -31,11 +31,15 @@ BOOK_FILES = (
     "daily_snapshots.csv",
     "post_mortems.csv",
     "config.json",
+    "journal.md",
+    "journal_history.jsonl",
+    "journal_pending",
     "observations.json",  # audit 3.1: learned rules, gitignored, else unrecoverable
     "learning",  # governed baselines, shadow candidates, and state history
     "evaluation",  # hash-chained evidence + immutable promotion approvals
 )
 SHARED_BOOK_FILES = (
+    "portfolios.json",
     "shared_observations.json",
 )
 RETENTION_DAYS = 30

@@ -101,3 +101,22 @@ def test_shared_observation_history_is_backed_up(tmp_path, monkeypatch):
 
     assert result is not None
     assert (result / "_shared" / "shared_observations.json").exists()
+
+
+def test_journals_pending_records_and_registry_are_backed_up(tmp_path, monkeypatch):
+    data = _setup(tmp_path, monkeypatch)
+    desk = data / "portfolios" / "deskA"
+    (desk / "journal.md").write_text("# Journal\n")
+    (desk / "journal_history.jsonl").write_text('{"entry_id":"j1"}\n')
+    (desk / "journal_pending").mkdir()
+    (desk / "journal_pending" / "pending.json").write_text(
+        '{"status":"pending"}\n')
+
+    result = bb.backup_books(portfolio_id="deskA")
+
+    assert result is not None
+    assert (result / "deskA" / "journal.md").exists()
+    assert (result / "deskA" / "journal_history.jsonl").exists()
+    assert (result / "deskA" / "journal_pending" / "pending.json").exists()
+    assert (result / "_shared" / "portfolios.json").read_text() == \
+        (data / "portfolios.json").read_text()

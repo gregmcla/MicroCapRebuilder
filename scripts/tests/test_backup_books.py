@@ -16,6 +16,10 @@ def _seed_portfolio_dir(root: Path, pid: str) -> Path:
     (d / "daily_snapshots.csv").write_text("date,cash\n2026-07-05,100\n")
     (d / "post_mortems.csv").write_text("transaction_id,ticker\n")
     (d / "config.json").write_text(json.dumps({"starting_capital": 1000}))
+    (d / "journal.md").write_text("# Journal\n")
+    (d / "journal_history.jsonl").write_text('{"entry_id":"j1"}\n')
+    (d / "journal_pending").mkdir()
+    (d / "journal_pending" / "pending.json").write_text('{"status":"pending"}\n')
     (d / "evaluation").mkdir()
     (d / "evaluation" / "ledger.jsonl").write_text('{"event_id":"e1"}\n')
     (d / "learning").mkdir()
@@ -34,13 +38,18 @@ def test_backup_snapshots_all_book_files(tmp_path, monkeypatch):
     assert dest is not None
     files = {f.name for f in (dest / "p1").iterdir()}
     assert files == {"transactions.csv", "positions.csv", "daily_snapshots.csv",
-                     "post_mortems.csv", "config.json", "learning", "evaluation"}
+                     "post_mortems.csv", "config.json", "journal.md",
+                     "journal_history.jsonl", "journal_pending", "learning",
+                     "evaluation"}
     # Content is a faithful copy
     assert (dest / "p1" / "transactions.csv").read_text() == "transaction_id,ticker\nabc,AAPL\n"
     assert (dest / "p1" / "evaluation" / "ledger.jsonl").read_text() == \
         '{"event_id":"e1"}\n'
     assert (dest / "p1" / "learning" / "baseline_weights.json").read_text() == \
         '{"immutable":true}\n'
+    assert (dest / "p1" / "journal_pending" / "pending.json").read_text() == \
+        '{"status":"pending"}\n'
+    assert (dest / "_shared" / "portfolios.json").exists()
 
 
 def test_backup_includes_shared_learning_history(tmp_path, monkeypatch):
