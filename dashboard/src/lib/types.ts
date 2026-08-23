@@ -803,6 +803,24 @@ export interface OperatorHealthResponse {
     results: { name: string; returncode: number; detail: string }[];
     error: string | null;
   };
+  market_data: {
+    status: "healthy" | "running" | "stale" | "stalled" | "unreadable";
+    reason: string;
+    required_ingest_day: string | null;
+    last_full_ingest_at: string | null;
+    requested: number;
+    covered: number;
+    coverage_pct: number | null;
+    quarantined: number;
+    fundamentals_failed: number;
+    lock_path: string | null;
+    lock_exists: boolean;
+    lock_owner_pid: number | null;
+    lock_owner_alive: boolean;
+    lock_age_seconds: number | null;
+    last_failure: string | null;
+    needs_attention: boolean;
+  };
   journal_finalizations: {
     pending: number;
     degraded: number;

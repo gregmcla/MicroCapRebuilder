@@ -61,3 +61,28 @@ def test_missing_catchup_status_is_not_reported_healthy(tmp_path, monkeypatch):
 
     assert result["maintenance"]["status"] == "missing"
     assert result["needs_attention"] is True
+
+
+def test_operator_health_includes_additive_market_data_status(tmp_path, monkeypatch):
+    import api.routes.system as system
+    import journal_finalizer
+    import portfolio_registry
+    import market_data_health
+
+    status_dir = tmp_path / "pipeline_status"
+    status_dir.mkdir()
+    (status_dir / "maintenance_catchup.json").write_text(json.dumps({
+        "status": "healthy", "tasks": [], "results": [],
+    }))
+    monkeypatch.setattr(system, "PIPELINE_STATUS_DIR", status_dir)
+    monkeypatch.setattr(portfolio_registry, "list_portfolios", lambda active_only=True: [])
+    monkeypatch.setattr(journal_finalizer, "pending_health", lambda _pid: {})
+    monkeypatch.setattr(market_data_health, "assess_market_data", lambda root=None: {
+        "status": "stale", "reason": "latest full ingest is old",
+        "needs_attention": True,
+    })
+
+    result = system.operator_health()
+
+    assert result["market_data"]["status"] == "stale"
+    assert result["needs_attention"] is True

@@ -96,6 +96,11 @@ export default function OperationsLedger({ pid }: { pid: string | null }) {
             <b>{scopeHealth ? scopeHealth.status.toUpperCase() : fleet.data ? `${fleet.data.desks.length - fleet.data.degraded_count}/${fleet.data.desks.length} HEALTHY` : "UNAVAILABLE"}</b>
             <small>{scopeHealth?.coverage_pct == null ? `${fleet.data?.degraded_count ?? "—"} degraded` : `${(scopeHealth.coverage_pct * 100).toFixed(1)}% real-bar coverage`}</small>
           </article>
+          <article className={operator.data?.market_data.needs_attention ? "warn" : "ok"}>
+            <span className="microlabel">Market data</span>
+            <b>{operator.data?.market_data.status.toUpperCase() ?? "UNAVAILABLE"}</b>
+            <small>{operator.data?.market_data.reason ?? "ingest health source missing"}</small>
+          </article>
           <article className={(operator.data?.journal_finalizations.pending ?? 0) > 0 ? "warn" : "ok"}>
             <span className="microlabel">Working memory</span>
             <b>{operator.data ? `${operator.data.journal_finalizations.pending} PENDING` : "UNAVAILABLE"}</b>

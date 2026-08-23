@@ -15,6 +15,7 @@ router = APIRouter(prefix="/api/system")
 CRON_LOGS_DIR = Path(__file__).parent.parent.parent / "cron" / "logs"
 PORTFOLIOS_DIR = Path(__file__).parent.parent.parent / "data" / "portfolios"
 PIPELINE_STATUS_DIR = Path(__file__).parent.parent.parent / "data" / "pipeline_status"
+DATA_DIR = Path(__file__).parent.parent.parent / "data"
 
 _MISSING_JOB = {"status": "missing", "ok": 0, "failed": 0, "ran_at": None}
 
@@ -145,15 +146,34 @@ def operator_health():
         maintenance["status"] in {"missing", "degraded", "unreadable", "unknown"}
         or result_failed
     )
+    try:
+        from market_data_health import assess_market_data
+        market_data = assess_market_data(root=DATA_DIR)
+    except Exception as exc:
+        logging.warning("Market-data health unavailable: %s", exc)
+        market_data = {
+            "status": "unreadable", "reason": str(exc),
+            "required_ingest_day": None, "last_full_ingest_at": None,
+            "requested": 0, "covered": 0, "coverage_pct": None,
+            "quarantined": 0, "fundamentals_failed": 0,
+            "lock_path": None, "lock_exists": False,
+            "lock_owner_pid": None, "lock_owner_alive": False,
+            "lock_age_seconds": None, "last_failure": None,
+            "needs_attention": True,
+        }
     return {
         "maintenance": maintenance,
+        "market_data": market_data,
         "journal_finalizations": {
             "pending": pending,
             "degraded": degraded,
             "desks": journal_rows,
             "error": journal_error,
         },
-        "needs_attention": maintenance_problem or pending > 0 or journal_error is not None,
+        "needs_attention": (
+            maintenance_problem or market_data.get("needs_attention", True)
+            or pending > 0 or journal_error is not None
+        ),
     }
 
 
