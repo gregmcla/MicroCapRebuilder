@@ -58,6 +58,24 @@ DEFAULTS = {
     "history_window": 5,          # trailing-median window
 }
 
+
+def minimum_healthy_board(config: Optional[dict] = None) -> int:
+    """Desk-aware minimum candidate bench for the thin-board safety gate.
+
+    Thirty remains the fleet default. Concentrated mandates with fewer than 15
+    allowed positions need a bench at least twice their investable capacity,
+    with an absolute floor of 10. This keeps the gate meaningful without making
+    an 86-name, five-position mandate permanently incapable of a healthy scan.
+    """
+    config = config or {}
+    explicit = (config.get("scan_contract") or {}).get("min_healthy_board")
+    if isinstance(explicit, int) and explicit > 0:
+        return explicit
+    max_positions = config.get("max_positions")
+    if isinstance(max_positions, int) and max_positions > 0:
+        return min(30, max(10, max_positions * 2))
+    return 30
+
 # Back-compat: data_freshness + the dashboard read these existing keys; keep them.
 _COMPAT_KEYS = ("universe", "survivors", "candidates", "watchlist_active",
                 "degraded", "reasons", "full_universe", "at")
@@ -116,7 +134,7 @@ def read(portfolio_id: str) -> Optional[dict]:
         return None
 
 
-def recovery_reason(portfolio_id: str, thin_board: int = 30):
+def recovery_reason(portfolio_id: str, thin_board: Optional[int] = None):
     """Reason a CLI/cron scan should bypass rotation for one recovery run."""
     health = read(portfolio_id) or {}
     status = health.get("status") or (
@@ -126,6 +144,12 @@ def recovery_reason(portfolio_id: str, thin_board: int = 30):
     board = health.get("watchlist_active")
     if board is None:
         board = health.get("board_after")
+    if thin_board is None:
+        try:
+            from data_files import load_config
+            thin_board = minimum_healthy_board(load_config(portfolio_id))
+        except Exception:
+            thin_board = minimum_healthy_board()
     if isinstance(board, int) and board < thin_board:
         return f"previous board is thin ({board} < {thin_board})"
     return False

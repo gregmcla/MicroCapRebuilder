@@ -117,6 +117,15 @@ def test_intentionally_narrow_universe_is_not_a_legacy_failure():
     assert _legacy_scan_reasons({"universe": 89, "total_active": 39}) == []
 
 
+def test_concentrated_desk_needs_two_benches_not_generic_thirty():
+    config = {"max_positions": 5}
+    assert sh.minimum_healthy_board(config) == 10
+    assert _legacy_scan_reasons(
+        {"universe": 86, "total_active": 11}, config) == []
+    assert "watchlist thin (9)" in _legacy_scan_reasons(
+        {"universe": 86, "total_active": 9}, config)
+
+
 def test_still_valid_legacy_failures_remain_visible():
     reasons = _legacy_scan_reasons({
         "discovery_error": "provider unavailable",

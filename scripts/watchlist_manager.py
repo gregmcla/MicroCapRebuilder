@@ -79,7 +79,7 @@ def stage3_enabled(config: Optional[dict] = None) -> bool:
     return False
 
 
-def _legacy_scan_reasons(stats: dict) -> list[str]:
+def _legacy_scan_reasons(stats: dict, config: Optional[dict] = None) -> list[str]:
     """Return still-valid pre-contract warnings.
 
     Do not use an absolute minimum discovery-universe size here. Strategy DNA
@@ -94,7 +94,9 @@ def _legacy_scan_reasons(stats: dict) -> list[str]:
         reasons.append(f"discovery error: {str(stats['discovery_error'])[:120]}")
     if stats.get("degraded_scan"):
         reasons.append("degraded scan (few stocks discovered) — board preserved")
-    if int(stats.get("total_active") or 0) < 30:
+    import scan_health
+    min_board = scan_health.minimum_healthy_board(config)
+    if int(stats.get("total_active") or 0) < min_board:
         reasons.append(f"watchlist thin ({stats.get('total_active')})")
     return reasons
 
@@ -1600,7 +1602,7 @@ class WatchlistManager:
         if run_discovery and self.portfolio_id:
             try:
                 import scan_health
-                legacy_reasons = _legacy_scan_reasons(stats)
+                legacy_reasons = _legacy_scan_reasons(stats, self.config)
 
                 # Stage 3: carry this run's classified-pct into the health
                 # record so it lands in history and can seed the trailing

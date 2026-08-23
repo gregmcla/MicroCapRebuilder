@@ -81,6 +81,20 @@ def test_healthy_fresh_watchlist_stays_fresh(seed_portfolio):
     assert reason is not None and "h old" in reason
 
 
+def test_concentrated_desk_does_not_retry_a_two_x_position_bench(seed_portfolio):
+    sp = seed_portfolio(
+        starting_capital=50_000.0, watchlist=[],
+        config_overrides={"max_positions": 5},
+    )
+    _write_thin_watchlist(sp, 11)
+    scan_health_path(sp.portfolio_id).write_text(json.dumps({
+        "status": "healthy", "degraded": False, "reasons": [],
+    }))
+    _age_watchlist(sp, DEGRADED_RESCAN_SECONDS + 60)
+
+    assert watchlist_staleness_reason(sp.portfolio_id) is None
+
+
 def test_pm_briefing_flags_thin_and_degraded(seed_portfolio):
     sp = seed_portfolio(starting_capital=50_000.0, watchlist=[])
     _write_thin_watchlist(sp, 13)

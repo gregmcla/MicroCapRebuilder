@@ -32,6 +32,16 @@ DEGRADED_RESCAN_SECONDS = 30 * 60
 _ET = ZoneInfo("America/New_York")
 
 
+def watchlist_thin_threshold(portfolio_id: str) -> int:
+    """Desk-aware thin-board threshold; fail closed to the fleet default."""
+    try:
+        from data_files import load_config
+        from scan_health import minimum_healthy_board
+        return minimum_healthy_board(load_config(portfolio_id))
+    except Exception:
+        return WATCHLIST_THIN_ENTRIES
+
+
 def watchlist_age_seconds(portfolio_id: str) -> Optional[float]:
     """Age of the portfolio's watchlist file, or None if missing."""
     wl = DATA_DIR / "portfolios" / portfolio_id / "watchlist.jsonl"
@@ -82,7 +92,7 @@ def watchlist_staleness_reason(
         return f"watchlist {age / 3600:.1f}h old"
     if age >= DEGRADED_RESCAN_SECONDS:
         n = watchlist_entry_count(portfolio_id)
-        if n is not None and n < WATCHLIST_THIN_ENTRIES:
+        if n is not None and n < watchlist_thin_threshold(portfolio_id):
             return f"watchlist thin ({n} entries)"
         health = read_scan_health(portfolio_id)
         if health and health.get("degraded"):
@@ -184,7 +194,7 @@ def build_freshness_context(portfolio_id: str) -> dict:
     # Honest briefing: thin or degraded candidate lists are flagged to the PM
     # even when the file is minutes old.
     _n = ctx["watchlist_entries"]
-    if _n is not None and _n < WATCHLIST_THIN_ENTRIES:
+    if _n is not None and _n < watchlist_thin_threshold(portfolio_id):
         ctx["warnings"].append(
             f"candidate list is unusually thin ({_n} entries) — treat coverage as partial"
         )
