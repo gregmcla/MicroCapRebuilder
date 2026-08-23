@@ -90,10 +90,27 @@ def cmd_fetch(args) -> int:
             print(f"  watchlist {why} — scanning…")
             try:
                 from watchlist_manager import update_watchlist
-                update_watchlist(run_discovery=True, portfolio_id=pid)
-                print("  ✓ watchlist refreshed")
+                import scan_health
+                recovery = scan_health.recovery_reason(pid)
+                if recovery:
+                    print(f"  recovery scan — full universe ({recovery})")
+                update_watchlist(run_discovery=True, portfolio_id=pid,
+                                 full_universe=bool(recovery))
+                health = scan_health.read(pid) or {}
+                status = health.get("status") or (
+                    "degraded" if health.get("degraded") else "unknown")
+                if status != "healthy" or health.get("degraded"):
+                    print(f"  ✗ scan {status}: {'; '.join(health.get('reasons') or [])}")
+                    rc = 1
+                else:
+                    print("  ✓ watchlist refreshed — scan healthy")
             except Exception as e:
                 print(f"  ✗ scan failed: {e}")
+                try:
+                    import scan_health
+                    scan_health.abort(pid, str(e))
+                except Exception:
+                    pass
                 rc = 1
         else:
             age = watchlist_age_seconds(pid)
@@ -437,9 +454,23 @@ def cmd_doctor(args) -> int:
     import scan_health
     from datetime import datetime as _dt
     print(f"\nMCR doctor — {_dt.now():%Y-%m-%d %H:%M}")
-    print(f"{'desk':<30} {'status':<9} {'cover':>6} {'board':>6} {'age':>6}  reasons")
-    print("-" * 88)
     bad = 0
+    try:
+        from market_data_health import assess_market_data
+        market = assess_market_data()
+        coverage = market.get("coverage_pct")
+        coverage_s = f"{coverage:.1%}" if isinstance(coverage, (int, float)) else "—"
+        print(f"market data — {market['status'].upper()} · {market['reason']} · "
+              f"coverage {coverage_s}")
+        if market.get("last_failure"):
+            print(f"  last failure: {market['last_failure']}")
+        if market["status"] in {"stale", "stalled"}:
+            bad += 1
+    except Exception as e:
+        print(f"market data — UNREADABLE · {e}")
+        bad += 1
+    print(f"\n{'desk':<30} {'status':<9} {'cover':>6} {'board':>6} {'age':>6}  reasons")
+    print("-" * 88)
     for pid in _resolve_targets(args):
         h = scan_health.read(pid)
         if not h:
@@ -493,7 +524,7 @@ def cmd_doctor(args) -> int:
             print(f"(cache audit unavailable: {e})\n")
 
     if bad:
-        print(f"[!] {bad} desk(s) degraded / stalled / aborted.")
+        print(f"[!] {bad} market-data/fleet health problem(s).")
         return 1
     print("[ok] all desks healthy.")
     return 0

@@ -32,6 +32,8 @@ from pathlib import Path
 from typing import Callable, Iterable, Optional
 from zoneinfo import ZoneInfo
 
+from market_data_health import last_full_ingest_day, required_ingest_day
+
 
 REPO = Path(__file__).resolve().parent.parent
 ET = ZoneInfo("America/New_York")
@@ -61,46 +63,6 @@ def _active_portfolio_ids() -> list[str]:
     from portfolio_registry import list_portfolios
 
     return [p.id for p in list_portfolios(active_only=True)]
-
-
-def _previous_weekday(day: date) -> date:
-    day -= timedelta(days=1)
-    while day.weekday() >= 5:
-        day -= timedelta(days=1)
-    return day
-
-
-def required_ingest_day(now: datetime) -> Optional[date]:
-    """Latest market weekday whose 17:00 ingest should have completed."""
-    local = now.astimezone(ET)
-    if local.weekday() >= 5:
-        return _previous_weekday(local.date() + timedelta(days=1))
-    if local.time() >= time(17, 0):
-        return local.date()
-    return _previous_weekday(local.date())
-
-
-def last_full_ingest_day(root: Path) -> Optional[date]:
-    path = root / "market_store" / "meta" / "ingest_log.jsonl"
-    if not path.exists():
-        return None
-    latest = None
-    try:
-        for raw in path.read_text().splitlines():
-            try:
-                row = json.loads(raw)
-            except (TypeError, ValueError):
-                continue
-            if row.get("mode") == "fundamentals_only" or not row.get("ts"):
-                continue
-            try:
-                stamp = datetime.fromisoformat(str(row["ts"]))
-            except ValueError:
-                continue
-            latest = stamp.date()
-    except OSError:
-        return None
-    return latest
 
 
 def watchlist_stale(root: Path, portfolio_id: str, now: datetime) -> bool:
@@ -164,17 +126,22 @@ def plan(now: Optional[datetime] = None, root: Optional[Path] = None,
     # check makes this a no-op when every desk is already protected.
     tasks.append(Task("backup", "daily backup check", ("internal:backup",)))
 
-    if now.weekday() >= 5:
-        return tasks
-
     required = required_ingest_day(now)
     completed = last_full_ingest_day(root)
     if required is not None and (completed is None or completed < required):
+        command = ("bash", str(REPO / "cron" / "ingest.sh"))
+        if now.weekday() >= 5:
+            command = ("env", "MCR_ALLOW_WEEKEND_INGEST=1", *command)
         tasks.append(Task(
             "ingest",
             f"latest full ingest is {completed or 'missing'}; {required} is required",
-            ("bash", str(REPO / "cron" / "ingest.sh")),
+            command,
         ))
+
+    # Weekend catch-up is deliberately limited to protection + missed ingest.
+    # Never auto-run scans or book updates while the market is closed.
+    if now.weekday() >= 5:
+        return tasks
 
     if now.time() >= time(6, 30):
         stale = [pid for pid in ids if watchlist_stale(root, pid, now)]
@@ -233,15 +200,14 @@ def run(now: Optional[datetime] = None, root: Optional[Path] = None,
     }
     _write_status(payload, root)
     failed = False
-    ingest_deferred = False
+    ingest_blocked = None
     for task in tasks:
-        if task.name == "scan" and ingest_deferred:
-            # The ingest wrapper reported that another ingest already owns the
-            # shared market-data lock.  Do not even launch scan.sh: it would
-            # only rediscover the same lock, and older wrappers used distinct
-            # locks, which is how the 2026-08-03 Yahoo contention escaped.
+        if task.name == "scan" and ingest_blocked:
+            # No scan may launch after an ingest fails, times out, or defers.
+            # It would be operating on the same stale store that made ingest
+            # necessary, and could shrink boards while Yahoo is unhealthy.
             rc = 75
-            detail = "deferred: ingest already owns the shared market-data lock"
+            detail = ingest_blocked
         else:
             try:
                 rc = int(runner(task))
@@ -254,8 +220,13 @@ def run(now: Optional[datetime] = None, root: Optional[Path] = None,
                     "deferred: maintenance job already owns its lock" if rc == 75 else
                     f"exit {rc}"
                 )
-        if task.name == "ingest" and rc == 75:
-            ingest_deferred = True
+        if task.name == "ingest" and rc != 0:
+            if rc == 75:
+                ingest_blocked = "deferred: ingest already owns the shared market-data lock"
+            elif rc == 124:
+                ingest_blocked = "skipped: ingest timed out"
+            else:
+                ingest_blocked = f"skipped: ingest failed (exit {rc})"
         payload["results"].append({"name": task.name, "returncode": rc, "detail": detail})
         failed = failed or rc != 0
         _write_status(payload, root)

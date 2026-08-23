@@ -141,6 +141,32 @@ def test_begin_writes_running_status(tmp_path, monkeypatch):
     assert h["started_at"] and h["deadline_at"]
 
 
+def test_degraded_or_thin_desk_requires_full_universe_recovery(tmp_path, monkeypatch):
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    sh.begin("degraded", universe_intended=100, board_before=40, config={})
+    sh.abort("degraded", "provider failure")
+    assert "previous scan status" in sh.recovery_reason("degraded")
+
+    sh.begin("thin", universe_intended=100, board_before=2, config={})
+    sh.finish("thin", bars_covered=100, scored=100, board_after=2,
+              force_rebuild=True, config={})
+    assert "thin" in sh.recovery_reason("thin")
+
+    sh.begin("healthy", universe_intended=100, board_before=40, config={})
+    sh.finish("healthy", bars_covered=100, scored=100, board_after=40, config={})
+    assert sh.recovery_reason("healthy") is False
+
+
+def test_full_rebuild_exempts_only_expected_board_delta():
+    health = {"universe": 100, "bars_covered": 20, "scored": 20,
+              "board_before": 2, "board_after": 50,
+              "force_rebuild": True, "thread_delta": 0}
+    status, reasons = sh.evaluate_gates(health, {}, _cfg(), elapsed=1)
+    assert status == sh.STATUS_DEGRADED
+    assert any("coverage" in reason for reason in reasons)
+    assert not any("board" in reason for reason in reasons)
+
+
 def test_finish_evaluates_and_appends_history(tmp_path, monkeypatch):
     monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
     sh.begin("max", universe_intended=3000, board_before=431, config={})

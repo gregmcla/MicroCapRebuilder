@@ -14,9 +14,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
+import pandas as pd
+
 from cache_layer import TTL, cache_key, get_logger
 _SCREENER_MODEL = "claude-sonnet-4-6"
-from yfscreen import create_query, create_payload, get_data
+from yfscreen import create_query, create_payload, get_session, process_cols
 
 DATA_DIR = Path(__file__).parent.parent / "data"
 
@@ -26,6 +28,48 @@ _refinement_log = get_logger("refinement")
 # Hash files older than this get swept on every call. Keeps the per-portfolio
 # cache directory from growing unbounded as filters drift over time.
 _HASH_FILE_RETENTION_SECONDS = 7 * 86_400  # 7 days
+_SCREENER_CONNECT_TIMEOUT_SECONDS = 5
+_SCREENER_READ_TIMEOUT_SECONDS = 30
+_SCREENER_API_URL = "https://query1.finance.yahoo.com/v1/finance/screener"
+
+
+def get_data(payload: dict) -> pd.DataFrame:
+    """Fetch one Yahoo screener page with explicit transport timeouts.
+
+    yfscreen 0.1.2 performs the same POST without a timeout and converts every
+    exception into an empty frame. A stuck socket can therefore hold MCR's
+    market-data lock indefinitely. Keep its session, crumb, payload, and column
+    normalization, but make network failure bounded and visible to the caller.
+    """
+    session = get_session()
+    handle = session["handle"]
+    for key, value in session["cookies"].items():
+        handle.cookies.set(key, value)
+    response = handle.post(
+        _SCREENER_API_URL,
+        params={
+            "crumb": session["crumb"],
+            "lang": "en-US",
+            "region": "US",
+            "formatted": "true",
+            "corsDomain": "finance.yahoo.com",
+        },
+        json=payload,
+        headers={
+            "User-Agent": (
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                "AppleWebKit/537.36 (KHTML, like Gecko) "
+                "Chrome/130.0.0.0 Safari/537.36"
+            ),
+        },
+        timeout=(_SCREENER_CONNECT_TIMEOUT_SECONDS, _SCREENER_READ_TIMEOUT_SECONDS),
+    )
+    response.raise_for_status()
+    result = response.json()
+    quotes = result["finance"]["result"][0]["quotes"]
+    if not quotes:
+        return pd.DataFrame()
+    return process_cols(pd.json_normalize(quotes))
 
 
 def _filter_signature(config: dict) -> dict:
@@ -158,6 +202,8 @@ def run_screen(config: dict, portfolio_id: str = None) -> list:
     # results until the 24h TTL expired.
     cache_path = None
     key = ""
+    stale_tickers = []
+    stale_age_seconds = None
     if portfolio_id:
         key = cache_key(_filter_signature(config))
         cache_path = _screener_cache_path(portfolio_id, key)
@@ -170,14 +216,20 @@ def run_screen(config: dict, portfolio_id: str = None) -> list:
                 if ts.tzinfo is None:
                     ts = ts.replace(tzinfo=timezone.utc)
                 age_seconds = (now - ts).total_seconds()
+                cached_tickers = list(cached.get("tickers") or [])
                 if age_seconds < TTL.UNIVERSE_DAILY:
-                    tickers = cached["tickers"]
+                    tickers = cached_tickers
+                    if not tickers:
+                        raise ValueError("empty screener cache")
                     _screener_log.hit(key, age_seconds, count=cached.get("count", len(tickers)))
                     print(
                         f"[screener] Using cached results ({cached['count']} tickers,"
                         f" {age_seconds / 3600:.1f}h old)"
                     )
                     return tickers
+                if cached_tickers:
+                    stale_tickers = cached_tickers
+                    stale_age_seconds = age_seconds
                 _screener_log.miss(key, reason="ttl_expired", age_s=int(age_seconds))
             except Exception as e:
                 _screener_log.miss(key, reason="read_error", error=str(e))
@@ -200,6 +252,7 @@ def run_screen(config: dict, portfolio_id: str = None) -> list:
     max_pages = 20
     _PAGE_SIZE = 250
     partial = False  # audit E5: set on a mid-pagination error → don't cache as complete
+    fetch_failed = False
 
     for page in range(max_pages):
         payload["offset"] = page * _PAGE_SIZE
@@ -207,6 +260,7 @@ def run_screen(config: dict, portfolio_id: str = None) -> list:
             df = get_data(payload)
         except Exception as e:
             print(f"[screener] Page {page} fetch error: {e}")
+            fetch_failed = True
             if page > 0:
                 partial = True  # we have some pages but the screen was cut short
             break
@@ -259,6 +313,19 @@ def run_screen(config: dict, portfolio_id: str = None) -> list:
             unique.append(t)
 
     print(f"[screener] {raw_count} raw → {len(unique)} US-listed unique tickers")
+
+    # Fail open to the last non-empty result for this exact filter signature.
+    # A stale full universe is safer than an empty or truncated board, and the
+    # stale age is printed so the fallback can never masquerade as fresh data.
+    if stale_tickers and (fetch_failed or partial or not unique):
+        age_h = (stale_age_seconds or 0) / 3600
+        print(
+            f"[screener] Yahoo unavailable/partial — using last non-empty cache "
+            f"({len(stale_tickers)} tickers, {age_h:.1f}h old)"
+        )
+        _screener_log.hit(key, stale_age_seconds or 0,
+                          count=len(stale_tickers), stale_fallback=True)
+        return stale_tickers
 
     # --- write cache ---
     # Never cache an empty result. A 0-ticker screen almost always means a

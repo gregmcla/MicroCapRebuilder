@@ -116,6 +116,21 @@ def read(portfolio_id: str) -> Optional[dict]:
         return None
 
 
+def recovery_reason(portfolio_id: str, thin_board: int = 30):
+    """Reason a CLI/cron scan should bypass rotation for one recovery run."""
+    health = read(portfolio_id) or {}
+    status = health.get("status") or (
+        STATUS_DEGRADED if health.get("degraded") else None)
+    if status in {STATUS_DEGRADED, STATUS_ABORTED, STATUS_RUNNING} or health.get("degraded"):
+        return f"previous scan status is {status or 'degraded'}"
+    board = health.get("watchlist_active")
+    if board is None:
+        board = health.get("board_after")
+    if isinstance(board, int) and board < thin_board:
+        return f"previous board is thin ({board} < {thin_board})"
+    return False
+
+
 # ── lifecycle ──────────────────────────────────────────────────────────────────
 
 def begin(portfolio_id: str, universe_intended: int, board_before: Optional[int],

@@ -2,6 +2,8 @@
 """Tests for scripts/screener_provider.py"""
 
 import sys
+import json
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 # Ensure the scripts directory is on the path so we can import screener_provider
@@ -252,3 +254,59 @@ def test_pagination_not_ended_by_a_filtered_fund(monkeypatch):
     assert "FUNDX" not in result, "the fund should still be filtered out"
     # 249 (p0) + 250 (p1) + 100 (p2) = 599 real tickers.
     assert len(result) == 599, f"expected 599 tickers across 3 pages, got {len(result)}"
+
+
+def test_transport_uses_bounded_connect_and_read_timeouts(monkeypatch):
+    import screener_provider as sp
+
+    class Cookies:
+        def set(self, *_args):
+            pass
+
+    class Response:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"finance": {"result": [{"quotes": [{"symbol": "AAA"}]}]}}
+
+    class Handle:
+        cookies = Cookies()
+
+        def __init__(self):
+            self.timeout = None
+
+        def post(self, *_args, **kwargs):
+            self.timeout = kwargs["timeout"]
+            return Response()
+
+    handle = Handle()
+    monkeypatch.setattr(sp, "get_session", lambda: {
+        "handle": handle, "crumb": "crumb", "cookies": {"A": "B"},
+    })
+    monkeypatch.setattr(sp, "process_cols", lambda frame: frame)
+
+    result = sp.get_data({"size": 250, "offset": 0})
+
+    assert handle.timeout == (5, 30)
+    assert result["symbol"].tolist() == ["AAA"]
+
+
+def test_failed_screen_uses_last_nonempty_exact_filter_cache(tmp_path, monkeypatch):
+    import screener_provider as sp
+
+    monkeypatch.setattr(sp, "DATA_DIR", tmp_path)
+    config = {"region": "us", "market_cap_max": 2_000_000_000}
+    key = sp.cache_key(sp._filter_signature(config))
+    path = sp._screener_cache_path("desk", key)
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({
+        "timestamp": (datetime.now(timezone.utc) - timedelta(days=2)).isoformat(),
+        "count": 2,
+        "tickers": ["AAA", "BBB"],
+        "filter_signature": sp._filter_signature(config),
+    }))
+    monkeypatch.setattr(sp, "get_data", lambda _payload: (_ for _ in ()).throw(
+        TimeoutError("read timed out")))
+
+    assert sp.run_screen(config, portfolio_id="desk") == ["AAA", "BBB"]

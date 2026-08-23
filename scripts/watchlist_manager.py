@@ -1618,8 +1618,11 @@ class WatchlistManager:
                     # oversized legacy board.  That is not the accidental
                     # board-collapse G3 exists to catch.
                     force_rebuild=bool(
+                        full_universe
+                        or
                         _board_before is not None
                         and _board_before > self.max_tickers),
+                    recovery_mode=bool(full_universe),
                     metadata_classified_pct=_cov.get("classified_pct"),
                     metadata_coverage=(_cov or None),
                 )

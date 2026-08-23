@@ -149,6 +149,14 @@ def test_ingest_and_scan_share_the_market_data_lock():
     assert '"market-data job"' in scan_body
 
 
+def test_ingest_has_hard_deadline_and_controlled_weekend_catchup():
+    body = (CRON_DIR / "ingest.sh").read_text()
+    assert 'MCR_INGEST_TIMEOUT_SECONDS:-5400' in body
+    assert 'RC=124' in body
+    assert 'MCR_ALLOW_WEEKEND_INGEST' in body
+    assert 'mcr_release_lockdir "$LOCKDIR" "$$"' in body
+
+
 def test_scan_wrapper_accepts_target_portfolios_for_catchup():
     """A stale desk must not make catch-up rescan the entire active fleet."""
     body = (CRON_DIR / "scan.sh").read_text()

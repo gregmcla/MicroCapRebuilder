@@ -110,13 +110,21 @@ def test_fundamentals_only_does_not_masquerade_as_full_ingest(tmp_path):
     assert mc.last_full_ingest_day(tmp_path).isoformat() == "2026-07-28"
 
 
-def test_weekend_runs_only_idempotent_backup_check(tmp_path):
+def test_weekend_replays_only_backup_and_missed_ingest(tmp_path):
     _desk(tmp_path, "desk", watchlist_age_s=99 * 3600)
+    tasks = mc.plan(_now(12, day=25), tmp_path, ["desk"])
+    assert [t.name for t in tasks] == ["backup", "ingest"]
+    assert tasks[-1].command[:2] == ("env", "MCR_ALLOW_WEEKEND_INGEST=1")
+
+
+def test_weekend_with_current_ingest_runs_no_scan_or_books(tmp_path):
+    _desk(tmp_path, "desk", watchlist_age_s=99 * 3600)
+    _ingest(tmp_path, "2026-07-24T17:30:00")
     tasks = mc.plan(_now(12, day=25), tmp_path, ["desk"])
     assert [t.name for t in tasks] == ["backup"]
 
 
-def test_run_records_each_result_and_continues_after_failure(tmp_path):
+def test_run_records_each_result_and_never_scans_after_ingest_failure(tmp_path):
     _desk(tmp_path, "desk", watchlist_age_s=3 * 3600)
     calls = []
 
@@ -125,11 +133,14 @@ def test_run_records_each_result_and_continues_after_failure(tmp_path):
         return 9 if task.name == "ingest" else 0
 
     assert mc.run(_now(10), tmp_path, ["desk"], runner=runner) == 1
-    assert calls == ["backup", "ingest", "scan", "books"]
+    assert calls == ["backup", "ingest", "books"]
     status = json.loads(mc.status_path(tmp_path).read_text())
     assert status["status"] == "degraded"
-    assert [r["name"] for r in status["results"]] == calls
+    assert [r["name"] for r in status["results"]] == [
+        "backup", "ingest", "scan", "books"]
     assert next(r for r in status["results"] if r["name"] == "ingest")["returncode"] == 9
+    scan = next(r for r in status["results"] if r["name"] == "scan")
+    assert scan["detail"] == "skipped: ingest failed (exit 9)"
 
 
 def test_overlap_deferral_is_visible_and_not_reported_healthy(tmp_path):
@@ -171,3 +182,18 @@ def test_running_ingest_defers_scan_without_launching_it(tmp_path):
         "returncode": 75,
         "detail": "deferred: ingest already owns the shared market-data lock",
     }
+
+
+def test_timed_out_ingest_suppresses_scan(tmp_path):
+    _desk(tmp_path, "desk", watchlist_age_s=3 * 3600, snapshot=True)
+    calls = []
+
+    def runner(task):
+        calls.append(task.name)
+        return 124 if task.name == "ingest" else 0
+
+    assert mc.run(_now(18), tmp_path, ["desk"], runner=runner) == 1
+    assert calls == ["backup", "ingest"]
+    status = json.loads(mc.status_path(tmp_path).read_text())
+    scan = next(row for row in status["results"] if row["name"] == "scan")
+    assert scan["detail"] == "skipped: ingest timed out"

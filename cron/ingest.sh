@@ -18,10 +18,10 @@ mkdir -p "$LOG_DIR"
 
 log() { echo "[$(date '+%H:%M:%S')] $*" | tee -a "$LOG"; }
 
-# Belt-and-suspenders: skip weekends (mirrors scan.sh — the crontab line
-# above already restricts to 1-5, this guards a manual/misconfigured run).
+# Normal/manual weekend runs still skip. The catch-up supervisor may opt in to
+# replay a missed weekday ingest; it never schedules weekend scans or books.
 DOW=$(date +%u)
-if [ "$DOW" -ge 6 ]; then
+if [ "$DOW" -ge 6 ] && [ "${MCR_ALLOW_WEEKEND_INGEST:-0}" != "1" ]; then
     log "Weekend detected -- skipping"
     exit 0
 fi
@@ -31,20 +31,30 @@ fi
 # retries whichever job is deferred after the owner finishes.
 LOCKDIR="${MCR_MARKET_DATA_LOCKDIR:-/tmp/mcr_market_data.lock}"
 source "$DIR/cron/lockdir.sh"
-if mcr_acquire_lockdir "$LOCKDIR" "market-data job" 3600; then
+if mcr_acquire_lockdir "$LOCKDIR" "market-data job" 5400; then
     log "$MCR_LOCK_MESSAGE"
 else
     LOCK_RC=$?
     log "$MCR_LOCK_MESSAGE"
     exit "$LOCK_RC"
 fi
-trap "mcr_release_lockdir '$LOCKDIR' '$$'" EXIT INT TERM
+CAFF_PID=""
+WATCHDOG_PID=""
+TIMEOUT_FLAG="/tmp/mcr_ingest_timeout.$$"
+cleanup() {
+    if [ -n "$WATCHDOG_PID" ]; then kill "$WATCHDOG_PID" 2>/dev/null || true; fi
+    if [ -n "$CAFF_PID" ]; then kill "$CAFF_PID" 2>/dev/null || true; fi
+    rm -f "$TIMEOUT_FLAG"
+    mcr_release_lockdir "$LOCKDIR" "$$"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 # Keep the Mac awake for the duration of this script (no-op if already on AC
 # power).
 caffeinate -i &
 CAFF_PID=$!
-trap "kill $CAFF_PID 2>/dev/null || true; mcr_release_lockdir '$LOCKDIR' '$$'" EXIT INT TERM
 
 log "=========================================="
 log "NIGHTLY BAR-STORE INGEST START"
@@ -71,8 +81,31 @@ log "=== INGEST START ==="
 # failure. A partial/degraded ingest is reported in the JSON verdict below,
 # never treated as a failure.
 set +e
-python3 scripts/ingest_daily.py >> "$LOG" 2>&1
+INGEST_TIMEOUT_SECONDS="${MCR_INGEST_TIMEOUT_SECONDS:-5400}"
+case "$INGEST_TIMEOUT_SECONDS" in
+    ''|*[!0-9]*|0) INGEST_TIMEOUT_SECONDS=5400 ;;
+esac
+python3 scripts/ingest_daily.py >> "$LOG" 2>&1 &
+INGEST_PID=$!
+(
+    sleep "$INGEST_TIMEOUT_SECONDS"
+    if kill -0 "$INGEST_PID" 2>/dev/null; then
+        touch "$TIMEOUT_FLAG"
+        log "INGEST TIMEOUT after ${INGEST_TIMEOUT_SECONDS}s -- terminating pid $INGEST_PID"
+        kill -TERM "$INGEST_PID" 2>/dev/null || true
+        sleep 10
+        kill -KILL "$INGEST_PID" 2>/dev/null || true
+    fi
+) &
+WATCHDOG_PID=$!
+wait "$INGEST_PID"
 RC=$?
+kill "$WATCHDOG_PID" 2>/dev/null || true
+wait "$WATCHDOG_PID" 2>/dev/null || true
+WATCHDOG_PID=""
+if [ -f "$TIMEOUT_FLAG" ]; then
+    RC=124
+fi
 set -e
 log "=== INGEST COMPLETE (rc=$RC) ==="
 
