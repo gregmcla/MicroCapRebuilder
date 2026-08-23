@@ -77,13 +77,93 @@ _locks_lock = threading.Lock()
 # audit). Per-key locks (_locks) only serialize identical requests; distinct
 # tickers/chunks download concurrently, so a scan + an API request + an analyze
 # can stampede Yahoo at once, and yfinance's result state (shared._DFS) is a
-# module global that overlapping downloads corrupt. Holding this across the
-# download bounds MCR to one download's worth of Yahoo load at a time — the
-# single highest-value, lowest-risk brake on the amplification loop. It does NOT
-# cancel an abandoned/timed-out orchestrator thread (impossible in CPython); the
-# full transport rewrite is Phase 2.
+# module global that overlapping downloads corrupt.
+#
+# The worker owns this lock until yf.download REALLY returns. The caller may
+# time out first (Python cannot cancel a running thread), but in that case the
+# timed-out worker keeps exclusivity and _DOWNLOAD_STUCK makes later callers
+# fail fast. The old implementation released the lock when join() timed out,
+# abandoning a live curl worker and starting another one for the next chunk.
+# A stale-watchlist Analyze consequently accumulated hundreds of Yahoo sockets.
 _DOWNLOAD_LOCK = threading.Lock()
+_DOWNLOAD_STUCK = threading.Event()
+_DOWNLOAD_LOCK_POLL_SECONDS = 0.1
+_CACHED_DOWNLOAD_TIMEOUT_SECONDS = 60
 _log = get_logger("yf_bars")
+
+
+def _serialized_download(
+    tickers: Union[str, list],
+    *,
+    hard_timeout_s: float,
+    **kwargs,
+) -> pd.DataFrame:
+    """Run one yf.download without ever overlapping an abandoned worker.
+
+    ``hard_timeout_s`` bounds the caller, not the unkillable Python thread. If
+    the bound expires, the worker continues to own ``_DOWNLOAD_LOCK`` and all
+    later callers return an empty frame until it exits. This turns a provider
+    hang into reduced coverage/circuit-breaker behavior instead of a socket and
+    thread amplification loop.
+    """
+    if _DOWNLOAD_STUCK.is_set():
+        _diag.warning(
+            "yf.download suppressed while a timed-out transport is still running for %s",
+            tickers,
+        )
+        return pd.DataFrame()
+
+    # Healthy concurrent calls retain the existing serialized behavior. Poll
+    # instead of blocking blindly so a caller already waiting on the lock can
+    # observe that the owner timed out and fail fast too.
+    while not _DOWNLOAD_LOCK.acquire(timeout=_DOWNLOAD_LOCK_POLL_SECONDS):
+        if _DOWNLOAD_STUCK.is_set():
+            _diag.warning(
+                "yf.download suppressed while a timed-out transport is still running for %s",
+                tickers,
+            )
+            return pd.DataFrame()
+
+    result = [pd.DataFrame()]
+
+    def _do_download() -> None:
+        try:
+            call_kwargs = dict(kwargs)
+            # yfinance/curl gets its own transport bound as the first line of
+            # defense. The outer join remains the hard caller-side safeguard.
+            call_kwargs.setdefault("timeout", min(float(hard_timeout_s), 10.0))
+            downloaded = yf.download(tickers, **call_kwargs)
+            if isinstance(downloaded, pd.DataFrame):
+                result[0] = downloaded
+        except Exception as e:
+            _diag.warning("yf.download failed for %s: %s", tickers, e)
+        finally:
+            # Release first, then clear the quarantine. Clearing first leaves
+            # a race where the timed-out caller can set the event afterward
+            # and strand the process in a permanently suppressed state.
+            _DOWNLOAD_LOCK.release()
+            _DOWNLOAD_STUCK.clear()
+
+    worker = threading.Thread(target=_do_download, daemon=True)
+    try:
+        worker.start()
+    except Exception:
+        _DOWNLOAD_LOCK.release()
+        raise
+    worker.join(timeout=hard_timeout_s)
+    if worker.is_alive():
+        _DOWNLOAD_STUCK.set()
+        # Close the race where the worker exits between is_alive() and set().
+        if not worker.is_alive():
+            _DOWNLOAD_STUCK.clear()
+        ticker_label = tickers if isinstance(tickers, str) else f"{len(tickers)} tickers"
+        _diag.warning(
+            "yf.download timed out after %ss for %s; suppressing new downloads until transport exits",
+            hard_timeout_s,
+            ticker_label,
+        )
+        return pd.DataFrame()
+    return result[0]
 
 
 def _current_ttl() -> int:
@@ -221,27 +301,14 @@ def cached_download(
         else:
             _log.miss(cache_key, reason="absent", ticker=ticker_str, period=period)
 
-        # Cache miss — download with hard timeout to prevent indefinite hangs
-        _DOWNLOAD_TIMEOUT = 60  # seconds per batch chunk
-        result = [pd.DataFrame()]
-
-        def _do_download():
-            try:
-                result[0] = yf.download(tickers, period=period, **kwargs)
-            except Exception as e:
-                _diag.warning("yf.download failed for %s: %s", tickers, e)
-
-        # Serialize the network call process-wide (see _DOWNLOAD_LOCK). Held
-        # across the timeout join so a slow/throttled download applies
-        # backpressure to the next miss instead of letting it stampede.
-        with _DOWNLOAD_LOCK:
-            t = threading.Thread(target=_do_download, daemon=True)
-            t.start()
-            t.join(timeout=_DOWNLOAD_TIMEOUT)
-            if t.is_alive():
-                ticker_label = tickers if isinstance(tickers, str) else f"{len(tickers)} tickers"
-                _diag.warning("yf.download timed out after %ss for %s", _DOWNLOAD_TIMEOUT, ticker_label)
-        df = result[0]
+        # Cache miss — the worker retains process-wide exclusivity even if the
+        # caller times out, so a hung curl transport cannot spawn successors.
+        df = _serialized_download(
+            tickers,
+            period=period,
+            hard_timeout_s=_CACHED_DOWNLOAD_TIMEOUT_SECONDS,
+            **kwargs,
+        )
 
         # Persist non-empty results — but only if the response actually matches the request.
         # yfinance has historically returned wrong-ticker data on rare race/rate-limit paths;
@@ -279,26 +346,12 @@ def uncached_download(
     ticker-content guard with the cached path, so a live request cannot race a
     scan or accept a wrong-ticker frame.
     """
-    result = [pd.DataFrame()]
-
-    def _do_download():
-        try:
-            result[0] = yf.download(tickers, period=period, **kwargs)
-        except Exception as e:
-            _diag.warning("uncached yf.download failed for %s: %s", tickers, e)
-
-    with _DOWNLOAD_LOCK:
-        t = threading.Thread(target=_do_download, daemon=True)
-        t.start()
-        t.join(timeout=timeout_s)
-        if t.is_alive():
-            _diag.warning(
-                "uncached yf.download timed out after %ss for %s",
-                timeout_s, tickers,
-            )
-            return pd.DataFrame()
-
-    df = result[0]
+    df = _serialized_download(
+        tickers,
+        period=period,
+        hard_timeout_s=timeout_s,
+        **kwargs,
+    )
     expected = (
         {tickers.upper()}
         if isinstance(tickers, str)
