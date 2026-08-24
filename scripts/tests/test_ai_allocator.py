@@ -418,7 +418,7 @@ from types import SimpleNamespace
 import pandas as pd
 
 # Helper to call _build_allocation_prompt with minimum viable args
-def _minimal_prompt(mode: str = "full") -> str:
+def _minimal_prompt(mode: str = "full", portfolio_id: str = "_test_prompt") -> str:
     from unittest.mock import patch
     from ai_allocator import _build_allocation_prompt
     from market_regime import MarketRegime
@@ -434,7 +434,7 @@ def _minimal_prompt(mode: str = "full") -> str:
         num_positions=0,
         regime=MarketRegime.SIDEWAYS,
         config={"max_positions": 10, "default_stop_loss_pct": 8.0},
-        portfolio_id="_test_prompt",
+        portfolio_id=portfolio_id,
         regime_analysis=None,
     )
     with patch("ai_allocator.get_macro_context", return_value=""):
@@ -451,7 +451,7 @@ def _minimal_prompt(mode: str = "full") -> str:
             full_watchlist=False,
             regime_analysis=None,
             prompt_extras=None,
-            portfolio_id="_test_prompt",
+            portfolio_id=portfolio_id,
             mode=mode,
         )
         return prompt
@@ -461,6 +461,38 @@ def test_build_prompt_full_mode_omits_directive():
     p = _minimal_prompt(mode="full")
     assert "CASH DEPLOYMENT MODE" not in p
     assert "RISK REVIEW MODE" not in p
+
+
+@pytest.mark.parametrize(
+    ("portfolio_id", "expected"),
+    [("max", False), ("max2", True)],
+)
+def test_factor_efficacy_prompt_is_disabled_only_for_max(
+    portfolio_id, expected, tmp_path, monkeypatch
+):
+    """The confirmed MAX ablation must not change factor context fleet-wide."""
+    from unittest.mock import patch
+
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    report = {
+        "n_observations": 900,
+        "lookback_days": 45,
+        "benchmark": "SPY",
+        "factors": {
+            "momentum": {
+                "ic_mean": -0.08,
+                "n": 900,
+                "verdict": "INVERTED",
+                "top_decile_alpha": -5.5,
+                "bottom_decile_alpha": -2.1,
+            },
+        },
+    }
+    with patch("factor_efficacy.load_efficacy", return_value=report) as load:
+        prompt = _minimal_prompt(portfolio_id=portfolio_id)
+
+    assert ("FACTOR EFFICACY" in prompt) is expected
+    assert load.called is expected
 
 
 def test_build_prompt_buys_only_includes_cash_deployment_directive():

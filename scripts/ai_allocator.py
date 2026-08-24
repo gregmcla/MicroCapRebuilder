@@ -1523,7 +1523,11 @@ def _build_allocation_prompt(
     # the measurement: each factor's correlation with SUBSEQUENT benchmark-
     # relative returns over the trailing window. It describes the tape.
     _efficacy_block = ""
-    if portfolio_id:
+    # A controlled MAX shadow ablation found that this horizon-mismatched
+    # context reduced its two-session selection quality. Keep factor efficacy
+    # available to measurement and gate consumers; only omit its allocator
+    # prompt block for MAX, which is the single component the test isolated.
+    if portfolio_id and str(portfolio_id).strip().lower() != "max":
         try:
             from factor_efficacy import format_efficacy_block, load_efficacy
             _efficacy_block = format_efficacy_block(load_efficacy(portfolio_id))
