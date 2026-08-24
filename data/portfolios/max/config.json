@@ -160,7 +160,7 @@
     },
     "layer3": {
       "enable_composition": true,
-      "sector_limit_pct": 40.0,
+      "sector_limit_pct": 100.0,
       "correlation_threshold": 0.7,
       "max_correlated_positions": 3,
       "top3_limit_pct": 45.0,
@@ -230,7 +230,7 @@
       "max_tickers": 500,
       "stale_days_threshold": 30,
       "core_tickers_file": "data/core_watchlist.jsonl",
-      "max_sector_pct": 25,
+      "max_sector_pct": null,
       "remove_poor_performers": true,
       "min_trades_for_removal": 3,
       "max_loss_rate_for_removal": 0.75,

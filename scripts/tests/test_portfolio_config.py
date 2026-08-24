@@ -260,3 +260,12 @@ def test_every_tracked_production_config_migrates_and_validates():
     for path in paths:
         migrated = migrate_config_document(json.loads(path.read_text()))
         assert validate_config_document(migrated) == migrated, path
+
+
+def test_max_declares_no_sector_concentration_cap():
+    repo = Path(__file__).resolve().parents[2]
+    config = json.loads(
+        (repo / "data" / "portfolios" / "max" / "config.json").read_text())
+    assert config["discovery"]["watchlist"]["max_sector_pct"] is None
+    assert config["enhanced_trading"]["layer3"]["sector_limit_pct"] == 100.0
+    assert config["constraint_enforcement"]["sector_limit_pct"] == "disabled"
