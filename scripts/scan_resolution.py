@@ -21,11 +21,12 @@ queued for a BOUNDED network refresh.
 
 The failure rule is the point of the whole exercise. When a ticker still has
 no usable fundamentals after its refresh attempt (or after the cap denied it
-one), it is marked DEGRADED and **excluded from candidacy for that cycle**. It
-does not get a score row, so nothing downstream — `get_top_by_blended`, the
-board selector, the allocator prompt — can ever consume a number that was
-invented rather than measured. The exclusion and its reason are counted and
-surfaced instead.
+one), that ticker is marked unresolved and **excluded from candidacy for that
+cycle**. It does not get a score row, so nothing downstream —
+`get_top_by_blended`, the board selector, the allocator prompt — can ever
+consume a number that was invented rather than measured. The exclusion and
+its reason are counted and surfaced; the whole scan is blocked only if the
+prospective board itself is incomplete or loses safe capacity.
 
 What this module deliberately does NOT touch: how a FRESH_PARTIAL record is
 scored. A record carrying 5 of 7 fields still scores exactly as it does today,
@@ -37,7 +38,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass, field
-from typing import Dict, Iterable, List, Optional, Sequence
+from typing import Dict, Iterable, List, Optional, Sequence, Set
 
 import metadata_cache
 import resolution_audit
@@ -52,16 +53,11 @@ DETERMINISTIC_CONFIG_KEY = "deterministic_resolution"
 #: nightly `fundamentals_slice` owns keeping the cache current; if it is
 #: failing, the right outcome is a visibly degraded scan that someone fixes,
 #: not a scan that quietly grows a long tail of network calls to paper over it.
-#: A cold or unhealthy cache therefore trips the write guard (see
-#: `MAX_DEGRADED_SURVIVORS`) instead of producing a slow scan and a burst
-#: against the same provider the bar downloads already contend for.
+#: A cold or unhealthy cache is surfaced as resolution debt. The write guard
+#: blocks only when that debt reaches the prospective board or leaves too few
+#: eligible candidates to rebuild it safely; a deep evidenced board is not
+#: frozen by unrelated tail names.
 SCAN_REFRESH_CAP = 8
-
-#: More than this many survivors with no usable fundamentals means the board
-#: would be materially incomplete. The rebuild is BLOCKED and the existing
-#: watchlist preserved. One to five is a tolerable, fully-enumerated gap and
-#: those names are simply excluded from candidacy.
-MAX_DEGRADED_SURVIVORS = 5
 
 #: Degradation reasons, kept as an explicit vocabulary so a count can always
 #: be traced to a cause instead of a shrug.
@@ -156,6 +152,10 @@ class Reconciliation:
     """
     survivors: int = 0
     scored: int = 0
+    # Exact identities behind ``scored``.  Counts prove the population
+    # balances; identities prove the prospective board is drawn from that
+    # population.  Keep both because the write barrier needs both guarantees.
+    scored_tickers: Set[str] = field(default_factory=set)
     degraded: Dict[str, str] = field(default_factory=dict)   # ticker -> reason
     rejected: Dict[str, str] = field(default_factory=dict)   # ticker -> reason
 
@@ -172,6 +172,7 @@ class Reconciliation:
             rej[r] = rej.get(r, 0) + 1
         return {"survivors": self.survivors,
                 "scored": self.scored,
+                "scored_tickers": sorted(self.scored_tickers),
                 "degraded": len(self.degraded),
                 "degraded_reasons": reasons,
                 "degraded_tickers": sorted(self.degraded),

@@ -186,6 +186,7 @@ export default function OperationsLedger({ pid }: { pid: string | null }) {
                     <span>{scopeHealth.board ?? "—"} active candidates</span>
                     <small>{scopeHealth.finished_at?.replace("T", " ") ?? "finish time unavailable"}</small>
                     {scopeHealth.reasons.map((reason) => <p key={reason}>{reason}</p>)}
+                    {(scopeHealth.warnings ?? []).map((warning) => <p key={warning}>{warning}</p>)}
                   </>
                 ) : <div className="intel-empty">No scan-health record for this scope.</div>}
               </article>

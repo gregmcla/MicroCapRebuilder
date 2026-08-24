@@ -80,16 +80,19 @@ def _sha(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
-def _run(mgr, reconciliation, removals=("LOSER",)):
+def _run(mgr, reconciliation, removals=("LOSER",), candidate_count=50):
     """Drive the real cycle with discovery and scoring stubbed out."""
     import stock_discovery
     import score_store
     import watchlist_manager as wm
+    import metadata_cache
 
     class _Store:
         def __init__(self, pid): pass
         def cleanup(self, **kw): pass
-        def get_top_by_blended(self, **kw): return []
+        def get_top_by_blended(self, **kw):
+            return [(f"P{i}", 80.0 - i / 100, 0.0)
+                    for i in range(candidate_count)]
         def save_scores(self, rows): pass
 
     def fake_discover(portfolio_id=None, full_universe=False,
@@ -103,8 +106,14 @@ def _run(mgr, reconciliation, removals=("LOSER",)):
                              if e.ticker not in removals])
         return len(removals)
 
+    resolution = metadata_cache.Resolution()
+    resolution.fundamentals = {
+        f"P{i}": {"grossMargins": 0.4} for i in range(candidate_count)
+    }
+
     with patch.object(stock_discovery, "discover_stocks", fake_discover), \
          patch.object(score_store, "ScoreStore", _Store), \
+         patch.object(mgr, "_resolve_scan_metadata", return_value=resolution), \
          patch.object(mgr, "remove_poor_performers", side_effect=fake_remove), \
          patch.object(wm, "_scan_semaphore_acquire", create=True,
                       side_effect=lambda *a, **k: None), \
@@ -121,19 +130,20 @@ def _recon(degraded_n=0, balanced=True, survivors=100):
 
 # ── the blocking cases leave the board untouched ───────────────────────────
 
-@pytest.mark.parametrize("recon,label", [
-    (_recon(20), "over-threshold degraded"),
-    (_recon(0, balanced=False), "unbalanced"),
-    (None, "missing reconciliation"),
-    ("garbage", "malformed reconciliation"),
+@pytest.mark.parametrize("recon,candidate_count,label", [
+    (_recon(20), 20, "resolution debt left insufficient capacity"),
+    (_recon(0, balanced=False), 50, "unbalanced"),
+    (None, 50, "missing reconciliation"),
+    ("garbage", 50, "malformed reconciliation"),
 ])
-def test_blocked_run_leaves_watchlist_byte_identical(isolated, recon, label):
+def test_blocked_run_leaves_watchlist_byte_identical(
+        isolated, recon, candidate_count, label):
     """Even with a removable poor performer queued, nothing is written."""
     mgr = _mgr(isolated)
     _seed(mgr)
     before = _sha(mgr._watchlist_file)
 
-    stats = _run(mgr, recon)
+    stats = _run(mgr, recon, candidate_count=candidate_count)
 
     assert stats.get("preserved") is True, label
     assert stats.get("degraded_resolution") is True, label
@@ -145,8 +155,11 @@ def test_blocked_run_leaves_watchlist_byte_identical(isolated, recon, label):
         f"{label}: poor performer was removed despite the block"
 
 
-@pytest.mark.parametrize("recon", [_recon(20), _recon(0, balanced=False), None])
-def test_blocked_run_creates_no_backup_and_no_event(isolated, recon):
+@pytest.mark.parametrize("recon,candidate_count", [
+    (_recon(20), 20), (_recon(0, balanced=False), 50), (None, 50),
+])
+def test_blocked_run_creates_no_backup_and_no_event(
+        isolated, recon, candidate_count):
     """The other two destructive side effects of Step 1 are also absent."""
     import watchlist_manager as wm
     mgr = _mgr(isolated)
@@ -154,7 +167,7 @@ def test_blocked_run_creates_no_backup_and_no_event(isolated, recon):
     backup_dir = wm.BACKUP_DIR
     events = isolated / "portfolios" / "barrier-desk" / "watchlist_events.jsonl"
 
-    _run(mgr, recon)
+    _run(mgr, recon, candidate_count=candidate_count)
 
     assert not backup_dir.exists() or not any(backup_dir.rglob("*")), \
         "a blocked run minted a backup"
@@ -174,7 +187,7 @@ def test_barrier_is_up_during_a_blocked_run(isolated):
         return real_guard(stats, run_discovery, **kw)
 
     with patch.object(mgr, "_resolution_write_guard", side_effect=spy):
-        _run(mgr, _recon(20))
+        _run(mgr, _recon(20), candidate_count=20)
     assert seen["frozen"] is True, "guard ran with writes unfrozen"
 
 
@@ -191,14 +204,15 @@ def test_passing_run_removes_after_the_guard(isolated):
     assert mgr._writes_frozen is False
 
 
-def test_tolerated_degradation_still_rebuilds(isolated):
-    """1-5 degraded proceeds — the barrier lifts and Step 1 runs."""
+def test_resolution_debt_outside_a_deep_board_still_rebuilds(isolated):
+    """Unresolved tail names warn; a full prospective board still rebuilds."""
     mgr = _mgr(isolated)
     _seed(mgr)
-    stats = _run(mgr, _recon(5))
+    stats = _run(mgr, _recon(20))
     assert stats.get("preserved") is not True
     assert stats.get("poor_performers_removed") == 1
-    assert stats.get("degraded_survivors") == 5
+    assert stats.get("degraded_survivors") == 20
+    assert "20 survivor(s) excluded" in stats["resolution_warnings"][0]
 
 
 # ── flag off: byte-identical legacy ordering ───────────────────────────────
@@ -424,6 +438,9 @@ def test_guard_does_not_reread_the_flag_when_state_is_supplied(isolated):
     with patch.object(scan_resolution, "deterministic_enabled", counting):
         verdict = mgr._resolution_write_guard(
             {}, run_discovery=True, reconciliation=_recon(0),
-            deterministic=True, flag_error=None)
+            deterministic=True, flag_error=None,
+            prospective_board=[f"P{i}" for i in range(50)],
+            usable_fundamentals={f"P{i}" for i in range(50)},
+            core_tickers=set(), board_before=50)
     assert calls == [], "guard must not re-read the flag when state was passed"
     assert verdict["degraded"] is False

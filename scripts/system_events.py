@@ -177,6 +177,7 @@ def _scan_events(portfolio_id: str, desk_dir: Path, tail: int) -> list[dict]:
                 "bars_covered": covered,
                 "board_after": row.get("board_after"),
                 "elapsed_seconds": row.get("elapsed_seconds"),
+                "warnings": list(row.get("warnings") or []),
             },
         })
     return events

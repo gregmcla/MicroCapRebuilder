@@ -18,6 +18,7 @@ Usage:
 
 import json
 import logging
+import math
 import os
 import threading
 import traceback
@@ -889,7 +890,12 @@ class WatchlistManager:
     def _resolution_write_guard(self, stats: Dict, run_discovery: bool,
                                 reconciliation: Optional[Dict] = None,
                                 deterministic: Optional[bool] = None,
-                                flag_error: Optional[str] = None) -> Dict:
+                                flag_error: Optional[str] = None,
+                                prospective_board: Optional[List[str]] = None,
+                                core_tickers: Optional[Set[str]] = None,
+                                usable_fundamentals: Optional[Set[str]] = None,
+                                board_before: Optional[int] = None,
+                                force_rebuild: bool = False) -> Dict:
         """Stage 3 fail-closed guard: may this run replace the board at all?
 
         Deterministic resolution makes a promise the legacy path could not —
@@ -903,15 +909,17 @@ class WatchlistManager:
 
           * the reconciliation does not balance — the scan cannot account for
             its own survivors, so nothing downstream of it can be trusted;
-          * more than `MAX_DEGRADED_SURVIVORS` names have no usable
-            fundamentals — a cold or unhealthy `.info` cache, which is the
-            ingest job's failure surfacing here. Rebuilding would quietly drop
-            those names from contention and hand the desk a thinner board that
-            looks perfectly normal.
+          * an unresolved ticker leaked into the prospective board — it cannot
+            be ranked honestly, so persisting it would violate deterministic
+            resolution;
+          * after excluding unresolved names, the prospective board is too thin
+            to satisfy the desk-aware floor or would contract the existing board
+            by more than Scan Contract G3 allows.
 
-        One to five degraded names is the approved tolerated case: they are
-        excluded from candidacy, fully enumerated in telemetry, and the rebuild
-        proceeds.
+        Unresolved names outside the prospective board are not a reason to
+        freeze it. They are excluded from candidacy and surfaced as warnings.
+        This keeps a broad discovery tail's cache debt visible without letting
+        it veto a deep, fully evidenced final board.
 
         FAIL-CLOSED means fail-closed. Once a desk has opted into deterministic
         resolution and discovery was requested, EVERY way of not getting a
@@ -991,11 +999,70 @@ class WatchlistManager:
                     f"resolution unbalanced: survivors={survivors_n} "
                     f"scored={reconciliation.get('scored')} degraded={degraded_n} "
                     f"rejected={reconciliation.get('rejected')}")
-            if degraded_n > scan_resolution.MAX_DEGRADED_SURVIVORS:
+            if prospective_board is None:
                 verdict["reasons"].append(
-                    f"{degraded_n} survivors without usable fundamentals "
-                    f"(max {scan_resolution.MAX_DEGRADED_SURVIVORS}): "
-                    f"{', '.join(stats['degraded_tickers'][:12])}")
+                    "deterministic resolution produced no prospective board "
+                    "for the pre-write capacity check")
+                verdict["degraded"] = True
+                return verdict
+            if usable_fundamentals is None:
+                verdict["reasons"].append(
+                    "deterministic resolution produced no usable-fundamentals "
+                    "map for the prospective board")
+                verdict["degraded"] = True
+                return verdict
+
+            planned = [str(t).strip().upper() for t in prospective_board if str(t).strip()]
+            core = {str(t).strip().upper() for t in (core_tickers or set()) if str(t).strip()}
+            usable = {
+                str(t).strip().upper() for t in usable_fundamentals if str(t).strip()
+            }
+            # CORE is deliberately outside this check: `_prospective_board`
+            # excludes it because CORE is preserved by contract regardless of
+            # rank or metadata.  Only newly selected non-CORE names must prove
+            # they came from this run's scored, fundamentals-eligible set.
+            leaked = sorted(set(planned) - usable)
+            if leaked:
+                verdict["reasons"].append(
+                    f"{len(leaked)} ticker(s) without usable fundamentals reached "
+                    f"the prospective board: "
+                    f"{', '.join(leaked[:12])}")
+
+            planned_total = len(planned) + len(core)
+            stats["resolution_eligible_candidates"] = len(planned)
+            stats["resolution_planned_board"] = planned_total
+
+            import scan_health
+            minimum = min(self.max_tickers,
+                          scan_health.minimum_healthy_board(self.config))
+            required = minimum
+            if (isinstance(board_before, int) and board_before > 0
+                    and not force_rebuild):
+                raw_delta = (self.config.get("scan_contract") or {}).get(
+                    "board_delta_max", scan_health.DEFAULTS["board_delta_max"])
+                try:
+                    delta = float(raw_delta)
+                    if not 0 <= delta < 1:
+                        raise ValueError
+                except (TypeError, ValueError):
+                    delta = float(scan_health.DEFAULTS["board_delta_max"])
+                required = max(required, math.ceil(board_before * (1 - delta)))
+                required = min(required, self.max_tickers)
+            stats["resolution_required_board"] = required
+
+            if planned_total < required:
+                verdict["reasons"].append(
+                    f"eligible candidate pool would build only {planned_total} names; "
+                    f"minimum safe capacity is {required}")
+
+            if degraded_n:
+                sample = ", ".join(stats["degraded_tickers"][:12])
+                warning = (
+                    f"{degraded_n} survivor(s) excluded for missing usable "
+                    f"fundamentals; proposed board remains {planned_total}/{self.max_tickers}"
+                    + (f": {sample}" if sample else "")
+                )
+                stats["resolution_warnings"] = [warning]
             verdict["degraded"] = bool(verdict["reasons"])
             return verdict
         except Exception as e:
@@ -1113,6 +1180,10 @@ class WatchlistManager:
                 full_universe=bool(full_universe),
                 metadata_classified_pct=coverage.get("classified_pct"),
                 metadata_coverage=coverage,
+                warnings=list(stats.get("resolution_warnings") or []),
+                degraded_survivors=stats.get("degraded_survivors"),
+                eligible_candidates=stats.get("resolution_eligible_candidates"),
+                planned_board=stats.get("resolution_planned_board"),
             )
         except Exception as he:
             print(f"[watchlist] preserved-run health write failed (non-fatal): {he}")
@@ -1441,10 +1512,48 @@ class WatchlistManager:
         # block from either one preserves a board that no step in this cycle
         # has touched. There is no longer a post-removal caveat: with either
         # flag armed, `remove_poor_performers` has not run yet.
-        _guard = self._resolution_write_guard(stats, run_discovery,
-                                              reconciliation=run_reconciliation,
-                                              deterministic=_determ,
-                                              flag_error=_determ_error)
+        _force_rebuild = bool(
+            full_universe
+            or
+            _board_before is not None
+            and _board_before > self.max_tickers)
+        _prospective_board = None
+        _usable_fundamentals = None
+        if _determ:
+            _prospective_board = self._prospective_board(
+                candidate_tickers_with_meta, core_tickers)
+            try:
+                import resolution_audit
+                # The scan reconciliation is the authoritative identity map:
+                # these are the exact names that passed deterministic
+                # fundamentals resolution and were scored this cycle.  Union
+                # local metadata resolution when Stage 2 is active so direct
+                # cached candidates retain the same proof.
+                _usable_fundamentals = {
+                    str(t).strip().upper()
+                    for t in (run_reconciliation or {}).get(
+                        "scored_tickers", [])
+                    if str(t).strip()
+                }
+                _usable_fundamentals.update({
+                    str(t).strip().upper()
+                    for t, info in (getattr(resolution, "fundamentals", {}) or {}).items()
+                    if resolution_audit.has_usable_fundamentals(info)
+                })
+            except Exception as _fundamentals_error:
+                print(f"[watchlist] usable-fundamentals preview failed: "
+                      f"{_fundamentals_error}")
+        _guard = self._resolution_write_guard(
+            stats, run_discovery,
+            reconciliation=run_reconciliation,
+            deterministic=_determ,
+            flag_error=_determ_error,
+            prospective_board=_prospective_board,
+            core_tickers=core_tickers,
+            usable_fundamentals=_usable_fundamentals,
+            board_before=_board_before,
+            force_rebuild=_force_rebuild,
+        )
         if _guard.get("degraded"):
             # Distinct from the coverage gate's own flag so a reader can tell
             # WHICH gate blocked the rebuild; `_finish_preserved_run` also sets
@@ -1619,14 +1728,14 @@ class WatchlistManager:
                     # A configured max reduction intentionally contracts an
                     # oversized legacy board.  That is not the accidental
                     # board-collapse G3 exists to catch.
-                    force_rebuild=bool(
-                        full_universe
-                        or
-                        _board_before is not None
-                        and _board_before > self.max_tickers),
+                    force_rebuild=_force_rebuild,
                     recovery_mode=bool(full_universe),
                     metadata_classified_pct=_cov.get("classified_pct"),
                     metadata_coverage=(_cov or None),
+                    warnings=list(stats.get("resolution_warnings") or []),
+                    degraded_survivors=stats.get("degraded_survivors"),
+                    eligible_candidates=stats.get("resolution_eligible_candidates"),
+                    planned_board=stats.get("resolution_planned_board"),
                 )
                 if verdict.get("degraded"):
                     print(f"[watchlist] scan DEGRADED: {'; '.join(verdict.get('reasons') or [])}")
@@ -1867,8 +1976,8 @@ class WatchlistManager:
         Four corrections to the legacy rule, each independently observable:
 
         1. `max_sector_pct` comes from `discovery.watchlist.max_sector_pct`.
-           Every live desk configures it; the legacy caller passed nothing, so
-           the configured value was dead and a hardcoded 25.0 was in force.
+           An explicit JSON null disables sector balancing for that desk; an
+           omitted value retains the historical 25% default.
         2. The cap is a share of `max_tickers` — the TARGET board — not of the
            current board. Computing it from `total_active` ratchets: a board
            that shrinks to 200 gets a cap derived from 200, which shrinks it
@@ -1887,6 +1996,10 @@ class WatchlistManager:
         non-CORE" means) but is never evicted.
         """
         if max_sector_pct is None:
+            if ("max_sector_pct" in self.discovery_config
+                    and self.discovery_config["max_sector_pct"] is None):
+                print("  [watchlist] sector concentration cap disabled")
+                return {}
             max_sector_pct = self.discovery_config.get("max_sector_pct", 25.0)
         try:
             pct = float(max_sector_pct)

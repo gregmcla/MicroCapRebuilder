@@ -86,3 +86,25 @@ def test_operator_health_includes_additive_market_data_status(tmp_path, monkeypa
 
     assert result["market_data"]["status"] == "stale"
     assert result["needs_attention"] is True
+
+
+def test_fleet_health_surfaces_nonblocking_scan_warnings(monkeypatch):
+    import api.routes.system as system
+    import portfolio_registry
+    import scan_health
+
+    monkeypatch.setattr(
+        portfolio_registry, "list_portfolios",
+        lambda active_only=True: [SimpleNamespace(id="max")])
+    monkeypatch.setattr(scan_health, "read", lambda _pid: {
+        "status": "healthy", "degraded": False,
+        "bars_coverage_pct": 0.999, "bars_covered": 2998,
+        "universe": 3000, "board_after": 500, "reasons": [],
+        "warnings": ["549 tail names excluded"],
+    })
+    monkeypatch.setattr(scan_health, "is_stalled", lambda _health: False)
+
+    result = system.fleet_health()
+
+    assert result["all_healthy"] is True
+    assert result["desks"][0]["warnings"] == ["549 tail names excluded"]

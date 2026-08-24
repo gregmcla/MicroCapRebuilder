@@ -77,6 +77,7 @@ export interface FleetHealthDesk {
   universe: number | null;
   board: number | null;
   reasons: string[];
+  warnings?: string[];
   started_at: string | null;
   finished_at: string | null;
 }

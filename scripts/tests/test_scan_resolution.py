@@ -168,6 +168,7 @@ def test_usable_fundamentals_clears_degradation():
 
 def test_reconciliation_balances():
     r = sr.Reconciliation(survivors=10, scored=6)
+    r.scored_tickers.update({"F", "A"})
     r.degraded.update({"A": sr.REASON_REFRESH_FAILED, "B": sr.REASON_REFRESH_CAPPED})
     r.rejected.update({"C": "prescreen", "D": "no_score"})
     assert r.balanced is True
@@ -176,6 +177,7 @@ def test_reconciliation_balances():
     assert d["degraded_reasons"] == {sr.REASON_REFRESH_FAILED: 1,
                                      sr.REASON_REFRESH_CAPPED: 1}
     assert d["degraded_tickers"] == ["A", "B"]
+    assert d["scored_tickers"] == ["A", "F"]
 
 
 def test_reconciliation_detects_a_lost_ticker():
@@ -335,7 +337,6 @@ def test_mega_cap_cannot_bypass_the_ceiling_when_resolution_is_complete():
 def test_scan_refresh_cap_is_one_worker_wave():
     """Scan-time refresh is an emergency fallback, not a second ingest job."""
     assert sr.SCAN_REFRESH_CAP == 8
-    assert sr.MAX_DEGRADED_SURVIVORS == 5
 
 
 def test_no_process_global_reconciliation_exists():
@@ -368,19 +369,30 @@ def _recon(degraded_n=0, balanced=True, survivors=100):
             "degraded_reasons": {sr.REASON_REFRESH_FAILED: degraded_n}}
 
 
+def _guard(mgr, stats, reconciliation, *, planned=50, before=50,
+           force_rebuild=False):
+    return mgr._resolution_write_guard(
+        stats, run_discovery=True, reconciliation=reconciliation,
+        prospective_board=[f"P{i}" for i in range(planned)],
+        core_tickers=set(),
+        usable_fundamentals={f"P{i}" for i in range(planned)},
+        board_before=before,
+        force_rebuild=force_rebuild,
+    )
+
+
 @pytest.mark.parametrize("recon,should_block,why", [
     (_recon(2, balanced=False), True, "unbalanced"),
-    (_recon(6), True, "6 degraded > max 5"),
-    (_recon(5), False, "5 degraded is the tolerated ceiling"),
-    (_recon(1), False, "1 degraded is tolerated"),
+    (_recon(60, survivors=100), False, "tail debt cannot veto a full board"),
+    (_recon(5), False, "small tail debt is excluded and reported"),
+    (_recon(1), False, "one unresolved tail name is excluded"),
     (_recon(0), False, "clean run"),
 ])
 def test_write_guard_verdicts(tmp_path, monkeypatch, recon, should_block, why):
     monkeypatch.delenv(sr.DETERMINISTIC_ENV, raising=False)
     mgr = _mgr(tmp_path)
     stats = {}
-    verdict = mgr._resolution_write_guard(stats, run_discovery=True,
-                                          reconciliation=recon)
+    verdict = _guard(mgr, stats, recon)
     assert verdict["degraded"] is should_block, why
     if should_block:
         assert verdict["reasons"], "a blocking verdict must say why"
@@ -403,8 +415,7 @@ def test_missing_or_malformed_reconciliation_blocks(tmp_path, monkeypatch,
     monkeypatch.delenv(sr.DETERMINISTIC_ENV, raising=False)
     mgr = _mgr(tmp_path)
     stats = {}
-    verdict = mgr._resolution_write_guard(stats, run_discovery=True,
-                                          reconciliation=bad)
+    verdict = _guard(mgr, stats, bad)
     assert verdict["degraded"] is True, f"{bad!r} must block"
     assert any(fragment in r for r in verdict["reasons"]), verdict["reasons"]
 
@@ -421,8 +432,7 @@ def test_guard_raising_blocks_rather_than_consents(tmp_path, monkeypatch):
     payload = _Exploding({k: 1 for k in
                           ("survivors", "scored", "degraded", "rejected")})
     payload["balanced"] = True
-    verdict = mgr._resolution_write_guard({}, run_discovery=True,
-                                          reconciliation=payload)
+    verdict = _guard(mgr, {}, payload)
     assert verdict["degraded"] is True
     assert any("raised" in r for r in verdict["reasons"]), verdict["reasons"]
 
@@ -445,26 +455,67 @@ def test_guard_is_inert_without_discovery(tmp_path, monkeypatch):
         {}, run_discovery=False, reconciliation=None)["degraded"] is False
 
 
-def test_blocked_run_records_the_reason_and_enumerates_names(tmp_path, monkeypatch):
+def test_large_resolution_debt_warns_without_blocking_a_full_board(tmp_path, monkeypatch):
     monkeypatch.delenv(sr.DETERMINISTIC_ENV, raising=False)
     mgr = _mgr(tmp_path)
     stats = {}
-    verdict = mgr._resolution_write_guard(stats, run_discovery=True,
-                                          reconciliation=_recon(20))
-    assert verdict["degraded"] is True
+    verdict = _guard(mgr, stats, _recon(20))
+    assert verdict["degraded"] is False
     assert stats["degraded_survivors"] == 20
     assert len(stats["degraded_tickers"]) == 20, "all degraded names enumerated"
     assert stats["degraded_reasons"] == {sr.REASON_REFRESH_FAILED: 20}
+    assert "20 survivor(s) excluded" in stats["resolution_warnings"][0]
 
 
-def test_tolerated_degradation_enumerates_every_name(tmp_path, monkeypatch):
-    """1-5 degraded: rebuild proceeds, but telemetry names every one."""
+def test_degradation_enumerates_every_name(tmp_path, monkeypatch):
+    """Excluded tail names remain fully enumerated in telemetry."""
     monkeypatch.delenv(sr.DETERMINISTIC_ENV, raising=False)
     mgr = _mgr(tmp_path)
     stats = {}
-    assert mgr._resolution_write_guard(
-        stats, run_discovery=True, reconciliation=_recon(3))["degraded"] is False
+    assert _guard(mgr, stats, _recon(3))["degraded"] is False
     assert stats["degraded_tickers"] == ["D0", "D1", "D2"]
+
+
+def test_unresolved_ticker_on_prospective_board_blocks(tmp_path, monkeypatch):
+    monkeypatch.delenv(sr.DETERMINISTIC_ENV, raising=False)
+    mgr = _mgr(tmp_path)
+    verdict = mgr._resolution_write_guard(
+        {}, run_discovery=True, reconciliation=_recon(1),
+        prospective_board=["D0"] + [f"P{i}" for i in range(49)],
+        core_tickers=set(), usable_fundamentals={f"P{i}" for i in range(49)},
+        board_before=50,
+    )
+    assert verdict["degraded"] is True
+    assert "reached the prospective board" in verdict["reasons"][0]
+
+
+def test_capacity_gate_uses_scan_contract_board_delta(tmp_path, monkeypatch):
+    monkeypatch.delenv(sr.DETERMINISTIC_ENV, raising=False)
+    mgr = _mgr(tmp_path)
+    assert _guard(mgr, {}, _recon(60), planned=38)["degraded"] is False
+    blocked = _guard(mgr, {}, _recon(60), planned=37)
+    assert blocked["degraded"] is True
+    assert "minimum safe capacity is 38" in blocked["reasons"][0]
+
+
+def test_explicit_recovery_uses_desk_minimum_not_prior_board(tmp_path, monkeypatch):
+    monkeypatch.delenv(sr.DETERMINISTIC_ENV, raising=False)
+    mgr = _mgr(tmp_path)
+    assert _guard(
+        mgr, {}, _recon(60), planned=30, force_rebuild=True
+    )["degraded"] is False
+
+
+def test_missing_prospective_board_fails_closed(tmp_path, monkeypatch):
+    monkeypatch.delenv(sr.DETERMINISTIC_ENV, raising=False)
+    mgr = _mgr(tmp_path)
+    verdict = mgr._resolution_write_guard(
+        {}, run_discovery=True, reconciliation=_recon(0),
+        prospective_board=None, core_tickers=set(), usable_fundamentals=set(),
+        board_before=50,
+    )
+    assert verdict["degraded"] is True
+    assert "no prospective board" in verdict["reasons"][0]
 
 
 # ── discover_stocks contract ───────────────────────────────────────────────

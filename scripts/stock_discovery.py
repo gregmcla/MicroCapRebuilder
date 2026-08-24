@@ -1714,6 +1714,7 @@ class StockDiscovery:
                     continue
                 store_row, candidate = payload
                 recon.scored += 1
+                recon.scored_tickers.add(ticker)
                 all_scores_for_store.append(store_row)
                 if candidate is not None:
                     candidates.append(candidate)
@@ -2073,6 +2074,7 @@ class StockDiscovery:
         recon = scan_resolution.Reconciliation(
             survivors=len(price_vol_survivors),
             scored=len(selected),
+            scored_tickers=selected,
             degraded=degraded,
         )
         for ticker in scan_survivors:

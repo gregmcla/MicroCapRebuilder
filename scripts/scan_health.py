@@ -374,6 +374,10 @@ def _append_history(portfolio_id: str, health: dict) -> None:
         "board_after": health.get("board_after") or health.get("watchlist_active"),
         "elapsed_seconds": health.get("elapsed_seconds"),
         "degraded": health.get("degraded"),
+        "warnings": list(health.get("warnings") or []),
+        "degraded_survivors": health.get("degraded_survivors"),
+        "eligible_candidates": health.get("eligible_candidates"),
+        "planned_board": health.get("planned_board"),
         # Stage 3. NULL, never 0.0, when this run did not measure coverage —
         # a flag-off run, a `run_discovery=False` run, an abort. Writing 0.0
         # would drag the trailing baseline toward zero and quietly disarm the

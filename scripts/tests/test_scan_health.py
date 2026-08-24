@@ -180,7 +180,9 @@ def test_finish_evaluates_and_appends_history(tmp_path, monkeypatch):
     monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
     sh.begin("max", universe_intended=3000, board_before=431, config={})
     sh.finish("max", bars_covered=1643, scored=1621, survivors=1643,
-              candidates=1504, board_after=397, config={})
+              candidates=1504, board_after=397, config={},
+              warnings=["12 tail names excluded"], degraded_survivors=12,
+              eligible_candidates=397, planned_board=397)
     h = sh.read("max")
     assert h["status"] in (sh.STATUS_HEALTHY, sh.STATUS_DEGRADED)
     assert h["bars_covered"] == 1643
@@ -189,11 +191,15 @@ def test_finish_evaluates_and_appends_history(tmp_path, monkeypatch):
     assert "degraded" in h and "reasons" in h and "watchlist_active" in h
     assert h["watchlist_active"] == 397
     assert h["degraded"] == (h["status"] == sh.STATUS_DEGRADED)
+    assert h["warnings"] == ["12 tail names excluded"]
     # History appended.
     hist = sh.history_path("max")
     assert hist.exists()
     rows = [json.loads(l) for l in hist.read_text().splitlines() if l.strip()]
     assert len(rows) == 1 and rows[0]["bars_covered"] == 1643
+    assert rows[0]["warnings"] == ["12 tail names excluded"]
+    assert rows[0]["degraded_survivors"] == 12
+    assert rows[0]["eligible_candidates"] == 397
 
 
 def test_trailing_medians_uses_only_healthy_history(tmp_path, monkeypatch):

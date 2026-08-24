@@ -171,7 +171,7 @@ def _artifacts(mgr, tmp_path):
 def test_r1_configured_max_sector_pct_is_honoured(isolated):
     """40, not the hardcoded 25.
 
-    Every live desk configures `max_sector_pct: 25`, which is also the legacy
+    Most live desks configure `max_sector_pct: 25`, which is also the legacy
     hardcoded default — so a test using 25 could not tell the config from the
     constant. 40 can: at max_tickers=100 it means a cap of 40, and 12 names in
     one sector survive untouched where a 25% cap would evict none either... so
@@ -202,6 +202,18 @@ def test_r1_an_explicit_argument_still_overrides_the_config(isolated):
     _seed(mgr, [_entry(f"T{i:02d}", sector="Technology", score=100 - i)
                 for i in range(30)])
     assert mgr.balance_sectors(max_sector_pct=25) == {"Technology": 5}
+
+
+def test_r1_explicit_null_disables_desk_sector_cap(isolated):
+    mgr = _mgr(isolated, stage3=True, max_tickers=100, max_sector_pct=None)
+    _seed(mgr, [_entry(f"T{i:02d}", sector="Technology", score=100 - i)
+                for i in range(80)])
+
+    assert mgr.balance_sectors() == {}
+    assert len(_by_ticker(mgr)) == 80
+
+    # An explicit ad-hoc argument still overrides the disabled desk default.
+    assert mgr.balance_sectors(max_sector_pct=25) == {"Technology": 55}
 
 
 def test_r2_cap_is_a_share_of_max_tickers_not_of_the_current_board(isolated):

@@ -201,6 +201,7 @@ def fleet_health():
         else:
             status = h.get("status") or ("degraded" if h.get("degraded") else "healthy")
         reasons = list(h.get("reasons") or [])
+        warnings = list(h.get("warnings") or [])
         if stalled:
             status = "stalled"
             reasons = [stalled] + reasons
@@ -214,6 +215,7 @@ def fleet_health():
             "universe": h.get("universe"),
             "board": h.get("watchlist_active") or h.get("board_after"),
             "reasons": reasons,
+            "warnings": warnings,
             "started_at": h.get("started_at"),
             "finished_at": h.get("finished_at"),
         })
