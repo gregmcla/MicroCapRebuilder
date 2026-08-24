@@ -156,6 +156,8 @@ def operator_health():
             "required_ingest_day": None, "last_full_ingest_at": None,
             "requested": 0, "covered": 0, "coverage_pct": None,
             "quarantined": 0, "fundamentals_failed": 0,
+            "fundamentals_remaining_stale": None,
+            "fundamentals_last_at": None, "fundamentals_persisted": None,
             "lock_path": None, "lock_exists": False,
             "lock_owner_pid": None, "lock_owner_alive": False,
             "lock_age_seconds": None, "last_failure": None,

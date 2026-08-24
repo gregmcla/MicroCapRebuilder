@@ -505,6 +505,17 @@ def fundamentals_slice(universe: list, per_day: int = None, now_date=None,
         _LAST_FUNDAMENTALS_DEBT["failed"] = len(failures)
         _LAST_FUNDAMENTALS_DEBT["failed_tickers"] = sorted(failures)[:50]
         _LAST_FUNDAMENTALS_DEBT["persisted"] = _LAST_FUNDAMENTALS_PERSISTED
+        # Record the actionable debt AFTER this batch.  The old record only
+        # exposed the pre-run backlog, which made a successful bounded batch
+        # indistinguishable from a fully drained cache to the catch-up
+        # supervisor.  Oldest-first selection guarantees every stale record
+        # is ahead of a fresh one, so persisted successful refreshes reduce
+        # this count one-for-one until it reaches zero.  A failed cache write
+        # earns no credit.
+        stale_before = int(_LAST_FUNDAMENTALS_DEBT.get("stale_in_universe") or 0)
+        persisted_refreshes = refreshed if _LAST_FUNDAMENTALS_PERSISTED is True else 0
+        _LAST_FUNDAMENTALS_DEBT["remaining_stale"] = max(
+            0, stale_before - persisted_refreshes)
     return refreshed
 
 

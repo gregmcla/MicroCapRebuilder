@@ -9,6 +9,7 @@ It NEVER analyzes a portfolio and NEVER executes a trade.  The only commands
 it may launch are the existing guarded maintenance wrappers:
 
 * ``cron/ingest.sh`` when the latest required weekday ingest is absent;
+* ``cron/ingest.sh --fundamentals-only`` while stale metadata debt remains;
 * ``cron/scan.sh`` when an active desk's watchlist is stale;
 * ``cron/update.sh`` when today's first book snapshot is absent;
 * ``mcr backup`` when the normal daily-backup helper says a backup is due.
@@ -32,7 +33,11 @@ from pathlib import Path
 from typing import Callable, Iterable, Optional
 from zoneinfo import ZoneInfo
 
-from market_data_health import last_full_ingest_day, required_ingest_day
+from market_data_health import (
+    fundamentals_remaining,
+    last_full_ingest_day,
+    required_ingest_day,
+)
 
 
 REPO = Path(__file__).resolve().parent.parent
@@ -128,13 +133,31 @@ def plan(now: Optional[datetime] = None, root: Optional[Path] = None,
 
     required = required_ingest_day(now)
     completed = last_full_ingest_day(root)
-    if required is not None and (completed is None or completed < required):
+    ingest_due = required is not None and (completed is None or completed < required)
+    if ingest_due:
         command = ("bash", str(REPO / "cron" / "ingest.sh"))
         if now.weekday() >= 5:
             command = ("env", "MCR_ALLOW_WEEKEND_INGEST=1", *command)
         tasks.append(Task(
             "ingest",
             f"latest full ingest is {completed or 'missing'}; {required} is required",
+            command,
+        ))
+
+    # A full ingest deliberately refreshes a bounded fundamentals slice.  If
+    # that slice did not clear an outage/sleep backlog, keep draining one
+    # bounded metadata-only batch per watchdog tick.  Never schedule both in
+    # the same plan: the full ingest goes first and its durable verdict tells
+    # the next tick whether more work remains.
+    remaining = fundamentals_remaining(root)
+    if not ingest_due and remaining is not None and remaining > 0:
+        command = (
+            "bash", str(REPO / "cron" / "ingest.sh"), "--fundamentals-only")
+        if now.weekday() >= 5:
+            command = ("env", "MCR_ALLOW_WEEKEND_INGEST=1", *command)
+        tasks.append(Task(
+            "fundamentals",
+            f"{remaining} stale fundamentals remain after the latest batch",
             command,
         ))
 
@@ -200,14 +223,14 @@ def run(now: Optional[datetime] = None, root: Optional[Path] = None,
     }
     _write_status(payload, root)
     failed = False
-    ingest_blocked = None
+    market_data_blocked = None
     for task in tasks:
-        if task.name == "scan" and ingest_blocked:
+        if task.name == "scan" and market_data_blocked:
             # No scan may launch after an ingest fails, times out, or defers.
             # It would be operating on the same stale store that made ingest
             # necessary, and could shrink boards while Yahoo is unhealthy.
             rc = 75
-            detail = ingest_blocked
+            detail = market_data_blocked
         else:
             try:
                 rc = int(runner(task))
@@ -220,13 +243,15 @@ def run(now: Optional[datetime] = None, root: Optional[Path] = None,
                     "deferred: maintenance job already owns its lock" if rc == 75 else
                     f"exit {rc}"
                 )
-        if task.name == "ingest" and rc != 0:
+        if task.name in {"ingest", "fundamentals"} and rc != 0:
+            label = task.name
             if rc == 75:
-                ingest_blocked = "deferred: ingest already owns the shared market-data lock"
+                market_data_blocked = (
+                    f"deferred: {label} already owns the shared market-data lock")
             elif rc == 124:
-                ingest_blocked = "skipped: ingest timed out"
+                market_data_blocked = f"skipped: {label} timed out"
             else:
-                ingest_blocked = f"skipped: ingest failed (exit {rc})"
+                market_data_blocked = f"skipped: {label} failed (exit {rc})"
         payload["results"].append({"name": task.name, "returncode": rc, "detail": detail})
         failed = failed or rc != 0
         _write_status(payload, root)

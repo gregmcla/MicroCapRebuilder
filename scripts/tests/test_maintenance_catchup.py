@@ -35,12 +35,19 @@ def _desk(root: Path, name: str, *, watchlist_age_s: int = 0,
         (desk / "daily_snapshots.csv").write_text("date,cash\n2026-07-29,100\n")
 
 
-def _ingest(root: Path, stamp: str, *, mode: str | None = None) -> None:
+def _ingest(root: Path, stamp: str, *, mode: str | None = None,
+            remaining_stale: int | None = None) -> None:
     path = root / "market_store" / "meta" / "ingest_log.jsonl"
     path.parent.mkdir(parents=True, exist_ok=True)
     row = {"ts": stamp, "covered": 10}
     if mode:
         row["mode"] = mode
+    if remaining_stale is not None:
+        row["fundamentals_debt"] = {
+            "stale_in_universe": remaining_stale,
+            "remaining_stale": remaining_stale,
+            "persisted": True,
+        }
     with path.open("a") as handle:
         handle.write(json.dumps(row) + "\n")
 
@@ -57,6 +64,26 @@ def test_current_artifacts_make_catchup_a_noop_beyond_backup(tmp_path):
     _ingest(tmp_path, "2026-07-29T17:30:00")
     names = [t.name for t in mc.plan(_now(18), tmp_path, ["desk"])]
     assert names == ["backup"]
+
+
+def test_current_bars_keep_draining_fundamentals_backlog(tmp_path):
+    _desk(tmp_path, "desk", snapshot=True, observed_at=_now(18))
+    _ingest(tmp_path, "2026-07-29T17:30:00", remaining_stale=197)
+
+    tasks = mc.plan(_now(18), tmp_path, ["desk"])
+
+    assert [task.name for task in tasks] == ["backup", "fundamentals"]
+    assert tasks[-1].command[-1] == "--fundamentals-only"
+    assert "197 stale fundamentals" in tasks[-1].reason
+
+
+def test_missed_full_ingest_is_not_piled_up_with_fundamentals_job(tmp_path):
+    _desk(tmp_path, "desk", snapshot=True)
+    _ingest(tmp_path, "2026-07-27T17:30:00", remaining_stale=197)
+
+    names = [task.name for task in mc.plan(_now(18), tmp_path, ["desk"])]
+    assert names == ["backup", "ingest", "scan"]
+    assert "fundamentals" not in names
 
 
 def test_stale_scan_and_missing_snapshot_are_replayed(tmp_path):
@@ -122,6 +149,16 @@ def test_weekend_with_current_ingest_runs_no_scan_or_books(tmp_path):
     _ingest(tmp_path, "2026-07-24T17:30:00")
     tasks = mc.plan(_now(12, day=25), tmp_path, ["desk"])
     assert [t.name for t in tasks] == ["backup"]
+
+
+def test_weekend_can_drain_fundamentals_without_scan_or_books(tmp_path):
+    _desk(tmp_path, "desk", watchlist_age_s=99 * 3600)
+    _ingest(tmp_path, "2026-07-24T17:30:00", remaining_stale=24)
+
+    tasks = mc.plan(_now(12, day=25), tmp_path, ["desk"])
+
+    assert [task.name for task in tasks] == ["backup", "fundamentals"]
+    assert tasks[-1].command[:2] == ("env", "MCR_ALLOW_WEEKEND_INGEST=1")
 
 
 def test_run_records_each_result_and_never_scans_after_ingest_failure(tmp_path):
@@ -197,3 +234,19 @@ def test_timed_out_ingest_suppresses_scan(tmp_path):
     status = json.loads(mc.status_path(tmp_path).read_text())
     scan = next(row for row in status["results"] if row["name"] == "scan")
     assert scan["detail"] == "skipped: ingest timed out"
+
+
+def test_failed_fundamentals_catchup_suppresses_scan(tmp_path):
+    _desk(tmp_path, "desk", watchlist_age_s=3 * 3600, snapshot=True)
+    _ingest(tmp_path, "2026-07-29T17:30:00", remaining_stale=24)
+    calls = []
+
+    def runner(task):
+        calls.append(task.name)
+        return 9 if task.name == "fundamentals" else 0
+
+    assert mc.run(_now(18), tmp_path, ["desk"], runner=runner) == 1
+    assert calls == ["backup", "fundamentals"]
+    status = json.loads(mc.status_path(tmp_path).read_text())
+    scan = next(row for row in status["results"] if row["name"] == "scan")
+    assert scan["detail"] == "skipped: fundamentals failed (exit 9)"

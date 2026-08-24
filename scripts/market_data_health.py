@@ -70,6 +70,53 @@ def last_full_ingest_day(root: Path) -> Optional[date]:
         return None
 
 
+def last_fundamentals_record(root: Path) -> Optional[dict]:
+    """Latest valid ingest record that reports fundamentals debt."""
+    path = root / "market_store" / "meta" / "ingest_log.jsonl"
+    if not path.exists():
+        return None
+    latest = None
+    try:
+        for raw in path.read_text().splitlines():
+            try:
+                row = json.loads(raw)
+                datetime.fromisoformat(str(row.get("ts") or ""))
+            except (TypeError, ValueError):
+                continue
+            if isinstance(row.get("fundamentals_debt"), dict):
+                latest = row
+    except OSError:
+        return None
+    return latest
+
+
+def fundamentals_remaining(root: Path) -> Optional[int]:
+    """Outstanding stale records after the latest persisted refresh batch.
+
+    New records carry ``remaining_stale`` directly.  For records written by
+    the prior release, derive the same value from the pre-run stale count and
+    the number durably refreshed so an upgrade does not need another full
+    ingest before it can resume debt draining.
+    """
+    row = last_fundamentals_record(root)
+    if not row:
+        return None
+    debt = row["fundamentals_debt"]
+    explicit = debt.get("remaining_stale")
+    if explicit is not None:
+        try:
+            return max(0, int(explicit))
+        except (TypeError, ValueError):
+            return None
+    try:
+        stale = max(0, int(debt.get("stale_in_universe") or 0))
+        persisted = debt.get("persisted") is True
+        refreshed = max(0, int(debt.get("refreshed") or 0)) if persisted else 0
+        return max(0, stale - refreshed)
+    except (TypeError, ValueError):
+        return None
+
+
 def _pid_alive(pid: Optional[int]) -> bool:
     if not pid:
         return False
@@ -88,7 +135,7 @@ def _last_maintenance_ingest_failure(root: Path) -> Optional[str]:
         return None
     failures = [
         row for row in payload.get("results", [])
-        if isinstance(row, dict) and row.get("name") == "ingest"
+        if isinstance(row, dict) and row.get("name") in {"ingest", "fundamentals"}
         and int(row.get("returncode") or 0) != 0
     ]
     if not failures:
@@ -148,7 +195,20 @@ def assess_market_data(
 
     requested = int(row.get("requested") or 0)
     covered = int(row.get("covered") or 0)
-    fundamentals = row.get("fundamentals_debt") or {}
+    fundamentals_row = last_fundamentals_record(root) or {}
+    fundamentals = fundamentals_row.get("fundamentals_debt") or {}
+    remaining = fundamentals_remaining(root)
+    fundamentals_persisted = fundamentals.get("persisted")
+    fundamentals_problem = (
+        (remaining is not None and remaining > 0)
+        or fundamentals_persisted is False
+    )
+    if status == "healthy" and fundamentals_problem:
+        status = "degraded"
+        if fundamentals_persisted is False:
+            reason = "bars current; latest fundamentals cache write failed"
+        else:
+            reason = f"bars current; {remaining} stale fundamentals remain"
     return {
         "status": status,
         "reason": reason,
@@ -159,11 +219,14 @@ def assess_market_data(
         "coverage_pct": round(covered / requested, 4) if requested else None,
         "quarantined": int(row.get("quarantined") or 0),
         "fundamentals_failed": int(fundamentals.get("failed") or 0),
+        "fundamentals_remaining_stale": remaining,
+        "fundamentals_last_at": fundamentals_row.get("ts"),
+        "fundamentals_persisted": fundamentals_persisted,
         "lock_path": str(lock_path),
         "lock_exists": lock_exists,
         "lock_owner_pid": owner_pid,
         "lock_owner_alive": owner_alive,
         "lock_age_seconds": round(lock_age, 1) if lock_age is not None else None,
         "last_failure": _last_maintenance_ingest_failure(root),
-        "needs_attention": status in {"stale", "stalled"},
+        "needs_attention": status in {"degraded", "stale", "stalled"},
     }

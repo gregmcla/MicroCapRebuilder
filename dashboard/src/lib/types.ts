@@ -804,7 +804,7 @@ export interface OperatorHealthResponse {
     error: string | null;
   };
   market_data: {
-    status: "healthy" | "running" | "stale" | "stalled" | "unreadable";
+    status: "healthy" | "running" | "degraded" | "stale" | "stalled" | "unreadable";
     reason: string;
     required_ingest_day: string | null;
     last_full_ingest_at: string | null;
@@ -813,6 +813,9 @@ export interface OperatorHealthResponse {
     coverage_pct: number | null;
     quarantined: number;
     fundamentals_failed: number;
+    fundamentals_remaining_stale: number | null;
+    fundamentals_last_at: string | null;
+    fundamentals_persisted: boolean | null;
     lock_path: string | null;
     lock_exists: boolean;
     lock_owner_pid: number | null;

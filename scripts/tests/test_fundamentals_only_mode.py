@@ -68,6 +68,7 @@ def test_refreshes_metadata_and_records_the_debt_block(isolated):
     debt = log["fundamentals_debt"]
     assert debt["attempted"] == 50 and debt["failed"] == 0
     assert debt["stale_in_universe"] == 50      # all absent before the run
+    assert debt["remaining_stale"] == 0
 
 
 def test_uses_the_shared_debt_bounds_not_a_private_copy(isolated):
@@ -121,6 +122,7 @@ def test_successive_batches_advance_through_the_backlog(isolated):
 
     assert not set(b1) & set(b2), "batch 2 re-fetched batch 1's names"
     assert log2["fundamentals_debt"]["stale_in_universe"] == 500   # 900 - 400
+    assert log2["fundamentals_debt"]["remaining_stale"] == 100
 
 
 # ── it must never touch bars or portfolio state ────────────────────────────
@@ -216,6 +218,7 @@ def test_cache_write_failure_is_surfaced_not_swallowed(isolated, monkeypatch):
 
     assert log["cache_persisted"] is False
     assert log["fundamentals_debt"]["persisted"] is False
+    assert log["fundamentals_debt"]["remaining_stale"] == 2
 
 
 def test_provider_failures_are_counted_and_do_not_persist_junk(isolated):
@@ -226,6 +229,7 @@ def test_provider_failures_are_counted_and_do_not_persist_junk(isolated):
 
     assert log["fundamentals_refreshed"] == 0
     assert log["fundamentals_debt"]["failed"] == 10
+    assert log["fundamentals_debt"]["remaining_stale"] == 10
     assert "cache_persisted" not in log, "nothing was dirty; nothing to persist"
 
 

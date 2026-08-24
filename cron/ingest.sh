@@ -11,6 +11,15 @@
 # warm for it.
 set -euo pipefail
 
+if [ "$#" -gt 1 ] || { [ "$#" -eq 1 ] && [ "$1" != "--fundamentals-only" ]; }; then
+    echo "usage: $0 [--fundamentals-only]" >&2
+    exit 64
+fi
+MODE_LABEL="NIGHTLY BAR-STORE INGEST"
+if [ "${1:-}" = "--fundamentals-only" ]; then
+    MODE_LABEL="FUNDAMENTALS DEBT CATCH-UP"
+fi
+
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
 LOG_DIR="$DIR/cron/logs"
 LOG="$LOG_DIR/ingest_$(date +%Y%m%d)_$$.log"
@@ -57,7 +66,7 @@ caffeinate -i &
 CAFF_PID=$!
 
 log "=========================================="
-log "NIGHTLY BAR-STORE INGEST START"
+log "$MODE_LABEL START"
 log "=========================================="
 
 cd "$DIR"
@@ -85,7 +94,7 @@ INGEST_TIMEOUT_SECONDS="${MCR_INGEST_TIMEOUT_SECONDS:-5400}"
 case "$INGEST_TIMEOUT_SECONDS" in
     ''|*[!0-9]*|0) INGEST_TIMEOUT_SECONDS=5400 ;;
 esac
-python3 scripts/ingest_daily.py >> "$LOG" 2>&1 &
+python3 scripts/ingest_daily.py "$@" >> "$LOG" 2>&1 &
 INGEST_PID=$!
 (
     sleep "$INGEST_TIMEOUT_SECONDS"

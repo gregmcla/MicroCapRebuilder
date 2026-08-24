@@ -464,7 +464,7 @@ def cmd_doctor(args) -> int:
               f"coverage {coverage_s}")
         if market.get("last_failure"):
             print(f"  last failure: {market['last_failure']}")
-        if market["status"] in {"stale", "stalled"}:
+        if market.get("needs_attention"):
             bad += 1
     except Exception as e:
         print(f"market data — UNREADABLE · {e}")
