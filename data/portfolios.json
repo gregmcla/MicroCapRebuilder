@@ -81,6 +81,33 @@
       "starting_capital": 1000000.0,
       "status": "active",
       "exclude_from_aggregates": false
+    },
+    "wildness": {
+      "id": "wildness",
+      "name": "2-Day Explosion Ape",
+      "universe": "microcap",
+      "created": "2026-08-06T14:37:31",
+      "starting_capital": 3000000.0,
+      "status": "active",
+      "exclude_from_aggregates": false
+    },
+    "gregmac": {
+      "id": "gregmac",
+      "name": "Manual Discretion",
+      "universe": "allcap",
+      "created": "2026-08-10T09:22:24",
+      "starting_capital": 1000000.0,
+      "status": "active",
+      "exclude_from_aggregates": false
+    },
+    "5years": {
+      "id": "5years",
+      "name": "Five Bets, No Sells",
+      "universe": "midcap",
+      "created": "2026-08-10T09:34:59",
+      "starting_capital": 1000000000.0,
+      "status": "paused",
+      "exclude_from_aggregates": false
     }
   },
   "schema_version": 2
