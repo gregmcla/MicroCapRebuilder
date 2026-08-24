@@ -262,10 +262,11 @@ def test_every_tracked_production_config_migrates_and_validates():
         assert validate_config_document(migrated) == migrated, path
 
 
-def test_max_declares_no_sector_concentration_cap():
+@pytest.mark.parametrize("portfolio_id", ["max", "max2"])
+def test_max_family_declares_no_sector_concentration_cap(portfolio_id):
     repo = Path(__file__).resolve().parents[2]
     config = json.loads(
-        (repo / "data" / "portfolios" / "max" / "config.json").read_text())
+        (repo / "data" / "portfolios" / portfolio_id / "config.json").read_text())
     assert config["discovery"]["watchlist"]["max_sector_pct"] is None
     assert config["enhanced_trading"]["layer3"]["sector_limit_pct"] == 100.0
     assert config["constraint_enforcement"]["sector_limit_pct"] == "disabled"
