@@ -6,9 +6,9 @@
 
 **Controls:** MAX2, Asymmetric Catalyst, Unloved MicroCap
 
-**Paid allocator requests:** 9 (8 gradeable; 1 response lost by the isolated replay harness and replaced explicitly)
+**Paid allocator requests:** 17 across two shadow tests (factor: 9 attempts/8 gradeable; journal: 8 attempts/8 gradeable)
 
-**Replay cost:** $4.0127 recorded; no more than $5.0130 including the lost response's full theoretical ceiling
+**Replay cost:** factor test $4.0127 recorded and no more than $5.0130 conservatively; journal test $3.4031 recorded under its separate $6.20 cap
 
 ## Verdict
 
@@ -21,7 +21,7 @@ For the period with complete decision traces, the main failure entered **during 
 
 The most likely current mechanism is a feedback loop in the allocator context: learned weights, trade-history observations, factor-efficacy text, and the journal repeatedly turn recent outcomes into policy. In particular, the current factor-efficacy artifact was generated on July 23 from **5- and 10-session** returns, while MAX's mandate is two sessions. The prompt tells the model these measurements describe “the tape” but does not disclose those horizons. The journal then promotes the result to rules such as momentum being “settled law” and intentionally buys calm, low-momentum names. The persistent journal did **not** start the decline—poor selection is visible before July 6—but it and the later evidence blocks helped preserve and redirect it.
 
-The completed shadow ablation confirms the factor-efficacy block as a **current amplifier**: removing only that block improved two-session selection lift on both frozen dates and by +1.19 pp pooled. This confirms one present mechanism, not the origin of the March break or the health of the remaining adaptive context.
+The completed shadow ablations confirm two **current amplifiers**. Removing only factor efficacy improved two-session selection lift on both frozen dates and by +1.19 pp pooled. Starting from that factor-free prompt, removing the complete journal-derived block improved both dates and by +1.06 pp pooled. These tests confirm present mechanisms under current Opus 5 behavior; they do not establish the origin of the March break or prove that journals broadly are harmful.
 
 Exit churn amplified the damage. Constraints, candidate gates, fill slippage, and the watchlist are not supported as the primary cause in the observable period. The model version remains unresolved because the comparison was sequential and the existing dashboard cohort logic mixes 4.8 and Opus 5 trades into the 4.7 bucket.
 
@@ -30,7 +30,7 @@ Exit churn amplified the damage. Constraints, candidate gates, fill slippage, an
 | Rank | Explanation | Classification | Evidence | Counterevidence / limit |
 |---:|---|---|---|---|
 | 1 | The allocator chose worse names than the menu it received | `primary` | Across 50 traces, proposed buys lagged the same-trace menu by 1.01 pp at 2 sessions and 1.48 pp at 5 sessions versus SPY. Under the long typed Opus 5 prompts, the gaps were 1.32 pp, 1.58 pp, and 3.55 pp at 2/5/10 sessions. Evidence: `data/portfolios/max/decisions/*.json`, `data/market_store/bars/year=2026/part-0.parquet`. | Exact pre-June menus are unavailable, so this localizes the observable June 22+ failure, not the original March break. |
-| 2 | Adaptive context drifted away from MAX's two-day objective | `contributing`; factor-efficacy block confirmed as a current amplifier | Default scoring weight on momentum fell from 49.55% on April 26 to 15.73% on May 27; value reached 23.42% by July 9. Factor-complete buys changed from average momentum 92.6 before June 30 to momentum 57.1/value 90.8 after July 24; 24 of 32 measurable later buys were value-dominant. The factor report is a July 23 snapshot over 5/10 sessions, yet its formatted prompt omits horizons. Removing only that block improved two-session lift on both replay dates and +1.19 pp pooled. Evidence: commits `3d4c4e84`, `7ad79f33`, `bfa5997b`; `data/portfolios/max/factor_efficacy.json:3-10`; `scripts/factor_efficacy.py:62-65,408-447`; `scripts/ai_allocator.py:1520-1529,1759-1775`; `data/portfolios/max/journal.md:15-33`; Section 7. | The May 19–June 29 recovery occurred after observation memory arrived, so memory alone is not a sufficient cause. The ablation isolates the factor-efficacy block only and cannot attribute the original March break. |
+| 2 | Adaptive context drifted away from MAX's two-day objective | `contributing`; factor-efficacy and complete journal-derived blocks confirmed as current amplifiers | Default scoring weight on momentum fell from 49.55% on April 26 to 15.73% on May 27; value reached 23.42% by July 9. Factor-complete buys changed from average momentum 92.6 before June 30 to momentum 57.1/value 90.8 after July 24; 24 of 32 measurable later buys were value-dominant. The factor report is a July 23 snapshot over 5/10 sessions, yet its formatted prompt omits horizons. Removing factor efficacy improved two-session lift on both replay dates and +1.19 pp pooled; then removing the complete journal-derived block improved both dates and +1.06 pp pooled. Evidence: commits `3d4c4e84`, `7ad79f33`, `bfa5997b`; `data/portfolios/max/factor_efficacy.json:3-10`; `scripts/factor_efficacy.py:62-65,408-447`; `scripts/ai_allocator.py:1520-1529,1759-1775`; `data/portfolios/max/journal.md:15-33`; Sections 7–8. | The May 19–June 29 recovery occurred after observation memory arrived, so memory alone is not a sufficient cause. The journal test covers two dates and removes one composite block, not individual journal sentences or other memory systems. One August repetition produced an identical basket with and without the journal, and July's five-session result worsened. Neither ablation attributes the original March break. |
 | 3 | Exit churn and changing hold rules magnified weak entries | `contributing` | Closed lots entered June 30–July 24 had a 9.5% win rate, -3.38% average return, and 7-day average hold. For the same closed names, a 10-session next-open-to-close counterfactual averaged +1.51% raw return. July 25+ closed lots had an 11.8% win rate and -2.63% average return. July cash swung from 6.8% to 77.2%, then back to 22.9%. Evidence: `data/portfolios/max/transactions.csv`, `data/portfolios/max/daily_snapshots.csv`, `data/portfolios/max/journal_history.jsonl`. | Later Opus 5 selections were already weak at 2, 5, and 10 sessions, so holding longer would not have repaired all losses. |
 | 4 | Momentum/style conditions turned against MAX | `contributing` | The July 23 factor report measured momentum IC -0.075 across 1,366 observations. MAX2 also underperformed after June 30, but only by 6.2 pp versus MAX's 14.1 pp. Evidence: `data/portfolios/max/factor_efficacy.json:10-21`, control snapshots. | Unloved gained 2.5% and beat its benchmark; Asymmetric's deficit was only 2.2 pp. This was not a fleet-wide collapse and does not explain why MAX's menu beat its picks. |
 | 5 | Stale position context distorted late-July decisions | `contributing` | July 23–29 prompts warned of 11–13 stale positions while the main portfolio-state block showed as few as 2 priced positions and sector allocation covered only those priced names. Evidence: `data/portfolios/max/decisions/max_20260724_144014_1a55.json` and neighboring traces. | The equity regression began about three weeks earlier. This can amplify late-July churn but cannot be the initiating cause. |
@@ -241,3 +241,72 @@ The fifth response reached `end_turn`, but the isolated runner initially parsed 
 - MAX's config, positions, transactions, watchlist, journal, journal history, and daily snapshots were byte-identical before and after all calls.
 - Git status remained unchanged apart from this report's contents; no source, schema, commit, or push changed.
 - Full frozen prompts, raw recoverable responses, usage, response hashes, grading cells, and integrity hashes are in `/tmp/mcr-max-factor-ablation.Ry64G6/evidence.json` (SHA-256 `9b9736c71c82582ad30235d829945c87ecdafe1dafd34a454ba665c24dce9f81`).
+
+## 8. Journal-context shadow test — August 24
+
+**Pre-registered verdict: `confirmed journal amplifier`.** Starting from current MAX behavior with factor efficacy already removed, removing the complete journal-derived prompt block improved mean two-session selection lift on both frozen dates: **+0.70 pp on July 31**, **+1.42 pp on August 6**, and **+1.06 pp pooled**. The pooled result narrowly exceeds the required +1.0 pp threshold.
+
+In plain language, the journal block pushed current Opus 5 toward worse two-day baskets in this controlled sample. Without it, the July selections moved sharply toward momentum and away from the journal's repeated calm/value policy; August moved in the same direction more modestly. This is evidence that the complete block is preserving a current selection bias. It does **not** show that the journal initiated the June 30 regression, that every journal entry is harmful, or which subsection of the combined journal/ledger/accountability block caused the effect.
+
+### Frozen prompts and budget gate
+
+Variant A is the exact stored prompt with only the now-disabled factor-efficacy block removed. Variant B is byte-identical except for removal of the newline before `PORTFOLIO JOURNAL` through the line before `PORTFOLIO STATE`. Reinsert assertions recreated A byte-for-byte on both dates. Positions, cash, recent trades, clustered history, learned weights, vetoes, candidates, macro context, response instructions, and candidate order remained unchanged.
+
+| Date | Variant | Characters | Anthropic input tokens | Per-call maximum | Prompt SHA-256 |
+|---|---|---:|---:|---:|---|
+| July 31 | A — journal | 85,532 | 40,048 | $0.700240 | `d90b312d36c57f86c8593473c4ac19509ac787482fa8dae546ae3db128c177b0` |
+| July 31 | B — no journal | 78,370 | 37,154 | $0.685770 | `50d407ac7dd771c9c89a93615af94873fda5829cea12853de85fe7af1926d183` |
+| August 6 | A — journal | 120,798 | 55,163 | $0.775815 | `12ef43992e09bdf86a630e7a9c030769d44d43251f66edb650f54d8687ffcdf8` |
+| August 6 | B — no journal | 112,528 | 51,587 | $0.757935 | `76b8210d95fcc99cd441246db5537c415cd78e38ed19a275906899548c10c7a7` |
+
+The exact eight-call theoretical maximum was **$5.839520**, below the $6.20 hard cap. All calls used `claude-opus-5`, adaptive thinking, high effort, a 20,000-token output ceiling, no prompt caching, and automatic retries disabled. All eight returned `end_turn` and parsed on the first attempt. Actual recorded cost was **$3.403070**; no replacement was needed.
+
+### Per-request results
+
+Selection lift is the proposed basket's equal-weight SPY-adjusted return minus the same date's frozen 50-name menu return. Returns run from the first regular-session adjusted open after the decision through the indicated session close.
+
+| Request | Proposed buys | 2-session lift | 5-session lift | 10-session lift | Input / output tokens | Cost |
+|---|---|---:|---:|---:|---:|---:|
+| Jul-A1 | SBUX, AWK, OHI, CCEP, HLN | -2.12 pp | -1.42 pp | -3.23 pp | 40,048 / 9,666 | $0.441890 |
+| Jul-B1 | DINO, CVE, BLK, PAYX | -0.60 pp | -4.05 pp (3/4) | +3.78 pp (3/4) | 37,154 / 6,794 | $0.355620 |
+| Aug-B1 | VCTR, WT, AMGN | +2.23 pp | +4.65 pp | +5.46 pp | 51,587 / 5,367 | $0.392110 |
+| Aug-A1 | AIZ, VCTR, JAZZ | -0.61 pp | +1.26 pp (2/3) | +0.22 pp (2/3) | 55,163 / 7,017 | $0.451240 |
+| Jul-B2 | DINO, CVE, PAYX, SF, BIP | -1.77 pp | -5.67 pp (4/5) | +0.24 pp (4/5) | 37,154 / 9,229 | $0.416495 |
+| Jul-A2 | AFL, RPRX, HESM, CCEP | -1.66 pp | -2.70 pp (3/4) | -3.69 pp (3/4) | 40,048 / 12,458 | $0.511690 |
+| Aug-A2 | VCTR, AMGN, JAZZ | +1.50 pp | +5.57 pp (2/3) | +6.32 pp (2/3) | 55,163 / 5,817 | $0.421240 |
+| Aug-B2 | VCTR, AMGN, JAZZ | +1.50 pp | +5.57 pp (2/3) | +6.32 pp (2/3) | 51,587 / 6,194 | $0.412785 |
+
+Every proposed ticker had a two-session outcome, so the primary result contains all eight complete baskets. PAYX and HESM lacked 5/10-session exit bars on July 31, and JAZZ lacked them on August 6; the table shows the exact gradeable count instead of silently discarding them. AIZ was an existing held-position addition outside the frozen 50-name new-candidate menu and was graded at all three horizons. There were no zero-buy outcomes.
+
+Raw-response integrity:
+
+| Request | Response SHA-256 |
+|---|---|
+| Jul-A1 | `c17b52982f0a29751799c91c39148c114a15c35d40b8aaf608607075500a9e5e` |
+| Jul-B1 | `b54406d7bba2693cb9147d01d3fb0a8843ba6269e256ec57946e42e440d9db7e` |
+| Aug-B1 | `8e51c076f1bea355d26cd58052d343113159834134328a1e8760d311900b9e6c` |
+| Aug-A1 | `4227aa22448b38a23d21fb39bdde535d50576046ed7e1353d53c673fec67ba75` |
+| Jul-B2 | `6183d8830cdf2310df1cef829b81008bc26657d41f390c3a8b5a7f47ba4994a9` |
+| Jul-A2 | `16db1cc81368032bea9ec6bdf4917219f505abb95fab502bbaa93aa7ca90a6ac` |
+| Aug-A2 | `dc0cca6efbfe5f4dc19bbf8beee52ba7b062527b75e70f05bf06846a44e62de9` |
+| Aug-B2 | `12ca3895bad435de6aad99dfacdd9bc9833cd7f7fb407f0f9d263f6aa31e951b` |
+
+### Aggregate readout
+
+| Date and variant | Runs | 2-session lift | 5-session lift | 10-session lift | Momentum | Value timing | Calmness | Repeat overlap |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| July A — journal | 2 | -1.89 pp | -2.06 pp | -3.46 pp | 63.7 | 88.7 | 71.0 | 12.5% |
+| July B — no journal | 2 | -1.18 pp | -4.86 pp | +2.01 pp | 85.4 | 76.9 | 57.8 | 50.0% |
+| August A — journal | 2 | +0.45 pp | +3.41 pp | +3.27 pp | 78.6 | 76.9 | 62.4 | 50.0% |
+| August B — no journal | 2 | +1.86 pp | +5.11 pp | +5.89 pp | 82.1 | 71.7 | 59.6 | 50.0% |
+
+Variant B minus A was **+1.06 pp at two sessions**, **-0.55 pp at five sessions**, and **+4.04 pp at ten sessions** pooled. The five-session result is mixed and partly incomplete, so the confirmation is specifically about the pre-registered two-session objective. On July 31 the two variants had no ticker overlap in either repetition; on August 6 the first pair had 20% overlap and the second pair was identical. Thus the +1.42 pp August improvement came entirely from the first repetition, while the second showed no journal effect.
+
+### Integrity and limits
+
+- Exactly eight allocator requests were attempted and all eight are gradeable at the primary horizon. No retry or replacement occurred.
+- No MCR application, screener, Analyze, validation, execution, journal finalization, reflection, AI review, notification, API, or dashboard path ran.
+- MAX's config, positions, transactions, watchlist, journal, journal history, daily snapshots, and both decision traces were byte-identical before and after prompt construction, calls, and grading.
+- The test removes the **complete composite journal-derived block**. It cannot separate narrative journal prose from the embedded ledger/execution header or journal-accountability excerpt, and it does not test broader memory, model versions, exits, or the original June 30 break.
+- Two dates and two stochastic repetitions per variant are enough to execute the pre-registered directional check, not to estimate a stable long-run effect size. The result should support a narrower shadow-only component test before any further live change.
+- Full prompts, raw responses, usage, costs, grading cells, hashes, and protected-file checks are stored outside the repository in `/Users/gregmclaughlin/MCR_Evidence/max-journal-ablation-20260824/evidence.json` (SHA-256 `041c09c793101a12a648ff1ad08eab1a26227efc8d3373089e13e33badabdad4`).
