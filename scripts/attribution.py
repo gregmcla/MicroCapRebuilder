@@ -77,17 +77,33 @@ class PerformanceAttributor:
 
     FACTOR_NAMES = ["momentum", "volatility", "volume", "relative_strength", "mean_reversion"]
 
-    def __init__(self):
-        state = load_portfolio_state(fetch_prices=False)
+    def __init__(self, portfolio_id: str = ""):
+        # portfolio_id is REQUIRED for this to mean anything. Without it
+        # `load_portfolio_state` falls back to the default desk (max), so
+        # every desk's /performance route was served max's attribution
+        # regardless of which desk was asked for — the portfolio-blind
+        # singleton class of bug. Callers must thread their desk through.
+        self.portfolio_id = portfolio_id
+        state = load_portfolio_state(fetch_prices=False, portfolio_id=portfolio_id)
         self.transactions_df = state.transactions.copy()
         self.positions_df = state.positions.copy()
         self.snapshots_df = state.snapshots.copy()
 
-        # Convert date columns to datetime if needed
+        # Convert date columns to datetime if needed.
+        # ISO8601, not pandas' inferred format: a desk's transactions.csv
+        # carries BOTH bare dates ("2026-03-10", the legacy rows) and full
+        # timestamps ("2026-03-25T10:20:30", everything since). pandas infers
+        # the format from row 0, so it locked onto "%Y-%m-%d" and raised
+        # ValueError at the first timestamped row — which is why
+        # /api/{id}/performance returned 500 on every desk in the fleet.
         if not self.transactions_df.empty and "date" in self.transactions_df.columns:
-            self.transactions_df["date"] = pd.to_datetime(self.transactions_df["date"])
+            self.transactions_df["date"] = pd.to_datetime(
+                self.transactions_df["date"], format="ISO8601", errors="coerce"
+            )
         if not self.snapshots_df.empty and "date" in self.snapshots_df.columns:
-            self.snapshots_df["date"] = pd.to_datetime(self.snapshots_df["date"])
+            self.snapshots_df["date"] = pd.to_datetime(
+                self.snapshots_df["date"], format="ISO8601", errors="coerce"
+            )
 
     def get_daily_attribution(self, target_date: date = None) -> Optional[PerformanceAttribution]:
         """Get attribution for a single day."""
@@ -331,9 +347,14 @@ class PerformanceAttributor:
         return ". ".join(parts) + "." if parts else "No significant activity."
 
 
-def get_daily_attribution(target_date: date = None) -> Optional[PerformanceAttribution]:
-    """Get performance attribution for a day."""
-    attributor = PerformanceAttributor()
+def get_daily_attribution(
+    target_date: date = None, portfolio_id: str = ""
+) -> Optional[PerformanceAttribution]:
+    """Get performance attribution for a day, for one desk.
+
+    Pass portfolio_id — omitting it silently attributes the default desk.
+    """
+    attributor = PerformanceAttributor(portfolio_id=portfolio_id)
     return attributor.get_daily_attribution(target_date)
 
 
@@ -379,9 +400,12 @@ def format_attribution_text(attribution: PerformanceAttribution) -> str:
 
 # ─── CLI for Testing ───
 if __name__ == "__main__":
-    print("\n─── Performance Attribution Demo ───\n")
+    import sys
 
-    attribution = get_daily_attribution()
+    portfolio_id = sys.argv[1] if len(sys.argv) > 1 else ""
+    print(f"\n─── Performance Attribution Demo ({portfolio_id or 'default desk'}) ───\n")
+
+    attribution = get_daily_attribution(portfolio_id=portfolio_id)
 
     if attribution:
         print(format_attribution_text(attribution))

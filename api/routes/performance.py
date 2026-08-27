@@ -16,7 +16,7 @@ router = APIRouter(prefix="/api/{portfolio_id}")
 def performance(portfolio_id: str = Depends(validate_portfolio_id)):
     """Strategy health grade, attribution, analytics metrics."""
     health = get_strategy_health(portfolio_id=portfolio_id)
-    attribution = get_daily_attribution()
+    attribution = get_daily_attribution(portfolio_id=portfolio_id)
     metrics = PortfolioAnalytics(portfolio_id=portfolio_id).calculate_all_metrics()
 
     return {

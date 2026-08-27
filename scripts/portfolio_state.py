@@ -17,6 +17,8 @@ Usage:
 
 import json
 import math
+import os
+import tempfile
 import threading
 import time
 from dataclasses import dataclass, field, replace
@@ -862,19 +864,73 @@ def _get_stale_tracker_file(portfolio_id: str = "") -> Path:
 
 
 def _load_stale_tracker(portfolio_id: str = "") -> dict:
-    """Load stale price tracker: {ticker: consecutive_failures}."""
+    """Load stale price tracker: {ticker: consecutive_failures}.
+
+    FAIL-SOFT BY CONTRACT. This file is append-only telemetry about price
+    freshness — it is not trading authority, and nothing downstream of it
+    decides a trade. It is read at the very top of `load_portfolio_state`,
+    so an unhandled decode error here takes down cash, positions, equity and
+    every API route for the desk. That is exactly what happened to
+    quiet-strength on 2026-08-26: a stray trailing `}` (121 bytes of a
+    120-byte document, left by two unlocked concurrent writers) turned
+    `GET /api/quiet-strength/state` into a hard 500 and blanked the desk.
+
+    A corrupt or malformed tracker degrades to "no staleness known" and logs
+    loudly; the next successful fetch rewrites it cleanly. Matches the
+    already-correct soft read in `fleet_status._frozen_quotes`.
+    """
     tracker_file = _get_stale_tracker_file(portfolio_id)
-    if tracker_file.exists():
+    if not tracker_file.exists():
+        return {}
+    try:
         with open(tracker_file) as f:
-            return json.load(f)
-    return {}
+            payload = json.load(f)
+    except (json.JSONDecodeError, UnicodeDecodeError, OSError) as e:
+        _diag.error(
+            "stale tracker unreadable for %s (%s) — degrading to empty; "
+            "next successful price fetch will rewrite it: %s",
+            portfolio_id or "default", tracker_file, e,
+        )
+        return {}
+
+    # Top-level shape validation. A JSON scalar/list parses fine but would
+    # blow up on `.items()` one frame later, in the same critical path.
+    if not isinstance(payload, dict):
+        _diag.error(
+            "stale tracker for %s is %s, expected dict — degrading to empty (%s)",
+            portfolio_id or "default", type(payload).__name__, tracker_file,
+        )
+        return {}
+    return payload
 
 
 def _save_stale_tracker(tracker: dict, portfolio_id: str = "") -> None:
-    """Persist stale tracker to disk."""
+    """Persist stale tracker atomically (tmp + os.replace).
+
+    A bare `open(path, "w")` truncates in place, so two concurrent writers
+    can interleave and leave the shorter payload followed by the tail bytes
+    of the longer one. Writing to a temp file in the same directory and
+    renaming makes every reader see either the whole old file or the whole
+    new one, never a spliced hybrid.
+    """
     tracker_file = _get_stale_tracker_file(portfolio_id)
-    with open(tracker_file, "w") as f:
-        json.dump(tracker, f, indent=2)
+    tracker_file.parent.mkdir(parents=True, exist_ok=True)
+    temp_path: Optional[Path] = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=tracker_file.parent,
+            prefix=f".{tracker_file.name}.", suffix=".tmp", delete=False,
+        ) as handle:
+            temp_path = Path(handle.name)
+            json.dump(tracker, handle, indent=2)
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temp_path, tracker_file)
+        temp_path = None
+    finally:
+        if temp_path is not None:
+            temp_path.unlink(missing_ok=True)
 
 
 def _stale_alerts_for_active_tickers(tracker: dict, active_tickers: list) -> dict:
@@ -907,27 +963,45 @@ def update_stale_tracker(
     fetched successfully again.
 
     Returns {ticker: consecutive_failures} for current holdings with >=2.
+
+    The lock spans the FULL load → mutate → save cycle, not just the save.
+    Locking the write alone still loses updates: a process that read the
+    tracker before acquiring would write back a dict computed from a stale
+    basis, silently erasing another process's resets. That is how
+    quiet-strength accumulated phantom counters (MLI 25, APAM 17, CBZ 15)
+    while every live fetch succeeded — the desk's own journal flagged
+    "stale-quote flags fired again yet live fetch succeeded" for four
+    consecutive cycles, and wrote itself a standing rule to exit names on
+    2+ weeks unpriced. False telemetry was steering allocation.
     """
+    from portfolio_lock import portfolio_lock
+
     active = set(active_tickers)
-    tracker = {
-        ticker: failures
-        for ticker, failures in _load_stale_tracker(portfolio_id).items()
-        if ticker in active
-    }
+    with portfolio_lock(portfolio_id):
+        tracker = {
+            ticker: failures
+            for ticker, failures in _load_stale_tracker(portfolio_id).items()
+            if ticker in active
+        }
 
-    # Reset successful fetches
-    for t in successful_tickers:
-        tracker.pop(t, None)
+        # Reset successful fetches
+        for t in successful_tickers:
+            tracker.pop(t, None)
 
-    # Increment failures for current holdings only. The fetch path should
-    # already satisfy this, but enforcing it here keeps the persisted file
-    # truthful if a caller hands us an obsolete ticker.
-    for t in price_failures:
-        if t not in active:
-            continue
-        tracker[t] = tracker.get(t, 0) + 1
+        # Increment failures for current holdings only. The fetch path should
+        # already satisfy this, but enforcing it here keeps the persisted file
+        # truthful if a caller hands us an obsolete ticker.
+        for t in price_failures:
+            if t not in active:
+                continue
+            try:
+                current = int(tracker.get(t, 0))
+            except (TypeError, ValueError):
+                current = 0
+            tracker[t] = current + 1
 
-    _save_stale_tracker(tracker, portfolio_id)
+        _save_stale_tracker(tracker, portfolio_id)
+
     return _stale_alerts_for_active_tickers(tracker, active_tickers)
 
 
@@ -1412,10 +1486,17 @@ def refresh_prices(state: PortfolioState) -> PortfolioState:
         return state
 
     tickers = state.positions["ticker"].tolist()
-    price_cache, price_failures, prev_close_cache = _fetch_current_prices(
+    # `_fetch_current_prices` returns a 4-tuple. This unpacked three and
+    # raised ValueError on every call — the function had no live callers, so
+    # the break stayed latent. today_close_cache is what splits day_change
+    # into its regular-session and extended-hours halves; dropping it would
+    # silently zero extended_hours_change on every refreshed position.
+    price_cache, price_failures, prev_close_cache, today_close_cache = _fetch_current_prices(
         tickers, state.portfolio_id, bypass_cache=True
     )
-    positions = _update_positions_with_prices(state.positions, price_cache, prev_close_cache)
+    positions = _update_positions_with_prices(
+        state.positions, price_cache, prev_close_cache, today_close_cache
+    )
     positions_value = float(positions["market_value"].sum())
 
     return replace(

@@ -119,7 +119,7 @@ def generate_report(portfolio_id: str | None = None) -> str:
     lines.append("WHY TODAY HAPPENED")
     lines.append("-" * 40)
     try:
-        attribution = get_daily_attribution()
+        attribution = get_daily_attribution(portfolio_id=portfolio_id or "")
         if attribution and (attribution.total_return != 0 or attribution.top_contributors):
             lines.append(f"Day P&L: ${attribution.total_return:+,.2f} ({attribution.total_return_pct:+.2f}%)")
             lines.append("")
