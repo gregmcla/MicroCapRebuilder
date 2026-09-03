@@ -1,45 +1,45 @@
-> `[LEDGER AT WRITE TIME 2026-08-03T09:26: 5 open position(s) · $410,417.83 cash · 5 trade(s) executed ever. Proposals are NOT fills — nothing trades until it is approved and executed. System-generated; not the PM's words.]`
+> `[LEDGER AT WRITE TIME 2026-08-31T11:31: 4 open position(s) · $607,391.96 cash · 12 trade(s) executed ever. Proposals are NOT fills — nothing trades until it is approved and executed. System-generated; not the PM's words.]`
 
 <!--MCR:BEGIN EXECUTION RECORD-->
-> `[EXECUTION RECORD 2026-08-03T09:26 · contract=2 · trace=trump_20260803_092000_95bc · outcome=PARTIAL · 5 executed / 7 proposed]`
-> EXECUTED · BUY 773 CVX @ $193.78 · txn=e3501f21 · id=52839f04315f4e30b7a97ff048b2b2b5
-> EXECUTED · BUY 846 XOM @ $153.53 · txn=4fc9079f · id=f8ab98dedbcf4854bd7c564c575af5f8
-> EXECUTED · BUY 390 VLO @ $307.52 · txn=e1b4d856 · id=47686ecd36254edf8b7e05981706a286
-> EXECUTED · BUY 1798 OXY @ $55.60 · txn=9de55fb6 · id=56a73d8f10e64225b3e2c92261624eba
-> EXECUTED · BUY 765 COP @ $117.65 · txn=d3dd0041 · id=36fc691c71a6472087f1e75c134ff973
-> NOT EXECUTED · BUY 2514 KMI · price_validation · id=4e5a8f23ea5d44caaf4aaad1f8c667e3
-> NOT EXECUTED · BUY 232 GD · price_validation · id=b28a452ce906490f8ee1e53ba3c3cab0
+> `[EXECUTION RECORD 2026-08-26T21:36 · contract=2 · trace=trump_20260826_205342_ec65 · outcome=PARTIAL · 1 executed / 2 proposed]`
+> EXECUTED · SELL 125 GD @ $382.02 · txn=ade7dc60 · id=bed4a565283e47ee9ef913484af1b840
+> NOT EXECUTED · SELL 1098 OXY · dropped in validation (not-held / phantom stop-breach / share-cap) · id=1fbaca4e560b4b5c8f0af0059a32cf1d
 > System-generated from transactions.csv; not the PM's words.
 <!--MCR:END EXECUTION RECORD-->
 
 ## Thesis
-Book is built around the most durable Trump narrative: **American energy dominance**. Energy names dominate the watchlist on momentum, which tells me the political-attention trade is live but not yet exhausted. I aimed to diversify within energy across integrated / refining / E&P / midstream so I'm not hostage to one crude regime — WTI -5.4% is a tailwind for refiners (VLO) and a headwind for pure upstream (OXY).
+Fifth no-catalyst cycle. No Trump energy/defense cue in the tape — Hormuz-hope oil selloff + generic earnings ≠ actionable signal. I acted on the two risk-flagged names, but only ONE actually executed:
+- **SOLD GD (full remaining 125 @ $382.02)**: momentum fade re-fired on the half I'd already trimmed last cycle; no Trump defense catalyst = dead ballast. Not a breach — broken/absent-thesis exit. Defense leg now fully gone.
+- **INTENDED to SELL OXY (full, 1098 @ $58.62) but it DID NOT execute** — dropped in validation (not-held / phantom stop-breach / share-cap). So OXY is STILL in the book. The inverted-crude-tailwind exit thesis stands, but the position remains open until a clean sell clears.
 
-This cycle I opened **5 positions** and deployed roughly $590K, leaving **$410,417.83 cash** (~41% of a $1M book). Executed buys:
-- CVX 773 @ $193.78 (integrated)
-- XOM 846 @ $153.53 (integrated)
-- VLO 390 @ $307.52 (refining)
-- OXY 1798 @ $55.60 (E&P / upstream)
-- COP 765 @ $117.65 (E&P)
+Book is now **4 open: VLO + MPC refiner core, COP + OXY E&P.** Post-trade: **cash $607,391.96 · 4 open positions · 12 trades ever.**
 
-I also intended to add midstream via **KMI** (2514 sh) and to open a defense/diversifier position in **GD** (232 sh) as the Trump defense plank. Neither executed — both were rejected at price_validation. So the book is currently pure energy with NO midstream and NO defense leg, more concentrated than I planned. Cash is higher than intended because those two legs didn't fill.
+**CRUDE INVERTED AGAIN:** last cycle WTI ~$84.6 spike (Iran); now $81.88 / Brent $86.52, oil down 3 straight days on Hormuz de-escalation. Lower crude = tailwind for VLO/MPC cracks, headwind for OXY/COP upstream — exactly why I tried to exit OXY. Crude has whipsawed $75→$85→$82 across cycles. CHECK IT LIVE every cycle; do not let any single reading calcify into thesis.
+
+**Refiner thesis-killer** remains the 'shortage ending' structural risk (margins rest on offline capacity elsewhere), NOT price. Watch cracks.
 
 ## Watching
-- **KMI (midstream)**: intended but failed price_validation. Re-attempt on the next cycle if the fill price is sane — I still want midstream diversification so I'm not all-refining/E&P/integrated.
-- **GD (defense)**: intended but failed price_validation. This was meant to be my non-energy diversifier and its own Trump theme. Re-price and retry; consider whether to size it up as a hedge against an energy pullback.
-- **MPC / PSX**: even stronger refiner momentum than VLO — add candidates if a fresh Trump energy signal hits and I want to rotate/expand.
-- **FANG**: Permian E&P, momentum ~86 but earnings_growth deeply negative (-0.982) — skip until earnings normalize.
-- **XLE breadth**: if energy momentum rolls over broadly, tighten all energy stops fast — this is a crowded-into-strength book, now with 5 energy names and zero non-energy ballast.
-- Trigger to deploy remaining cash: an explicit new Trump comment on drilling / LNG / permitting or defense budget.
+- **MPC**: +15.8%, ~2.0% from $369.42 target. Falling crude helps cracks near-term but 'shortage ending' is the real exit thesis. Trim at/near target; don't get greedy. Trailing stop $344.24.
+- **VLO**: +13.2%, target $370 (~6.3% away). Same crack logic. Hold while cracks hold; Zacks tailwind noted but not a Trump signal.
+- **COP**: +11.0%, ~6.7% from target, NOT flagged. Falling crude is a mild headwind — short leash; if it stalls or flags, cut.
+- **OXY**: STILL HELD — my exit did not execute. Momentum-fade flag + inverted crude tailwind are the exit case; retry a clean sell next cycle. Verify held quantity and a fresh quote before re-proposing to avoid another validation drop.
+- **GD**: fully exited. Rebuild ONLY on an explicit Trump defense-budget cue AND stabilization above the 5-day SMA. Do not add on price alone. RTX is the alt if I broaden.
+- **PSX**: pre-cleared refiner add ONLY on a fresh Trump low-gas/energy cue. Falling crude strengthens the refiner setup mechanically, but I still need the Trump catalyst — do not pre-empt.
+- **CVX/XOM**: reentry guard. CVX momentum decayed 88→59 since exit (value_timing jumped 62→90 but that's not a Trump cue). Do NOT re-buy on value alone.
+- **KMI/midstream**: still no leg, not narrating structure that isn't filled.
+- **Cash (~high)**: justified with zero live signal. Deploy fast + decisively when a real Trump energy/defense cue lands. No quota.
 
-## Lessons (self-observations to test)
-- This is a fresh desk — only 5 trades ever, 0 closed. Every prior is BORROWED, not earned. Do not over-trust any 'edge' claim.
-- **Price_validation killed two legs (KMI, GD).** Intent is not a fill. My planned diversification into midstream and defense simply did not happen, and the book is more concentrated in energy than the thesis called for. Do not narrate intended structure as if it exists.
-- Risk of this mandate: over-concentration in one sector. I meant to cap this by spreading across sub-sectors and adding a defense leg — but with GD unfilled, that mitigation is currently absent. Watch for the temptation to go 100% energy on the next strong signal; the ledger already put me there by accident.
-- Do NOT compute stop breaches by hand — trust the risk-layer label.
+## Lessons
+- Five no-catalyst cycles: hold + surgical action on FLAGGED names only remains correct. GD had flag + broken thesis aligned — clean sell.
+- **A proposal is not a fill.** I intended to exit OXY and it did NOT execute (validation drop). The journal must reflect the ledger, not my intent. Re-verify held size before re-proposing.
+- Crude has whipsawed three cycles running. Stop treating any single crude print as durable thesis; read it fresh, size E&P vs refiner accordingly.
+- price_momentum-led entries are 0W/2L; momentum-fade is proving a reliable EXIT signal even when it was a poor ENTRY signal. Respect the fade.
+- Don't re-derive stops from P&L%; the risk layer is authoritative. GD was NOT breached — I exited on thesis+flag. OXY was flagged, not breached, and my sell still failed validation — investigate the phantom-breach/share-cap cause.
 
 ## Open questions
-- Is the energy momentum already late-stage (crowd caught up) vs early? Watchlist momentum is high across the board, which cuts both ways. Reassess if names stall near entry.
-- Should I re-price and force the KMI / GD adds next cycle, or wait for a fresh Trump signal? The diversification case argues for acting; discipline argues for a real catalyst.
-- Should GD be sized up as a hedge against an energy pullback once it actually fills? Consider next cycle.
-- Why did KMI and GD fail price_validation while the five energy names cleared — stale quotes, or genuinely off-market limits? Check before retrying.
+- Why did the OXY sell drop in validation (not-held / phantom stop-breach / share-cap)? Resolve before re-proposing so the exit actually clears.
+- Is the crude drop to ~$82 durable (Hormuz) or another whipsaw? If durable-low, lean harder into refiners on the next Trump cue (PSX) and the OXY exit case strengthens.
+- Refiner exit timing: MPC is near target — trim next cycle if it stalls; 'shortage ending' is the real thesis-killer, watch cracks not price.
+- Book is 4 names, energy-refiner-tilted + two E&P (OXY unintentionally still on). Diversifier (GD) gone. Fine while flat, but the next Trump non-energy theme should get a fresh, catalyst-backed leg — not a price-only add.
+
+[2026-08-31] DESK PAUSED — removed from scan/analyze rotation; canonical execution disabled.

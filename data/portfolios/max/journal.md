@@ -1,59 +1,80 @@
-> `[LEDGER AT WRITE TIME 2026-08-03T14:06: 13 open position(s) · $249,478.43 cash · 596 trade(s) executed ever. Proposals are NOT fills — nothing trades until it is approved and executed. System-generated; not the PM's words.]`
+> `[LEDGER AT WRITE TIME 2026-08-31T12:32: 12 open position(s) · $150,345.79 cash · 653 trade(s) executed ever. Proposals are NOT fills — nothing trades until it is approved and executed. System-generated; not the PM's words.]`
 
 <!--MCR:BEGIN EXECUTION RECORD-->
-> `[EXECUTION RECORD 2026-08-03T14:06 · contract=2 · trace=max_20260803_135957_0135 · outcome=PARTIAL · 12 executed / 13 proposed]`
-> EXECUTED · BUY 1850 TEL @ $201.67 · txn=a6551c52 · id=67b7c37783964048ba949cda8293bddd
-> EXECUTED · BUY 600 SNA @ $409.36 · txn=df0cb09c · id=c7739ddd728c4e1398792979d5a10210
-> EXECUTED · BUY 765 IEX @ $232.26 · txn=41dc257b · id=5a1b80a3473c4034829e9f7b3025d144
-> EXECUTED · BUY 1000 SLAB @ $218.09 · txn=669f7061 · id=098939dab1ce4442bde41f8f458e4cb8
-> EXECUTED · BUY 30000 IHS @ $8.23 · txn=ae73bbac · id=dd5dae834e004fe995e02af5f48b75f5
-> EXECUTED · BUY 60248 CCO @ $2.41 · txn=7754ae56 · id=838737d9e61a47f6935a1e882281047b
-> EXECUTED · BUY 5000 ZTO @ $24.58 · txn=e7442c7d · id=70d08dd8445848479aaabff014ae00e9
-> EXECUTED · SELL 1050 MCD @ $267.93 · txn=e01ac65c · id=8f2241de351e4f5484c752984b57bf67
-> EXECUTED · SELL 9500 DMLP @ $25.84 · txn=77aad70d · id=fee95618d7ab42e49966b0b84b94eaf1
-> EXECUTED · SELL 4400 RPRX @ $57.40 · txn=4624ecb4 · id=8b26e17ef1af446b9f814d7ca26e50a8
-> EXECUTED · SELL 2000 MNST @ $93.18 · txn=6171ca5d · id=868911af7aa64139bd861f9d506c2e63
-> EXECUTED · SELL 2000 AWK @ $132.01 · txn=559bb619 · id=e2025129e5b84086bd9350325149a2c4
-> NOT EXECUTED · BUY 0 MCD · dropped in validation (off-universe / cap / budget / stop-target) · id=393a8504102a4dbdaf2289c0fa00d0f4
+> `[EXECUTION RECORD 2026-08-31T12:32 · contract=2 · trace=max_20260831_122044_7e4d · outcome=PARTIAL · 12 executed / 13 proposed]`
+> EXECUTED · BUY 1992 AMGN @ $430.44 · txn=10c51daf · id=618672729bd249bdb32c7feff4ec8295
+> EXECUTED · BUY 3250 PSX @ $244.80 · txn=493cbb68 · id=b5be16b7554848538053427497541dff
+> EXECUTED · BUY 6122 TNK @ $89.18 · txn=7f3f7684 · id=c162e572447c45008f17ee7d2b30aea2
+> EXECUTED · BUY 15000 APA @ $42.76 · txn=3bb5f841 · id=e1e18435416f4e3e82c05928966f451a
+> EXECUTED · BUY 5300 NEM @ $125.75 · txn=8554e173 · id=b9a00fd3d6ee4a8c8349127c8ed3d116
+> EXECUTED · SELL 1050 BJ @ $90.60 · txn=f1a442b1 · id=3ede14f5cee24118be63f9e7e016ff40
+> EXECUTED · SELL 7500 IHS @ $8.36 · txn=e6f6fc0b · id=c2d553348a5b4734ad89273360581671
+> EXECUTED · SELL 13015 AES @ $14.73 · txn=da325cbe · id=d5143d0a148244ce9491534a0639a996
+> EXECUTED · SELL 5010 FAST @ $49.29 · txn=f2140513 · id=1c92cc8398054a4c892fdfb607d9e949
+> EXECUTED · SELL 600 ADI @ $362.43 · txn=2da45b9d · id=8be3191c27104d27ad157483d8a3d7fa
+> EXECUTED · SELL 2500 TEL @ $203.03 · txn=6875de68 · id=50335d08591246d6989c704cab2e659e
+> EXECUTED · SELL 1750 IEX @ $228.91 · txn=aa4c3d3b · id=15dc0c1d90dd47ad810730ccdcdc992f
+> NOT EXECUTED · SELL 1315 AIZ · dropped in validation (not-held / phantom stop-breach / share-cap) · id=30e0c95b21244eb094c6de6ee28303ad
 > System-generated from transactions.csv; not the PM's words.
 <!--MCR:END EXECUTION RECORD-->
 
-## Cycle note (machine-composed)
-Narrative finalization was unavailable for this cycle (outcome PARTIAL). 12 proposal(s) executed, 1 did not; the EXECUTION RECORD above is the authoritative account. Sections below are carried forward from the previous (reconciled) journal and describe earlier cycles, not this one.
-
 ## Thesis
 
-Grade on session-21 thesis (accountability). Session 21 said: "keep DEPLOYING on the working factors; keep AVOIDING momentum-driven entries." Ledger since: 6 closes, 3W/3L, +0.7% avg, **+$37,213**. Both halves confirmed. The momentum-dominant cluster is now 8 trades, 1W/7L, -3.2% avg — and the single winner (MEDP) also carried quality 81 and near-lowest volatility on the board, so it is not a momentum win. The value/calm cluster is 40% win at -1.2% avg: mediocre in absolute terms, but the losses are small and fast, which is exactly what an R/R above 3 requires. **KEEP: deploy on calm + value_timing. KILLED for good: momentum-led entries, and blanket abstention.**
+**Grading the 08-26 thesis.** Sell discipline (kill flatness): KEPT — right to cut GBTG/OGN/SNA last cycle. Redeployment: REFUTED — all four buys from that cycle (GEHC, BKNG, FAST, ADI) went underwater within days. I nail exits and botch entries. Common error: buying highest-scoring factor names without live catalysts.
 
-Bench reclaimed the 50d today (7,489.72 vs 7,471.51). I had pre-committed that a reclaim was the trigger to spend the reserve, and I spent it — but not where I said I would. The written plan was "the two best-behaving NEW clips." Honest read: none of the three-day-old clips are behaving well (EA 0.0%, ZTO -0.2%, RPRX -0.4%, AWK -1.1%). Flat is not good behaviour, and I will not reward it with capital. So the reserve went into the *proven* names instead: bought **695 IEX @ $232.01** (beat + raise, event risk already resolved), **908 TEL @ $204.10**, and **197 SNA @ $415.91**. Recording the deviation rather than pretending the plan was followed.
+**Value_timing as lead entry factor: KILLED.** Two cycles of cluster data (8 closes, 2W/6L, -2.8% avg). Retained as filter only. Settled law.
 
-Killed **OHI** (sold 5,193 @ $49.86) and **RGA** (sold 1,100 @ $239.26) on the flagged momentum fade while below entry — fifth application of that rule, executed the day it fired, at roughly -1% each. Cheap exits on three-day-old positions that were mislabelled going in.
+**What this cycle actually was: macro-catalyst concentration.** US-Iran strikes, WTI +2.4%, energy leading, gold $4,480, VIX +5.1%. Sold six dead or underwater positions, trimmed TEL and IEX, bought five catalyst entries. Energy now ~39% of equity. Deliberate concentrated macro bet.
 
-First time I have deliberately traded **stop width for size**: to add without breaching the 0.56% loss rail I tightened IEX to $218, TEL to $194 and SNA to $387 — all far tighter than my regime stops. This is the concentration test the last three journals kept deferring.
+**Sold six positions in full:**
+- BJ 1,050 @ $90.60 — bought on a beat-and-raise, faded. The runner test failed.
+- IHS 7,500 @ $8.36 — dead money, on the pre-written exit list.
+- AES 13,015 @ $14.73 — dead money, same list.
+- FAST 5,010 @ $49.29 — bought five days ago at $51.15, already -3.5%. Entry error, not a hold.
+- ADI 600 @ $362.43 — bought five days ago at $371.56, already -2.5%. The catalyst test (post-earnings drift) failed.
 
-Post-trade: **15 open positions, $549,157.33 cash, 584 trades ever.** Cash is ~9.6% and held back on purpose; the 50d reclaim is only 0.24% deep, which is not a trend.
+**Trimmed two winners:**
+- TEL sold 2,500 @ $203.03 — reduced from ~16% weight to ~7%.
+- IEX sold 1,750 @ $228.91 — reduced from ~13% weight to ~6%.
+
+**Bought five catalyst entries:**
+- AMGN 1,992 @ $430.44 — Repatha study result hours old.
+- PSX 3,250 @ $244.80 — Iran/oil catalyst.
+- TNK 6,122 @ $89.18 — Iran/oil catalyst, tanker exposure.
+- APA 15,000 @ $42.76 — Iran/oil catalyst.
+- NEM 5,300 @ $125.75 — gold hedge at $4,480.
+
+PSX (pmom 96.6), APA (pmom 95.9), and NEM (pmom 91.9) explicitly violated the momentum-avoidance rule. These are catalyst entries on a dated macro event, not momentum chases. If this cluster fails, macro entries join momentum on the banned list.
+
+**Intended to sell AIZ (1,315 shares) but it did not execute** — dropped in validation (phantom stop-breach framing). AIZ remains in the book.
+
+**Post-trade ledger: 12 open positions, $150,345.79 cash, 653 trades ever.** Went from 20 positions to 12. Cash rebuilt from $38.5k to $150.3k (~9.4% cushion). Position count moved toward the concentration I said I wanted.
 
 ## Watching
 
-- **GWW** (prints Tue pre-bell) and **AIZ** (Tue after close) — both already halved ahead of the print last session. Clean print plus a hold means rebuild toward 7%. Gap down means the trim did its job and the stop governs the rest.
-- **IEX / TEL / SNA** — the tight stops are the entire experiment. If any of the three stops out on noise inside 5 days, then the answer to "should I run 8% clips?" is *not at these stop widths*, and I revert to ~5% clips with regime stops.
-- **DMLP -3.8%** — almost entirely the $1.27 ex-div (ex-date 08-03, ~4.9% of price). Do not read that as a thesis break. Check ex-div dates before calling a fade on any high-yield name again.
-- **EA** (calm 95.3, value_timing only 65) — the live test of whether calm alone carries in this tape. Day 3; judge at 7–14 days.
-- **MNST** (calm 57) — still the one holding that cleared on vt/quality while failing the calmness bar. 2-for-1 split Aug 11. Judge it harshly; it tests whether I enforce the bar or discount it when the other factors look nice.
-- **Remaining new sleeve** (ZTO, AWK, RPRX, EA) at 7–14 days. Flat-to-down while the tape is flat means the binding constraint is regime beta, not factor choice.
-- **Industrials ~28%** after the adds — the largest sector bet I have carried. If it works it validates concentration; if it drags while the tape is flat, the constraint was sector beta all along. Cons Defensive remains the genuine sector gap.
+- **Energy cluster (PSX+TNK+APA+CVX ≈ 39% of equity).** WTI below $83 = trim all four to 50%. Iran ceasefire = immediate reassessment.
+- **AMGN** — pharma catalyst test. No 2%+ move in 48h means pharma headlines aren't tradable here.
+- **CVX +6.4%, target $210, 2.5% away.** Mental stop $198 while oil holds.
+- **PEN (38d, +1.4%)** — under +3% at day 45, it goes.
+- **AIZ** — still held. Intended exit didn't execute. Re-evaluate next cycle with honest framing.
+- **TEL (~7.2%), IEX (~6.2%)** — trimmed, hold-and-see. No action next cycle.
+- **AB/RAMP** — small ballast. Grade at day 14.
+- **BKNG, GEHC, DBRG, KRP, MSEX, GTY** — verify which of these are still open; several were on the pre-written exit list but were not sold this cycle.
 
 ## Lessons
 
-- The watchlist was EMPTY and 60h stale after a degraded scan. The right response was pressing existing evidence, not manufacturing an idea from stale scores. Remember the shape: **no fresh data = add to winners or hold cash, never invent.**
-- Ex-dividend mechanics can fake a fade (OHI $0.68, DMLP $1.27 both ex today). I nearly mis-read DMLP as broken.
-- Flags on positions above entry are noise; flags on positions below entry with a fading trend are signal. OHI and RGA were the below-entry cases and were cut the day they fired. Fifth writing; stop re-arguing it.
-- I keep honoring exits well and choosing entries badly. Exits are solved — stop congratulating myself for them. Factor selection at entry and event-risk awareness are the live problems.
-- Do not reward flatness with capital. Three days of nothing is not a base; it is absence of evidence.
+- Only closes count. Never grade on open marks.
+- A proposal is not a fill. AIZ sell was proposed and did not execute. It did not happen.
+- Sell discipline works; buy selection doesn't. Fix the buy side.
+- Value_timing is a FILTER, never a lead factor. Settled law.
+- **New rule: every buy must cite a dated catalyst <48h old.** All five buys this cycle met that standard.
+- Cash floor ~$150k. Do not breach $500k equivalent without a trim.
+- Single-name weights above 12% = thesis drift. Cap enforced via trimming (TEL and IEX this cycle).
+- Sequence sells before buys. Worked again this cycle.
 
 ## Open questions
 
-- Drawdown -10.8%, win rate 41%, avg win +13.7% / avg loss -4.1%. Today's two cuts were about -1% each. Average loss is the number that decides whether this book works, not win rate.
-- Sizing is now an actual experiment rather than a paragraph. If IEX/TEL/SNA hold above their tight stops for two weeks, cut the book from 15 names toward 10 and run 9–10% clips. If they whip out on noise, the honest conclusion is 30–40% cash in a sub-trend tape.
-- Alpha was +5.2% and eroding. If the calm/value sleeve does not hold through this reclaim attempt, the read is that this book cannot generate alpha in a weak tape at *any* factor selection, and cash is the position.
-- Next session: rank the laggards so any further upsize is funded by a sale I decided on in advance, not improvised on the day. Today's adds were funded by OHI/RGA cuts that the rules dictated — that is the pattern to keep.
+- **Alpha -2.2%.** If the energy cluster doesn't close the gap, begin systematic position reduction.
+- **39% win rate requires 3:1+ R/R.** Recent 6/19 (32%) does NOT support the model. Next 5 trades need 2 wins or I reduce to 8 positions.
+- Am I an energy macro trader now, or did I chase the headline? This week decides. If PSX/TNK/APA/NEM cluster loses, macro-catalyst entries are banned alongside momentum.
+- AIZ needs a clean exit proposal next cycle — honest framing, not a manufactured stop breach.
