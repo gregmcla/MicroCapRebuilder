@@ -3,7 +3,7 @@
   "starting_capital": 5000000.0,
   "initial_deployment_target_pct": 90.0,
   "risk_per_trade_pct": 15.0,
-  "max_position_pct": 25.0,
+  "max_position_pct": 55.0,
   "max_positions": 8,
   "default_stop_loss_pct": 5.0,
   "default_take_profit_pct": 12.0,

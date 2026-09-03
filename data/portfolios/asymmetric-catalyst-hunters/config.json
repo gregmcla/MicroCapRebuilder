@@ -1,8 +1,8 @@
 {
   "starting_capital": 1000000.0,
   "initial_deployment_target_pct": 90.0,
-  "risk_per_trade_pct": 10.0,
-  "max_position_pct": 15.0,
+  "risk_per_trade_pct": 20.0,
+  "max_position_pct": 55.0,
   "max_positions": 6,
   "default_stop_loss_pct": 7.0,
   "default_take_profit_pct": 20.0,
@@ -281,10 +281,10 @@
     },
     "filters": {
       "min_market_cap_m": 50,
-      "max_market_cap_m": 2000,
-      "min_avg_volume": 100000,
+      "max_market_cap_m": 2000000000,
+      "min_avg_volume": 1000,
       "min_price": 2.0,
-      "max_price": 500.0
+      "max_price": 25500
     }
   },
   "strategy": {
@@ -296,7 +296,7 @@
     "ai_rationale": null
   },
   "ai_driven": true,
-  "ai_model": "claude-opus-5",
+  "ai_model": "claude-opus-4-6",
   "strategy_dna": "Asymmetric dislocation hunters \u2014 small-float stocks undergoing violent re-ratings. Target companies with market caps under $300M that have just reported a fundamental inflection: first profitable quarter after years of losses, surprise contract win with a defense/government buyer, or FDA fast-track designation on a pipeline asset. Enter only after a confirmed breakout above 6-month resistance on volume 3x the 30-day average \u2014 the breakout IS the signal, not the anticipation. No diversification pretense: max 4-6 positions, each sized to hurt if wrong. Bias hard toward defense-tech subcontractors, clinical-stage biotech with binary catalysts in the next 90 days, and uranium/critical minerals plays riding the nuclear renaissance. Ignore valuation entirely \u2014 this is momentum and catalyst, not DCF. Stop losses tight at 7%, but if a position doubles, let it run to 5x or stop out at cost. $10K is the stake; the goal is to turn it into $100K or zero trying.",
   "execution": {
     "allow_closed_market": true
@@ -304,7 +304,7 @@
   "schema_version": 5,
   "enforce_max_positions": true,
   "risk_per_trade_basis": "target_allocation_pct",
-  "max_loss_at_stop_pct": 0.7,
+  "max_loss_at_stop_pct": 1.4,
   "max_loss_at_stop_source": "derived_legacy_allocation_x_stop",
   "max_invested_pct": 100.0,
   "constraint_enforcement": {
@@ -312,9 +312,12 @@
     "max_positions": "hard",
     "max_loss_at_stop_pct": "hard",
     "max_invested_pct": "hard",
+    "min_cash_pct": "hard",
     "sector_limit_pct": "disabled",
     "top3_limit_pct": "disabled",
     "max_correlated_positions": "disabled",
     "evidence_mode": "observe"
-  }
+  },
+  "min_cash_pct": 0.0,
+  "require_count_reduction_for_new_names_when_over_max_positions": false
 }

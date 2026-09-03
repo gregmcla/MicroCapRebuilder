@@ -20,14 +20,15 @@ from portfolio_constraints import EnforcementMode  # noqa: E402
 REPO = Path(__file__).resolve().parents[2]
 
 EXPECTED_DESKS = {
-    "asymmetric-catalyst-hunters": {"position": 15.0, "loss": 0.70, "count": 6},
+    "asymmetric-catalyst-hunters": {"position": 55.0, "loss": 1.40, "count": 6},
     "consensus-lag": {"position": 15.0, "loss": 0.30, "count": 10},
-    "max": {"position": 25.0, "loss": 0.75, "count": None},
-    "max2": {"position": 25.0, "loss": 1.25, "count": 8, "invested": 98.0, "cash": 2.0},
+    "max": {"position": 55.0, "loss": 0.75, "count": None},
+    "max2": {"position": 55.0, "loss": 1.25, "count": 8, "invested": 98.0, "cash": 2.0},
     "maxfork": {"position": 12.0, "loss": 0.56, "count": None},
     "quiet-strength": {"position": 14.0, "loss": 0.18, "count": 9},
+    "reality-override": {"position": 55.0, "loss": 5.0, "count": None},
     "reinvestment-engines": {"position": 12.0, "loss": 0.50, "count": 14},
-    "unloved-microcap-cash-cows": {"position": 25.0, "loss": 2.40, "count": 8},
+    "unloved-microcap-cash-cows": {"position": 55.0, "loss": 2.40, "count": 8},
 }
 
 
@@ -149,6 +150,9 @@ def test_tracked_desk_projects_the_approved_loss_and_count_rails(portfolio_id):
     assert config["constraint_enforcement"].get("min_cash_pct", "hard") == "hard"
     assert config["constraint_enforcement"]["max_positions"] == (
         "hard" if expected["count"] is not None else "disabled"
+    )
+    assert config["constraint_enforcement"]["max_position_pct"] == (
+        "hard" if expected["position"] is not None else "disabled"
     )
 
 

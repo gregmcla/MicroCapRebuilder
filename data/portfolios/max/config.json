@@ -1,9 +1,9 @@
 {
-  "ai_model": "claude-opus-5",
+  "ai_model": "claude-opus-4-6",
   "starting_capital": 5000000.0,
   "initial_deployment_target_pct": 90.0,
   "risk_per_trade_pct": 15.0,
-  "max_position_pct": 25.0,
+  "max_position_pct": 55.0,
   "max_positions": null,
   "default_stop_loss_pct": 5.0,
   "default_take_profit_pct": 12,
@@ -276,9 +276,9 @@
       }
     },
     "filters": {
-      "min_market_cap_m": 300,
+      "min_market_cap_m": 100,
       "max_market_cap_m": 25000000000,
-      "min_avg_volume": 500000,
+      "min_avg_volume": 500,
       "min_price": 5,
       "max_price": 3000
     }
@@ -311,9 +311,12 @@
     "max_positions": "disabled",
     "max_loss_at_stop_pct": "hard",
     "max_invested_pct": "hard",
+    "min_cash_pct": "hard",
     "sector_limit_pct": "disabled",
     "top3_limit_pct": "disabled",
     "max_correlated_positions": "disabled",
     "evidence_mode": "observe"
-  }
+  },
+  "min_cash_pct": 0.0,
+  "require_count_reduction_for_new_names_when_over_max_positions": false
 }

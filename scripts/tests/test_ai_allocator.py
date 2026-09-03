@@ -233,9 +233,28 @@ class TestValidateAllocationBuys:
         """No position may exceed 25% of total equity."""
         # 1000 shares @ $50 = $50k; total equity $100k → cap at 25% = $25k → 500 shares
         data = {"allocation_plan": [_buy("XYZ", 1000, 50.0, stop=45.0, take=60.0)], "sells": []}
-        buys, _ = _validate_allocation(data, 100_000, 100_000, _candidates(("XYZ", 50.0)))
+        buys, _ = _validate_allocation(
+            data, 100_000, 100_000, _candidates(("XYZ", 50.0)),
+            max_position_pct=25.0,
+        )
         assert len(buys) == 1
         assert buys[0]["shares"] <= 500  # 25% of $100k / $50 = 500
+
+    def test_no_equity_cap_when_limit_is_disabled(self):
+        data = {"allocation_plan": [_buy("XYZ", 1000, 50.0, stop=45.0, take=60.0)], "sells": []}
+        buys, _ = _validate_allocation(
+            data, 100_000, 100_000, _candidates(("XYZ", 50.0)),
+            max_position_pct=None,
+        )
+        assert buys[0]["shares"] == 1000
+
+    def test_configured_cap_above_25_is_not_clamped(self):
+        data = {"allocation_plan": [_buy("XYZ", 2000, 50.0, stop=45.0, take=60.0)], "sells": []}
+        buys, _ = _validate_allocation(
+            data, 100_000, 100_000, _candidates(("XYZ", 50.0)),
+            max_position_pct=55.0,
+        )
+        assert buys[0]["shares"] == 1100
 
     def test_cash_constraint_reduces_shares(self):
         """When buy cost exceeds remaining cash, shares are reduced to fit."""

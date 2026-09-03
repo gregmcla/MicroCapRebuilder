@@ -120,7 +120,8 @@ def _stated_aggression(config: dict) -> float:
     Heuristic: risk*8 + position*2, clipped to 0-100.
     """
     rpp = float(config.get("risk_per_trade_pct", 5.0))
-    mpp = float(config.get("max_position_pct", 10.0))
+    configured_mpp = config.get("max_position_pct", 10.0)
+    mpp = 100.0 if configured_mpp is None else float(configured_mpp)
     return min(100.0, max(0.0, rpp * 8.0 + mpp * 2.0))
 
 

@@ -82,9 +82,9 @@ def test_mechanical_legacy_keeps_numeric_unbounded_compatibility():
     assert migrated["constraint_enforcement"]["max_positions"] == "disabled"
 
 
-def test_legacy_above_house_cap_normalizes_to_existing_effective_limit():
+def test_legacy_position_limit_above_25_is_preserved():
     migrated = migrate_config_document(_legacy(max_position_pct=60.0))
-    assert migrated["max_position_pct"] == 25.0
+    assert migrated["max_position_pct"] == 60.0
 
 
 @pytest.mark.parametrize(
@@ -106,7 +106,7 @@ def test_unsupported_schema_versions_are_rejected(version):
     [
         ({"starting_capital": -1.0}, "starting_capital"),
         ({"risk_per_trade_pct": "8"}, "risk_per_trade_pct"),
-        ({"max_position_pct": 26.0}, "max_position_pct"),
+        ({"max_position_pct": 101.0}, "max_position_pct"),
         ({"max_loss_at_stop_pct": 5.1}, "max_loss_at_stop_pct"),
         ({"max_positions": 0}, "max_positions"),
     ],
@@ -123,6 +123,16 @@ def test_count_enforcement_and_status_cannot_disagree():
     config["enforce_max_positions"] = False
     with pytest.raises(ConfigContractError, match="max_positions"):
         validate_config_document(config)
+
+
+def test_unbounded_position_limit_must_be_explicitly_disabled():
+    config = migrate_config_document(_legacy())
+    config["max_position_pct"] = None
+    with pytest.raises(ConfigContractError, match="max_position_pct"):
+        validate_config_document(config)
+
+    config["constraint_enforcement"]["max_position_pct"] = "disabled"
+    assert validate_config_document(config)["max_position_pct"] is None
 
 
 def test_every_finite_position_count_migrates_to_a_hard_cap():
@@ -241,7 +251,7 @@ def test_invalid_atomic_write_preserves_existing_bytes(tmp_path):
     before = b'{"sentinel": true}\n'
     path.write_bytes(before)
     invalid = migrate_config_document(_legacy())
-    invalid["max_position_pct"] = 99.0
+    invalid["max_position_pct"] = 101.0
     with pytest.raises(ConfigContractError):
         atomic_write_config(path, invalid)
     assert path.read_bytes() == before

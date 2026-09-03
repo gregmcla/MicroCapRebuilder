@@ -43,7 +43,7 @@
       "universe": "smallcap",
       "created": "2026-07-06T11:32:06",
       "starting_capital": 50000.0,
-      "status": "active",
+      "status": "paused",
       "exclude_from_aggregates": false
     },
     "consensus-lag": {
@@ -52,7 +52,7 @@
       "universe": "allcap",
       "created": "2026-07-22T14:12:09",
       "starting_capital": 1000000.0,
-      "status": "active",
+      "status": "paused",
       "exclude_from_aggregates": false
     },
     "maxfork": {
@@ -70,7 +70,7 @@
       "universe": "allcap",
       "created": "2026-07-29T11:46:34",
       "starting_capital": 3000000.0,
-      "status": "active",
+      "status": "paused",
       "exclude_from_aggregates": false
     },
     "trump": {
@@ -79,7 +79,7 @@
       "universe": "allcap",
       "created": "2026-08-02T22:03:19",
       "starting_capital": 1000000.0,
-      "status": "active",
+      "status": "paused",
       "exclude_from_aggregates": false
     },
     "wildness": {
@@ -88,7 +88,7 @@
       "universe": "microcap",
       "created": "2026-08-06T14:37:31",
       "starting_capital": 3000000.0,
-      "status": "active",
+      "status": "paused",
       "exclude_from_aggregates": false
     },
     "gregmac": {
@@ -97,7 +97,7 @@
       "universe": "allcap",
       "created": "2026-08-10T09:22:24",
       "starting_capital": 1000000.0,
-      "status": "active",
+      "status": "paused",
       "exclude_from_aggregates": false
     },
     "5years": {
@@ -107,6 +107,15 @@
       "created": "2026-08-10T09:34:59",
       "starting_capital": 1000000000.0,
       "status": "paused",
+      "exclude_from_aggregates": false
+    },
+    "reality-override": {
+      "id": "reality-override",
+      "name": "Reality Override",
+      "universe": "allcap",
+      "created": "2026-08-31T12:45:02",
+      "starting_capital": 5000000.0,
+      "status": "active",
       "exclude_from_aggregates": false
     }
   },

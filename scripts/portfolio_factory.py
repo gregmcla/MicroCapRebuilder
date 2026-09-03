@@ -96,6 +96,15 @@ def _save_config(portfolio_id: str, config: dict) -> None:
     atomic_write_config(_config_path(portfolio_id), config, migrate=True)
 
 
+def _journal_enabled(portfolio_id: str) -> bool:
+    """Read the per-desk journal switch without making lifecycle writes brittle."""
+    try:
+        return bool(_load_config(portfolio_id).get("journal_enabled", True))
+    except Exception as exc:
+        print(f"[factory] journal policy unavailable; preserving default behavior: {exc}")
+        return True
+
+
 # ── the interview ─────────────────────────────────────────────────────────────
 
 _INTERVIEW_PROMPT = """You are the chief operating officer of an AI-run trading desk, \
@@ -493,7 +502,7 @@ def set_status(portfolio_id: str, status: str, journal: bool = True) -> dict:
     except RegistryError as exc:
         raise FactoryError(str(exc)) from exc
 
-    if journal and previous != status:
+    if journal and _journal_enabled(portfolio_id) and previous != status:
         try:
             from portfolio_journal import append_factory_entry
             if status == "active" and previous == "incubating":
@@ -597,17 +606,18 @@ def recapitalize(portfolio_id: str, amount: float, note: str = "") -> dict:
         df.to_csv(tmp, index=False)
         tmp.replace(tx_file)
 
-    try:
-        from portfolio_journal import append_factory_entry
-        verb = "DEPOSIT" if amount > 0 else "WITHDRAWAL"
-        append_factory_entry(
-            portfolio_id,
-            f"[{datetime.now().date().isoformat()}] {verb} ${abs(amount):,.2f}"
-            + (f" — {note}" if note else ""),
-            source="factory",
-        )
-    except Exception as je:
-        print(f"[factory] recapitalize journal failed (non-fatal): {je}")
+    if _journal_enabled(portfolio_id):
+        try:
+            from portfolio_journal import append_factory_entry
+            verb = "DEPOSIT" if amount > 0 else "WITHDRAWAL"
+            append_factory_entry(
+                portfolio_id,
+                f"[{datetime.now().date().isoformat()}] {verb} ${abs(amount):,.2f}"
+                + (f" — {note}" if note else ""),
+                source="factory",
+            )
+        except Exception as je:
+            print(f"[factory] recapitalize journal failed (non-fatal): {je}")
 
     state = load_portfolio_state(fetch_prices=False, portfolio_id=portfolio_id)
     return {"id": portfolio_id, "action": action, "amount": abs(float(amount)),

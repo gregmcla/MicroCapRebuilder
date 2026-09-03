@@ -742,7 +742,7 @@ def _run_ai_driven_analysis(
     # touches journal.md. Mode filtering above may drop actions from `approved`,
     # but the claim set stays whole — reconciliation must still be able to say
     # "you proposed this and it did not execute".
-    if _journal_draft or _claim_set:
+    if state.config.get("journal_enabled", True) and (_journal_draft or _claim_set):
         result["pending_journal"] = {
             "portfolio_id": state.portfolio_id,
             "draft": _journal_draft,
@@ -2838,7 +2838,9 @@ def execute_approved_actions(
     # Only triggers when there are enough completed trades (threshold enforced
     # inside apply_weight_adjustments → suggest_weight_adjustments → min_trades).
     try:
-        if sell_pairs:
+        if (state.config.get("memory_enabled", True)
+                and (state.config.get("learning", {}) or {}).get("enabled", True)
+                and sell_pairs):
             # New sells create new post-mortems — good time to re-evaluate weights
             _apply_weight_adjustments(portfolio_id=portfolio_id)
     except Exception as e:
@@ -2846,7 +2848,7 @@ def execute_approved_actions(
 
     # ─── Post-Execute Opus Reflection (self-curating observation memory) ──────
     try:
-        if portfolio_id and transactions:
+        if portfolio_id and state.config.get("memory_enabled", True) and transactions:
             from reflection import run_reflection
             from recent_trades import get_recent_trade_details
             _refl_regime = ""
@@ -3021,7 +3023,9 @@ def execute_approved_actions(
     # OPERATOR_REJECTION: the human unchecked everything and nothing filled.
     # That veto is recorded in the trace and stays there — it must not replace
     # canonical working memory with a plan that never executed.
-    if retryable:
+    if not state.config.get("journal_enabled", True):
+        print("  [journal] disabled for this desk — no journal state written")
+    elif retryable:
         print(
             "  [journal] cycle remains open — retryable proposals retained; "
             "journal finalization deferred"

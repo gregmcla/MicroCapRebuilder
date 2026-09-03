@@ -47,6 +47,11 @@ def test_stated_aggression_conservative():
     assert g.aggression == 26.0  # 2*8 + 5*2
 
 
+def test_stated_aggression_accepts_an_unbounded_position_limit():
+    g = compute_stated_dna({"risk_per_trade_pct": 25.0, "max_position_pct": None})
+    assert g.aggression == 100.0
+
+
 def test_stated_concentration_focused_portfolio():
     """max_positions=2 → very concentrated."""
     cfg = {"max_positions": 2}

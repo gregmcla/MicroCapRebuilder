@@ -69,6 +69,7 @@ def test_press_a_winner_caps_on_resulting_position():
                             "factor_scores": {}, "composite_score": 70.0}],
         held_tickers={"WIN"}, held_shares_map={"WIN": 2000},
         held_price_map={"WIN": 100.0},
+        max_position_pct=25.0,
     )
     # Headroom = 25% (250k) - existing 200k = 50k → 500 shares max.
     assert len(buys) == 1

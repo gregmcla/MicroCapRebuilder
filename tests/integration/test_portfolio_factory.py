@@ -266,6 +266,21 @@ def test_lifecycle_pause_excludes_from_rotation(factory_pid):
         factory.promote(pid)
 
 
+def test_journal_disabled_lifecycle_does_not_create_journal(factory_pid):
+    pid = factory_pid()
+    factory.birth(pid, 50_000.0, interview=_interview(), run_day_zero=False)
+    config = factory._load_config(pid)
+    config["memory_enabled"] = False
+    config["journal_enabled"] = False
+    factory._save_config(pid, config)
+    journal = _data_portfolios() / pid / "journal.md"
+    journal.unlink()
+
+    factory.pause(pid)
+
+    assert not journal.exists()
+
+
 def test_paused_or_retired_desk_cannot_be_recapitalized(factory_pid):
     pid = factory_pid()
     factory.birth(pid, 50_000.0, interview=_interview(), run_day_zero=False)

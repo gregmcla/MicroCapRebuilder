@@ -147,6 +147,35 @@ def test_missing_draft_preserves_previous_journal(
     assert (sp.portfolio_dir / "journal.md").read_text().strip() == "do not lose me"
 
 
+def test_memoryless_desk_omits_history_and_never_captures_a_journal(
+    seed_portfolio, mock_anthropic, mock_yfinance, mock_public_com, mock_news_off,
+):
+    mock_yfinance.prices = {}
+    mock_public_com.prices = {}
+    sp = _seed(
+        seed_portfolio,
+        config_overrides={
+            "memory_enabled": False,
+            "journal_enabled": False,
+            "learning": {"enabled": False},
+        },
+    )
+    (sp.portfolio_dir / "journal.md").write_text("SECRET PRIOR MEMORY\n")
+    mock_anthropic.next_response = _alloc_response(
+        journal_update="THE MODEL TRIED TO WRITE MEMORY"
+    )
+
+    result = _analyze(sp.portfolio_id)
+    prompt = _last_prompt(mock_anthropic)
+
+    assert "SECRET PRIOR MEMORY" not in prompt
+    assert "PORTFOLIO JOURNAL" not in prompt
+    assert '"journal_update"' not in prompt
+    assert "JOURNAL (journal_update)" not in prompt
+    assert "pending_journal" not in result
+    assert (sp.portfolio_dir / "journal.md").read_text() == "SECRET PRIOR MEMORY\n"
+
+
 def test_allocator_failure_never_touches_journal(
     seed_portfolio, mock_anthropic, mock_yfinance, mock_public_com, mock_news_off,
 ):

@@ -2,7 +2,7 @@
 
 > **Current snapshot, not a session log.** Read this first; derive volatile facts
 > from code/data rather than trusting remembered counts. Historical detail lives in
-> `docs/state_archive/`. **Last verified: 2026-08-04.**
+> `docs/state_archive/`. **Last verified: 2026-08-31.**
 
 ## 1. What MCR is
 
@@ -21,10 +21,11 @@ book. Lifecycle exists only in `data/portfolios.json`:
 | `paused` | no | no | no |
 | `retired` | no | no | no |
 
-Current registry: **8 active** desks (`max`, `max2`,
-`asymmetric-catalyst-hunters`, `unloved-microcap-cash-cows`, `quiet-strength`,
-`consensus-lag`, `reinvestment-engines`, `trump`) and **1 paused** desk (`maxfork`).
-All nine tracked configs validate against schema version 5. Re-derive the roster
+Current registry: **5 active** desks (`max`, `max2`,
+`asymmetric-catalyst-hunters`, `unloved-microcap-cash-cows`,
+`reality-override`) and **8 paused** desks (`quiet-strength`, `consensus-lag`,
+`maxfork`, `reinvestment-engines`, `trump`, `wildness`, `gregmac`, `5years`).
+All 13 tracked configs validate against schema version 5. Re-derive the roster
 before quoting it; it is intentionally not duplicated into desk configs.
 
 The removed `max-b`, `gov-infra`, and `manualbuy` desks and retired paper-mode data
@@ -96,6 +97,16 @@ not written as if a proposed trade occurred. Transactional text is finalized onl
 after a cycle resolves from actual fills and terminal dispositions. A zero-fill or
 partial retryable execution attempt leaves the journal draft and evaluation cycle
 open; terminal finalization uses cumulative completed fills and permanent drops.
+
+A desk may explicitly disable historical allocator context with
+`memory_enabled: false` and all journal creation/finalization with
+`journal_enabled: false`. `reality-override` uses both switches and also disables
+shadow learning; its allocator still receives the live book, current candidates,
+market context, and system safety facts, but no journal, trade/veto history,
+performance memory, factor-efficacy history, or reflection observations.
+Single-name caps are desk-specific, with no MCR-wide 25% ceiling; `max`, `max2`,
+`reality-override`, `asymmetric-catalyst-hunters`, and
+`unloved-microcap-cash-cows` currently use 55%.
 
 Durable outcomes distinguish intentional hold, validation rejection, operator
 rejection, filled/partially filled, execution dropped, system fallback, superseded,

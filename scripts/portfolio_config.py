@@ -126,6 +126,12 @@ class PortfolioConfigV5(BaseModel):
     schema_version: Literal[CONFIG_SCHEMA_VERSION]
     starting_capital: float = Field(gt=0.0)
     ai_driven: bool = False
+    # Per-desk context policy. ``memory_enabled=False`` keeps historical
+    # performance, trade/veto history, learned observations, and journals out
+    # of the allocator prompt. ``journal_enabled=False`` additionally prevents
+    # journal drafts/finalization and lifecycle/capital journal writes.
+    memory_enabled: bool = True
+    journal_enabled: bool = True
     default_stop_loss_pct: float = Field(default=8.0, gt=0.0, lt=100.0)
 
     # Compatibility name; explicitly target allocation, never loss-at-stop.
@@ -140,7 +146,7 @@ class PortfolioConfigV5(BaseModel):
     max_invested_pct: float = Field(default=100.0, gt=0.0, le=100.0)
     min_cash_pct: float = Field(default=0.0, ge=0.0, lt=100.0)
 
-    max_position_pct: float = Field(default=15.0, gt=0.0, le=25.0)
+    max_position_pct: float | None = Field(default=15.0, gt=0.0, le=100.0)
     # ``999`` remains accepted only as the legacy mechanical path's unbounded
     # compatibility value. AI desks use null + disabled instead.
     max_positions: int | None = Field(default=None, ge=1, le=999)
@@ -224,6 +230,18 @@ class PortfolioConfigV5(BaseModel):
 
     @model_validator(mode="after")
     def enforcement_matches_values(self) -> "PortfolioConfigV5":
+        position_status = self.constraint_enforcement.max_position_pct
+        if self.max_position_pct is None:
+            if position_status != "disabled":
+                raise ValueError(
+                    "constraint_enforcement.max_position_pct must be 'disabled' "
+                    "when unbounded"
+                )
+        elif position_status != "hard":
+            raise ValueError(
+                "constraint_enforcement.max_position_pct must be 'hard' when finite"
+            )
+
         count_status = self.constraint_enforcement.max_positions
         finite_count = self.max_positions is not None and self.max_positions != 999
         if finite_count:
@@ -246,8 +264,7 @@ class PortfolioConfigV5(BaseModel):
         required_hard = {
             name: getattr(self.constraint_enforcement, name)
             for name in (
-                "max_position_pct", "max_loss_at_stop_pct", "max_invested_pct",
-                "min_cash_pct",
+                "max_loss_at_stop_pct", "max_invested_pct", "min_cash_pct",
             )
             if getattr(self.constraint_enforcement, name) != "hard"
         }
@@ -330,8 +347,7 @@ def migrate_config_document(raw: dict) -> dict:
     """Return an idempotent V5 document without mutating ``raw``.
 
     Migration preserves current effective behavior:
-    - the active path already imposes a 25% house position ceiling, so legacy
-      declarations above 25 are normalized to 25;
+    - finite legacy position limits are preserved as desk-specific hard rails;
     - ``999`` becomes ``null`` for AI desks; the still-supported mechanical
       path retains its numeric compatibility value because it does arithmetic
       directly on this field;
@@ -355,7 +371,7 @@ def migrate_config_document(raw: dict) -> dict:
         if version != 4:
             configured_max = _as_finite_float(config.get("max_position_pct", 15.0),
                                                "max_position_pct")
-            config["max_position_pct"] = min(configured_max, 25.0)
+            config["max_position_pct"] = configured_max
 
             positions = config.get("max_positions", 999)
             if positions == 999:
@@ -436,7 +452,11 @@ def constraint_policy_from_config(raw: dict) -> ConstraintPolicy:
         require_count_reduction_for_new_names_when_over_max_positions=(
             config["require_count_reduction_for_new_names_when_over_max_positions"]
         ),
-        max_position_pct=config["max_position_pct"],
+        max_position_pct=(
+            config["max_position_pct"]
+            if enforcement["max_position_pct"] == "hard"
+            else None
+        ),
         max_loss_at_stop_pct=config["max_loss_at_stop_pct"],
         max_invested_pct=config["max_invested_pct"],
         max_sector_pct=None,

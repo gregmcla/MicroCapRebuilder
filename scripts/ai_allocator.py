@@ -471,6 +471,7 @@ def run_ai_allocation(
         _parse_start = _time.time()
         _parse_started_at = _dt.now().isoformat()
         allocation_data = _parse_json(response_text)
+        _journal_enabled = bool(state.config.get("journal_enabled", True))
         # Identity before judgement: every proposal gets an immutable ID here,
         # so the ones validation rejects are still traceable end-to-end.
         _stamp_proposal_ids(allocation_data)
@@ -499,7 +500,8 @@ def run_ai_allocation(
                 parsed_sells=list(allocation_data.get("sells") or []),
                 parsed_trims=list(allocation_data.get("trims") or []),
                 journal_draft=(allocation_data.get("journal_update")
-                               if isinstance(allocation_data.get("journal_update"), str)
+                               if _journal_enabled
+                               and isinstance(allocation_data.get("journal_update"), str)
                                else None),
             ))
 
@@ -510,7 +512,7 @@ def run_ai_allocation(
         # pending analysis slot and reaches journal.md only via
         # journal_finalizer, reconciled against real fills.
         _jd = allocation_data.get("journal_update")
-        if _jd and isinstance(_jd, str) and _jd.strip():
+        if _journal_enabled and _jd and isinstance(_jd, str) and _jd.strip():
             journal_draft = _jd
             print(f"  📓 Journal draft captured ({len(_jd.strip())} chars) — "
                   f"not committed until execution is reconciled")
@@ -1023,6 +1025,9 @@ def _build_allocation_prompt(
     assemble the text so it can never drift from the real headers.
     """
 
+    memory_enabled = bool(state.config.get("memory_enabled", True))
+    journal_enabled = bool(state.config.get("journal_enabled", True))
+
     if mode == "buys_only":
         mode_directive = (
             "\n⚠️ CASH DEPLOYMENT MODE: This run focuses only on new buys. "
@@ -1329,7 +1334,7 @@ def _build_allocation_prompt(
 
     # RECENTLY SOLD summary — top-level visibility so Claude doesn't re-buy yesterday's exits
     recently_sold_block = ""
-    if recently_sold_summary:
+    if memory_enabled and recently_sold_summary:
         rs_lines = []
         # Audit 4.10: `x[1] or 999` mapped days_since_exit==0 (sold TODAY) to
         # 999, sorting today's exits LAST — the opposite of most-recent-first,
@@ -1367,10 +1372,24 @@ def _build_allocation_prompt(
     # Portfolio limits are rails, not deployment instructions. The old block
     # converted `initial_deployment_target_pct=90` into "deploy 90% THIS CYCLE"
     # and called cash misalignment. That generic quota overrode patient DNA.
-    _configured_max_pct = float(state.config.get("max_position_pct", 25.0) or 25.0)
-    _effective_max_pct = min(max(_configured_max_pct, 0.0), 25.0)
     _max_positions = state.config.get("max_positions")
     _enforcement = state.config.get("constraint_enforcement", {}) or {}
+    _configured_max_pct = state.config.get("max_position_pct")
+    _position_line = (
+        f"  - Maximum resulting size in any one name: "
+        f"{float(_configured_max_pct):.1f}% of equity (enforced).\n"
+        if _enforcement.get("max_position_pct") == "hard"
+        and _configured_max_pct is not None
+        else ""
+    )
+    _position_constraint_line = (
+        f"- No resulting position may exceed {float(_configured_max_pct):.1f}% "
+        f"of total equity "
+        f"(${state.total_equity * float(_configured_max_pct) / 100:,.0f})\n"
+        if _enforcement.get("max_position_pct") == "hard"
+        and _configured_max_pct is not None
+        else ""
+    )
     _count_line = (
         f"  - Maximum total positions: {int(_max_positions)} (enforced).\n"
         if _enforcement.get("max_positions") == "hard" and _max_positions is not None
@@ -1399,8 +1418,7 @@ def _build_allocation_prompt(
     )
     _sizing_block = (
         "PORTFOLIO LIMITS (hard rails, not targets):\n"
-        f"  - Maximum resulting size in any one name: {_effective_max_pct:.1f}% of equity. "
-        f"The desk config says {_configured_max_pct:.1f}%; the house safety ceiling is 25%.\n"
+        f"{_position_line}"
         f"{_count_line}"
         f"{_loss_line}"
         f"{_invested_line}"
@@ -1415,7 +1433,7 @@ def _build_allocation_prompt(
 
     # ─── Cash idle time note ────────────────────────────────────────────────────
     _cash_idle_note = ""
-    if prompt_extras is not None:
+    if memory_enabled and prompt_extras is not None:
         _days_idle = prompt_extras.get("days_since_last_buy")
         if _days_idle is None:
             _cash_idle_note = " (no buys yet — fresh portfolio)"
@@ -1469,7 +1487,7 @@ def _build_allocation_prompt(
         _factor_summary = prompt_extras.get("factor_summary")
 
         # PORTFOLIO PERFORMANCE — only when >= 5 completed trades AND metrics available
-        if _stats and _stats.total_trades >= 5 and _metrics:
+        if memory_enabled and _stats and _stats.total_trades >= 5 and _metrics:
             _rr = round(abs(_stats.avg_win_pct / _stats.avg_loss_pct), 2) if _stats.avg_loss_pct != 0.0 else float("inf")
             _perf_block = (
                 f"PORTFOLIO PERFORMANCE:\n"
@@ -1506,7 +1524,7 @@ def _build_allocation_prompt(
         # Replace it with the learner's ACTUAL weights — the real signal, already
         # baked into the composite scores the model sees.
         _learned_w = ((state.config.get("scoring", {}) or {}).get("default_weights", {})) or {}
-        if _learned_w and _stats and _stats.total_trades >= 10:
+        if memory_enabled and _learned_w and _stats and _stats.total_trades >= 10:
             _ranked = sorted(_learned_w.items(), key=lambda kv: kv[1], reverse=True)
             _f_lines = [f"    {k:<18} weight {v:.0%}" for k, v in _ranked]
             _factor_block = (
@@ -1527,7 +1545,8 @@ def _build_allocation_prompt(
     # context reduced its two-session selection quality. Keep factor efficacy
     # available to measurement and gate consumers; only omit its allocator
     # prompt block for MAX, which is the single component the test isolated.
-    if portfolio_id and str(portfolio_id).strip().lower() != "max":
+    if (memory_enabled and portfolio_id
+            and str(portfolio_id).strip().lower() != "max"):
         try:
             from factor_efficacy import format_efficacy_block, load_efficacy
             _efficacy_block = format_efficacy_block(load_efficacy(portfolio_id))
@@ -1539,7 +1558,7 @@ def _build_allocation_prompt(
     # the model — so max re-proposed the identical SPCX sell eight times over
     # three weeks, never learning it had been declined. States facts only.
     _veto_block = ""
-    if portfolio_id:
+    if memory_enabled and portfolio_id:
         try:
             from veto_feedback import veto_block_for
             # state.positions is a DataFrame, not a list of objects — iterating
@@ -1554,7 +1573,7 @@ def _build_allocation_prompt(
             print(f"  [AI Allocator] Veto feedback load failed (non-fatal): {e}")
 
     _trade_history_block = ""
-    if portfolio_id:
+    if memory_enabled and portfolio_id:
         try:
             from recent_trades import get_recent_trade_details, format_trade_history_block
             trades = get_recent_trade_details(portfolio_id, limit=15)
@@ -1564,7 +1583,7 @@ def _build_allocation_prompt(
             print(f"  [AI Allocator] Trade history load failed (non-fatal): {e}")
 
     _clustered_history_block = ""
-    if portfolio_id:
+    if memory_enabled and portfolio_id:
         try:
             from recent_trades import get_recent_trade_details as _get_trades, format_clustered_history_block
             _clus_trades = _get_trades(portfolio_id, limit=15)
@@ -1574,7 +1593,7 @@ def _build_allocation_prompt(
             print(f"  [AI Allocator] Clustered history load failed (non-fatal): {e}")
 
     _observations_block = ""
-    if portfolio_id:
+    if memory_enabled and portfolio_id:
         try:
             from reflection import read_observations, read_shared_observations, format_observations_block
             from learning_state import dna_fingerprint
@@ -1621,7 +1640,7 @@ def _build_allocation_prompt(
     # of letting the desk infer ownership. Self-expiring: the moment the desk
     # closes a trade this block disappears on its own.
     _track = {"trades": 0, "closes": 0, "has_own_evidence": True}
-    if portfolio_id:
+    if memory_enabled and portfolio_id:
         try:
             from recent_trades import track_record
             _track = track_record(portfolio_id)
@@ -1650,7 +1669,7 @@ def _build_allocation_prompt(
         print(f"  [AI Allocator] incubation check skipped (non-fatal): {_inc_exc}")
 
     _no_record_block = ""
-    if not _track.get("has_own_evidence", True):
+    if memory_enabled and not _track.get("has_own_evidence", True):
         _no_record_block = (
             "\nNO TRACK RECORD — READ BEFORE WEIGHING ANY LESSON BELOW:\n"
             f"This desk has placed {_track.get('trades', 0)} trade(s) and closed "
@@ -1674,7 +1693,10 @@ def _build_allocation_prompt(
     _journal_block = ""
     try:
         from portfolio_journal import read_journal, is_legacy_journal
-        _journal_text = read_journal(portfolio_id) if portfolio_id else None
+        _journal_text = (
+            read_journal(portfolio_id)
+            if journal_enabled and memory_enabled and portfolio_id else None
+        )
         if _journal_text:
             _journal_header = (
                 "\nPORTFOLIO JOURNAL (your own notes from previous sessions — "
@@ -1733,7 +1755,7 @@ def _build_allocation_prompt(
                         )
             except Exception as _acc_exc:
                 print(f"  [AI Allocator] journal accountability skipped (non-fatal): {_acc_exc}")
-        else:
+        elif journal_enabled and memory_enabled:
             _journal_block = (
                 "\nPORTFOLIO JOURNAL: (empty — this is your first journaled "
                 "session; start one in journal_update)\n"
@@ -1747,16 +1769,42 @@ def _build_allocation_prompt(
     # journal-exists branch: a desk whose very first finalization failed has no
     # journal.md at all, and that is precisely when it most needs to be told
     # that trades happened.
-    try:
-        from journal_finalizer import render_unreconciled_block
-        _unrec = render_unreconciled_block(portfolio_id) if portfolio_id else None
-        if _unrec:
-            _journal_block += (
-                "\nUNRECONCILED CYCLES (mechanical — from the ledger, not from "
-                "your journal):\n" + _unrec + "\n"
-            )
-    except Exception as _ur_exc:
-        print(f"  [AI Allocator] unreconciled block skipped (non-fatal): {_ur_exc}")
+    if journal_enabled and memory_enabled:
+        try:
+            from journal_finalizer import render_unreconciled_block
+            _unrec = render_unreconciled_block(portfolio_id) if portfolio_id else None
+            if _unrec:
+                _journal_block += (
+                    "\nUNRECONCILED CYCLES (mechanical — from the ledger, not from "
+                    "your journal):\n" + _unrec + "\n"
+                )
+        except Exception as _ur_exc:
+            print(f"  [AI Allocator] unreconciled block skipped (non-fatal): {_ur_exc}")
+
+    _journal_response_field = (
+        ',\n  "journal_update": "FULL replacement text for your portfolio journal (markdown)"'
+        if journal_enabled else ""
+    )
+    _journal_instructions = (
+        "\nJOURNAL (journal_update):\n"
+        "This is your persistent working memory — the only context that survives "
+        "between sessions besides the books. Rewrite it each session (full replacement, "
+        "<=600 words, markdown). Carry forward what still matters, drop what's resolved. "
+        "Useful structure: Thesis, Watching, Lessons, Open questions. Do NOT recap trades "
+        "(the ledger holds those) or restate the DNA. Write it for your future self — "
+        "specific beats general. Omitting journal_update or sending \"\" keeps the "
+        "previous journal unchanged."
+        if journal_enabled else ""
+    )
+    _reentry_guidance = (
+        "\nREENTRY GUARD GUIDANCE:\n"
+        "- If a candidate appears in the RECENTLY SOLD block above, treat it as "
+        "guilty until proven innocent.\n"
+        "- Do not re-buy a name sold within the last 7 days unless its factor profile "
+        "shows meaningful improvement since exit.\n"
+        "- Prefer a non-recent alternative when the prior setup has not changed.\n"
+        if memory_enabled else ""
+    )
 
     prompt = f"""You are the portfolio manager for this trading portfolio. You have FULL AUTHORITY over stock selection and position sizing.
 
@@ -1781,10 +1829,9 @@ PORTFOLIO STATE:
 HARD CONSTRAINTS (non-negotiable):
 1. Total cost of ALL buys MUST NOT exceed available cash: ${available_cash:,.2f}
 2. Every BUY entry in allocation_plan MUST include stop_loss and take_profit. NOTE: your stop_loss is a STARTING point — from the next cycle on, the risk layer sets the OPERATIVE stop as the TIGHTEST of your fixed stop, a trailing stop, a volatility stop, and a regime stop, so the position is usually protected TIGHTER than the number you set (currently the regime stop governs every position). Set an honest stop; the system will not run it looser than you asked.
-3. No resulting position may exceed {_effective_max_pct:.1f}% of total equity (${state.total_equity * _effective_max_pct / 100:,.0f})
-4. "shares" must be positive integers (whole shares only)
-5. Use each candidate's decision_price. During an active session, candidates without a trusted current quote have already been removed.
-6. Every BUY must include mandate_fit. Copy a short, exact dna_quote from YOUR MANDATE and cite one or more typed_facts shown for that candidate. Every citation must repeat the exact displayed field, JSON value, kind, and one displayed semantic. Do not use memory or unstated facts. Citations authenticate what you read; without an explicit system-authored requirement they are labeled CITED_NOT_PROVEN, never VERIFIED and never proof that the stock fits. If the displayed facts cannot support your claim, do not buy it.
+{_position_constraint_line}3. "shares" must be positive integers (whole shares only)
+4. Use each candidate's decision_price. During an active session, candidates without a trusted current quote have already been removed.
+5. Every BUY must include mandate_fit. Copy a short, exact dna_quote from YOUR MANDATE and cite one or more typed_facts shown for that candidate. Every citation must repeat the exact displayed field, JSON value, kind, and one displayed semantic. Do not use memory or unstated facts. Citations authenticate what you read; without an explicit system-authored requirement they are labeled CITED_NOT_PROVEN, never VERIFIED and never proof that the stock fits. If the displayed facts cannot support your claim, do not buy it.
 
 YOUR AUTHORITY:
 - Quant scores are DATA INPUTS to inform your reasoning — they are NOT constraints
@@ -1806,11 +1853,7 @@ STOP BREACHES — THE RISK LAYER IS AUTHORITATIVE (non-negotiable):
 - If your arithmetic disagrees with the "BREACHED / NOT BREACHED" label, the label is right and you are wrong. Say so and move on.
 - You may still sell a NOT-BREACHED position for other reasons (broken thesis, dead money, sector trim, better opportunity) — but you must justify it on those grounds and must NOT call it a stop breach. Sells whose stated reason claims a stop breach on a NOT-BREACHED position are rejected mechanically before execution.
 
-REENTRY GUARD GUIDANCE:
-- If a candidate appears in the RECENTLY SOLD block above, treat it as guilty until proven innocent.
-- DO NOT re-buy a name sold within the last 7 days unless its factor profile shows MEANINGFUL improvement since exit (the reentry block tells you when this is true).
-- Re-buying yesterday's stop-out at a 1-2% discount is typically a losing trade — the same forces that triggered the exit are still in motion. Wait for a real reset.
-- If a recently-sold name is the obvious best candidate and the factors haven't improved, prefer the second-best non-recent name instead.
+{_reentry_guidance}
 
 Respond ONLY with valid JSON in this exact format (no markdown, no extra text):
 {{
@@ -1845,15 +1888,12 @@ Respond ONLY with valid JSON in this exact format (no markdown, no extra text):
     }}
   ],
   "portfolio_thesis": "Your overall allocation rationale and market view",
-  "cash_after_plan": 5000.00,
-  "journal_update": "FULL replacement text for your portfolio journal (markdown)"
+  "cash_after_plan": 5000.00{_journal_response_field}
 }}
 
 "allocation_plan" = new buys. "sells" = all sells you want to execute — flagged positions you agree should be sold plus any others. You have full authority. If no buys or sells, return empty arrays.
 Note: buy validation uses current cash + proceeds from your sells[], so you can plan sells and buys together.
-
-JOURNAL (journal_update):
-This is your persistent working memory — the only context that survives between sessions besides the books. Rewrite it each session (full replacement, <=600 words, markdown). Carry forward what still matters, drop what's resolved. Useful structure: Thesis (current read on the tape and this book), Watching (names + the specific trigger you're waiting for), Lessons (self-observations about YOUR decision patterns — e.g. "I exited winners too early in the last three BULL runs"), Open questions. Do NOT recap trades (the ledger holds those) or restate the DNA. Write it for your future self — specific beats general. Omitting journal_update or sending "" keeps the previous journal unchanged."""
+{_journal_instructions}"""
 
     # Explicit block manifest for the decision trace. The old approach —
     # substring markers sniffed against the assembled prompt — silently
@@ -2033,9 +2073,13 @@ def _validate_allocation(
     price_map = {c["ticker"]: c.get("current_price", 0) for c in scored_candidates}
     factor_scores_map = {c["ticker"]: c.get("factor_scores", {}) for c in scored_candidates}
     composite_map = {c["ticker"]: c.get("composite_score", 0.0) for c in scored_candidates}
-    configured_max_pct = 25.0 if max_position_pct is None else float(max_position_pct)
-    effective_max_pct = min(max(configured_max_pct, 0.0), 25.0)
-    max_position = total_equity * effective_max_pct / 100.0
+    effective_max_pct = (
+        float(max_position_pct) if max_position_pct is not None else None
+    )
+    max_position = (
+        total_equity * effective_max_pct / 100.0
+        if effective_max_pct is not None else None
+    )
     if held_tickers is None:
         held_tickers = set()
     if held_shares_map is None:
@@ -2207,26 +2251,28 @@ def _validate_allocation(
                 print(f"  [Validate] {ticker}: price corrected ${claude_price:.2f} → ${price:.2f} "
                       f"(stop ${stop_loss:.2f}, target ${take_profit:.2f}, {shares} sh)")
 
-        # Cap to the configured max (and never above the 25% house ceiling) on
-        # the RESULTING position, not just the new
-        # buy (audit 5.1 / 2.2). Pressing a winner could otherwise reach ~45%: an
-        # existing 20% holding + a fresh 25% buy. Subtract any existing holding's
-        # value from the headroom.
+        # Cap to the configured max on the RESULTING position, not just the new
+        # buy (audit 5.1 / 2.2). Subtract any existing holding's value from the
+        # headroom. A desk with no configured cap skips this check.
         cost = shares * price
-        existing_value = float(held_shares_map.get(ticker, 0) or 0) * float(held_price_map.get(ticker, 0) or 0)
-        headroom = max_position - existing_value
-        if headroom <= 0:
-            print(f"  [Validate] Skipping {ticker}: already at/over {effective_max_pct:.1f}% equity (${existing_value:,.0f}) — no room to add")
-            continue
-        if cost > headroom:
-            allowed_shares = int(headroom / price)
-            if allowed_shares < 1:
-                print(f"  [Validate] Skipping {ticker}: less than one share of concentration headroom")
+        if max_position is not None:
+            existing_value = (
+                float(held_shares_map.get(ticker, 0) or 0)
+                * float(held_price_map.get(ticker, 0) or 0)
+            )
+            headroom = max_position - existing_value
+            if headroom <= 0:
+                print(f"  [Validate] Skipping {ticker}: already at/over {effective_max_pct:.1f}% equity (${existing_value:,.0f}) — no room to add")
                 continue
-            shares = allowed_shares
-            cost = shares * price
-            print(f"  [Validate] {ticker}: capped so resulting position ≤ {effective_max_pct:.1f}% equity → {shares} shares "
-                  f"(existing ${existing_value:,.0f} + new ${cost:,.0f})")
+            if cost > headroom:
+                allowed_shares = int(headroom / price)
+                if allowed_shares < 1:
+                    print(f"  [Validate] Skipping {ticker}: less than one share of concentration headroom")
+                    continue
+                shares = allowed_shares
+                cost = shares * price
+                print(f"  [Validate] {ticker}: capped so resulting position ≤ {effective_max_pct:.1f}% equity → {shares} shares "
+                      f"(existing ${existing_value:,.0f} + new ${cost:,.0f})")
 
         # Cap to remaining budget (cash + validated sell proceeds).
         if running_cost + cost > buy_budget:

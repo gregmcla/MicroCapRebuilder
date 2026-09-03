@@ -34,7 +34,7 @@ def test_invalid_update_does_not_touch_existing_file(tmp_path, monkeypatch):
 
     with pytest.raises(HTTPException) as exc:
         routes.update_portfolio_config(
-            routes.UpdateConfigRequest(changes={"max_position_pct": 80.0}),
+            routes.UpdateConfigRequest(changes={"max_position_pct": 101.0}),
             tasks, portfolio_id="desk",
         )
     assert exc.value.status_code == 400
@@ -55,6 +55,25 @@ def test_valid_update_is_persisted_as_valid_v3(tmp_path, monkeypatch):
     assert result["success"] is True
     assert json.loads(path.read_text())["max_position_pct"] == 12.0
     assert len(tasks.tasks) == 1
+
+
+def test_position_limit_can_be_disabled(tmp_path, monkeypatch):
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps(_config(), indent=2) + "\n")
+    monkeypatch.setattr(routes, "_config_path", lambda _pid: path)
+
+    result = routes.update_portfolio_config(
+        routes.UpdateConfigRequest(changes={
+            "max_position_pct": None,
+            "constraint_enforcement": {"max_position_pct": "disabled"},
+        }),
+        BackgroundTasks(), portfolio_id="desk",
+    )
+
+    saved = json.loads(path.read_text())
+    assert result["success"] is True
+    assert saved["max_position_pct"] is None
+    assert saved["constraint_enforcement"]["max_position_pct"] == "disabled"
 
 
 def test_api_recomputes_a_derived_loss_limit_when_its_input_changes(
