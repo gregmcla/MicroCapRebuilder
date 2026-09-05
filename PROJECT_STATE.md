@@ -48,9 +48,14 @@ dashboard/CLI analyze
   -> append-only evaluation evidence
 ```
 
-Approval happens in the dashboard/CLI, not Telegram. Telegram may report status but
-is not the approval authority. Analyze and execute remain manual; no cron entry is
-allowed to start a PM analysis or approve/execute a proposal.
+The dashboard/CLI is the primary operator approval path. A legacy Telegram
+APPROVE callback in `scripts/telegram_bot.py` still posts to the execute endpoint
+without a proposal selection; `analysis_service.execute_slot` treats omitted
+selection as the whole eligible batch. Do not describe Telegram as send-only or
+assume that all callers select individual IDs. This code path was inspected on
+2026-09-05; bot availability and successful runtime execution were not tested.
+Analyze and execute remain manual; no cron entry may start a PM analysis or
+approve/execute a proposal.
 
 The legacy manual Buy/Sell/Close-All controls are a deferred operator-only path.
 They are not the canonical workflow and were deliberately not broadly refactored in
@@ -265,58 +270,15 @@ Current operational edges:
 
 ## 10. Verification and maintenance
 
-Before claiming a change complete:
+The shared verification and completion policy is in [AGENTS.md](AGENTS.md).
+Claude's entry point delegates to it; the isolation skill provides the detailed
+fixture contract. Use the checks appropriate to the change rather than running
+backend, frontend, and operational gates for every edit.
 
-```bash
-.venv/bin/python -m pytest tests/ scripts/tests/
-.venv/bin/python scripts/verify_system.py
-cd dashboard && npm run lint && npm run build && npm ls --depth=0
-git diff --check
-```
-
-Final remediation gate on 2026-07-29: **1,859 backend tests passed**; dashboard
-lint/build/dependency-tree checks passed; `verify_system.py` reported all 32 desk
-checks green; all 8 configs validated; and the production-data fingerprint was
-byte-identical before and after the full suite (6,931 non-backup files).
-
-Direction B Phase 3 worktree gate on 2026-07-30: **1,891 backend tests passed,
-5 skipped**; 39 Control Room frontend tests passed; dashboard lint, TypeScript,
-and production build passed. The isolated worktree copy intentionally omitted
-fresh backup material, so its verifier reported backup-freshness only; the
-untouched main data tree passed all 32 operational checks.
-
-Control Room final local-cutover gate on 2026-07-31: **1,891 backend tests
-passed, 5 skipped**; **81 Control Room frontend tests passed**; dashboard lint,
-TypeScript, production build, dependency-tree, and `git diff --check` passed.
-The canonical main data tree passed all 32 operational checks and its portfolio
-tree was byte-for-byte unchanged by the full gate.
-
-Telemetry-durability gate on 2026-08-26: **2,013 backend tests passed** (202
-integration). Three defects fixed after `quiet-strength` went blank in the
-dashboard: (1) its `stale_prices.json` carried a stray trailing `}` from two
-unlocked concurrent writers, and `_load_stale_tracker`'s bare `json.load` — read
-at the top of `load_portfolio_state` — turned that into a hard 500 on every route
-for the desk; loading is now fail-soft with top-level dict validation, saving is
-atomic, and the portfolio lock spans the full read-modify-write (the unlocked
-cycle had also been losing resets, giving the desk phantom stale counters that its
-own journal flagged for four cycles while steering allocation). (2) `/performance`
-had 500'd on **every** desk since 2026-03-25 — attribution parsed transaction
-dates with no format against books holding both bare dates and ISO timestamps —
-and loaded state portfolio-blind, so it served the default desk's numbers under
-every desk's URL; both fixed, `portfolio_id` threaded through all call sites.
-(3) `refresh_prices` unpacked 3 of a 4-tuple (latent; no live callers).
-30 isolated regressions, verified failing against the pre-fix code.
-
-After-hours retry lifecycle gate on 2026-08-04: **1,942 backend tests passed**;
-**194 integration tests passed** when run first; **92 dashboard tests passed**;
-dashboard lint, TypeScript/production build, dependency-tree, and `git diff --check`
-passed. The exact Consensus Lag missing-sells/dependent-BKNG sequence, bounded
-observed-price provenance, zero-fill decision retention, terminal retry, and partial
-fill idempotency have isolated regressions.
-
-Tests must leave production `data/` unchanged. Use `MCR_DATA_DIR` isolation and the
-existing production-cache guards. Do not run the full and integration suites in
-parallel from the same working tree; the full command already includes integration.
+Instruction guidance consolidated on 2026-09-05. This was a documentation change;
+application behavior and runtime health were not revalidated by that cleanup.
+Historical test results are retained in
+[the verification archive](docs/state_archive/2026-09-05-verification-history.md).
 
 This file is a snapshot with a 20 KB hard ceiling and ~15 KB target. Update sections
 in place. Put durable incident/audit detail in `docs/state_archive/`, not here. Roster,
@@ -326,5 +288,4 @@ the day they are quoted.
 Historical authority:
 
 - `docs/state_archive/2026-07-26-PROJECT_STATE-full-history.md` — full prior log.
-- `docs/state_archive/2026-07-29-full-system-remediation.md` — this remediation’s
-  rationale, architecture, and visual evidence flow.
+- `docs/state_archive/2026-07-29-full-system-remediation.md` — remediation rationale.

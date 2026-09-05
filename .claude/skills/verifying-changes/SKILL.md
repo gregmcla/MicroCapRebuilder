@@ -78,12 +78,9 @@ re-introduces the lost-update bug the seam exists to close.
 
 ## Which suite to run
 
-- Default: `.venv/bin/python -m pytest tests/ scripts/tests/` — fully green
-  before claiming done. Take the count from the run you just did.
-- Touching `unified_analysis.py`, `yf_session.py`, `screener_provider.py`,
-  `stock_discovery.py`, or the `execute_approved_actions` write path:
-  `.venv/bin/python -m pytest tests/integration/ -v` **first**. Hermetic, ~15-18s, all
-  externals mocked — no real network and no real ingest in any test.
+Follow the shared verification policy in repository-root `AGENTS.md` (section
+"Run and verify"). Keep the isolation fixtures above regardless of suite size.
+Do not infer network isolation from a historical timing or a passed data-path check.
 
 ## Known coverage gaps
 

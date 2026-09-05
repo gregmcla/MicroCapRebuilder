@@ -11,8 +11,9 @@ update it after meaningful repository changes.
 - Portfolio lifecycle (`active`, `incubating`, `paused`, `retired`) lives only in
   `data/portfolios.json`, accessed through `portfolio_registry.py`. Do not add
   lifecycle keys to desk configs.
-- The canonical workflow is `mcr analyze` -> human approval in Telegram or the
-  dashboard -> execute. `run_daily.sh` is a hard refusal, not a pipeline.
+- The canonical workflow is `mcr analyze` -> human approval -> execute. The
+  dashboard/CLI is the primary operator path; a legacy Telegram batch-approval
+  callback also exists. `run_daily.sh` is a hard refusal, not a pipeline.
 
 ## Protect the working tree and live state
 
@@ -30,17 +31,40 @@ update it after meaningful repository changes.
 
 ## Run and verify
 
-- Use `python3`, not `python`. Python dependencies and pytest live in `.venv`.
-- Full suite: `.venv/bin/python -m pytest tests/ scripts/tests/`.
-- Before changing `unified_analysis.py`, `yf_session.py`,
-  `screener_provider.py`, `stock_discovery.py`, or the
-  `execute_approved_actions` write path, run
-  `.venv/bin/python -m pytest tests/integration/ -v`; run it again afterward.
-- Run `git diff --check` and focused tests before claiming completion. Report the
-  test count from the run just performed rather than copying a historical count.
-- After backend changes, restart uvicorn on `127.0.0.1:8001` and verify the
-  relevant health or API endpoint. Never bind the unauthenticated API to
-  `0.0.0.0`.
+This section is the shared verification policy for Codex and Claude.
+
+- Use `python3`; dependencies and pytest live in `.venv`.
+- Documentation and instruction-only changes: inspect the diff, check referenced
+  paths and commands, and run `git diff --check`. Run a skill validator for changed
+  skills. Application tests and service restarts are unnecessary for prose changes.
+- Backend code changes: run affected tests with `.venv/bin/python -m pytest`.
+  Use the isolation contract below before running tests that touch data paths.
+- Before changing `unified_analysis.py`, `yf_session.py`, `screener_provider.py`,
+  `stock_discovery.py`, or the `execute_approved_actions` write path, run
+  `.venv/bin/python -m pytest tests/integration/ -v`; verify again afterward.
+- Run `.venv/bin/python -m pytest tests/ scripts/tests/` for cross-cutting backend
+  changes, shared test-fixture changes, or an explicitly requested full gate.
+  This includes integration tests and can satisfy the post-change integration gate.
+  Never run full and integration suites concurrently in this worktree.
+- Dashboard code changes: run relevant `npm test -- <test-path>` tests,
+  `npm run lint`, and `npm run build` from `dashboard/`. For visible or interaction changes,
+  inspect the affected flow in the browser and check the console.
+- After backend runtime changes, restart uvicorn on `127.0.0.1:8001` and verify the
+  relevant health or API endpoint. Never bind the unauthenticated API to `0.0.0.0`.
+  Run `scripts/verify_system.py` for operational changes or a requested system
+  health audit; check dependency trees when changing dependencies.
+- Run `git diff --check` for edits. Report checks actually performed and current
+  counts; distinguish failures, skipped checks, and pre-existing problems. Repeat
+  passing checks only after new relevant changes or unresolved concerns.
+
+## Completion and autonomy
+
+Complete the requested implementation, relevant verification, and applicable local
+runtime inspection. Fix failures caused by the change and rerun affected checks
+without asking for approval at each step. Stop when the requested outcome is
+verified or a specific blocker requires user input. Unrelated failures do not
+expand the task; report them. This permission does not authorize trading-rule,
+portfolio-state, learning-promotion, or execution mutations outside the request.
 
 ## Test isolation — resident safety rule
 
