@@ -222,6 +222,38 @@ the local store and cached fundamentals; cold Yahoo fetches remain the slow path
   Its primary paths are Fleet, Portfolio Focus/Journal, Trade Review, and the
   Observatory Analyze experience. Observatory replays the real decision trace and
   PM transcript when stored; legacy traces are labeled when no transcript exists.
+- Analyze's Decision Field (2026-09-06) uses the Control Room's graphite/violet
+  tokens and Geist/Monaspace typography, with existing blue accents for market
+  connections, violet for PM/holdings focus, and green/coral for validator outcomes.
+  Its expanded spatial view renders a
+  layered market cloud, a phase-morphing orbital core, validation routes, and
+  holdings. The actual current watchlist is loaded independently of run candidates
+  and remains searchable; missing run-universe counts use explicitly dated latest
+  scan context. Anonymous universe points depict scale rather than named securities.
+  Decorative spatial motion can be paused and respects reduced motion; evidence
+  receipts drive finite light sweeps. Selecting a security opens the evidence panel.
+  PM text receipts now drive curved light ribbons to both watchlist and held
+  representations, local core deformation, comparison links, and fading previous
+  connections. The active sentence highlights the exact symbols discussed. Up to
+  160 mention receipts are retained per desk/mode/run in optional tab-local storage;
+  captured playback uses observed receipt intervals. Without those receipts, the
+  explicit Play PM narrative control animates real recorded sentences at a labeled
+  paced cadence. Neither mode claims access to hidden reasoning. Parsed BUY/SELL
+  names appear as awaiting validation before validator results arrive.
+  Backend events drive cohort contraction,
+  candidate focus, PM text mentions, validation paths, and a persistent decision
+  view. Securities can be pinned for exact output excerpts and proposal-ID-linked
+  validator reasons; the event rail supports explicit paced replay and returning
+  to the latest event. Completion stays on screen until the operator opens Trade
+  Review; there is no automatic redirect or approval.
+- Current pending packets have an indicative current/proposed allocation scrubber
+  using current holding marks and proposal prices for new names. Rejections and
+  proposals absent from the current packet are excluded. Old traces show today's
+  book as a labeled reference, never a fabricated historical allocation. Retained
+  provider summaries are labeled as bounded windows; final recorded output is
+  not presented as a token-timed replay. A development-only fixture harness at
+  `dashboard/test-harness/decision-field.html` exercises the presentation without
+  connecting to the API or starting an analysis.
 - Fleet performance is a capital-flow-neutral BOOK index overlaid with aligned SPY
   history. The Control Room renders the verified alpha gap and current endpoint;
   its SVG trace animation uses a normalized path length so wide viewports cannot

@@ -1,0 +1,1903 @@
+/* Inherit Control Room tokens: violet attention, graphite, verified red/green. */
+.cr-root .decision-field {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  overflow: hidden;
+}
+.cr-root .df-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  min-height: 47px;
+  padding: 11px 25px;
+  border-bottom: 1px solid var(--line);
+  gap: 18px;
+}
+.cr-root .df-identity,
+.cr-root .df-header-meta {
+  display: flex;
+  align-items: center;
+  gap: 19px;
+  flex-wrap: wrap;
+}
+.cr-root .df-identity {
+  font: 11px var(--mono);
+}
+.cr-root .df-identity a {
+  color: var(--ink);
+  font-weight: 600;
+}
+.cr-root .df-identity > span {
+  color: var(--ink-3);
+}
+.cr-root .df-identity .df-run-state {
+  color: var(--signal-strong);
+  letter-spacing: 0.11em;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.cr-root .df-run-state i {
+  width: 5px;
+  height: 5px;
+  background: currentColor;
+  border-radius: 50%;
+}
+.cr-root .df-identity .df-run-state.fault {
+  color: var(--red);
+}
+.cr-root .df-header-meta {
+  font: 10px var(--mono);
+  color: var(--ink-3);
+}
+.cr-root .df-header-meta b {
+  color: var(--ink-2);
+  font-weight: 500;
+}
+.cr-root .df-workspace {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(300px, 27vw, 410px);
+}
+.cr-root .df-main {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  overflow-y: auto;
+}
+.cr-root .df-chapter {
+  flex-shrink: 0;
+  padding: 23px 28px 15px;
+  min-height: 114px;
+}
+.cr-root .df-eyebrow {
+  color: var(--ink-3);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+}
+.cr-root .df-eyebrow span {
+  padding: 0 9px;
+  color: var(--signal-dim);
+}
+.cr-root .df-eyebrow b {
+  color: var(--signal);
+  font-weight: 500;
+}
+.cr-root .df-chapter h1 {
+  color: var(--ink);
+  margin-top: 9px;
+  font-size: clamp(20px, 2vw, 30px);
+  font-weight: 500;
+  line-height: 1.2;
+  letter-spacing: -0.035em;
+}
+.cr-root .df-chapter p {
+  margin-top: 9px;
+  color: var(--ink-2);
+  font-size: 11.5px;
+  line-height: 1.55;
+  max-width: 780px;
+}
+.cr-root .is-failed .df-chapter h1 {
+  color: var(--red);
+}
+.cr-root .df-source-error {
+  padding: 10px 28px;
+  font-size: 11px;
+  color: var(--red);
+  border-bottom: 1px solid var(--red-dim);
+}
+.cr-root .df-metrics {
+  flex-shrink: 0;
+  display: flex;
+  gap: clamp(20px, 4vw, 65px);
+  flex-wrap: wrap;
+  padding: 0 28px 12px;
+}
+.cr-root .df-metrics > div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.cr-root .df-metrics span {
+  color: var(--ink-3);
+  font-size: 9px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.cr-root .df-metrics b {
+  font: 500 19px var(--mono);
+  color: var(--ink-2);
+  letter-spacing: -0.04em;
+}
+.cr-root .df-metrics small {
+  color: var(--ink-3);
+  font-size: 9px;
+}
+.cr-root .df-metrics .df-typical b {
+  font-size: 13px;
+  padding-top: 5px;
+}
+.cr-root .df-score-track {
+  height: 2px;
+  margin: 0 28px;
+  flex-shrink: 0;
+  background: var(--line);
+}
+.cr-root .df-score-track i {
+  display: block;
+  height: 100%;
+  background: var(--signal);
+  box-shadow: 0 0 10px var(--signal-glow);
+  transition: width 350ms ease-out;
+}
+.cr-root .df-scene {
+  min-height: 310px;
+  flex: 1;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+.cr-root .df-boundary {
+  stroke: var(--line-2);
+  stroke-dasharray: 2 6;
+  opacity: 0.6;
+  transition:
+    stroke 500ms ease,
+    opacity 500ms ease;
+}
+.cr-root .df-boundary.active {
+  stroke: var(--signal-dim);
+  opacity: 1;
+}
+.cr-root .df-svg-label {
+  fill: var(--ink-3);
+  font: 9px var(--mono);
+  letter-spacing: 0.07em;
+}
+.cr-root .df-svg-ticker {
+  fill: var(--ink-2);
+  font: 10px var(--mono);
+}
+.cr-root .df-proposal-path path {
+  fill: none;
+  stroke: var(--signal);
+  stroke-width: 1.5;
+  stroke-dasharray: 1;
+  animation: df-route-arrives 950ms cubic-bezier(0.22, 0.7, 0.2, 1) both;
+}
+.cr-root .df-proposal-path.rejected path {
+  stroke: var(--red);
+  stroke-width: 1;
+}
+.cr-root .df-proposal-path.unverified path {
+  stroke: var(--ink-3);
+}
+.cr-root .df-stop-mark {
+  fill: var(--red);
+  font: 20px var(--mono);
+}
+.cr-root .df-proposal-path.unverified .df-stop-mark {
+  fill: var(--ink-3);
+}
+.cr-root .df-below-scene {
+  min-height: 60px;
+  padding: 13px 28px 17px;
+}
+.cr-root .df-below-scene p {
+  font-size: 10px;
+  color: var(--ink-3);
+  line-height: 1.5;
+}
+.cr-root .df-scrub {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font: 10px var(--mono);
+  color: var(--ink-2);
+  margin-bottom: 9px;
+}
+.cr-root .df-scrub input {
+  flex: 1;
+  min-width: 30px;
+  height: 4px;
+  accent-color: var(--signal);
+}
+.cr-root .df-scrub b {
+  width: 34px;
+  font-weight: 500;
+  color: var(--signal);
+}
+.cr-root .df-inspector {
+  min-width: 0;
+  min-height: 0;
+  background: var(--inset);
+  border-left: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+}
+.cr-root .df-tabs {
+  display: flex;
+  padding: 0 18px;
+  border-bottom: 1px solid var(--line);
+  flex: 0 0 47px;
+  gap: 22px;
+}
+.cr-root .df-tabs button {
+  color: var(--ink-3);
+  font-size: 11px;
+  border-bottom: 1px solid transparent;
+  position: relative;
+}
+.cr-root .df-tabs button[aria-selected="true"] {
+  color: var(--ink);
+  border-bottom-color: var(--signal);
+}
+.cr-root .df-output-dot {
+  display: inline-block;
+  width: 4px;
+  height: 4px;
+  margin-left: 6px;
+  background: var(--signal);
+  border-radius: 50%;
+}
+.cr-root .df-inspector-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 24px;
+  overflow-wrap: anywhere;
+}
+.cr-root .df-evidence-title {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: center;
+}
+.cr-root .df-evidence-title button {
+  color: var(--signal);
+  font: 10px var(--mono);
+}
+.cr-root .df-inspector h2 {
+  margin: 12px 0 10px;
+  font: 500 28px var(--mono);
+  letter-spacing: -0.04em;
+}
+.cr-root .df-security-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 10px;
+  color: var(--ink-3);
+}
+.cr-root .df-security-facts b {
+  color: var(--ink-2);
+  font-family: var(--mono);
+  font-weight: 500;
+}
+.cr-root .df-excerpt {
+  margin-top: 24px;
+  padding-left: 13px;
+  border-left: 1px solid var(--signal-dim);
+  animation: df-excerpt-arrives 380ms ease-out;
+}
+.cr-root .df-excerpt .df-eyebrow {
+  font-size: 9px;
+  letter-spacing: 0.07em;
+}
+.cr-root .df-excerpt blockquote {
+  font-size: 13px;
+  color: var(--ink);
+  line-height: 1.7;
+  white-space: pre-wrap;
+  margin: 10px 0;
+}
+.cr-root .df-excerpt small {
+  display: block;
+  font-size: 10px;
+  color: var(--ink-3);
+  line-height: 1.6;
+}
+.cr-root .df-quiet {
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--ink-3);
+  margin: 18px 0;
+}
+.cr-root .df-proposal {
+  margin-top: 24px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+.cr-root .df-proposal > div {
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+  align-items: center;
+  font: 11px var(--mono);
+}
+.cr-root .df-proposal > div > span {
+  font-size: 9px;
+  color: var(--green);
+}
+.cr-root .df-proposal.rejected > div > span {
+  color: var(--red);
+}
+.cr-root .df-proposal.unverified > div > span {
+  color: var(--ink-3);
+}
+.cr-root .df-proposal h3 {
+  margin-top: 15px;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-weight: 500;
+  color: var(--ink-3);
+}
+.cr-root .df-proposal p {
+  font-size: 12px;
+  line-height: 1.7;
+  margin-top: 6px;
+  color: var(--ink-2);
+}
+.cr-root .df-proposal p.df-terms {
+  font: 10px/1.6 var(--mono);
+  color: var(--ink-3);
+}
+.cr-root .df-proposal code {
+  display: block;
+  color: var(--ink-3);
+  font-size: 9px;
+  margin-top: 12px;
+  overflow-wrap: anywhere;
+}
+.cr-root .df-proposal small {
+  display: block;
+  font-size: 10px;
+  color: var(--ink-3);
+  margin-top: 8px;
+}
+.cr-root .df-name-picker {
+  border-top: 1px solid var(--line);
+  padding-top: 18px;
+  margin-top: 25px;
+}
+.cr-root .df-name-picker label {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  color: var(--ink-3);
+}
+.cr-root .df-name-picker input {
+  width: 100%;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  padding: 7px 10px;
+  color: var(--ink);
+  margin: 10px 0 3px;
+  font: 11px var(--mono);
+}
+.cr-root .df-name-picker > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 10px;
+  padding-top: 12px;
+}
+.cr-root .df-name-picker button {
+  font: 10px var(--mono);
+  padding: 4px 0;
+  color: var(--ink-3);
+  border-bottom: 1px solid transparent;
+}
+.cr-root .df-name-picker button[aria-pressed="true"] {
+  color: var(--signal-strong);
+  border-bottom-color: var(--signal-dim);
+}
+.cr-root .df-output-note {
+  font-size: 11px;
+  color: var(--ink-3);
+  line-height: 1.6;
+  margin: 12px 0 20px;
+}
+.cr-root .df-output-text {
+  font: 12px/1.85 var(--mono);
+  color: var(--ink-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.cr-root .df-allocation-list {
+  display: flex;
+  flex-direction: column;
+}
+.cr-root .df-allocation-list button {
+  padding: 11px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-bottom: 1px solid var(--line);
+  font: 11px var(--mono);
+}
+.cr-root .df-allocation-list b {
+  margin-left: auto;
+  font-weight: 400;
+  color: var(--ink-2);
+}
+.cr-root .df-allocation-list strong {
+  font-weight: 500;
+  min-width: 76px;
+  text-align: right;
+  color: var(--ink-3);
+}
+.cr-root .df-allocation-list strong.changed {
+  color: var(--signal-strong);
+}
+.cr-root .df-inspector-foot {
+  padding: 15px 20px;
+  border-top: 1px solid var(--line);
+}
+.cr-root .df-inspector-foot > span {
+  display: block;
+  color: var(--ink-3);
+  font-size: 10px;
+  line-height: 1.5;
+  margin-bottom: 10px;
+}
+.cr-root .df-review-link {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 16px;
+  color: var(--signal-ink);
+  background: var(--signal);
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: 3px;
+}
+.cr-root .df-review-link:hover {
+  background: var(--signal-strong);
+}
+.cr-root .df-secondary-link {
+  font-size: 11px;
+  color: var(--signal-strong);
+}
+.cr-root .df-timeline {
+  flex-shrink: 0;
+  border-top: 1px solid var(--line);
+  background: var(--inset);
+}
+.cr-root .df-timeline-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 10px 25px;
+  border-bottom: 1px solid var(--line);
+}
+.cr-root .df-phase-track,
+.cr-root .df-timeline-actions {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+.cr-root .df-phase-track button {
+  font-size: 10px;
+  color: var(--ink-3);
+  white-space: nowrap;
+  padding: 3px 0;
+}
+.cr-root .df-phase-track button > span {
+  margin-right: 6px;
+  font: 9px var(--mono);
+  color: var(--signal-dim);
+}
+.cr-root .df-phase-track button:disabled {
+  opacity: 0.35;
+}
+.cr-root .df-phase-track button[aria-pressed="true"] {
+  color: var(--ink);
+}
+.cr-root .df-phase-track button[aria-pressed="true"] > span {
+  color: var(--signal-strong);
+}
+.cr-root .df-timeline-actions button {
+  font: 10px var(--mono);
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+.cr-root .df-timeline-actions .df-return {
+  color: var(--signal-strong);
+}
+.cr-root .df-event-count {
+  font: 9px var(--mono);
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+.cr-root .df-event-rail {
+  display: flex;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  padding: 0 16px;
+}
+.cr-root .df-event-rail button {
+  flex: 1 0 140px;
+  max-width: 210px;
+  min-height: 58px;
+  padding: 11px 12px 9px;
+  border-right: 1px solid var(--line);
+  border-top: 1px solid transparent;
+  color: var(--ink-3);
+}
+.cr-root .df-event-rail button > span {
+  display: flex;
+  justify-content: space-between;
+  gap: 9px;
+  font: 9px var(--mono);
+  margin-bottom: 6px;
+}
+.cr-root .df-event-rail button b {
+  font-size: 9px;
+  line-height: 1.4;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.cr-root .df-event-rail button.active {
+  background: var(--signal-wash);
+  border-top-color: var(--signal);
+  color: var(--ink);
+}
+.cr-root .df-event-rail button.active > span {
+  color: var(--signal-strong);
+}
+.cr-root .df-event-rail button.seen > span {
+  color: var(--ink-2);
+}
+.cr-root .df-timeline-caption {
+  display: flex;
+  justify-content: space-between;
+  gap: 15px;
+  padding: 7px 27px;
+  font: 8px/1.4 var(--mono);
+  color: var(--ink-3);
+  overflow-wrap: anywhere;
+}
+.cr-root .df-no-events {
+  padding: 15px 27px;
+  font: 11px var(--mono);
+  color: var(--ink-3);
+}
+@keyframes df-route-arrives {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes df-evidence-arrives {
+  0% {
+    opacity: 0.7;
+    transform: scale(0.45);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.8);
+  }
+}
+@keyframes df-excerpt-arrives {
+  from {
+    transform: translateY(5px);
+    opacity: 0.4;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+@media (max-width: 1120px) {
+  .cr-root .df-workspace {
+    grid-template-columns: minmax(0, 1fr) 300px;
+  }
+  .cr-root .df-metrics {
+    gap: 23px;
+  }
+  .cr-root .df-metrics .df-typical {
+    display: none;
+  }
+  .cr-root .df-phase-track,
+  .cr-root .df-timeline-actions {
+    gap: 10px;
+  }
+  .cr-root .df-phase-track button > span {
+    display: none;
+  }
+  .cr-root .df-cohort-key {
+    display: none;
+  }
+}
+@media (max-width: 800px) {
+  .cr-root .decision-field {
+    overflow-y: auto;
+    display: block;
+  }
+  .cr-root .df-header {
+    padding: 12px 18px;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .cr-root .df-header-meta {
+    font-size: 9px;
+  }
+  .cr-root .df-workspace {
+    display: block;
+  }
+  .cr-root .df-main {
+    overflow: visible;
+  }
+  .cr-root .df-chapter {
+    padding: 21px 20px 16px;
+  }
+  .cr-root .df-metrics {
+    padding: 0 20px 10px;
+    gap: 22px;
+  }
+  .cr-root .df-metrics b {
+    font-size: 16px;
+  }
+  .cr-root .df-scene {
+    height: 410px;
+    min-height: 410px;
+    flex: none;
+  }
+  .cr-root .df-inspector {
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+  .cr-root .df-inspector-body {
+    max-height: 420px;
+    padding: 20px;
+  }
+  .cr-root .df-inspector-foot {
+    padding: 14px 20px;
+  }
+  .cr-root .df-timeline-toolbar {
+    flex-wrap: wrap;
+    padding: 10px 18px;
+  }
+  .cr-root .df-phase-track {
+    flex-wrap: wrap;
+    gap: 17px;
+  }
+  .cr-root .df-timeline-actions {
+    margin-left: auto;
+  }
+  .cr-root .df-timeline-caption {
+    padding: 8px 18px;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+}
+@media (max-width: 450px) {
+  .cr-root .df-identity {
+    gap: 10px;
+    font-size: 10px;
+  }
+  .cr-root .df-metrics {
+    gap: 18px;
+  }
+  .cr-root .df-metrics span {
+    font-size: 8px;
+  }
+  .cr-root .df-metrics b {
+    font-size: 14px;
+  }
+  .cr-root .df-below-scene {
+    padding: 12px 20px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cr-root .df-arrival {
+    display: none;
+  }
+  .cr-root .df-proposal-path path,
+  .cr-root .df-excerpt {
+    animation: none;
+  }
+}
+.cr-root .df-follow-output {
+  color: var(--signal-strong);
+  font: 10px var(--mono);
+  margin-bottom: 12px;
+}
+.cr-root .df-receipt-path {
+  fill: none;
+  stroke: var(--signal-strong);
+  stroke-width: 2.3;
+  stroke-dasharray: 0.05 0.95;
+  filter: drop-shadow(0 0 4px var(--signal));
+  animation: df-receipt-travel 1100ms ease-out both;
+}
+@keyframes df-receipt-travel {
+  0% {
+    stroke-dashoffset: 1;
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 0;
+  }
+}
+
+/* The market is the centerpiece: a spatial instrument with the actual board
+   always present, rather than a sparse diagram in an empty panel. */
+.cr-root .df-chapter {
+  padding: 22px 28px 14px;
+  min-height: 104px;
+}
+.cr-root .df-chapter h1 {
+  font-size: clamp(24px, 2.65vw, 40px);
+  letter-spacing: -0.055em;
+}
+.cr-root .df-chapter p {
+  color: var(--ink-3);
+}
+.cr-root .df-metrics {
+  padding-bottom: 17px;
+  gap: clamp(22px, 3vw, 56px);
+}
+.cr-root .df-metrics b {
+  font-size: 23px;
+  color: var(--ink);
+}
+.cr-root .df-metrics small {
+  max-width: 175px;
+  font: 8px/1.4 var(--mono);
+}
+.cr-root .df-spatial {
+  flex: 1 0 430px;
+  min-height: 430px;
+  border-top: 1px solid var(--line);
+  background: radial-gradient(
+    ellipse at 53% 47%,
+    var(--signal-wash),
+    transparent 66%
+  );
+}
+.cr-root .df-depth-canvas,
+.cr-root .df-spatial-links {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.cr-root .df-spatial-links {
+  z-index: 1;
+  overflow: visible;
+}
+.cr-root .df-spatial-top {
+  position: absolute;
+  top: 22px;
+  left: 28px;
+  right: 28px;
+  display: flex;
+  justify-content: space-between;
+  z-index: 2;
+  pointer-events: none;
+}
+.cr-root .df-spatial-top > div {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.cr-root .df-spatial-top .df-eyebrow {
+  font: 8px var(--mono);
+  letter-spacing: 0.14em;
+  color: var(--signal);
+}
+.cr-root .df-spatial-top strong {
+  font: 500 25px var(--mono);
+  letter-spacing: -0.055em;
+  color: var(--ink);
+}
+.cr-root .df-spatial-top strong small {
+  font: 9px var(--mono);
+  margin-left: 10px;
+  color: var(--ink-3);
+  letter-spacing: 0;
+}
+.cr-root .df-spatial-top > div > span:last-child {
+  font: 8px var(--mono);
+  color: var(--ink-3);
+}
+.cr-root .df-spatial-book-title {
+  width: 140px;
+}
+.cr-root .df-context-thread {
+  fill: none;
+  stroke-width: 0.8;
+  opacity: 0.6;
+}
+.cr-root .df-focus-thread {
+  fill: none;
+  stroke: var(--signal-strong);
+  stroke-width: 1.2;
+  filter: drop-shadow(0 0 5px var(--signal));
+}
+.cr-root .df-holding-thread {
+  fill: none;
+  stroke: var(--signal);
+  opacity: 0.09;
+  stroke-width: 0.8;
+}
+.cr-root .df-holding-thread.selected {
+  opacity: 0.8;
+  stroke-width: 1.3;
+  filter: drop-shadow(0 0 5px var(--signal));
+}
+.cr-root .df-holding-thread.rejected {
+  stroke: var(--red);
+}
+.cr-root .df-core-caption {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 12px;
+  pointer-events: none;
+  z-index: 2;
+}
+.cr-root .df-core-caption > span {
+  font: 7px var(--mono);
+  letter-spacing: 0.17em;
+  text-transform: uppercase;
+  color: var(--signal);
+}
+.cr-root .df-core-caption strong {
+  font: 500 clamp(27px, 4vw, 64px) / 1 var(--sans);
+  letter-spacing: -0.07em;
+  text-transform: uppercase;
+  color: var(--ink);
+  text-shadow: 0 0 30px var(--signal-glow);
+}
+.cr-root .df-core-caption em {
+  font: 8px var(--mono);
+  color: var(--ink-3);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.cr-root .df-core-title {
+  position: absolute;
+  transform: translateX(-50%);
+  width: 280px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+  z-index: 2;
+  animation: df-core-title-arrives 600ms ease-out;
+}
+.cr-root .df-core-title > span {
+  color: var(--signal);
+  font: 8px var(--mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.cr-root .df-core-title strong {
+  color: var(--ink);
+  font: 400 20px var(--sans);
+  letter-spacing: -0.035em;
+}
+.cr-root .df-core-title small {
+  color: var(--ink-3);
+  font: 8px var(--mono);
+}
+.cr-root .df-market-name {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  z-index: 3;
+  padding: 7px 6px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  text-shadow:
+    0 1px 6px var(--bg),
+    0 0 9px var(--bg);
+  transition:
+    top 900ms ease,
+    left 900ms ease,
+    background 200ms ease,
+    border-color 200ms ease;
+}
+.cr-root .df-market-name b {
+  font: 500 11px var(--mono);
+  color: var(--ink-2);
+}
+.cr-root .df-market-name small {
+  font: 8px var(--mono);
+  color: var(--ink-3);
+}
+.cr-root .df-market-name i {
+  width: 3px;
+  height: 3px;
+  background: var(--signal);
+  border-radius: 50%;
+  box-shadow: 0 0 7px var(--signal-glow);
+}
+.cr-root .df-market-name.selected,
+.cr-root .df-market-name:hover {
+  background: var(--bg);
+  border-color: var(--signal-dim);
+}
+.cr-root .df-market-name.selected b,
+.cr-root .df-market-name.mentioned b {
+  color: var(--signal-strong);
+}
+.cr-root .df-market-name.selected i {
+  background: var(--signal-strong);
+  box-shadow: 0 0 14px var(--signal);
+}
+.cr-root .df-holding-name {
+  width: 112px;
+  transform: translate(-30%, -50%);
+  position: absolute;
+  z-index: 3;
+  padding: 5px 7px;
+  background: color-mix(in srgb, var(--bg) 85%, transparent);
+  border: 1px solid transparent;
+  border-radius: 3px;
+}
+.cr-root .df-holding-name > span {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  margin-bottom: 5px;
+}
+.cr-root .df-holding-name b {
+  font: 500 10px var(--mono);
+  color: var(--ink-2);
+}
+.cr-root .df-holding-name small {
+  font: 8px var(--mono);
+  color: var(--ink-3);
+}
+.cr-root .df-holding-name > i {
+  display: block;
+  height: 2px;
+  width: var(--weight);
+  background: var(--ink-3);
+  transition: width 300ms ease;
+}
+.cr-root .df-holding-name > em {
+  display: block;
+  height: 2px;
+  margin-top: 2px;
+  width: var(--next-weight);
+  background: var(--signal);
+  transition: width 150ms ease;
+}
+.cr-root .df-holding-name.selected,
+.cr-root .df-holding-name:hover {
+  border-color: var(--signal-dim);
+  background: var(--bg);
+}
+.cr-root .df-holding-name.passed > i,
+.cr-root .df-holding-name.modified > i {
+  background: var(--signal);
+  box-shadow: 0 0 10px var(--signal-glow);
+}
+.cr-root .df-holding-name.rejected > i {
+  background: var(--red);
+}
+.cr-root .df-holding-name.rejected b {
+  color: var(--red);
+}
+.cr-root .df-spatial-bottom {
+  position: absolute;
+  bottom: 14px;
+  left: 28px;
+  right: 28px;
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  z-index: 4;
+  color: var(--ink-3);
+  font: 8px var(--mono);
+}
+.cr-root .df-spatial-bottom button {
+  color: var(--signal);
+  white-space: nowrap;
+}
+.cr-root .df-spatial-empty {
+  position: absolute;
+  left: 25px;
+  top: 45%;
+  color: var(--ink-3);
+  font: 10px var(--mono);
+  max-width: 110px;
+}
+.cr-root .df-transmission {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  margin: 0 28px;
+  padding: 11px 0;
+  border-top: 1px solid var(--signal-dim);
+  border-bottom: 1px solid var(--line);
+  min-height: 48px;
+}
+.cr-root .df-transmission > span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--signal);
+  font: 8px var(--mono);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.cr-root .df-transmission > span i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--signal);
+}
+.cr-root .df-transmission p {
+  font: 10px/1.7 var(--mono);
+  color: var(--ink-2);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.cr-root .df-market-board {
+  margin: 0 28px;
+  padding-top: 12px;
+  flex-shrink: 0;
+}
+.cr-root .df-board-toolbar {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: center;
+  margin-bottom: 10px;
+}
+.cr-root .df-board-toolbar > div {
+  display: flex;
+  gap: 18px;
+}
+.cr-root .df-board-toolbar button {
+  font: 10px var(--sans);
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+.cr-root .df-board-toolbar button b {
+  font: 9px var(--mono);
+  margin-left: 5px;
+  color: var(--ink-3);
+}
+.cr-root .df-board-toolbar button[aria-pressed="true"] {
+  color: var(--ink);
+}
+.cr-root .df-board-toolbar button[aria-pressed="true"] b {
+  color: var(--signal);
+}
+.cr-root .df-board-toolbar input {
+  width: 154px;
+  min-width: 70px;
+  padding: 5px 8px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: var(--inset);
+  font: 9px var(--mono);
+  color: var(--ink);
+}
+.cr-root .df-board-names {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(108px, 1fr));
+  max-height: 102px;
+  min-height: 62px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  gap: 3px;
+  padding-right: 5px;
+}
+.cr-root .df-board-names button {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 7px 8px;
+  border: 1px solid var(--line);
+  background: var(--inset);
+  border-radius: 2px;
+  min-height: 30px;
+}
+.cr-root .df-board-names button > span {
+  color: var(--ink-3);
+  opacity: 0.6;
+  font: 7px var(--mono);
+}
+.cr-root .df-board-names button > b {
+  color: var(--ink-2);
+  font: 500 10px var(--mono);
+}
+.cr-root .df-board-names button > small {
+  margin-left: auto;
+  color: var(--signal);
+  font: 8px var(--mono);
+}
+.cr-root .df-board-names button[aria-pressed="true"],
+.cr-root .df-board-names button:hover {
+  border-color: var(--signal-dim);
+  background: var(--signal-wash);
+}
+.cr-root .df-board-names > p {
+  grid-column: 1/-1;
+  color: var(--ink-3);
+  font: 11px/1.6 var(--sans);
+  padding: 10px 0;
+}
+.cr-root .df-board-caption {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding-top: 8px;
+  color: var(--ink-3);
+  font: 7px/1.5 var(--mono);
+}
+.cr-root .df-below-scene {
+  min-height: 30px;
+  padding: 10px 28px 12px;
+}
+.cr-root .df-below-scene p {
+  font-size: 9px;
+}
+.cr-root .df-inspector {
+  background: linear-gradient(155deg, var(--inset), var(--bg));
+}
+.cr-root .df-inspector h2 {
+  font-size: 36px;
+}
+.cr-root .df-excerpt blockquote {
+  font-size: 12px;
+}
+@media (max-width: 1120px) {
+  .cr-root .df-spatial {
+    min-height: 400px;
+    flex-basis: 400px;
+  }
+  .cr-root .df-spatial-top strong small {
+    display: block;
+    margin: 4px 0 0;
+    font-size: 8px;
+  }
+  .cr-root .df-spatial-book-title {
+    width: 105px;
+  }
+  .cr-root .df-holding-name {
+    width: 88px;
+  }
+  .cr-root .df-market-name {
+    gap: 4px;
+  }
+  .cr-root .df-market-name b {
+    font-size: 10px;
+  }
+  .cr-root .df-market-name small {
+    font-size: 7px;
+  }
+  .cr-root .df-core-title strong {
+    font-size: 17px;
+  }
+}
+@media (max-width: 800px) {
+  .cr-root .df-spatial {
+    min-height: 440px;
+    height: 440px;
+    flex: none;
+  }
+  .cr-root .df-chapter {
+    min-height: 95px;
+  }
+  .cr-root .df-core-caption strong {
+    font-size: 42px;
+  }
+  .cr-root .df-market-board {
+    padding-bottom: 8px;
+  }
+}
+@media (max-width: 500px) {
+  .cr-root .df-spatial {
+    min-height: 400px;
+    height: 400px;
+  }
+  .cr-root .df-spatial-top {
+    left: 18px;
+    right: 14px;
+  }
+  .cr-root .df-spatial-top strong {
+    font-size: 21px;
+  }
+  .cr-root .df-spatial-book-title {
+    width: 88px;
+  }
+  .cr-root .df-market-name {
+    flex-wrap: wrap;
+    width: 47px;
+    gap: 3px;
+    justify-content: center;
+  }
+  .cr-root .df-market-name small {
+    width: 100%;
+  }
+  .cr-root .df-market-name i {
+    display: none;
+  }
+  .cr-root .df-holding-name {
+    width: 66px;
+    padding: 4px;
+  }
+  .cr-root .df-holding-name b {
+    font-size: 8px;
+  }
+  .cr-root .df-holding-name small {
+    font-size: 7px;
+  }
+  .cr-root .df-core-caption {
+    gap: 8px;
+  }
+  .cr-root .df-core-caption strong {
+    font-size: 27px;
+  }
+  .cr-root .df-core-caption > span {
+    font-size: 5px;
+    letter-spacing: 0.02em;
+  }
+  .cr-root .df-core-caption em {
+    font-size: 6px;
+  }
+  .cr-root .df-core-title {
+    top: 72% !important;
+    width: 200px;
+  }
+  .cr-root .df-core-title strong {
+    font-size: 18px;
+  }
+  .cr-root .df-core-title small {
+    font-size: 7px;
+  }
+  .cr-root .df-spatial-bottom {
+    left: 18px;
+    right: 18px;
+    font-size: 7px;
+    bottom: 12px;
+  }
+  .cr-root .df-transmission {
+    margin: 0 18px;
+    gap: 10px;
+  }
+  .cr-root .df-transmission > span {
+    font-size: 7px;
+  }
+  .cr-root .df-transmission p {
+    font-size: 9px;
+  }
+  .cr-root .df-market-board {
+    margin: 0 18px;
+  }
+  .cr-root .df-board-toolbar {
+    align-items: stretch;
+    flex-wrap: wrap;
+  }
+  .cr-root .df-board-toolbar input {
+    flex: 1;
+  }
+  .cr-root .df-board-names {
+    grid-template-columns: repeat(auto-fill, minmax(95px, 1fr));
+  }
+  .cr-root .df-metrics {
+    gap: 18px;
+  }
+  .cr-root .df-metrics b {
+    font-size: 19px;
+  }
+  .cr-root .df-metrics small {
+    max-width: 80px;
+    font-size: 7px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cr-root .df-spatial *,
+  .cr-root .df-receipt-path {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+.cr-root .df-view-toggle {
+  color: var(--signal-strong);
+  font: 10px var(--mono);
+  padding: 6px 10px;
+  border: 1px solid var(--signal-dim);
+  border-radius: 3px;
+}
+.cr-root .df-header-review {
+  color: var(--signal-ink);
+  background: var(--signal);
+  padding: 7px 12px;
+  border-radius: 3px;
+  font: 500 10px var(--sans);
+}
+.cr-root .field-expanded .df-workspace {
+  grid-template-columns: minmax(0, 1fr);
+}
+.cr-root .field-expanded .df-inspector {
+  display: none;
+}
+.cr-root .field-expanded .df-spatial {
+  min-height: 455px;
+  flex-basis: 455px;
+}
+.cr-root .field-expanded .df-core-title strong {
+  font-size: 23px;
+}
+.cr-root .field-expanded .df-market-name b {
+  font-size: 12px;
+}
+.cr-root .field-expanded .df-market-name small {
+  font-size: 9px;
+}
+.cr-root .field-expanded .df-core-caption strong {
+  font-size: clamp(30px, 5.7vw, 76px);
+}
+.cr-root .field-expanded .df-market-board {
+  margin-bottom: 0;
+}
+@media (max-width: 800px) {
+  .cr-root .field-expanded .df-spatial {
+    height: 455px;
+  }
+  .cr-root .df-view-toggle {
+    font-size: 9px;
+  }
+}
+@media (max-width: 500px) {
+  .cr-root .field-expanded .df-spatial {
+    min-height: 400px;
+    height: 400px;
+  }
+  .cr-root .field-expanded .df-core-caption strong {
+    font-size: 27px;
+  }
+  .cr-root .field-expanded .df-core-title strong {
+    font-size: 18px;
+  }
+  .cr-root .field-expanded .df-market-name b {
+    font-size: 10px;
+  }
+  .cr-root .field-expanded .df-market-name small {
+    font-size: 7px;
+  }
+}
+
+@keyframes df-core-title-arrives {
+  from {
+    transform: translate(-50%, 8px);
+    opacity: 0;
+  }
+  to {
+    transform: translate(-50%, 0);
+    opacity: 1;
+  }
+}
+
+.cr-root .df-holding-name.is-proposed {
+  border: 1px dashed var(--signal-dim);
+}
+.cr-root .df-holding-name sup {
+  display: block;
+  margin-top: 2px;
+  color: var(--signal);
+  font: 6px var(--mono);
+}
+
+/* Mention choreography: one shared visual language on both sides of the orb. */
+.cr-root .df-attention-links path {
+  fill: none;
+}
+.cr-root .df-attention-afterimage {
+  stroke: var(--signal);
+  stroke-width: 1.2;
+}
+.cr-root .df-ribbon-aura {
+  stroke: var(--signal);
+  stroke-width: 16;
+  opacity: 0.12;
+  filter: blur(6px);
+  animation: df-ribbon-wake 700ms ease-out both;
+}
+.cr-root .df-ribbon-body {
+  stroke: var(--signal);
+  stroke-width: 2.2;
+  opacity: 0.85;
+  stroke-dasharray: 1;
+  animation: df-ribbon-grow 750ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+.cr-root .df-ribbon-filament {
+  stroke: var(--signal);
+  stroke-width: 0.8;
+  opacity: 0.45;
+  stroke-dasharray: 1;
+  animation: df-ribbon-grow 1200ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+.cr-root .df-ribbon-front {
+  stroke: var(--signal-strong);
+  stroke-width: 3.4;
+  stroke-linecap: round;
+  stroke-dasharray: 0.09 0.91;
+  filter: drop-shadow(0 0 6px var(--signal));
+  animation: df-directed-light 2100ms cubic-bezier(0.3, 0.1, 0.2, 1) 3 both;
+}
+.cr-root .df-ribbon-return {
+  stroke: var(--ink);
+  stroke-width: 1.2;
+  stroke-linecap: round;
+  stroke-dasharray: 0.025 0.975;
+  opacity: 0.7;
+  animation: df-return-light 2300ms 500ms ease-in-out 2 both;
+}
+.cr-root .df-attachment {
+  fill: var(--signal-strong);
+  filter: drop-shadow(0 0 12px var(--signal));
+  animation: df-attachment-open 600ms ease-out both;
+}
+.cr-root .df-mention-ring {
+  fill: var(--bg);
+  fill-opacity: 0.22;
+  stroke: var(--signal);
+  stroke-width: 0.8;
+  animation: df-ring-lock 850ms ease-out both;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.cr-root .df-mention-wave {
+  fill: none;
+  stroke: var(--signal);
+  stroke-width: 1;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: df-mention-wave 1800ms ease-out both;
+}
+.cr-root .has-attention .df-market-name:not(.mentioned),
+.cr-root .has-attention .df-holding-name:not(.mentioned) {
+  opacity: 0.4;
+}
+.cr-root .df-market-name,
+.cr-root .df-holding-name {
+  transition:
+    opacity 700ms ease,
+    top 900ms ease,
+    left 900ms ease,
+    border-color 200ms ease;
+}
+.cr-root .df-market-name.mentioned {
+  opacity: 1;
+  background: var(--bg);
+  border-color: var(--signal);
+  box-shadow:
+    0 0 24px var(--signal-wash),
+    0 0 50px var(--signal-wash);
+  z-index: 5;
+  padding: 10px 12px;
+}
+.cr-root .df-market-name.mentioned b {
+  color: var(--ink);
+  font-size: 15px;
+}
+.cr-root .df-market-name.mentioned i {
+  width: 5px;
+  height: 5px;
+  background: var(--signal-strong);
+  box-shadow: 0 0 15px var(--signal);
+}
+.cr-root .df-holding-name.mentioned {
+  opacity: 1;
+  border-color: var(--signal);
+  background: var(--bg);
+  box-shadow: 0 0 26px var(--signal-wash);
+  padding: 3px 8px;
+  z-index: 5;
+}
+.cr-root .df-holding-name.mentioned b {
+  color: var(--ink);
+  font-size: 11px;
+}
+.cr-root .df-holding-name.mentioned > span {
+  margin-bottom: 2px;
+}
+.cr-root .df-holding-name.mentioned > i {
+  background: var(--signal-strong);
+  box-shadow: 0 0 12px var(--signal);
+}
+.cr-root .df-focus-symbol {
+  animation: df-symbol-arrives 650ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.cr-root .has-attention .df-core-caption > span {
+  color: var(--signal-strong);
+}
+.cr-root .has-attention .df-core-caption {
+  gap: 10px;
+}
+.cr-root .df-attention-stage {
+  flex-shrink: 0;
+  margin: 0 28px;
+  border-top: 1px solid var(--signal-dim);
+  border-bottom: 1px solid var(--line);
+  padding: 12px 0 15px;
+  min-height: 78px;
+}
+.cr-root .df-attention-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.cr-root .df-attention-toolbar > span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: 8px var(--mono);
+  letter-spacing: 0.07em;
+  color: var(--ink-3);
+  text-transform: uppercase;
+}
+.cr-root .df-attention-toolbar > span i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--signal);
+}
+.cr-root .df-attention-toolbar > div {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.cr-root .df-attention-toolbar button {
+  font: 10px var(--mono);
+  color: var(--signal-strong);
+  padding: 5px 0;
+}
+.cr-root .df-attention-toolbar small {
+  font: 8px var(--mono);
+  color: var(--ink-3);
+}
+.cr-root .df-attention-sentence {
+  margin-top: 12px;
+  display: grid;
+  grid-template-columns: 155px minmax(0, 1fr);
+  gap: 22px;
+  animation: df-phrase-arrives 450ms ease-out both;
+}
+.cr-root .df-mentioned-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: start;
+  gap: 7px;
+}
+.cr-root .df-mentioned-chips button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 7px;
+  border: 1px solid var(--signal-dim);
+  border-radius: 2px;
+  color: var(--signal-strong);
+  font: 500 11px var(--mono);
+}
+.cr-root .df-mentioned-chips small {
+  font: 6px var(--mono);
+  color: var(--ink-3);
+}
+.cr-root .df-mentioned-chips i {
+  width: 3px;
+  height: 3px;
+  background: var(--signal);
+  border-radius: 50%;
+}
+.cr-root .df-attention-sentence blockquote {
+  margin: 0;
+  font: 400 clamp(13px, 1.15vw, 17px) / 1.6 var(--sans);
+  letter-spacing: -0.01em;
+  color: var(--ink-2);
+  max-height: 132px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  padding-right: 10px;
+}
+.cr-root .df-attention-sentence mark {
+  color: var(--signal-strong);
+  background: var(--signal-wash);
+  padding: 0 2px;
+  border-bottom: 1px solid var(--signal-dim);
+}
+.cr-root .df-narrative-idle {
+  font: 11px/1.6 var(--sans);
+  color: var(--ink-3);
+  margin: 9px 0 0;
+}
+.cr-root .df-attention-history {
+  margin-top: 12px;
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+  font: 8px var(--mono);
+  color: var(--ink-3);
+}
+.cr-root .df-attention-history > span:not(:first-child) {
+  color: var(--signal-dim);
+}
+.cr-root .df-board-names button.mentioned {
+  border-color: var(--signal);
+  background: var(--signal-wash);
+  box-shadow: inset 0 0 15px var(--signal-wash);
+}
+.cr-root .df-board-names button.mentioned b {
+  color: var(--signal-strong);
+}
+.cr-root .df-proposal-reveal {
+  position: absolute;
+  bottom: 52px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(90%, 550px);
+  z-index: 6;
+  padding: 12px 18px;
+  background: var(--bg);
+  border: 1px solid var(--signal-dim);
+  box-shadow: 0 0 50px var(--signal-wash);
+  animation: df-core-title-arrives 700ms ease-out both;
+}
+.cr-root .df-proposal-reveal > span {
+  display: block;
+  font: 8px var(--mono);
+  color: var(--ink-3);
+  letter-spacing: 0.06em;
+  text-align: center;
+  text-transform: uppercase;
+}
+.cr-root .df-proposal-reveal > div {
+  display: flex;
+  justify-content: center;
+  gap: 20px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+.cr-root .df-proposal-reveal button {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  color: var(--signal-strong);
+}
+.cr-root .df-proposal-reveal small {
+  font: 8px var(--mono);
+  color: var(--ink-3);
+}
+.cr-root .df-proposal-reveal b {
+  font: 500 17px var(--mono);
+}
+.cr-root .df-core-title {
+  pointer-events: none;
+}
+@keyframes df-ribbon-grow {
+  from {
+    stroke-dashoffset: 1;
+    opacity: 0;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes df-ribbon-wake {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 0.12;
+  }
+}
+@keyframes df-directed-light {
+  0% {
+    stroke-dashoffset: 1;
+    opacity: 0;
+  }
+  10% {
+    opacity: 1;
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 0;
+  }
+}
+@keyframes df-return-light {
+  0% {
+    stroke-dashoffset: 0;
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.75;
+  }
+  85% {
+    opacity: 0.75;
+  }
+  100% {
+    stroke-dashoffset: 1;
+    opacity: 0;
+  }
+}
+@keyframes df-attachment-open {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes df-ring-lock {
+  from {
+    transform: scale(2);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1);
+    opacity: 0.9;
+  }
+}
+@keyframes df-mention-wave {
+  from {
+    transform: scale(0.5);
+    opacity: 0.9;
+  }
+  to {
+    transform: scale(2.3);
+    opacity: 0;
+  }
+}
+@keyframes df-symbol-arrives {
+  from {
+    transform: translateY(8px) scale(0.88);
+    opacity: 0;
+    filter: blur(5px);
+  }
+  to {
+    transform: none;
+    opacity: 1;
+    filter: blur(0);
+  }
+}
+@keyframes df-phrase-arrives {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (max-width: 800px) {
+  .cr-root .df-attention-sentence {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+  .cr-root .df-attention-toolbar {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+  .cr-root .df-attention-toolbar > div {
+    gap: 12px;
+  }
+}
+@media (max-width: 500px) {
+  .cr-root .df-attention-stage {
+    margin: 0 18px;
+  }
+  .cr-root .df-attention-toolbar button {
+    font-size: 9px;
+  }
+  .cr-root .df-market-name.mentioned {
+    padding: 6px 3px;
+  }
+  .cr-root .df-market-name.mentioned b {
+    font-size: 11px;
+  }
+  .cr-root .df-holding-name.mentioned {
+    padding: 5px 3px;
+  }
+  .cr-root .df-holding-name.mentioned b {
+    font-size: 9px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cr-root .df-attention-connection *,
+  .cr-root .df-focus-symbol,
+  .cr-root .df-attention-sentence,
+  .cr-root .df-proposal-reveal {
+    animation: none !important;
+  }
+  .cr-root .df-ribbon-front,
+  .cr-root .df-ribbon-return,
+  .cr-root .df-mention-wave {
+    display: none;
+  }
+}
+
+/* Existing MCR colors distinguish market context, PM focus and gate results. */
+.cr-root .df-attention-connection.market {
+  --signal: var(--blue);
+  --signal-strong: color-mix(in srgb, var(--blue) 65%, var(--ink));
+}
+.cr-root .df-market-name.mentioned {
+  border-color: var(--blue);
+  box-shadow: 0 0 24px color-mix(in srgb, var(--blue) 22%, transparent);
+}
+.cr-root .df-market-name.mentioned i {
+  background: var(--blue);
+  box-shadow: 0 0 15px var(--blue);
+}
+.cr-root .df-spatial-top > div:first-child > strong {
+  color: var(--blue);
+}
+.cr-root .df-board-names button.mentioned {
+  border-color: var(--blue);
+}
+.cr-root .df-proposal-path.passed path,
+.cr-root .df-proposal-path.modified path {
+  stroke: var(--green);
+}
+.cr-root .df-holding-name.passed > i,
+.cr-root .df-holding-name.modified > i {
+  background: var(--green);
+  box-shadow: 0 0 10px var(--green-dim);
+}
