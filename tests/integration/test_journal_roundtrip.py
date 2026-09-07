@@ -275,7 +275,7 @@ def test_draft_never_leaks_between_desks(
     mock_anthropic.next_response = _alloc_response(journal_update=None)
     res_b = _analyze(desk_b.portfolio_id)
     draft_b = (res_b.get("pending_journal") or {}).get("draft")
-    assert not draft_b, "desk B must not inherit desk A's draft"
+    assert json.loads(draft_b)["decision_notes"] == [], "desk B must not inherit desk A's notes"
     assert "DESK A PRIVATE THESIS" not in json.dumps(res_b, default=str)
 
 

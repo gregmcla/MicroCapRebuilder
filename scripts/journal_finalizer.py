@@ -311,6 +311,7 @@ you MEANT to do. It is not evidence that anything happened.
 {_ledger_block(ledger)}
 {research_note}{violation_block}
 ## RULES
+- Do not narrate purchases, sales, fills, balances or position counts. The machine execution record supplies transactional facts. Write only hypotheses, observations and watch conditions, at most 600 words.
 - Past tense ONLY for actions in the EXECUTED list above.
 - An action in NOT EXECUTED did not happen. Never write it as completed. If it
   matters, say plainly that you intended it and it did not execute, and why.
@@ -399,6 +400,8 @@ def _call_model(prompt: str, model: str, *, provider: str = "anthropic",
         else:
             from ai_review import get_ai_client
             client = get_ai_client()
+            if client is not None:
+                client = client.with_options(max_retries=0)
     except Exception as e:
         print(f"  [journal] no {provider} client for finalization: {e}")
         return None
@@ -427,9 +430,13 @@ def _call_model(prompt: str, model: str, *, provider: str = "anthropic",
                     "type": "adaptive", "display": "summarized"
                 }
                 create_kwargs["output_config"] = {"effort": effort}
-            response = client.messages.create(**create_kwargs)
+            from pm_contract import bounded_call
+            response = bounded_call(lambda _: client.messages.create(**create_kwargs), TIMEOUT_SECONDS)
     except Exception as e:
         print(f"  [journal] finalization call failed: {e}")
+        return None
+    if getattr(response, "stop_reason", None) not in {"end_turn", "completed"}:
+        print("  [journal] incomplete/refused response; journal unchanged")
         return None
     try:
         for block in (response.content or []):
@@ -465,8 +472,18 @@ def finalize(portfolio_id: str, *, trace_id: str, draft: str,
     """
     if pj.already_committed(portfolio_id, trace_id):
         return True
+    # A synchronous legacy caller must not bypass older queued cycles.
+    predecessors = [r for r in list_pending(portfolio_id) if not pj.already_committed(portfolio_id, str(r.get("trace_id") or ""))]
+    allowed = {str(c.get("trace_id")) for c in (carried or [])}
+    for pending in predecessors:
+        if str(pending.get("trace_id")) == trace_id:
+            break
+        if str(pending.get("trace_id")) not in allowed:
+            return False
 
     config = config or {}
+    if not config.get("journal_enabled", True):
+        return False
     provider = normalize_provider(
         config.get("journal_ai_provider", config.get("ai_provider", "anthropic")),
         field="journal_ai_provider",
@@ -511,7 +528,7 @@ def finalize(portfolio_id: str, *, trace_id: str, draft: str,
             if raw is None:
                 return False
             candidate = _strip_fences(raw)
-            if not candidate:
+            if not candidate or len(candidate.split()) > 600:
                 return False
             violations = find_unsupported_execution_claims(candidate, not_executed)
             if not violations:
@@ -559,7 +576,8 @@ def write_pending(portfolio_id: str, record: dict) -> Optional[Path]:
     try:
         d.mkdir(parents=True, exist_ok=True)
         p = d / f"{trace_id}.json"
-        tmp = p.with_suffix(".json.tmp")
+        import uuid
+        tmp = p.with_suffix(f".{uuid.uuid4().hex}.tmp")
         tmp.write_text(json.dumps(record, indent=2, default=str))
         tmp.replace(p)
         return p
@@ -767,3 +785,63 @@ def pending_health(portfolio_id: str) -> dict:
         "oldest_created_at": oldest,
         "trace_ids": [r.get("trace_id") for r in records],
     }
+
+
+def enqueue_pending(portfolio_id: str, record: dict) -> bool:
+    """Create a recovery record once, atomically, without resetting retry state."""
+    import os
+    import uuid
+    directory = pending_dir(portfolio_id)
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / f"{record['trace_id']}.json"
+    temporary = directory / f".{uuid.uuid4().hex}.tmp"
+    try:
+        temporary.write_text(json.dumps(record, indent=2, default=str))
+        try:
+            os.link(temporary, path)
+        except FileExistsError:
+            pass
+        return True
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def schedule_pending(portfolio_id: str) -> None:
+    """Dispatch durable recovery off the operator path. A per-desk flock serializes it."""
+    import os
+    import subprocess
+    import sys
+    if not _read_config(portfolio_id).get("journal_enabled", True) or not list_pending(portfolio_id):
+        return
+    env = dict(os.environ)
+    # Preserve the configured data root across the process boundary.
+    env["MCR_DATA_DIR"] = str(_portfolio_dir(portfolio_id).parent.parent)
+    subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "--drain", portfolio_id, str(pj.DATA_DIR)],
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL, start_new_session=True, env=env)
+
+
+def _drain_worker(portfolio_id: str) -> None:
+    import fcntl
+    directory = pending_dir(portfolio_id)
+    directory.mkdir(parents=True, exist_ok=True)
+    with (directory / ".worker.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return
+        # Pick up cycles enqueued during a slow model call. Failed records
+        # wait for a later dispatch; never spin or burn repeated model attempts.
+        while True:
+            before = {str(r.get("trace_id")) for r in list_pending(portfolio_id)}
+            result = finalize_pending(portfolio_id)
+            after = {str(r.get("trace_id")) for r in list_pending(portfolio_id)}
+            if result.get("blocked") or not (after - before):
+                break
+
+
+if __name__ == "__main__":
+    import sys
+    if len(sys.argv) == 4 and sys.argv[1] == "--drain":
+        pj.DATA_DIR = Path(sys.argv[3]).resolve()
+        _drain_worker(sys.argv[2])

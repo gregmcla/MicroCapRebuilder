@@ -62,3 +62,14 @@ def _isolate_data_dir(tmp_path, monkeypatch):
     monkeypatch.setattr(score_store, "DEFAULT_DATA_DIR", tmp_path / "data")
 
     return tmp_path
+
+
+@pytest.fixture(autouse=True)
+def _isolate_journal_dispatch(monkeypatch):
+    """No detached process may escape pytest's patched roots/provider clients.
+
+    Dispatch contract tests patch subprocess.Popen directly and call the saved
+    real scheduler; reconciliation tests exercise the worker synchronously.
+    """
+    import journal_finalizer
+    monkeypatch.setattr(journal_finalizer, "schedule_pending", lambda _pid: None)

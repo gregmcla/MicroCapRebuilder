@@ -67,6 +67,7 @@ class AllocationResult:
     ai_mode: str = "claude"
     journal_draft: Optional[str] = None
     claim_set: list = field(default_factory=list)    # list[dict]
+    journal_contract: Optional[str] = None
 
 
 def _stamp_proposal_ids(allocation_data: dict) -> None:
@@ -255,6 +256,7 @@ def run_ai_allocation(
     _pb_started_at = _dt.now().isoformat()
     _evidence_at = datetime.now(timezone.utc)
     _held_evidence = _held_position_evidence(state, evaluated_at=_evidence_at)
+    _prompt_sections = {}
     try:
         prompt, _blocks_included = _build_allocation_prompt(
             state=state,
@@ -263,6 +265,7 @@ def run_ai_allocation(
             effective_stop_types=effective_stop_types,
             preservation=_pres,
             held_evidence_map=_held_evidence,
+            section_sink=_prompt_sections,
             scored_candidates=scored_candidates,
             sector_map=sector_map,
             regime=regime,
@@ -361,25 +364,6 @@ def run_ai_allocation(
     effort = normalize_effort(
         state.config.get("ai_effort", DEFAULT_AI_EFFORT), field="ai_effort"
     )
-    create_kwargs = {
-        "model": model,
-        "max_tokens": 16000,
-        "messages": [{"role": "user", "content": prompt}],
-        # Per-call timeout overrides the client default (120s in get_ai_client).
-        # Allocator responses run 90-110s on complex prompts; 180s gives headroom.
-        "timeout": 180.0,
-    }
-    if effort in ("low", "medium", "high", "xhigh", "max"):
-        # display:"summarized" — readable reasoning summaries stream to the
-        # Analysis Theater progress channel. Visibility only; thinking happens
-        # and is billed identically under every display setting.
-        create_kwargs["thinking"] = {"type": "adaptive", "display": "summarized"}
-        create_kwargs["output_config"] = {"effort": effort}
-        # Thinking tokens share the output budget — raise the ceiling so a hard
-        # reasoning pass can't crowd out the JSON allocation, and give it time.
-        create_kwargs["max_tokens"] = 32000
-        create_kwargs["timeout"] = 600.0
-
     try:
         _call_start = _time.time()
         _call_started_at = _dt.now().isoformat()
@@ -409,26 +393,33 @@ def run_ai_allocation(
                 on_output=_emit_out,
             )
         else:
-            # Stream when the client supports it (Analysis Theater T3):
-            # thinking summaries + output progress flow live. Falls back to
-            # create() for clients without .stream.
-            _stream_fn = getattr(getattr(client, "messages", None), "stream", None)
-            if callable(_stream_fn):
-                _out_chars = 0
-                with _stream_fn(**create_kwargs) as _stream:
-                    for _ev in _stream:
-                        _evt = getattr(_ev, "type", "")
-                        if _evt == "content_block_delta":
-                            _delta = getattr(_ev, "delta", None)
-                            _dt_type = getattr(_delta, "type", "")
-                            if _dt_type == "thinking_delta":
-                                _emit_thinking(getattr(_delta, "thinking", "") or "")
-                            elif _dt_type == "text_delta":
-                                _out_chars += len(getattr(_delta, "text", "") or "")
-                                _emit_out(_out_chars)
-                    response = _stream.get_final_message()
-            else:
-                response = client.messages.create(**create_kwargs)
+            from pm_contract import call_plan
+            import hashlib
+            _config_digest = hashlib.sha256(json.dumps(state.config, sort_keys=True, default=str).encode()).hexdigest()
+            _evidence_started = _time.monotonic()
+            def _recovery_allowed():
+                # A fresh generation must belong to the same book/config snapshot.
+                # Execution still independently fetches prices and revalidates.
+                from portfolio_state import load_portfolio_state
+                fresh = load_portfolio_state(fetch_prices=False, portfolio_id=state.portfolio_id)
+                return (
+                    _time.monotonic() - _evidence_started <= 15 * 60
+                    and hashlib.sha256(json.dumps(fresh.config, sort_keys=True, default=str).encode()).hexdigest() == _config_digest
+                    and fresh.transactions.equals(state.transactions)
+                    and fresh.positions.reindex(columns=["ticker", "shares", "stop_loss", "take_profit"]).equals(state.positions.reindex(columns=["ticker", "shares", "stop_loss", "take_profit"]))
+                    and fresh.cash == state.cash
+                )
+            def _record_attempt(receipt):
+                if trace is not None:
+                    from decision_trace import AiAllocatorCallStep
+                    trace.add_step(AiAllocatorCallStep(
+                        step_name="ai_allocator_call", model=model, **receipt))
+            response = call_plan(
+                client, prompt=prompt, model=model, effort=effort,
+                on_thinking=_emit_thinking, on_output=_emit_out,
+                on_attempt=_record_attempt, recovery_allowed=_recovery_allowed,
+                sections=_prompt_sections,
+            )
         # Adaptive thinking may prepend thinking block(s) — grab the text block,
         # not content[0] (which would be a ThinkingBlock when it reasoned).
         response_text = ""
@@ -439,7 +430,7 @@ def run_ai_allocation(
         if not response_text and response.content:
             response_text = getattr(response.content[0], "text", "") or ""
 
-        if trace is not None:
+        if trace is not None and provider == "openai":
             from decision_trace import AiAllocatorCallStep as _ACStep
             _usage = getattr(response, "usage", None)
             _tok = getattr(_usage, "output_tokens", None) if _usage else None
@@ -470,7 +461,19 @@ def run_ai_allocation(
 
         _parse_start = _time.time()
         _parse_started_at = _dt.now().isoformat()
-        allocation_data = _parse_json(response_text)
+        if provider == "anthropic":
+            from pm_contract import parse_plan
+            allocation_data = parse_plan(response_text)
+        else:
+            allocation_data = _parse_json(response_text)
+        # Keep the persisted handoff backwards-compatible: draft is a bounded
+        # serialization of decision notes, never a proposed replacement journal.
+        if "decision_notes" in allocation_data and state.config.get("journal_enabled", True):
+            allocation_data["journal_update"] = json.dumps({
+                "status": "UNVERIFIED_INTENT",
+                "portfolio_thesis": allocation_data.get("portfolio_thesis", ""),
+                "decision_notes": allocation_data["decision_notes"],
+            }, ensure_ascii=False)
         _journal_enabled = bool(state.config.get("journal_enabled", True))
         # Identity before judgement: every proposal gets an immutable ID here,
         # so the ones validation rejects are still traceable end-to-end.
@@ -720,6 +723,7 @@ def run_ai_allocation(
         ai_mode=ai_mode,
         journal_draft=journal_draft,
         claim_set=claim_set,
+        journal_contract="pm-plan-v1" if journal_draft and "decision_notes" in allocation_data else None,
     )
 
 
@@ -1033,6 +1037,7 @@ def _build_allocation_prompt(
     effective_stop_types: Optional[dict] = None,
     preservation=None,
     held_evidence_map: Optional[dict] = None,
+    section_sink: Optional[dict] = None,
 ) -> "tuple[str, list[str]]":
     """Build the full allocation prompt for Claude.
 
@@ -1766,7 +1771,7 @@ def _build_allocation_prompt(
                             f"({_lb['versions_back']} versions back){_legacy_tag} said:\n"
                             f'  "{_lb["excerpt"]}"\n'
                             f"{_sc_line}\n"
-                            "Grade that thesis in this session's journal_update — keep what "
+                            "Grade that thesis in this session's decision_notes — keep what "
                             "the ledger proved, kill what it refuted.\n"
                         )
             except Exception as _acc_exc:
@@ -1774,7 +1779,7 @@ def _build_allocation_prompt(
         elif journal_enabled and memory_enabled:
             _journal_block = (
                 "\nPORTFOLIO JOURNAL: (empty — this is your first journaled "
-                "session; start one in journal_update)\n"
+                "session; record hypotheses in decision_notes)\n"
             )
     except Exception as e:
         print(f"  [AI Allocator] journal read failed (non-fatal): {e}")
@@ -1797,20 +1802,14 @@ def _build_allocation_prompt(
         except Exception as _ur_exc:
             print(f"  [AI Allocator] unreconciled block skipped (non-fatal): {_ur_exc}")
 
-    _journal_response_field = (
-        ',\n  "journal_update": "FULL replacement text for your portfolio journal (markdown)"'
-        if journal_enabled else ""
-    )
     _journal_instructions = (
-        "\nJOURNAL (journal_update):\n"
-        "This is your persistent working memory — the only context that survives "
-        "between sessions besides the books. Rewrite it each session (full replacement, "
-        "<=600 words, markdown). Carry forward what still matters, drop what's resolved. "
-        "Useful structure: Thesis, Watching, Lessons, Open questions. Do NOT recap trades "
-        "(the ledger holds those) or restate the DNA. Write it for your future self — "
-        "specific beats general. Omitting journal_update or sending \"\" keeps the "
-        "previous journal unchanged."
-        if journal_enabled else ""
+        "\nDECISION NOTES: At most 400 words total, at most 12 notes. These are "
+        "UNVERIFIED INTENT for the post-execution finalizer, not a replacement journal. "
+        "Never assert a proposal was approved or filled. Use [] when no notes are needed. "
+        "Portfolio thesis: at most 150 words. Per-action reasoning: concise thesis, "
+        "principal risk and invalidation; at most 1200 characters. Target 4000-6000 "
+        "visible output tokens. Each decision note has subject, hypothesis, watch_condition, "
+        "and invalidation string fields. Retain every required action field and exact citation."
     )
     _reentry_guidance = (
         "\nREENTRY GUARD GUIDANCE:\n"
@@ -1822,7 +1821,7 @@ def _build_allocation_prompt(
         if memory_enabled else ""
     )
 
-    prompt = f"""You are the portfolio manager for this trading portfolio. You have FULL AUTHORITY over stock selection and position sizing.
+    prompt = f"""You are the portfolio manager for this trading portfolio. You PROPOSE stock selection and position sizing. Deterministic validation, human approval, and execution retain authority; your output cannot authorize a trade.
 
 YOUR MANDATE — STRATEGY DNA:
 {strategy_dna or "Generate alpha through disciplined stock selection. Buy high-quality companies with strong momentum. Preserve capital. Manage risk tightly."}
@@ -1904,10 +1903,10 @@ Respond ONLY with valid JSON in this exact format (no markdown, no extra text):
     }}
   ],
   "portfolio_thesis": "Your overall allocation rationale and market view",
-  "cash_after_plan": 5000.00{_journal_response_field}
+  "decision_notes": []
 }}
 
-"allocation_plan" = new buys. "sells" = all sells you want to execute — flagged positions you agree should be sold plus any others. You have full authority. If no buys or sells, return empty arrays.
+"allocation_plan" = new buys. "sells" = all sells you want to execute — flagged positions you agree should be sold plus any others. You propose; validation and the human retain approval authority. If no buys or sells, return empty arrays.
 Note: buy validation uses current cash + proceeds from your sells[], so you can plan sells and buys together.
 {_journal_instructions}"""
 
@@ -1940,6 +1939,13 @@ Note: buy validation uses current cash + proceeds from your sells[], so you can 
         ) if text and str(text).strip()
     ]
 
+    if section_sink is not None:
+        section_sink.update({
+            "book_risk": positions_block + sector_block + l1_block + _stale_block + _freshness_block,
+            "candidates": candidates_block,
+            "market": str(regime_block) + str(macro_block),
+            "memory": _journal_block + _perf_block + _factor_block + _efficacy_block + _veto_block + _trade_history_block + _clustered_history_block + _observations_block + recently_sold_block,
+        })
     return prompt, blocks_included
 
 

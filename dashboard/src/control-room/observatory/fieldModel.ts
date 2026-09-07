@@ -57,7 +57,7 @@ export function string(value: unknown): string {
   return typeof value === "string" ? value : "";
 }
 export function traceStep(trace: DecisionTraceDoc | undefined, name: string) {
-  return trace?.steps?.find((s) => (s.step_name ?? s.name) === name);
+  return trace?.steps?.filter((s) => (s.step_name ?? s.name) === name).at(-1);
 }
 export function completedTrace(
   progress: AnalyzeProgressDoc | undefined,

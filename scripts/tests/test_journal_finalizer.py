@@ -688,3 +688,22 @@ def test_two_threads_finalizing_concurrently_both_land(desk, monkeypatch):
     assert pj.already_committed(PID, "full")
     assert pj.already_committed(PID, "buys")
     assert not (desk / ".journal.lock").exists()
+
+
+def test_truncated_finalizer_never_returns_prose(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    client = Mock()
+    client.with_options.return_value = client
+    client.messages.create.return_value = SimpleNamespace(
+        content=[SimpleNamespace(type="text", text="## Thesis\npartial")], stop_reason="max_tokens")
+    monkeypatch.setattr("ai_review.get_ai_client", lambda: client)
+    assert jf._call_model("prompt", "claude-opus-4-6") is None
+
+
+def test_enqueue_does_not_reset_attempts_or_replace_facts(desk):
+    original = {"trace_id": "queued", "attempts": 2, "draft": "original"}
+    assert jf.enqueue_pending(PID, original)
+    assert jf.enqueue_pending(PID, {"trace_id": "queued", "attempts": 0, "draft": "replacement"})
+    record = jf.list_pending(PID)[0]
+    assert record["attempts"] == 2 and record["draft"] == "original"

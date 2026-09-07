@@ -646,6 +646,9 @@ def test_run_ai_allocation_threads_mode_to_prompt_and_validate(monkeypatch):
                 resp.model = "claude-opus-4-7"
                 return resp
     monkeypatch.setattr("ai_allocator.get_ai_client", lambda: _FakeClient())
+    monkeypatch.setattr("pm_contract.call_plan", lambda *a, **k: SimpleNamespace(
+        content=[SimpleNamespace(type="text", text='{"allocation_plan":[],"sells":[],"portfolio_thesis":"Hold","decision_notes":[]}')],
+        model="claude-opus-4-7", stop_reason="end_turn"))
 
     run_ai_allocation(
         state=state,

@@ -192,6 +192,9 @@ export default function DecisionField({
     string(traceStep(trace, "ai_allocator_parse")?.journal_draft) ||
     packet?.pending_journal?.draft ||
     "";
+  const providerAttempts = (trace?.steps ?? []).filter(
+    (s) => (s.step_name ?? s.name) === "ai_allocator_call",
+  );
   const rawResponse = string(
     traceStep(trace, "ai_allocator_call")?.raw_response,
   );
@@ -203,7 +206,7 @@ export default function DecisionField({
       ? "Provider summary · live window"
       : "Provider summary · retained final window"
     : recordedDraft
-      ? "PM journal draft · recorded output"
+      ? "PM decision context · unverified intent"
       : rawResponse
         ? "Provider response · recorded output"
         : "Provider output";
@@ -884,6 +887,18 @@ export default function DecisionField({
                     ? "The backend retains a rolling summary window of up to 6,000 characters. Quiet intervals mean no new output has arrived."
                     : "This is the available final text, not a reconstruction of token-by-token deliberation."}
                 </p>
+                {providerAttempts.map((attempt, index) => {
+                  const usage = attempt.usage as Record<string, unknown> | undefined;
+                  const measured = (value: unknown) => typeof value === "number" ? num(value) : "unavailable";
+                  return (
+                    <p className="df-output-note" key={`usage-${index}`}>
+                      Attempt {index + 1} · {String(attempt.finish_reason || "unknown")}<br />
+                      Input {measured(usage?.input_tokens)} · Cache read {measured(usage?.cache_read_input_tokens)} · Cache write {measured(usage?.cache_creation_input_tokens)}<br />
+                      Total output {measured(attempt.response_token_count)} / {measured(attempt.max_tokens)} tokens · Visible {measured(attempt.response_char_count)} characters<br />
+                      Thinking-token split unavailable · {String(attempt.effort || "effort not recorded")}
+                    </p>
+                  );
+                })}
                 {output ? (
                   <pre className="df-output-text">{output}</pre>
                 ) : (

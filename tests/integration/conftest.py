@@ -159,6 +159,12 @@ class MockAnthropicClient:
         # Bind a real implementation — MagicMock's auto-attribute would return
         # garbage and silently break the streaming path in every test.
         self.messages.stream = self._stream
+        from types import SimpleNamespace
+        self.messages.count_tokens = lambda **kw: SimpleNamespace(input_tokens=100)
+
+    def with_options(self, **kwargs):
+        assert kwargs == {"max_retries": 0}
+        return self
 
     class _MockStream:
         """Context manager mirroring the SDK's MessageStream surface."""
@@ -182,6 +188,29 @@ class MockAnthropicClient:
     def _stream(self, **kwargs):
         # Records the call + honors side_effect exactly like create()
         response = self._create(**kwargs)
+        # Older execution fixtures describe semantic actions, not wire schemas.
+        # Upgrade their canned wire envelope; strict malformed-output cases live
+        # in test_pm_contract and bypass this adapter.
+        if kwargs.get("output_config", {}).get("format"):
+            import json
+            from types import SimpleNamespace
+            body = json.loads(response.content[0].text)
+            body.pop("cash_after_plan", None)
+            old_note = body.pop("journal_update", None)
+            body.setdefault("portfolio_thesis", "Hold")
+            body.setdefault("decision_notes", ([{
+                "subject": "portfolio", "hypothesis": old_note,
+                "watch_condition": "Review current evidence", "invalidation": "Contrary evidence",
+            }] if old_note else []))
+            for action in body.get("allocation_plan", []):
+                action.setdefault("mandate_fit", {"dna_quote": "test", "citations": [{
+                    "field": "test_fixture", "value": 1, "kind": "RAW_VALUE", "semantic": "GROWTH"}],
+                    "reasoning": "Synthetic fixture citation; not a verified mandate claim"})
+            response.content = [SimpleNamespace(type="text", text=json.dumps(body))]
+            if not isinstance(response.stop_reason, str):
+                response.stop_reason = "end_turn"
+            response.usage = SimpleNamespace(input_tokens=100, output_tokens=100)
+            response._request_id = "fixture-request"
         return self._MockStream(response)
 
     def _create(self, **kwargs):

@@ -89,6 +89,15 @@ class AiAllocatorCallStep(BaseStep):
     response_token_count: Optional[int]
     finish_reason: str
     raw_response: str          # inline
+    attempt: int = 1
+    max_tokens: Optional[int] = None
+    effort: Optional[str] = None
+    schema_version: Optional[str] = None
+    prompt_sha256: Optional[str] = None
+    counted_input_tokens: Optional[int] = None
+    section_budgets: Optional[dict] = None
+    usage: Optional[dict] = None
+    request_id: Optional[str] = None
 
 
 @dataclass(kw_only=True)

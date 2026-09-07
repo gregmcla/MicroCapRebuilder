@@ -95,6 +95,33 @@ The old generic “deploy the cash” pressure has been removed from authority. 
 may hold cash when the desk DNA and evidence support it; deterministic minimum or
 maximum exposure comes only from validated config.
 
+## PM response contract (2026-09-07)
+
+Anthropic PM allocation now requests a compact `pm-plan-v1` JSON schema: actions,
+typed evidence, a 150-word thesis and at most 400 words of decision notes. A full
+journal replacement is no longer requested. High effort remains the default;
+48,000 output tokens are allowed initially and one 64,000-token fresh generation
+is permitted only after explicit `max_tokens`, with unchanged book/config and
+bounded evidence age. Refusals, transport failures and invalid schemas fail closed.
+There is no partial-JSON recovery. Input admission is 32,000 counted tokens with
+per-section gates; no evidence is silently dropped. Transport retries are disabled.
+Generation deadlines are 15/20 minutes; late worker results cannot publish proposals.
+Remote cancellation/billing cannot be guaranteed after a network interruption.
+
+Trace receipts include per-attempt input/cache/output usage, prompt hash, schema,
+limits and stop reason. Thinking-token usage is not independently available and
+is not fabricated. Trade Review receives the durable validated slot before journal
+prose work. New-contract terminal cycles enqueue idempotent recovery records for
+an independent, per-desk serialized worker; legacy slots retain reconciliation.
+The journal finalizer refuses truncated output. No effort-quality replay has been
+run; the new ceilings are operating defaults, not empirically optimal settings. Verification:
+204 integration tests pass; full backend gate: 2,041 pass and four unrelated
+failures (two rollout-flag expectations, two date-sensitive lineage fixtures).
+After numeric-overflow hardening, 78 focused contract/journal tests pass.
+Dashboard: 20 affected tests, lint and build pass. Local API health is OK.
+System audit flags existing operative-stop persistence for reinvestment-engines
+and 5years. No paid PM replay or trading execution was performed.
+
 ## 4. Journals
 
 `journal.md` remains the desk’s working memory, including incubating research. It is

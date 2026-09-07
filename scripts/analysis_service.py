@@ -37,7 +37,7 @@ VALID_MODES = ("full", "buys_only", "sells_only")
 ANALYZE_COOLDOWN_SECONDS = 60
 # A crashed analyze must not brick the button: locks older than this are
 # stolen. Generous vs the observed worst case (cold scan + Opus ≈ 5-6 min).
-ANALYZE_LOCK_STALE_SECONDS = 15 * 60
+ANALYZE_LOCK_STALE_SECONDS = 45 * 60
 
 
 class AnalyzeInProgress(Exception):
@@ -102,7 +102,15 @@ def _claim_analyze_lock(portfolio_id: str, mode: str) -> Path:
                 age = time.time() - lock.stat().st_mtime
             except FileNotFoundError:
                 continue  # holder just released — retry the claim
-            if age > ANALYZE_LOCK_STALE_SECONDS and attempt == 1:
+            # Never steal a live owner's lock, even after a long recovery.
+            owner_alive = False
+            try:
+                owner = int(lock.read_text().split()[0])
+                os.kill(owner, 0)
+                owner_alive = True
+            except (OSError, ValueError, IndexError):
+                pass
+            if age > ANALYZE_LOCK_STALE_SECONDS and not owner_alive and attempt == 1:
                 print(f"[analyze] stealing stale analyze lock ({age:.0f}s old): {lock}")
                 lock.unlink(missing_ok=True)
                 continue
@@ -265,15 +273,9 @@ def _record_superseded_slot(portfolio_id: str, mode: str) -> None:
 def _retry_pending_finalizations(portfolio_id: str) -> None:
     """Drain outstanding journal finalizations, oldest-first. Never fatal."""
     try:
-        from journal_finalizer import finalize_pending
-        summary = finalize_pending(portfolio_id)
-        if summary.get("committed"):
-            print(f"  [journal] recovered {summary['committed']} pending "
-                  f"finalization(s)")
-        if summary.get("blocked"):
-            print(f"  [journal] finalization still blocked at "
-                  f"{summary['blocked']} — analysis continues; the PM will see "
-                  f"UNRECONCILED CYCLES instead")
+        from journal_finalizer import schedule_pending
+        schedule_pending(portfolio_id)
+        return
     except Exception as e:
         print(f"  [journal] pending finalization retry skipped (non-fatal): {e}")
 
@@ -396,6 +398,8 @@ def analyze(
         # A new slot generation supersedes any operator decisions recorded
         # against the previous batch (Control Room task 1.5).
         _clear_stale_decisions(portfolio_id, mode, serialized.get("trace_id"))
+        emitter.stage("plan_ready", trace_id=serialized.get("trace_id"),
+                      ai_mode=serialized.get("ai_mode"))
         _commit_resolved_cycle(portfolio_id, serialized)
         _summary = serialized.get("summary") or {}
         # Debrief tickets: the actual executable actions (approved + modified),

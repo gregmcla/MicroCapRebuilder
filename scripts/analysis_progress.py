@@ -40,7 +40,7 @@ MAX_THINKING_CHARS = 6000
 # analysis_service.ANALYZE_LOCK_STALE_SECONDS: past it the analyze lock is
 # already stealable, so continuing to render a run as live is the UI
 # disagreeing with what the backend will actually let you do.
-ORPHAN_HEARTBEAT_SECONDS = 15 * 60
+ORPHAN_HEARTBEAT_SECONDS = 45 * 60
 
 _MODE_SUFFIX = {"full": "", "buys_only": ".buys", "sells_only": ".sells"}
 

@@ -1,0 +1,144 @@
+"""Fault injection at the provider boundary; no network or portfolio state."""
+import json
+import time
+from types import SimpleNamespace as NS
+from unittest.mock import Mock
+
+import pytest
+from jsonschema import ValidationError
+
+import pm_contract as pm
+
+
+def plan():
+    return {"allocation_plan": [], "sells": [], "portfolio_thesis": "Hold cash.", "decision_notes": []}
+
+
+def client_for(*reasons, text=None):
+    responses = [NS(content=[NS(type="text", text=text or json.dumps(plan()))],
+                    stop_reason=r, usage=NS(input_tokens=80, output_tokens=500),
+                    _request_id=f"request-{i}") for i, r in enumerate(reasons)]
+    client = Mock()
+    client.with_options.return_value = client
+    client.messages.count_tokens.return_value = NS(input_tokens=100)
+    streams = []
+    for response in responses:
+        stream = Mock()
+        stream.__enter__ = Mock(return_value=stream)
+        stream.__exit__ = Mock(return_value=False)
+        stream.__iter__ = Mock(return_value=iter(()))
+        stream.get_final_message.return_value = response
+        streams.append(stream)
+    client.messages.stream.side_effect = streams
+    return client
+
+
+def call(client, **kw):
+    receipts = []
+    result = pm.call_plan(client, prompt="evidence", model="claude-opus-4-6", effort="high",
+                          on_thinking=lambda _: None, on_output=lambda _: None,
+                          on_attempt=receipts.append, **kw)
+    return result, receipts
+
+
+def test_complete_json_with_max_tokens_never_accepted():
+    client = client_for("max_tokens", "max_tokens")
+    with pytest.raises(ValueError, match="truncated"):
+        call(client)
+    assert client.messages.stream.call_count == 2
+
+
+def test_single_recovery_frozen_request_and_no_hidden_retries():
+    client = client_for("max_tokens", "end_turn")
+    _, receipts = call(client)
+    a, b = [c.kwargs for c in client.messages.stream.call_args_list]
+    assert a["max_tokens"] == 48000 and b["max_tokens"] == 64000
+    assert a["messages"] == b["messages"]
+    assert a["output_config"] == b["output_config"]
+    client.with_options.assert_called_once_with(max_retries=0)
+    assert [r["attempt"] for r in receipts] == [1, 2]
+    assert receipts[0]["usage"]["output_tokens"] == 500
+    assert receipts[1]["request_id"] == "request-1"
+
+
+@pytest.mark.parametrize("reason", ["refusal", "pause_turn", "tool_use", ""])
+def test_non_completion_never_retried(reason):
+    client = client_for(reason)
+    with pytest.raises(ValueError, match="did not complete"):
+        call(client)
+    assert client.messages.stream.call_count == 1
+
+
+def test_stale_recovery_is_not_dispatched():
+    client = client_for("max_tokens")
+    with pytest.raises(ValueError):
+        call(client, recovery_allowed=lambda: False)
+    assert client.messages.stream.call_count == 1
+
+
+def test_oversized_input_never_generates():
+    client = client_for("end_turn")
+    client.messages.count_tokens.return_value = NS(input_tokens=32001)
+    with pytest.raises(ValueError, match="admission"):
+        call(client)
+    client.messages.stream.assert_not_called()
+
+
+def test_section_limit_never_drops_evidence():
+    client = client_for("end_turn")
+    client.messages.count_tokens.side_effect = [NS(input_tokens=30000), NS(input_tokens=24001)]
+    with pytest.raises(ValueError, match="no evidence omitted"):
+        call(client, sections={"candidates": "entire menu"})
+    client.messages.stream.assert_not_called()
+
+
+@pytest.mark.parametrize("text", ['{"allocation_plan":[]}', json.dumps(plan())+' {}',
+                                  json.dumps(plan()).replace('"sells": []', '"sells": [], "sells": []'),
+                                  json.dumps(plan()).replace('"Hold cash."', 'NaN')])
+def test_no_partial_or_repaired_json(text):
+    with pytest.raises((ValueError, ValidationError)):
+        pm.parse_plan(text)
+
+
+def test_duplicate_or_contradictory_actions_reject_whole_plan():
+    data = plan()
+    data["sells"] = [dict(ticker="X", shares=1, price=10, reasoning="Exit")]*2
+    with pytest.raises(ValueError, match="duplicate"):
+        pm.parse_plan(json.dumps(data))
+
+
+def test_note_budget_rejects_without_slicing():
+    data = plan()
+    data["decision_notes"] = [dict(subject="X", hypothesis="x "*260,
+                                   watch_condition="y "*140, invalidation="z")]
+    with pytest.raises((ValueError, ValidationError)):
+        pm.parse_plan(json.dumps(data))
+
+
+def test_wall_deadline_discards_late_result():
+    finished = []
+    def work(cancelled):
+        time.sleep(.04)
+        finished.append(cancelled.is_set())
+        return plan()
+    with pytest.raises(TimeoutError):
+        pm.bounded_call(work, .005)
+    time.sleep(.05)
+    assert finished == [True]
+
+
+def test_transport_failure_not_retried_and_usage_unknown():
+    client = client_for("end_turn")
+    client.messages.stream.side_effect = TimeoutError("interrupted")
+    receipts = []
+    with pytest.raises(TimeoutError):
+        pm.call_plan(client, prompt="x", model="m", effort="high", on_thinking=lambda _: None,
+                     on_output=lambda _: None, on_attempt=receipts.append)
+    assert client.messages.stream.call_count == 1
+    assert receipts[0]["usage"] is None
+
+
+def test_overflow_number_is_not_finite():
+    data = json.dumps(plan()).replace('"Hold cash."', '1e999')
+    with pytest.raises(ValueError, match="Non-finite"):
+        pm.parse_plan(data)

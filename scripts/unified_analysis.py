@@ -746,6 +746,7 @@ def _run_ai_driven_analysis(
         result["pending_journal"] = {
             "portfolio_id": state.portfolio_id,
             "draft": _journal_draft,
+            "contract": getattr(_alloc, "journal_contract", None),
             "claim_set": _claim_set,
             "created_at": datetime.now().isoformat(timespec="seconds"),
             "committed": False,
@@ -1822,6 +1823,16 @@ def finalize_cycle_journal(analysis_result: dict, portfolio_id: str,
             "attempts": 1,
             "last_error": "finalization failed at execute time",
         }
+
+        # New PM notes are durably queued before a separate process does prose.
+        # Legacy slots keep their original reconciliation behavior.
+        if pending.get("contract") == "pm-plan-v1":
+            recovery.update(attempts=0, last_error=None)
+            recovery["created_at"] = str(pending.get("created_at") or recovery["created_at"])
+            if not jf.enqueue_pending(portfolio_id, recovery):
+                return False
+            jf.schedule_pending(portfolio_id)
+            return False  # queued is not committed
 
         if not draft:
             # No prose to reconcile, but the cycle still happened — commit a
