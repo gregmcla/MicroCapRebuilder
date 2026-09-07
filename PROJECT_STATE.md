@@ -240,6 +240,10 @@ the local store and cached fundamentals; cold Yahoo fetches remain the slow path
   explicit Play PM narrative control animates real recorded sentences at a labeled
   paced cadence. Neither mode claims access to hidden reasoning. Parsed BUY/SELL
   names appear as awaiting validation before validator results arrive.
+  A freshly launched run briefly renders its completed proposal routes, then
+  automatically opens the mode-matched Trade Review once the matching packet is
+  readable. The persistent footer and Decision Dock also preserve buys-only or
+  sells-only mode when opening that packet.
   Backend events drive cohort contraction,
   candidate focus, PM text mentions, validation paths, and a persistent decision
   view. Securities can be pinned for exact output excerpts and proposal-ID-linked

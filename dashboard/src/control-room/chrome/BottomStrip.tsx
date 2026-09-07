@@ -4,7 +4,7 @@
 import { useObligations, useOverview } from "../lib/hooks";
 import { usd } from "../lib/format";
 import { sgn } from "../lib/format";
-import { to } from "../router";
+import { to, type AnalysisMode } from "../router";
 import { useBulkOperations } from "../fleet/management/useBulkOperations";
 import { bulkCounts, bulkLabel } from "../fleet/management/state";
 
@@ -14,12 +14,14 @@ export default function BottomStrip({
   focusPid,
   authorizePid,
   observatoryPid,
+  mode,
 }: {
   view: "fleet" | "portfolio" | "analyze" | "approve";
   focusName?: string;
   focusPid?: string | null;
   authorizePid?: string | null;
   observatoryPid?: string | null;
+  mode?: AnalysisMode;
 }) {
   const { data: overview } = useOverview();
   const { data: obligations } = useObligations();
@@ -42,8 +44,14 @@ export default function BottomStrip({
 
   const runningTarget = items.find((o) => o.kind === "analysis_running")?.portfolio_id;
   const commandTarget = observatoryPid ?? focusPid ?? active[0]?.id;
-  const authTarget = authorizePid ?? items.find((o) => o.kind === "pending_batch")?.portfolio_id
-    ?? active[0]?.id;
+  const pendingTarget = items.find(
+    (o) => o.kind === "pending_batch" && (!authorizePid || o.portfolio_id === authorizePid),
+  );
+  const authTarget = authorizePid ?? pendingTarget?.portfolio_id ?? active[0]?.id;
+  const pendingMode = pendingTarget?.batch?.mode;
+  const authMode: AnalysisMode =
+    mode ??
+    (pendingMode === "buys_only" || pendingMode === "sells_only" ? pendingMode : "full");
 
   return (
     <footer className="bottomstrip">
@@ -112,7 +120,7 @@ export default function BottomStrip({
         </a>
         <a
           className={view === "approve" ? "on" : ""}
-          href={authTarget ? to.review(authTarget) : to.fleet}
+          href={authTarget ? to.review(authTarget, undefined, authMode) : to.fleet}
         >
           Trade Review
         </a>

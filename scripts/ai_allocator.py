@@ -883,6 +883,15 @@ _NEG_TAIL_RE = re.compile(
     rf"(?:\b(?:not|never|n't)\b{_CLAUSE}{{0,12}}?|\bno\b[\s\-]*)[\s\-—,(]*$",
     re.IGNORECASE,
 )
+_PROSPECTIVE_STOP_RE = re.compile(
+    r"\b(?:could|would|may|might|likely|before|approach\w*|near\w*|proximity|"
+    r"risk(?:s|ed|ing)?\s+of|invite\w*)\b[^.;\n]{0,45}$",
+    re.IGNORECASE,
+)
+_PROSPECTIVE_STOP_MATCH_RE = re.compile(
+    r"\bstop[-\s]+triggered\s+(?:sale|exit)|\bstop\w*[\s\-_]+out\b[^.;\n]{0,20}\b(?:next|future|later)\b",
+    re.IGNORECASE,
+)
 
 
 def _claims_stop_breach(reasoning: str) -> bool:
@@ -901,6 +910,13 @@ def _claims_stop_breach(reasoning: str) -> bool:
         if _NEGATION_RE.search(m.group(0)):
             continue
         if _NEG_TAIL_RE.search(text[:m.start()]):
+            continue
+        # A forward-looking risk is not an assertion that the stop has already
+        # fired. This distinction matters for proactive exits near a stop.
+        clause_lead = text[max(0, m.start() - 55):m.start()]
+        if _PROSPECTIVE_STOP_RE.search(clause_lead):
+            continue
+        if _PROSPECTIVE_STOP_MATCH_RE.search(m.group(0)):
             continue
         return True  # an un-negated breach claim
     return False

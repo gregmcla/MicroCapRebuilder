@@ -14,7 +14,7 @@ import {
 import { completedTrace, progressMatchesTrace } from "./fieldModel";
 import { pendingPacketMatches, progressBelongsToLaunch } from "./runState";
 import DecisionField from "./DecisionField";
-import type { AnalysisMode } from "../router";
+import { to, type AnalysisMode } from "../router";
 
 interface Props {
   pid: string;
@@ -76,15 +76,27 @@ function ObservatoryRun({ pid, phase, mode, launchMs }: Props) {
       progressMatchesTrace(progress.data, traceId))
       ? progress.data
       : undefined;
-  const requested = useRef<string | null>(null);
-
-  // A completion refreshes the packet promptly; no timed redirect destroys the
-  // run's visual record. An empty/hold result can resolve through its trace.
+  // Completion and the review packet are separate writes. Poll promptly across
+  // that short boundary so the field cannot strand the operator on a stale
+  // pre-run packet.
   useEffect(() => {
-    if (!doneId || running || requested.current === doneId) return;
-    requested.current = doneId;
+    if (!doneId || running || matches) return;
     void refetchPending();
-  }, [doneId, running, refetchPending]);
+    const timer = window.setInterval(() => void refetchPending(), 750);
+    return () => window.clearInterval(timer);
+  }, [doneId, running, matches, refetchPending]);
+
+  // A newly launched Analyze run ends at Trade Review after briefly exposing
+  // its final proposal paths. Recorded Observatory visits remain on the field.
+  useEffect(() => {
+    if (!freshRoute || !doneId || running || waiting || failed || !matches || !slot)
+      return;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const timer = window.setTimeout(() => {
+      window.location.hash = to.review(pid, undefined, mode).slice(1);
+    }, reduced ? 600 : 2200);
+    return () => window.clearTimeout(timer);
+  }, [doneId, failed, freshRoute, matches, mode, pid, running, slot, waiting]);
 
   const error = book.error || progress.error || pending.error || trace.error;
   const connectionError =

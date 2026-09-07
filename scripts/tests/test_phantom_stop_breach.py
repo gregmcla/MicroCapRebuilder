@@ -156,6 +156,20 @@ def test_claims_stop_breach_ignores_non_stop_rationales(text):
     assert _claims_stop_breach(text) is False
 
 
+@pytest.mark.parametrize("text", [
+    "A single bad session could trigger the stop.",
+    "Holding over the weekend invites a gap-down stop-out on Monday.",
+    "Locking in the loss now is preferable to a likely stop-triggered sale at worse prices.",
+    "Down 6.3% with price only 1.8% above its stop; exiting before it breaks.",
+    "Full exit: price is 1.8% above its volatility stop. Holding over a weekend "
+    "invites a gap-down stop-out on Monday; selling now is preferable to a likely "
+    "stop-triggered sale at a worse price.",
+])
+def test_prospective_stop_risk_is_not_a_breach_claim(text):
+    """Future stop risk can justify an exit without claiming a past breach."""
+    assert _claims_stop_breach(text) is False
+
+
 # ─── 3. Mechanical rejection ─────────────────────────────────────────────────
 
 def _validate_sell(pos, reasoning, triggered=None):

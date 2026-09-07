@@ -153,6 +153,7 @@ export default function ControlRoomApp() {
                 focusPid={route.pid}
                 observatoryPid={route.pid}
                 authorizePid={route.pid}
+                mode={route.mode}
               />
             </>
           ) : route.view === "observatory" ? (
@@ -169,6 +170,7 @@ export default function ControlRoomApp() {
                 focusPid={route.pid}
                 observatoryPid={route.pid}
                 authorizePid={route.pid}
+                mode={route.mode}
               />
             </>
           ) : import.meta.env.DEV ? (

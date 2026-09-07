@@ -10,7 +10,14 @@ import { to } from "../router";
 import { progressStageVisual } from "../observatory/progressStage";
 
 function itemHref(o: Obligation): string {
-  if (o.kind === "pending_batch") return to.review(o.portfolio_id);
+  if (o.kind === "pending_batch") {
+    const mode = o.batch?.mode;
+    return to.review(
+      o.portfolio_id,
+      undefined,
+      mode === "buys_only" || mode === "sells_only" ? mode : "full",
+    );
+  }
   if (o.kind === "analysis_running") return to.observatory(o.portfolio_id, "running");
   return to.desk(o.portfolio_id);
 }
@@ -223,7 +230,7 @@ export default function DockQueue({
           </div>
           <div className="dockfoot">
             <a
-              href={to.review(primary.portfolio_id)}
+              href={itemHref(primary)}
               style={{
                 display: "block",
                 textAlign: "center",
