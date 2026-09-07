@@ -26,6 +26,7 @@ import {
 } from "./fieldModel";
 import FieldScene from "./FieldScene";
 import { useAttentionDirector } from "./useAttentionDirector";
+import AnalysisFallbackNotice from "./AnalysisFallbackNotice";
 import "./decision-field.css";
 
 export interface DecisionFieldProps {
@@ -270,6 +271,7 @@ export default function DecisionField({
     stageNumber(events, "proposed");
   const fallback =
     traceStep(trace, "ai_allocator_fallback") ||
+    string(packet?.ai_mode).includes("fallback") ||
     string(
       events.find((e) => e.id.startsWith("done:"))?.payload.ai_mode,
     ).includes("fallback");
@@ -416,7 +418,7 @@ export default function DecisionField({
               ? current.title
               : isComplete
                 ? fallback
-                  ? "Fallback decision recorded"
+                  ? "PM analysis unavailable"
                   : isHold
                     ? "Hold decision recorded"
                     : packet
@@ -432,8 +434,10 @@ export default function DecisionField({
           "The backend reported a failure. The observed run remains below."
         : sealing
           ? "The field stays here while this run’s trace and review packet are retrieved."
-          : (current?.detail ??
-            "Start Analyze from portfolio commands to form a new decision.");
+          : isComplete && fallback
+            ? "Provider failure · analysis ended with a fallback result."
+            : (current?.detail ??
+              "Start Analyze from portfolio commands to form a new decision.");
   const packetStatus = packet
     ? packet.retry_state
       ? "Remaining packet · earlier fills may exist"
@@ -526,6 +530,15 @@ export default function DecisionField({
             <h1>{heading}</h1>
             <p>{detail}</p>
           </div>
+          {isComplete && fallback && (
+            <AnalysisFallbackNotice
+              reason={
+                string(traceStep(trace, "ai_allocator_fallback")?.reason) ||
+                string(traceStep(trace, "ai_allocator_fallback")?.error)
+              }
+              hasProposals={(parsedCount ?? 0) > 0}
+            />
+          )}
           {connectionError && (
             <div className="df-source-error" role="alert">
               Data connection: {connectionError}. Last received information
@@ -605,6 +618,7 @@ export default function DecisionField({
             </div>
           )}
           <FieldScene
+            fallback={!!fallback && isComplete && atFrontier}
             pid={pid}
             phase={attention.viewing ? "pm" : scenePhase}
             candidates={candidates}

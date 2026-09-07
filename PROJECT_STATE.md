@@ -222,6 +222,9 @@ the local store and cached fundamentals; cold Yahoo fetches remain the slow path
   Its primary paths are Fleet, Portfolio Focus/Journal, Trade Review, and the
   Observatory Analyze experience. Observatory replays the real decision trace and
   PM transcript when stored; legacy traces are labeled when no transcript exists.
+- As of 2026-09-07, Observatory and Trade Review expose the recorded PM fallback
+  reason even for zero-proposal packets; these are not presented as successful
+  PM hold decisions.
 - Analyze's Decision Field (2026-09-06) uses the Control Room's graphite/violet
   tokens and Geist/Monaspace typography, with existing blue accents for market
   connections, violet for PM/holdings focus, and green/coral for validator outcomes.

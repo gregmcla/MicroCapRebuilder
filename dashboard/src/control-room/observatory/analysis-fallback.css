@@ -1,0 +1,21 @@
+.cr-root .statebanner.warned.df-fallback-notice {
+  flex-shrink: 0;
+  border: 1px solid var(--red-dim);
+  background: color-mix(in srgb, var(--red) 7%, var(--bg));
+  padding: 16px 18px;
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.cr-root .df-main > .df-fallback-notice {
+  margin: 0 28px 18px;
+}
+.cr-root .statebanner.warned.df-fallback-notice > b {
+  color: var(--red);
+  display: block;
+  font-size: 14px;
+}
+.cr-root .df-fallback-notice p {
+  margin: 6px 0 0;
+}

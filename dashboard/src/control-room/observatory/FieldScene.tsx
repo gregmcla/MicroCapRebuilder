@@ -18,6 +18,7 @@ import AttentionLinks from "./AttentionLinks";
 import type { AttentionBeat } from "./attentionModel";
 
 interface Props {
+  fallback?: boolean;
   pid: string;
   name: string;
   phase: FieldPhase;
@@ -71,6 +72,7 @@ const curve = (x: number, y: number, ex: number, ey: number) =>
 const EMPTY_WATCHLIST: WatchlistCandidate[] = [];
 
 export default function FieldScene({
+  fallback = false,
   pid,
   name,
   phase,
@@ -380,17 +382,25 @@ export default function FieldScene({
           <span>
             02 / {phase === "pm" ? "Portfolio manager" : "Decision formation"}
           </span>
-          <strong>{attention ? "Following the PM" : phaseTitle}</strong>
+          <strong>
+            {attention
+              ? "Following the PM"
+              : fallback
+                ? "PM unavailable"
+                : phaseTitle}
+          </strong>
           <small>
             {attention
               ? attentionLabel
-              : phase === "review" && proposals.length
-                ? `${accepted.length} validated · ${rejected.length} rejected`
-                : phase === "pm"
-                  ? "Provider output drives evidence paths"
-                  : candidateCount !== null
-                    ? `${candidateCount} candidates reported in this run`
-                    : "Candidate board not yet reported"}
+              : fallback
+                ? "Provider failure · protective-sell fallback only"
+                : phase === "review" && proposals.length
+                  ? `${accepted.length} validated · ${rejected.length} rejected`
+                  : phase === "pm"
+                    ? "Provider output drives evidence paths"
+                    : candidateCount !== null
+                      ? `${candidateCount} candidates reported in this run`
+                      : "Candidate board not yet reported"}
           </small>
         </div>
         {names.map((n) => {
@@ -560,11 +570,13 @@ export default function FieldScene({
           </div>
         ) : (
           <p className="df-narrative-idle">
-            {phase === "pm"
-              ? "Listening for the next PM mention…"
-              : output
-                ? "Play the PM narrative to follow the securities discussed in the recorded output."
-                : "The book, market context and candidate board form the inputs to this decision."}
+            {fallback && !output
+              ? "The PM call failed without a stored transcript. See the recorded failure above."
+              : phase === "pm"
+                ? "Listening for the next PM mention…"
+                : output
+                  ? "Play the PM narrative to follow the securities discussed in the recorded output."
+                  : "The book, market context and candidate board form the inputs to this decision."}
           </p>
         )}
         {recentAttention.length > 0 && (

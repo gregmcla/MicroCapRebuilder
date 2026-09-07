@@ -4,6 +4,54 @@ import DecisionField from "../DecisionField";
 import { fixtureProps, fixtureTrace } from "./fieldFixtures";
 
 describe("Decision Field read-only presentation", () => {
+  it("surfaces a zero-proposal PM failure instead of a successful hold", () => {
+    const props = fixtureProps(7);
+    props.packet = {
+      pending: true,
+      ai_mode: "mechanical_fallback",
+      trace_id: "fixture-trace",
+      summary: {
+        total_proposed: 0,
+        approved: 0,
+        modified: 0,
+        vetoed: 0,
+        can_execute: false,
+      },
+    };
+    props.progress = {
+      status: "complete",
+      output_chars: 0,
+      thinking: "",
+      stages: [
+        { name: "pm_reading", at_ms: 100, payload: {} },
+        {
+          name: "done",
+          at_ms: 200,
+          payload: { ai_mode: "mechanical_fallback", proposed: 0 },
+        },
+      ],
+    };
+    props.trace = {
+      ...fixtureTrace,
+      final_summary: { total_proposed: 0 },
+      steps: [
+        {
+          step_name: "ai_allocator_fallback",
+          reason: "APITimeoutError: Request timed out.",
+        },
+      ],
+    };
+    const html = renderToStaticMarkup(<DecisionField {...props} />);
+    expect(html).toContain("PM analysis unavailable");
+    expect(html).toContain("APITimeoutError: Request timed out.");
+    expect(html).toContain("This is not a PM decision to hold.");
+    expect(html).not.toContain("Hold decision recorded");
+    expect(html).not.toContain("Decision formed");
+    props.trace = undefined;
+    expect(renderToStaticMarkup(<DecisionField {...props} />)).toContain(
+      "PM analysis unavailable",
+    );
+  });
   it("keeps the complete packet on screen with an explicit review link and allocation control", () => {
     const html = renderToStaticMarkup(<DecisionField {...fixtureProps(7)} />);
     expect(html).toContain("Decision ready for review");

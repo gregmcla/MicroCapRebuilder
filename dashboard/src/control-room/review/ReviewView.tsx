@@ -13,6 +13,7 @@ import {
   useOverview,
   usePending,
   useStatusVector,
+  useDecisionTrace,
 } from "../lib/hooks";
 import type {
   ExecuteResult,
@@ -37,6 +38,8 @@ import {
 } from "./state";
 import { to, type AnalysisMode } from "../router";
 import { play } from "../../lib/sounds";
+import AnalysisFallbackNotice from "../observatory/AnalysisFallbackNotice";
+import { string, traceStep } from "../observatory/fieldModel";
 
 type DevState =
   | "closed"
@@ -85,6 +88,9 @@ export default function ReviewView({
   const { data: vector } = useStatusVector();
   const { data: state } = useDeskState(pid);
   const { data: slot } = usePending(pid, mode);
+  const fallbackSlot = (slot?.ai_mode ?? "").includes("fallback");
+  const { data: fallbackTrace } = useDecisionTrace(pid, fallbackSlot ? slot?.trace_id ?? null : null);
+  const fallbackReason = string(traceStep(fallbackTrace, "ai_allocator_fallback")?.reason) || string(traceStep(fallbackTrace, "ai_allocator_fallback")?.error);
   const { data: savedDecisions, isSuccess: decisionsLoaded } = useOperatorDecisions(pid, mode);
   const { data: obligations } = useObligations();
 
@@ -463,6 +469,7 @@ export default function ReviewView({
         )}
 
         <div className="dockbody">
+          {isFallbackBatch && !committed && <AnalysisFallbackNotice reason={fallbackReason} hasProposals={rows.length > 0} />}
           {devState && (devState === "executed" || devState === "alldrops" || devState === "conflict") ? (
             <div className="statebanner warned">
               <b>DEV PREVIEW — simulated display state</b>
@@ -476,8 +483,7 @@ export default function ReviewView({
             <ResultPanel result={result} devState={devState} rows={rows} d={d} pid={pid} mode={mode} />
           ) : noBatch ? (
             <p className="docknote" style={{ fontSize: 12 }}>
-              No proposed trades are pending for {name}. Run Analyze to produce a batch — proposals
-              land here undecided, and nothing trades until you commit.
+              {isFallbackBatch ? `No fallback trades are pending for ${name}. Analyze must be started manually if you choose to retry the PM call.` : `No proposed trades are pending for ${name}. Run Analyze to produce a batch — proposals land here undecided, and nothing trades until you commit.`}
             </p>
           ) : (
             <>
@@ -503,14 +509,6 @@ export default function ReviewView({
                   {sessionStatus === "closed"
                     ? " Fills use the latest bounded one-minute market observation and record its source, timestamp, session, and age."
                     : " Fills prefer a fresh uncached extended-hours quote, then use the bounded last-observed one-minute fallback. Older observations are explicitly labeled; daily closes and model prices stay forbidden."}
-                </div>
-              ) : null}
-              {isFallbackBatch ? (
-                <div className="statebanner warned">
-                  <b>⚠ AI bypassed — mechanical fallback</b>
-                  The PM returned no valid plan after retries. The deterministic engine produced{" "}
-                  <b>protective sells only</b> — no buys, no thesis. The same protocol applies:
-                  decide each line.
                 </div>
               ) : null}
               <div className="reviewtools">
