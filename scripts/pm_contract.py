@@ -59,7 +59,7 @@ def provider_schema(value):
             if k not in {"maxLength", "maxItems", "minimum", "exclusiveMinimum"}}
 
 
-def parse_plan(text):
+def parse_plan(text, cleanup_applied=None):
     def pairs(items):
         result = {}
         for key, value in items:
@@ -75,17 +75,60 @@ def parse_plan(text):
             invalid(value)
         return number
     data = json.loads(text, object_pairs_hook=pairs, parse_constant=invalid, parse_float=finite_float)
+
+    # Thesis and decision notes are non-authoritative prose. A formatting or
+    # size violation there must not discard an otherwise complete action plan
+    # and replace it with mechanical fallback. Validate the executable core
+    # against safe empty narrative values, then admit each narrative field only
+    # when it satisfies its own local contract. The provider's structured-output
+    # subset cannot enforce maxLength/maxItems, so these checks remain local.
+    missing = object()
+    raw_thesis = data.get("portfolio_thesis", missing)
+    raw_notes = data.get("decision_notes", missing)
+    data["portfolio_thesis"] = ""
+    data["decision_notes"] = []
     Draft202012Validator(LOCAL_SCHEMA).validate(data)
+
+    def drop(field, reason):
+        if cleanup_applied is not None:
+            cleanup_applied.append(f"dropped_{field}: {reason}")
+
+    def schema_reason(field, error):
+        path = ".".join(str(part) for part in error.absolute_path) or field
+        return f"schema {error.validator} violation at {path}"
+
+    thesis_schema = LOCAL_SCHEMA["properties"]["portfolio_thesis"]
+    if raw_thesis is missing:
+        drop("portfolio_thesis", "missing")
+    else:
+        thesis_errors = list(Draft202012Validator(thesis_schema).iter_errors(raw_thesis))
+        if thesis_errors:
+            field = "portfolio_thesis"
+            drop(field, schema_reason(field, thesis_errors[0]))
+        elif len(raw_thesis.split()) > 150:
+            drop("portfolio_thesis", "exceeds 150 words")
+        else:
+            data["portfolio_thesis"] = raw_thesis
+
+    notes_schema = LOCAL_SCHEMA["properties"]["decision_notes"]
+    if raw_notes is missing:
+        drop("decision_notes", "missing")
+    else:
+        note_errors = list(Draft202012Validator(notes_schema).iter_errors(raw_notes))
+        if note_errors:
+            field = "decision_notes"
+            drop(field, schema_reason(field, note_errors[0]))
+        elif sum(len(v.split()) for note in raw_notes for v in note.values()) > 400:
+            drop("decision_notes", "exceeds 400 words")
+        else:
+            data["decision_notes"] = raw_notes
+
     seen = set()
     for action in data["allocation_plan"] + data["sells"]:
         ticker = action["ticker"].strip().upper()
         if not ticker or ticker in seen:
             raise ValueError(f"Empty, duplicate or contradictory action: {ticker}")
         seen.add(ticker)
-    if len(data["portfolio_thesis"].split()) > 150:
-        raise ValueError("Portfolio thesis exceeds 150 words")
-    if sum(len(v.split()) for n in data["decision_notes"] for v in n.values()) > 400:
-        raise ValueError("Decision notes exceed 400 words")
     return data
 
 

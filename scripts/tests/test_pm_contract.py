@@ -107,11 +107,31 @@ def test_duplicate_or_contradictory_actions_reject_whole_plan():
         pm.parse_plan(json.dumps(data))
 
 
-def test_note_budget_rejects_without_slicing():
+def test_note_budget_drops_notes_without_rejecting_action_plan():
     data = plan()
-    data["decision_notes"] = [dict(subject="X", hypothesis="x "*260,
-                                   watch_condition="y "*140, invalidation="z")]
-    with pytest.raises((ValueError, ValidationError)):
+    data["sells"] = [dict(ticker="X", shares=1, price=10, reasoning="Exit")]
+    data["decision_notes"] = [dict(subject="X", hypothesis="x "*50,
+                                   watch_condition="y "*5, invalidation="z "*5)] * 7
+    cleanup = []
+    parsed = pm.parse_plan(json.dumps(data), cleanup_applied=cleanup)
+    assert parsed["sells"] == data["sells"]
+    assert parsed["decision_notes"] == []
+    assert cleanup == ["dropped_decision_notes: exceeds 400 words"]
+
+
+def test_invalid_narrative_shape_is_nonfatal_but_invalid_action_is_not():
+    data = plan()
+    data["portfolio_thesis"] = ["wrong type"]
+    data["decision_notes"] = "wrong type"
+    cleanup = []
+    parsed = pm.parse_plan(json.dumps(data), cleanup_applied=cleanup)
+    assert parsed["portfolio_thesis"] == ""
+    assert parsed["decision_notes"] == []
+    assert len(cleanup) == 2
+
+    data = plan()
+    data["sells"] = [{"ticker": "X", "shares": 0, "price": 10, "reasoning": "Exit"}]
+    with pytest.raises(ValidationError):
         pm.parse_plan(json.dumps(data))
 
 

@@ -668,6 +668,47 @@ def test_run_ai_allocation_threads_mode_to_prompt_and_validate(monkeypatch):
     assert captured["validate_mode"] == "buys_only"
 
 
+def test_oversized_decision_notes_do_not_trigger_mechanical_fallback(monkeypatch):
+    """Optional journal prose cannot replace a complete PM plan with Layer 1."""
+    from ai_allocator import run_ai_allocation
+    from market_regime import MarketRegime
+
+    state = SimpleNamespace(
+        positions=pd.DataFrame(), transactions=pd.DataFrame(), cash=100_000.0,
+        total_equity=100_000.0, num_positions=0, regime=MarketRegime.SIDEWAYS,
+        config={"max_positions": 10, "ai_model": "claude-opus-4-6"},
+        portfolio_id="_test_note_boundary", regime_analysis=None,
+    )
+    body = {
+        "allocation_plan": [], "sells": [], "portfolio_thesis": "Hold.",
+        "decision_notes": [{
+            "subject": "X", "hypothesis": "x " * 50,
+            "watch_condition": "y " * 5, "invalidation": "z " * 5,
+        }] * 7,
+    }
+    monkeypatch.setattr("ai_allocator._build_allocation_prompt", lambda *a, **k: ("PROMPT", []))
+    monkeypatch.setattr("ai_allocator._validate_allocation", lambda *a, **k: ([], []))
+    monkeypatch.setattr("ai_allocator.get_ai_client", lambda: object())
+    monkeypatch.setattr("portfolio_config.constraint_policy_from_config", lambda _config: object())
+    monkeypatch.setattr("portfolio_constraint_bridge.apply_constraints", lambda **_kwargs: SimpleNamespace(
+        actions=[], report=SimpleNamespace(decisions=[]), drops=[]))
+    monkeypatch.setattr("pm_contract.call_plan", lambda *a, **k: SimpleNamespace(
+        content=[SimpleNamespace(type="text", text=json.dumps(body))],
+        model="claude-opus-4-6", stop_reason="end_turn", usage=SimpleNamespace(output_tokens=100),
+    ))
+    layer1 = [SimpleNamespace(reason="protective sell")]
+
+    out = run_ai_allocation(
+        state=state, layer1_sells=layer1, scored_candidates=[], sector_map={},
+        regime=MarketRegime.SIDEWAYS, warning_severity="NORMAL",
+        strategy_dna="test", info_cache={}, regime_analysis=None,
+    )
+
+    assert out.ai_mode == "claude"
+    assert out.actions == []
+    assert json.loads(out.journal_draft)["decision_notes"] == []
+
+
 def test_reinvestment_engine_openai_pm_route_uses_sol_high(monkeypatch):
     """Provider, model, and effort are selected per desk—not globally."""
     from ai_allocator import run_ai_allocation

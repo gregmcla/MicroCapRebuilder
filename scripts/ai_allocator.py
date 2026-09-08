@@ -461,9 +461,15 @@ def run_ai_allocation(
 
         _parse_start = _time.time()
         _parse_started_at = _dt.now().isoformat()
+        _parse_cleanup: list[str] = []
         if provider == "anthropic":
             from pm_contract import parse_plan
-            allocation_data = parse_plan(response_text)
+            allocation_data = parse_plan(response_text, cleanup_applied=_parse_cleanup)
+            for _cleanup in _parse_cleanup:
+                logging.warning(
+                    "PM non-authoritative narrative omitted; action plan retained: %s",
+                    _cleanup,
+                )
         else:
             allocation_data = _parse_json(response_text)
         # Keep the persisted handoff backwards-compatible: draft is a bounded
@@ -498,7 +504,7 @@ def run_ai_allocation(
                 step_name="ai_allocator_parse",
                 started_at=_parse_started_at,
                 duration_ms=int((_time.time() - _parse_start) * 1000),
-                cleanup_applied=[],  # _parse_json doesn't expose its cleanup steps; can be expanded later
+                cleanup_applied=_parse_cleanup,
                 parsed_buys=list(allocation_data.get("allocation_plan") or []),
                 parsed_sells=list(allocation_data.get("sells") or []),
                 parsed_trims=list(allocation_data.get("trims") or []),
@@ -1803,7 +1809,8 @@ def _build_allocation_prompt(
             print(f"  [AI Allocator] unreconciled block skipped (non-fatal): {_ur_exc}")
 
     _journal_instructions = (
-        "\nDECISION NOTES: At most 400 words total, at most 12 notes. These are "
+        "\nDECISION NOTES: Target at most 300 words and never exceed 400 words total "
+        "across every field, including subject text; at most 12 notes. These are "
         "UNVERIFIED INTENT for the post-execution finalizer, not a replacement journal. "
         "Never assert a proposal was approved or filled. Use [] when no notes are needed. "
         "Portfolio thesis: at most 150 words. Per-action reasoning: concise thesis, "

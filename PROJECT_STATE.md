@@ -2,7 +2,7 @@
 
 > **Current snapshot, not a session log.** Read this first; derive volatile facts
 > from code/data rather than trusting remembered counts. Historical detail lives in
-> `docs/state_archive/`. **Last verified: 2026-08-31.**
+> `docs/state_archive/`. **Last verified: 2026-09-08.**
 
 ## 1. What MCR is
 
@@ -99,7 +99,10 @@ maximum exposure comes only from validated config.
 
 Anthropic PM allocation now requests a compact `pm-plan-v1` JSON schema: actions,
 typed evidence, a 150-word thesis and at most 400 words of decision notes. A full
-journal replacement is no longer requested. High effort remains the default;
+journal replacement is no longer requested. Narrative-only violations are
+quarantined independently: the raw response and cleanup reason remain in the
+decision trace while a complete, locally valid action plan continues to
+deterministic validation. High effort remains the default;
 48,000 output tokens are allowed initially and one 64,000-token fresh generation
 is permitted only after explicit `max_tokens`, with unchanged book/config and
 bounded evidence age. Refusals, transport failures and invalid schemas fail closed.
@@ -117,7 +120,9 @@ The journal finalizer refuses truncated output. No effort-quality replay has bee
 run; the new ceilings are operating defaults, not empirically optimal settings. Verification:
 204 integration tests pass; full backend gate: 2,041 pass and four unrelated
 failures (two rollout-flag expectations, two date-sensitive lineage fixtures).
-After numeric-overflow hardening, 78 focused contract/journal tests pass.
+After narrative-isolation hardening, 98 focused allocator/contract tests pass.
+The saved 2026-09-08 Asymmetric response replays as its original zero-buy,
+zero-sell PM plan with only the over-budget notes omitted.
 Dashboard: 20 affected tests, lint and build pass. Local API health is OK.
 System audit flags existing operative-stop persistence for reinvestment-engines
 and 5years. No paid PM replay or trading execution was performed.
