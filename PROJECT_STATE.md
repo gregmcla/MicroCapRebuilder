@@ -97,6 +97,9 @@ maximum exposure comes only from validated config.
 
 ## PM response contract (2026-09-07)
 
+MAX2 routes PM allocation through OpenAI `gpt-5.6-sol` and its post-execution
+journal finalizer through OpenAI `gpt-5.6-terra`.
+
 Anthropic PM allocation now requests a compact `pm-plan-v1` JSON schema: actions,
 typed evidence, a 150-word thesis and at most 400 words of decision notes. A full
 journal replacement is no longer requested. Narrative-only violations are
@@ -117,12 +120,28 @@ is not fabricated. Trade Review receives the durable validated slot before journ
 prose work. New-contract terminal cycles enqueue idempotent recovery records for
 an independent, per-desk serialized worker; legacy slots retain reconciliation.
 The journal finalizer refuses truncated output. No effort-quality replay has been
-run; the new ceilings are operating defaults, not empirically optimal settings. Verification:
+run; the new ceilings are operating defaults, not empirically optimal settings.
+Anthropic PM desks admit up to 64,000 counted input tokens. Section targets remain
+book 4K, candidates 12K, market 2K, and memory 2K; hard section ceilings are 10K,
+40K, 8K, and 16K respectively. MAX2's ranked short-horizon board counted at 43,827
+and MAX counted at 33,215 on 2026-09-08, so the former 32,000 fleet ceiling rejected
+both before provider dispatch. A subsequent MAX prompt exposed an overly tight 4K
+market-section ceiling at 4,314 tokens; the rebalanced ceilings treat the 64K total
+as the primary cost bound while still catching pathological section growth. Inputs
+remain fail-closed above the new bounds. The ceiling was raised to 64K on
+2026-09-08 after Reality Override measured 52,540 tokens under the prior 48K gate;
+section ceilings remain in force and no evidence is silently dropped. Verification:
 204 integration tests pass; full backend gate: 2,041 pass and four unrelated
 failures (two rollout-flag expectations, two date-sensitive lineage fixtures).
 After narrative-isolation hardening, 98 focused allocator/contract tests pass.
 The saved 2026-09-08 Asymmetric response replays as its original zero-buy,
 zero-sell PM plan with only the over-budget notes omitted.
+Asymmetric's allocator prompt labels configured factor weights as active score
+construction, explicitly defers current factor-health judgment to the efficacy
+report, and excludes unvalidated shadow weight candidates from PM context. Other
+desks retain their existing factor-weight prompt wording.
+It also gives Asymmetric an explicit objective to maintain at least one holding
+while preserving evidence, deterministic validation, and human approval gates.
 Dashboard: 20 affected tests, lint and build pass. Local API health is OK.
 System audit flags existing operative-stop persistence for reinvestment-engines
 and 5years. No paid PM replay or trading execution was performed.

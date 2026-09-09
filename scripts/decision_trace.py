@@ -95,6 +95,7 @@ class AiAllocatorCallStep(BaseStep):
     schema_version: Optional[str] = None
     prompt_sha256: Optional[str] = None
     counted_input_tokens: Optional[int] = None
+    input_token_ceiling: Optional[int] = None
     section_budgets: Optional[dict] = None
     usage: Optional[dict] = None
     request_id: Optional[str] = None

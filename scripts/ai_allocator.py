@@ -1541,7 +1541,7 @@ def _build_allocation_prompt(
             ]
             _alerts_block = _hdr + "\n" + "\n".join(_alert_lines) + "\n"
 
-        # LEARNED FACTOR WEIGHTS (audit 4.3). The old FACTOR INTELLIGENCE block
+        # Factor weights (audit 4.3). The old FACTOR INTELLIGENCE block
         # ranked factors by total_contribution, which is monotone in a factor's
         # AVERAGE SCORE, not its predictive power — so every factor showed the
         # same win rate and, in a losing book, it named the factor the desk
@@ -1554,13 +1554,22 @@ def _build_allocation_prompt(
         if memory_enabled and _learned_w and _stats and _stats.total_trades >= 10:
             _ranked = sorted(_learned_w.items(), key=lambda kv: kv[1], reverse=True)
             _f_lines = [f"    {k:<18} weight {v:.0%}" for k, v in _ranked]
-            _factor_block = (
-                f"LEARNED FACTOR WEIGHTS ({_stats.total_trades} completed trades). The Bayesian "
-                f"learner raises the weight of factors that preceded YOUR wins and lowers the rest; "
-                f"these weights already drive the composite scores shown below — higher weight = the "
-                f"factor the ledger found more predictive for this desk:\n"
-                + "\n".join(_f_lines) + "\n"
-            )
+            if str(portfolio_id or "").strip().lower() == "asymmetric-catalyst-hunters":
+                _factor_block = (
+                    f"ACTIVE SCORING WEIGHTS ({_stats.total_trades} completed trades). These configured "
+                    f"weights explain how the composite scores shown below were calculated. They are not "
+                    f"evidence that a factor currently predicts returns; use the FACTOR EFFICACY block to "
+                    f"judge current factor health. Unvalidated shadow weight candidates are excluded:\n"
+                    + "\n".join(_f_lines) + "\n"
+                )
+            else:
+                _factor_block = (
+                    f"LEARNED FACTOR WEIGHTS ({_stats.total_trades} completed trades). The Bayesian "
+                    f"learner raises the weight of factors that preceded YOUR wins and lowers the rest; "
+                    f"these weights already drive the composite scores shown below — higher weight = the "
+                    f"factor the ledger found more predictive for this desk:\n"
+                    + "\n".join(_f_lines) + "\n"
+                )
 
     # FACTOR EFFICACY (2026-07-23). The weights above say what this desk has
     # LEARNED; they cannot say whether a factor still works at all. Momentum
@@ -1827,11 +1836,20 @@ def _build_allocation_prompt(
         "- Prefer a non-recent alternative when the prior setup has not changed.\n"
         if memory_enabled else ""
     )
+    _asymmetric_portfolio_directive = ""
+    if str(portfolio_id or "").strip().lower() == "asymmetric-catalyst-hunters":
+        _asymmetric_portfolio_directive = (
+            "\nPORTFOLIO OBJECTIVE: Asymmetric Catalyst Hunters must not have an empty "
+            "portfolio; maintain at least one holding. If currently empty, identify "
+            "the strongest evidenced eligible BUY, subject to deterministic validation "
+            "and human approval. Never invent evidence or force an ineligible trade.\n"
+        )
 
     prompt = f"""You are the portfolio manager for this trading portfolio. You PROPOSE stock selection and position sizing. Deterministic validation, human approval, and execution retain authority; your output cannot authorize a trade.
 
 YOUR MANDATE — STRATEGY DNA:
 {strategy_dna or "Generate alpha through disciplined stock selection. Buy high-quality companies with strong momentum. Preserve capital. Manage risk tightly."}
+{_asymmetric_portfolio_directive}
 {_incubation_block}{_no_record_block}{_journal_block}
 
 PORTFOLIO STATE:

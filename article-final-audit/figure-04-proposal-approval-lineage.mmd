@@ -1,0 +1,16 @@
+flowchart LR
+    A[Structured model proposal] --> B[Host mints proposal UUID]
+    B --> C[Deterministic validation]
+    C -->|rejected| D[Recorded validator rejection<br/>never reaches operator]
+    C -->|survives| E[Human decision on exact ID]
+    E -->|reject| F[Recorded operator veto]
+    E -->|approve| G[Execution preview + revalidation under lock]
+    G --> H{Outcome}
+    H --> I[Simulated fill]
+    H --> J[Terminal drop]
+    H --> K[Retryable proposal]
+    I --> L[Trace + evaluation lineage]
+    J --> L
+    K --> L
+    F --> L
+    D --> L

@@ -95,7 +95,8 @@ import pandas as pd
 from datetime import date, timedelta
 
 
-def _make_state(entry_date=None, cash=50000.0, total_equity=100000.0):
+def _make_state(entry_date=None, cash=50000.0, total_equity=100000.0,
+                portfolio_id="test"):
     """Build a minimal mock PortfolioState for prompt tests."""
     pos_data = {}
     if entry_date:
@@ -124,15 +125,15 @@ def _make_state(entry_date=None, cash=50000.0, total_equity=100000.0):
             "volatility": 0.151, "volume": 0.151, "earnings_growth": 0.153,
         }},
     }
-    state.portfolio_id = "test"
+    state.portfolio_id = portfolio_id
     return state
 
 
-def _run_prompt(prompt_extras=None, entry_date=None):
+def _run_prompt(prompt_extras=None, entry_date=None, portfolio_id="test"):
     """Helper: run _build_allocation_prompt with minimal args, return prompt string."""
     from ai_allocator import _build_allocation_prompt
     from market_regime import MarketRegime
-    state = _make_state(entry_date=entry_date)
+    state = _make_state(entry_date=entry_date, portfolio_id=portfolio_id)
     prompt, _blocks = _build_allocation_prompt(
         state=state,
         layer1_sells=[],
@@ -143,6 +144,7 @@ def _run_prompt(prompt_extras=None, entry_date=None):
         strategy_dna="Test strategy",
         available_cash=50000.0,
         prompt_extras=prompt_extras,
+        portfolio_id=portfolio_id,
     )
     return prompt
 
@@ -272,6 +274,39 @@ def test_prompt_includes_factor_block_when_enough_trades():
     # The bogus win-rate ranking and "trend" narrative are gone.
     assert "Strongest predictors" not in prompt
     assert "71%" not in prompt
+
+
+def test_asymmetric_prompt_identifies_configured_weights_without_shadow_candidate():
+    """Asymmetric sees active score construction and current efficacy as distinct evidence."""
+    from trade_analyzer import TradeStats
+    stats = TradeStats(total_trades=22, winning_trades=14, losing_trades=8,
+                       win_rate_pct=63.6, avg_win_pct=8.0, avg_loss_pct=-4.0,
+                       profit_factor=2.8, avg_trade_pct=3.5,
+                       best_trade_ticker="A", best_trade_pct=20.0,
+                       worst_trade_ticker="B", worst_trade_pct=-8.0,
+                       total_realized_pnl=9500.0, open_positions=3)
+    extras = {"trade_stats": stats, "portfolio_metrics": None,
+              "warnings": [], "days_since_last_buy": None, "factor_summary": None}
+
+    prompt = _run_prompt(
+        prompt_extras=extras,
+        portfolio_id="asymmetric-catalyst-hunters",
+    )
+
+    assert "ACTIVE SCORING WEIGHTS" in prompt
+    assert "LEARNED FACTOR WEIGHTS" not in prompt
+    assert "not evidence that a factor currently predicts returns" in prompt
+    assert "use the FACTOR EFFICACY block" in prompt
+    assert "Unvalidated shadow weight candidates are excluded" in prompt
+
+
+def test_asymmetric_prompt_requires_a_holding_without_forcing_ineligible_trade():
+    prompt = _run_prompt(portfolio_id="asymmetric-catalyst-hunters")
+    assert "must not have an empty portfolio" in prompt
+    assert "maintain at least one holding" in prompt
+    assert "subject to deterministic validation and human approval" in prompt
+    assert "Never invent evidence or force an ineligible trade" in prompt
+    assert "must not have an empty portfolio" not in _run_prompt()
 
 
 def test_prompt_omits_factor_block_under_10_trades():

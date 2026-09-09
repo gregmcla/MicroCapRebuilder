@@ -14,7 +14,7 @@ from jsonschema import Draft202012Validator
 
 PRIMARY_TOKENS = 48_000
 RECOVERY_TOKENS = 64_000
-INPUT_LIMIT = 32_000
+INPUT_LIMIT = 64_000
 INPUT_TARGET = 24_000
 PRIMARY_SECONDS = 900
 RECOVERY_SECONDS = 1200
@@ -158,7 +158,8 @@ def bounded_call(fn, seconds):
 
 
 def call_plan(client, *, prompt, model, effort, on_thinking, on_output,
-              on_attempt, recovery_allowed=lambda: True, sections=None):
+              on_attempt, recovery_allowed=lambda: True, sections=None,
+              input_limit=INPUT_LIMIT, section_limits=None):
     """At most two generation dispatches, only max_tokens permits recovery."""
     # with_options retains credentials without exposing them and disables hidden retries.
     client = client.with_options(max_retries=0)
@@ -170,11 +171,18 @@ def call_plan(client, *, prompt, model, effort, on_thinking, on_output,
         request["output_config"]["effort"] = effort
     count = bounded_call(lambda _: client.messages.count_tokens(
         **request, timeout=30), 35).input_tokens
-    if not isinstance(count, int) or count < 1 or count > INPUT_LIMIT:
-        raise ValueError(f"PM input admission failed: {count} tokens; ceiling {INPUT_LIMIT}")
+    if not isinstance(input_limit, int) or input_limit < 1:
+        raise ValueError("PM input token ceiling must be a positive integer")
+    if not isinstance(count, int) or count < 1 or count > input_limit:
+        raise ValueError(f"PM input admission failed: {count} tokens; ceiling {input_limit}")
     # Section limits are admission gates, never silent candidate/book truncation.
-    limits = {"book_risk": (4000, 8000), "candidates": (12000, 24000),
-              "market": (2000, 4000), "memory": (2000, 8000)}
+    # The 64K whole-request ceiling is the primary cost and latency bound.
+    # Section ceilings detect pathological prompt composition without rejecting
+    # normal day-to-day variation in headlines, history, or candidate density.
+    limits = {"book_risk": (4000, 10000), "candidates": (12000, 40000),
+              "market": (2000, 8000), "memory": (2000, 16000)}
+    if section_limits:
+        limits.update(section_limits)
     manifest = {}
     for name, section in (sections or {}).items():
         target, limit = limits[name]
@@ -190,7 +198,8 @@ def call_plan(client, *, prompt, model, effort, on_thinking, on_output,
         started = time.monotonic()
         metadata = dict(attempt=attempt, max_tokens=ceiling, effort=effort or "off",
                         schema_version=SCHEMA_VERSION, prompt_sha256=digest,
-                        counted_input_tokens=count, section_budgets=manifest, started_at=datetime.now(timezone.utc).isoformat())
+                        counted_input_tokens=count, input_token_ceiling=input_limit,
+                        section_budgets=manifest, started_at=datetime.now(timezone.utc).isoformat())
         def generate(cancelled):
             chars = 0
             with client.messages.stream(**request, max_tokens=ceiling, timeout=seconds) as stream:

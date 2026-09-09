@@ -1,4 +1,4 @@
-> `[LEDGER AT WRITE TIME 2026-08-10T09:50: 5 open position(s) · $29,825,894.91 cash · 5 trade(s) executed ever. Proposals are NOT fills — nothing trades until it is approved and executed. System-generated; not the PM's words.]`
+> `[LEDGER AT WRITE TIME 2026-09-03T12:28: 5 open position(s) · $29,825,894.91 cash · 5 trade(s) executed ever. Proposals are NOT fills — nothing trades until it is approved and executed. System-generated; not the PM's words.]`
 
 <!--MCR:BEGIN EXECUTION RECORD-->
 > `[EXECUTION RECORD 2026-08-10T09:49 · contract=2 · trace=5years_20260810_094551_acd0 · outcome=FULL · 5 executed / 5 proposed]`
@@ -40,3 +40,5 @@ The five positions actually filled:
 - ECO is the smallest sizing but the most timing-sensitive; monitor whether the tanker cycle rolls before the thesis pays.
 
 [2026-08-10] DESK PAUSED — removed from scan/analyze rotation; canonical execution disabled.
+
+[2026-09-03] DESK RETIRED — removed from rotation; canonical execution disabled.

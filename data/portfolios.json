@@ -106,7 +106,7 @@
       "universe": "midcap",
       "created": "2026-08-10T09:34:59",
       "starting_capital": 1000000000.0,
-      "status": "paused",
+      "status": "retired",
       "exclude_from_aggregates": false
     },
     "reality-override": {

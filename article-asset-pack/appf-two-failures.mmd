@@ -1,0 +1,11 @@
+flowchart TB
+    A[2026-07-22 APPF position context] --> B[Fault 1: semantic ambiguity]
+    A --> C[Fault 2: temporal / price-source failure]
+    B --> B1[Model read displayed price as entry and reapplied P&L]
+    B1 --> B2[False stop-breach sell proposal]
+    B2 --> B3[Repair: explicit price/stop facts + deterministic phantom-stop guard]
+    C --> C1[Zero-volume pre-market print booked at $175]
+    C1 --> C2[Regular-session high was $167.85]
+    C2 --> C3[Repair: session policy + 2% cross-source check + reject lone Public quote + drift guard]
+    B3 --> D[Defense-in-depth: a model claim is not execution authority]
+    C3 --> D

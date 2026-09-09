@@ -1,5 +1,8 @@
 {
-  "ai_model": "claude-opus-5",
+  "ai_provider": "openai",
+  "ai_model": "gpt-5.6-sol",
+  "journal_ai_provider": "openai",
+  "journal_ai_model": "gpt-5.6-terra",
   "starting_capital": 5000000.0,
   "initial_deployment_target_pct": 90.0,
   "risk_per_trade_pct": 15.0,
@@ -13,16 +16,16 @@
   "chart_days": 30,
   "scoring": {
     "default_weights": {
-      "price_momentum": 0.30,
-      "earnings_growth": 0.10,
+      "price_momentum": 0.3,
+      "earnings_growth": 0.1,
       "quality": 0.05,
       "volume": 0.35,
       "volatility": 0.05,
       "value_timing": 0.15
     },
     "fallback_weights": {
-      "momentum": 0.30,
-      "earnings": 0.10,
+      "momentum": 0.3,
+      "earnings": 0.1,
       "quality": 0.05,
       "volume": 0.35,
       "volatility": 0.05,
@@ -99,7 +102,10 @@
     },
     "auto_tuning": {
       "enabled": false,
-      "required_horizons": [1, 2],
+      "required_horizons": [
+        1,
+        2
+      ],
       "poor_performance_threshold": 0.5,
       "high_volatility_threshold": 3.0,
       "adjustment_magnitude": 5.0
@@ -235,7 +241,10 @@
       "relative_volume_surge": true
     },
     "filters": {
-      "allowed_security_types": ["common_stock", "etf"],
+      "allowed_security_types": [
+        "common_stock",
+        "etf"
+      ],
       "require_metadata": true,
       "min_market_cap_m": 300,
       "max_market_cap_m": 999999,
@@ -325,7 +334,10 @@
   "max_invested_pct": 98.0,
   "min_cash_pct": 2.0,
   "factor_efficacy": {
-    "horizons": [1, 2]
+    "horizons": [
+      1,
+      2
+    ]
   },
   "exit_review": {
     "minimum_sessions": 2,
@@ -342,5 +354,7 @@
     "top3_limit_pct": "disabled",
     "max_correlated_positions": "disabled",
     "evidence_mode": "observe"
-  }
+  },
+  "memory_enabled": true,
+  "journal_enabled": true
 }

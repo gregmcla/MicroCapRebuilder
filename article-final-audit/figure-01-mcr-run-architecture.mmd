@@ -1,0 +1,12 @@
+flowchart LR
+    A[Operator starts analysis] --> B[Load canonical desk state]
+    B --> C[Market/company data<br/>discovery + deterministic scoring]
+    C --> D[Context builder<br/>prompt + block manifest]
+    D --> E[Configured portfolio model<br/>structured proposals]
+    E --> F[Host mints IDs<br/>deterministic validation]
+    F -->|validator reject| X[Recorded rejection<br/>never reaches operator]
+    F -->|survives| G[Human accepts or rejects<br/>exact proposal IDs]
+    G -->|approved| H[Re-fetch prices + revalidate<br/>session, drift, constraints]
+    G -->|rejected| Y[Recorded operator veto]
+    H --> I[Atomic simulated-ledger write<br/>or drop / retry]
+    I --> J[Journal finalization<br/>evaluation + later grading]
