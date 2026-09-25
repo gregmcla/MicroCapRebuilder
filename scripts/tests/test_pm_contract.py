@@ -141,10 +141,33 @@ def test_default_market_section_admits_normal_headline_variation():
     assert receipts[0]["section_budgets"]["market"] == {
         "input_tokens": 4314,
         "target": 2000,
-        "ceiling": 8000,
+        "ceiling": 16000,
         "omitted": False,
         "truncated": False,
     }
+
+
+def test_market_section_admits_recorded_max_news_growth_without_dropping_evidence():
+    client = client_for("end_turn")
+    client.messages.count_tokens.side_effect = [NS(input_tokens=38142), NS(input_tokens=9508)]
+    _, receipts = call(client, sections={"market": "recorded MAX market section"})
+    assert client.messages.stream.call_count == 1
+    assert receipts[0]["counted_input_tokens"] == 38142
+    assert receipts[0]["section_budgets"]["market"] == {
+        "input_tokens": 9508,
+        "target": 2000,
+        "ceiling": 16000,
+        "omitted": False,
+        "truncated": False,
+    }
+
+
+def test_market_section_still_fails_closed_above_new_ceiling():
+    client = client_for("end_turn")
+    client.messages.count_tokens.side_effect = [NS(input_tokens=50000), NS(input_tokens=16001)]
+    with pytest.raises(ValueError, match="market 16001 > 16000"):
+        call(client, sections={"market": "oversized market section"})
+    client.messages.stream.assert_not_called()
 
 
 @pytest.mark.parametrize("text", ['{"allocation_plan":[]}', json.dumps(plan())+' {}',

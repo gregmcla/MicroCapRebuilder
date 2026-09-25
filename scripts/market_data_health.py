@@ -14,6 +14,7 @@ REPO = Path(__file__).resolve().parent.parent
 ET = ZoneInfo("America/New_York")
 DEFAULT_LOCK_PATH = Path("/tmp/mcr_market_data.lock")
 INGEST_STALL_SECONDS = 90 * 60
+MIN_FULL_INGEST_COVERAGE = 0.80
 
 
 def data_dir() -> Path:
@@ -203,6 +204,10 @@ def assess_market_data(
         (remaining is not None and remaining > 0)
         or fundamentals_persisted is False
     )
+    coverage_pct = covered / requested if requested else None
+    if status == "healthy" and coverage_pct is not None and coverage_pct < MIN_FULL_INGEST_COVERAGE:
+        status = "degraded"
+        reason = f"bars ingest covered only {covered}/{requested} tickers ({coverage_pct:.0%})"
     if status == "healthy" and fundamentals_problem:
         status = "degraded"
         if fundamentals_persisted is False:
@@ -216,7 +221,7 @@ def assess_market_data(
         "last_full_ingest_at": row.get("ts"),
         "requested": requested,
         "covered": covered,
-        "coverage_pct": round(covered / requested, 4) if requested else None,
+        "coverage_pct": round(coverage_pct, 4) if coverage_pct is not None else None,
         "quarantined": int(row.get("quarantined") or 0),
         "fundamentals_failed": int(fundamentals.get("failed") or 0),
         "fundamentals_remaining_stale": remaining,

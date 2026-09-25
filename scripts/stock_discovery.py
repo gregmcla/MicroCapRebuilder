@@ -1281,18 +1281,33 @@ class StockDiscovery:
             if not _store_warm:
                 return None
             frames = read_bars_dict(tickers, lookback_sessions=63)
+            # A globally current store can still have thousands of tickers
+            # stranded on an older bar after per-ticker ingest quarantine.
+            # Count only frames reaching the store's latest completed session.
+            latest_session = _st["last_session"]
+            fresh_frames = {
+                t: frame for t, frame in frames.items()
+                if not frame.empty and frame.index.max().date() >= latest_session
+            }
             floor = (self.discovery_config or {}).get(
                 "store_coverage_floor", _STORE_UNIVERSE_COVERAGE_FLOOR)
-            if tickers and (len(frames) / len(tickers)) < floor:
-                print(f"  Store warm but covers only {len(frames)}/{len(tickers)} "
-                      f"({len(frames) / len(tickers):.0%}) of this desk's universe "
+            if tickers and (len(fresh_frames) / len(tickers)) < floor:
+                print(f"  Store warm but has current bars for only {len(fresh_frames)}/{len(tickers)} "
+                      f"({len(fresh_frames) / len(tickers):.0%}) of this desk's universe "
                       f"— below the {floor:.0%} floor, falling through to network prewarm")
                 return None
-            for t, frame in frames.items():
+            for t, frame in fresh_frames.items():
                 self._price_cache[f"{t}_3mo"] = frame
+            missing = [t for t in tickers if t not in fresh_frames]
+            if missing:
+                # Fetch only the missing/stale names; never score them from
+                # their older local history or silently omit them from a
+                # nominally healthy store-backed scan.
+                self._prewarm_cache(missing, periods=("3mo",))
             print(f"  Store warm ({_st['age_sessions']} sessions behind): loaded "
-                  f"{len(frames)}/{len(tickers)} tickers from the local store (0 network)")
-            return len(frames)
+                  f"{len(fresh_frames)}/{len(tickers)} current tickers from the local store "
+                  f"({len(missing)} refreshed from network)")
+            return len(fresh_frames)
         except Exception as e:
             print(f"  Store load skipped, falling back to network ({e})")
             return None

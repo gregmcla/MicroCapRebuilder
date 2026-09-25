@@ -36,6 +36,23 @@ def test_delta_is_zero_on_first_day(tmp_path):
     assert deltas.get("AAPL", 0.0) == 0.0
 
 
+def test_changed_same_day_score_replaces_old_row_and_delta(tmp_path):
+    store = ScoreStore("test-port", data_dir=tmp_path)
+    yesterday = (date.today() - timedelta(days=1)).isoformat()
+    old = {"date": yesterday, **_make_score("AAPL", 60.0)}
+    store._path.write_text(json.dumps(old) + "\n")
+
+    store.save_scores([_make_score("AAPL", 75.0)])
+    store.save_scores([_make_score("AAPL", 80.0)])
+    store.save_scores([_make_score("AAPL", 80.0)])
+
+    rows = [json.loads(line) for line in store._path.read_text().splitlines()]
+    assert len(rows) == 2
+    assert [row["composite"] for row in rows] == [60.0, 80.0]
+    assert store.get_latest_scores()["AAPL"] == 80.0
+    assert store.get_all_deltas()["AAPL"] == 20.0
+
+
 def test_delta_computed_across_two_days(tmp_path):
     """Delta is today's score minus yesterday's score."""
     store = ScoreStore("test-port", data_dir=tmp_path)

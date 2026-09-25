@@ -2,7 +2,8 @@
 """
 ScoreStore — per-portfolio daily composite score persistence.
 
-Stores ticker scores as an append-only JSONL log.
+Stores one score per ticker per day as a JSONL log. A changed same-day
+rescore replaces that day's row atomically; prior days remain untouched.
 Enables score-delta detection: surface tickers whose signal improved overnight.
 
 Data file: data/portfolios/{id}/daily_scores.jsonl
@@ -13,10 +14,13 @@ Line format (one per ticker per day):
 """
 
 import json
+import os
 from collections import defaultdict
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Dict, List, Tuple
+
+from portfolio_lock import portfolio_lock
 
 SCRIPT_DIR = Path(__file__).parent
 DEFAULT_DATA_DIR = SCRIPT_DIR.parent / "data"
@@ -40,9 +44,11 @@ class ScoreStore:
         self._path.parent.mkdir(parents=True, exist_ok=True)
 
     def save_scores(self, scores: List[Dict]) -> None:
-        """Append today's scores for a list of tickers.
+        """Save today's scores, correcting changed same-day results.
 
-        Skips tickers already written today (idempotent within a day).
+        An unchanged rescan is idempotent. A rescan after an upstream bar
+        repair must replace the earlier score so today's board does not keep
+        ranking names from stale price history.
 
         Args:
             scores: List of dicts with keys: ticker, composite, momentum, quality,
@@ -50,27 +56,12 @@ class ScoreStore:
         """
         today = date.today().isoformat()
 
-        # Read already-written tickers for today to avoid duplicates
-        written_today: set = set()
-        if self._path.exists():
-            with open(self._path) as f:
-                for line in f:
-                    line = line.strip()
-                    if not line:
-                        continue
-                    try:
-                        row = json.loads(line)
-                        if row.get("date") == today:
-                            written_today.add(row["ticker"])
-                    except Exception:
-                        continue
-
-        new_lines = []
+        incoming = {}
         for s in scores:
             ticker = s.get("ticker", "")
-            if not ticker or ticker in written_today:
+            if not ticker:
                 continue
-            new_lines.append(json.dumps({
+            incoming[ticker] = {
                 "date": today,
                 "ticker": ticker,
                 "composite": round(float(s.get("composite", 0)), 2),
@@ -80,11 +71,48 @@ class ScoreStore:
                 "volume": round(float(s.get("volume", 0)), 2),
                 "volatility": round(float(s.get("volatility", 0)), 2),
                 "value_timing": round(float(s.get("value_timing", 0)), 2),
-            }))
+            }
+        if not incoming:
+            return
 
-        if new_lines:
-            with open(self._path, "a") as f:
-                f.write("\n".join(new_lines) + "\n")
+        with portfolio_lock(self.portfolio_id):
+            existing_lines = self._path.read_text().splitlines(keepends=True) if self._path.exists() else []
+            written_today = {}
+            for line in existing_lines:
+                try:
+                    row = json.loads(line)
+                    if row.get("date") == today and row.get("ticker") in incoming:
+                        written_today[row["ticker"]] = row
+                except (TypeError, ValueError):
+                    continue
+            changed = {ticker: row for ticker, row in incoming.items()
+                       if written_today.get(ticker) != row}
+            if not changed:
+                return
+            new_lines = [json.dumps(row) + "\n" for row in changed.values()]
+            revised = set(changed) & set(written_today)
+            if not revised:
+                with self._path.open("a") as handle:
+                    handle.writelines(new_lines)
+                return
+
+            kept = []
+            for line in existing_lines:
+                try:
+                    row = json.loads(line)
+                    if row.get("date") == today and row.get("ticker") in revised:
+                        continue
+                except (TypeError, ValueError):
+                    pass
+                kept.append(line)
+            tmp = self._path.with_suffix(".jsonl.tmp")
+            try:
+                with tmp.open("w") as handle:
+                    handle.writelines(kept)
+                    handle.writelines(new_lines)
+                os.replace(tmp, self._path)
+            finally:
+                tmp.unlink(missing_ok=True)
 
     def get_ticker_history(self, ticker: str, days: int = 90) -> List[Dict]:
         """Return per-day score history for a ticker, oldest first.
@@ -201,21 +229,25 @@ class ScoreStore:
         cutoff = (date.today() - timedelta(days=keep_days)).isoformat()
         kept = []
         removed = 0
-        with open(self._path) as f:
-            for line in f:
-                stripped = line.strip()
-                if not stripped:
-                    continue
-                try:
-                    row = json.loads(stripped)
-                    if row.get("date", "") >= cutoff:
+        with portfolio_lock(self.portfolio_id):
+            with open(self._path) as f:
+                for line in f:
+                    stripped = line.strip()
+                    if not stripped:
+                        continue
+                    try:
+                        row = json.loads(stripped)
+                        if row.get("date", "") >= cutoff:
+                            kept.append(stripped)
+                        else:
+                            removed += 1
+                    except Exception:
                         kept.append(stripped)
-                    else:
-                        removed += 1
-                except Exception:
-                    kept.append(stripped)
-        if removed:
-            tmp = self._path.with_suffix(".jsonl.tmp")
-            tmp.write_text("\n".join(kept) + "\n")
-            tmp.rename(self._path)
+            if removed:
+                tmp = self._path.with_suffix(".jsonl.tmp")
+                try:
+                    tmp.write_text("\n".join(kept) + "\n")
+                    os.replace(tmp, self._path)
+                finally:
+                    tmp.unlink(missing_ok=True)
         return removed

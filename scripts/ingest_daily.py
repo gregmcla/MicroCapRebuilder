@@ -58,8 +58,10 @@ import logging
 import math
 import os
 import time
+from datetime import time as clock_time
 from pathlib import Path
 from typing import Optional
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 
@@ -106,6 +108,34 @@ _INCREMENTAL_OVERLAP_BUFFER_DAYS = 10   # calendar-day cushion before a warm
 # Yahoo further. Not required to be exact — see yf_throttle.py's module
 # docstring; Phase 2 only restored the signal, this is a light consumer of it.
 _THROTTLE_STOP_THRESHOLD = 10
+_ET = ZoneInfo("America/New_York")
+_DAILY_BAR_FINAL_AFTER = clock_time(17, 0)
+
+
+def _closed_bars_only(fresh: pd.DataFrame, now_at: dt.datetime) -> pd.DataFrame:
+    """Keep the current session's changing daily candle out of the store."""
+    if fresh.empty or now_at.time() >= _DAILY_BAR_FINAL_AFTER:
+        return fresh
+    return fresh.loc[pd.to_datetime(fresh["date"]).dt.date < now_at.date()].copy()
+
+
+def _confirmed_overlap(stored_tail: pd.DataFrame) -> pd.DataFrame:
+    """Exclude older intraday candles from basis comparison during repair.
+
+    Earlier catch-up ingests stored Yahoo's still-changing daily close before
+    17:00 ET. Its later final close is a normal correction, not evidence of a
+    split or a bad tick. Older, completed overlap bars still guard the basis.
+    Existing ingested_at values are naive local (ET) timestamps on this host.
+    """
+    if "ingested_at" not in stored_tail.columns:
+        return stored_tail
+    stamped = pd.to_datetime(stored_tail["ingested_at"], errors="coerce")
+    dates = pd.to_datetime(stored_tail["date"], errors="coerce")
+    provisional = (
+        (stamped.dt.date == dates.dt.date)
+        & (stamped.dt.time < _DAILY_BAR_FINAL_AFTER)
+    )
+    return stored_tail.loc[~provisional]
 
 
 def _held_tickers(portfolio_id: str) -> list:
@@ -519,7 +549,8 @@ def fundamentals_slice(universe: list, per_day: int = None, now_date=None,
     return refreshed
 
 
-def ingest(tickers: list = None, now_date=None, fetch=None, fetch_info=None) -> dict:
+def ingest(tickers: list = None, now_date=None, fetch=None, fetch_info=None,
+           now_at: Optional[dt.datetime] = None) -> dict:
     """Run one ingest pass. See module docstring for phase order.
 
     Args:
@@ -535,12 +566,16 @@ def ingest(tickers: list = None, now_date=None, fetch=None, fetch_info=None) -> 
             passed through to `fundamentals_slice()`. Defaults to
             `_default_fetch_info`. Tests always inject a mock — no network
             in any test.
+        now_at: ET wall clock for deciding whether today's daily bar is final.
+            Defaults to the current ET time; injectable for tests.
 
     Returns:
         The ingest_log record: {requested, covered, healed, quarantined,
         holes_filled, elapsed_s, throttled, fundamentals_refreshed}.
     """
     t0 = time.monotonic()
+    now_at = now_at or dt.datetime.now(tz=_ET)
+    now_at = now_at.astimezone(_ET) if now_at.tzinfo else now_at.replace(tzinfo=_ET)
     if fetch is None:
         fetch = cached_download
     if now_date is None:
@@ -597,7 +632,7 @@ def ingest(tickers: list = None, now_date=None, fetch=None, fetch_info=None) -> 
 
             if is_cold:
                 raw = fetch(ticker, period=_FULL_PERIOD, auto_adjust=False, actions=True)
-                fresh = _yf_to_store_rows(ticker, raw)
+                fresh = _closed_bars_only(_yf_to_store_rows(ticker, raw), now_at)
                 if fresh.empty:
                     logger.warning("ingest_daily: empty fetch for %s, skipping this run", ticker)
                     continue
@@ -627,12 +662,12 @@ def ingest(tickers: list = None, now_date=None, fetch=None, fetch_info=None) -> 
             # `period is None` branch, which honors [start, now).
             raw = fetch(ticker, start=incremental_start, period=None,
                         auto_adjust=False, actions=True)
-            fresh = _yf_to_store_rows(ticker, raw)
+            fresh = _closed_bars_only(_yf_to_store_rows(ticker, raw), now_at)
             if fresh.empty:
                 logger.warning("ingest_daily: empty fetch for %s, skipping this run", ticker)
                 continue
 
-            overlap_tail = stored_sorted.tail(_OVERLAP_BARS)[["date", "close"]]
+            overlap_tail = _confirmed_overlap(stored_sorted.tail(_OVERLAP_BARS))[["date", "close"]]
             stored_tail_dates = set(pd.to_datetime(overlap_tail["date"]).dt.normalize())
             fresh_dates = set(pd.to_datetime(fresh["date"]).dt.normalize())
             if not (stored_tail_dates & fresh_dates):
@@ -668,7 +703,7 @@ def ingest(tickers: list = None, now_date=None, fetch=None, fetch_info=None) -> 
                 # stranded (a mixed-basis series -- the exact corruption
                 # this subsystem exists to prevent).
                 full_raw = fetch(ticker, period=_HEAL_PERIOD, auto_adjust=False, actions=True)
-                full_fresh = _yf_to_store_rows(ticker, full_raw)
+                full_fresh = _closed_bars_only(_yf_to_store_rows(ticker, full_raw), now_at)
                 if full_fresh.empty:
                     quarantined += 1
                     logger.warning(

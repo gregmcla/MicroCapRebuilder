@@ -152,7 +152,8 @@ def test_scan_led_mode_accounts_for_every_survivor_and_excludes_degraded_names()
 
     score_all.assert_not_called()
     assert [c.ticker for c in got] == ["MATCH"]
-    momentum.assert_called_once_with(["MATCH", "NO_MATCH"])
+    momentum.assert_called_once()
+    assert sorted(momentum.call_args.args[0]) == ["MATCH", "NO_MATCH"]
     recon = sd._reconciliation
     assert recon.survivors == 3
     assert recon.scored == 1

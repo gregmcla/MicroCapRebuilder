@@ -389,6 +389,42 @@ def test_full_coverage_store_is_still_used_directly():
     assert set(sd._price_cache) == {"FULA_3mo", "FULB_3mo"}
 
 
+def test_globally_warm_store_refreshes_stale_tickers_individually():
+    names = [f"F{i}" for i in range(10)]
+    frames = []
+    for name in names:
+        bars = _raw_ticker_bars(name)
+        frames.append(bars.iloc[:-3] if name in {"F8", "F9"} else bars)
+    ms.write_bars(pd.concat(frames, ignore_index=True))
+
+    sd = _fake_discovery()
+    def network_only_for_stale(tickers, periods):
+        assert set(tickers) == {"F8", "F9"}
+        assert periods == ("3mo",)
+        for ticker in tickers:
+            sd._price_cache[f"{ticker}_3mo"] = pd.DataFrame(
+                {"Close": [50.0]}, index=[pd.Timestamp.today().normalize()])
+
+    with patch.object(sd, "_prewarm_cache", side_effect=network_only_for_stale) as refresh:
+        loaded = sd._load_universe_from_store(names)
+    assert loaded == 8
+    refresh.assert_called_once()
+    assert set(sd._price_cache) == {f"{name}_3mo" for name in names}
+
+
+def test_globally_warm_but_mostly_stale_store_falls_back():
+    names = [f"S{i}" for i in range(10)]
+    frames = []
+    for name in names:
+        bars = _raw_ticker_bars(name)
+        frames.append(bars if name in {"S0", "S1"} else bars.iloc[:-3])
+    ms.write_bars(pd.concat(frames, ignore_index=True))
+
+    sd = _fake_discovery()
+    assert sd._load_universe_from_store(names) is None
+    assert sd._price_cache == {}
+
+
 # ═══════════════ D2. bars_covered regression (store-warm scan) ═════════════
 
 

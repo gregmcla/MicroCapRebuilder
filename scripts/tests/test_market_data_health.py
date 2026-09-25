@@ -48,6 +48,15 @@ def test_old_full_ingest_is_stale(tmp_path):
     assert "2026-08-21 is required" in health["reason"]
 
 
+def test_recent_ingest_with_collapsed_coverage_is_degraded(tmp_path):
+    _write_ingest(tmp_path, requested=100, covered=27)
+    health = mdh.assess_market_data(
+        tmp_path, datetime(2026, 8, 22, 12, tzinfo=ET), tmp_path / "lock")
+    assert health["status"] == "degraded"
+    assert health["needs_attention"] is True
+    assert "27/100" in health["reason"]
+
+
 def test_live_lock_past_deadline_is_stalled(tmp_path, monkeypatch):
     _write_ingest(tmp_path)
     lock = tmp_path / "lock"

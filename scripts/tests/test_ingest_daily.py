@@ -1,5 +1,6 @@
 import sys, datetime as dt, pickle
 from pathlib import Path
+from zoneinfo import ZoneInfo
 import pandas as pd
 import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -53,6 +54,65 @@ def test_rerun_same_day_is_idempotent(tmp_path, monkeypatch):
     ing.ingest(tickers=["AAA"], now_date=dt.date(2026, 6, 15), fetch=fetch)
     ing.ingest(tickers=["AAA"], now_date=dt.date(2026, 6, 15), fetch=fetch)
     assert len(ms.read_bars(tickers=["AAA"])) == 10   # not doubled
+
+
+def test_intraday_daily_bar_is_not_persisted(tmp_path, monkeypatch):
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    idx = pd.bdate_range("2026-09-24", periods=2)
+    raw = pd.DataFrame({
+        "Open": [100.0, 101.0], "High": [101.0, 102.0],
+        "Low": [99.0, 100.0], "Close": [100.0, 101.0],
+        "Adj Close": [100.0, 101.0], "Volume": [1_000_000, 200_000],
+    }, index=idx)
+    et = ZoneInfo("America/New_York")
+    morning = dt.datetime(2026, 9, 25, 10, tzinfo=et)
+    log = ing.ingest(tickers=["AAA"], now_date=morning.date(), now_at=morning,
+                     fetch=lambda _ticker, **_kwargs: raw)
+    assert log["covered"] == 1
+    assert ms.read_bars(tickers=["AAA"])["date"].max() == dt.date(2026, 9, 24)
+
+    final = raw.copy()
+    final.loc[idx[-1], "Close"] = 105.0
+    final.loc[idx[-1], "Adj Close"] = 105.0
+    evening = dt.datetime(2026, 9, 25, 17, 30, tzinfo=et)
+    log = ing.ingest(tickers=["AAA"], now_date=evening.date(), now_at=evening,
+                     fetch=lambda _ticker, **_kwargs: final)
+    assert log["quarantined"] == 0
+    assert ms.read_bars(tickers=["AAA"])["date"].max() == dt.date(2026, 9, 25)
+
+
+def test_old_intraday_close_is_replaced_after_confirmed_overlap(tmp_path, monkeypatch):
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    idx = pd.bdate_range("2026-09-14", periods=6)
+    final = pd.DataFrame({
+        "Open": 100.0, "High": 101.0, "Low": 99.0,
+        "Close": 100.0, "Adj Close": 100.0, "Volume": 1_000_000,
+    }, index=idx)
+    final.loc[idx[-1], "Close"] = 103.0
+    final.loc[idx[-1], "Adj Close"] = 103.0
+    partial = final.copy()
+    partial.loc[idx[-1], "Close"] = 95.0
+    partial.loc[idx[-1], "Adj Close"] = 95.0
+    seed = ing._yf_to_store_rows("AAA", partial)
+    seed["ingested_at"] = pd.Timestamp("2026-09-21 09:33:00")
+    ms.write_bars(seed)
+
+    log = ing.ingest(tickers=["AAA"], now_date=dt.date(2026, 9, 24),
+                     now_at=dt.datetime(2026, 9, 24, 18, tzinfo=ZoneInfo("America/New_York")),
+                     fetch=lambda _ticker, **_kwargs: final)
+    assert log["covered"] == 1
+    assert log["quarantined"] == 0
+    after = ms.read_bars(tickers=["AAA"]).sort_values("date")
+    assert after["close"].iloc[-1] == 103.0
+
+    # A disagreement on a previously completed bar must still quarantine.
+    bad = final.copy()
+    bad.loc[idx[-2], "Close"] = 109.0
+    bad.loc[idx[-2], "Adj Close"] = 109.0
+    log = ing.ingest(tickers=["AAA"], now_date=dt.date(2026, 9, 24),
+                     now_at=dt.datetime(2026, 9, 24, 18, tzinfo=ZoneInfo("America/New_York")),
+                     fetch=lambda _ticker, **_kwargs: bad)
+    assert log["quarantined"] == 1
 
 
 def test_split_triggers_heal_refetch(tmp_path, monkeypatch):

@@ -2,7 +2,7 @@
 
 > **Current snapshot, not a session log.** Read this first; derive volatile facts
 > from code/data rather than trusting remembered counts. Historical detail lives in
-> `docs/state_archive/`. **Last verified: 2026-09-08.**
+> `docs/state_archive/`. **Last verified: 2026-09-25.**
 
 ## 1. What MCR is
 
@@ -21,10 +21,11 @@ book. Lifecycle exists only in `data/portfolios.json`:
 | `paused` | no | no | no |
 | `retired` | no | no | no |
 
-Current registry: **5 active** desks (`max`, `max2`,
+Committed registry: **5 active** desks (`max`, `max2`,
 `asymmetric-catalyst-hunters`, `unloved-microcap-cash-cows`,
-`reality-override`) and **8 paused** desks (`quiet-strength`, `consensus-lag`,
-`maxfork`, `reinvestment-engines`, `trump`, `wildness`, `gregmac`, `5years`).
+`reality-override`), **7 paused** desks (`quiet-strength`, `consensus-lag`,
+`maxfork`, `reinvestment-engines`, `trump`, `wildness`, `gregmac`), and **1
+retired** desk (`5years`).
 All 13 tracked configs validate against schema version 5. Re-derive the roster
 before quoting it; it is intentionally not duplicated into desk configs.
 
@@ -109,7 +110,7 @@ deterministic validation. High effort remains the default;
 48,000 output tokens are allowed initially and one 64,000-token fresh generation
 is permitted only after explicit `max_tokens`, with unchanged book/config and
 bounded evidence age. Refusals, transport failures and invalid schemas fail closed.
-There is no partial-JSON recovery. Input admission is 32,000 counted tokens with
+There is no partial-JSON recovery. Input admission is 64,000 counted tokens with
 per-section gates; no evidence is silently dropped. Transport retries are disabled.
 Generation deadlines are 15/20 minutes; late worker results cannot publish proposals.
 Remote cancellation/billing cannot be guaranteed after a network interruption.
@@ -123,7 +124,7 @@ The journal finalizer refuses truncated output. No effort-quality replay has bee
 run; the new ceilings are operating defaults, not empirically optimal settings.
 Anthropic PM desks admit up to 64,000 counted input tokens. Section targets remain
 book 4K, candidates 12K, market 2K, and memory 2K; hard section ceilings are 10K,
-40K, 8K, and 16K respectively. MAX2's ranked short-horizon board counted at 43,827
+40K, 16K, and 16K respectively. MAX2's ranked short-horizon board counted at 43,827
 and MAX counted at 33,215 on 2026-09-08, so the former 32,000 fleet ceiling rejected
 both before provider dispatch. A subsequent MAX prompt exposed an overly tight 4K
 market-section ceiling at 4,314 tokens; the rebalanced ceilings treat the 64K total
@@ -136,6 +137,14 @@ failures (two rollout-flag expectations, two date-sensitive lineage fixtures).
 After narrative-isolation hardening, 98 focused allocator/contract tests pass.
 The saved 2026-09-08 Asymmetric response replays as its original zero-buy,
 zero-sell PM plan with only the over-budget notes omitted.
+On 2026-09-25, MAX again fell back before provider generation: current headlines
+raised its market section to 9,508 tokens against the former 8K gate, although
+the entire saved request counted only 38,142 tokens. The market ceiling is now
+16K; the 64K whole-request gate and all other section ceilings still apply.
+The affected PM tests pass (105), and a synthetic high-effort Opus structured
+output call returned a complete, locally valid plan. The full backend suite
+passed 2,059 tests with four pre-existing configuration/date-sensitive failures;
+a new live MAX analysis was not started for verification.
 Asymmetric's allocator prompt labels configured factor weights as active score
 construction, explicitly defers current factor-health judgment to the efficacy
 report, and excludes unvalidated shadow weight candidates from PM context. Other
@@ -260,6 +269,30 @@ suppressed every catch-up scan until this guard was added.
 Scan path: `watchlist_manager.update_watchlist(run_discovery=True)` -> score-all
 discovery. The old five-scan block remains dead for registered desks. Warm scans use
 the local store and cached fundamentals; cold Yahoo fetches remain the slow path.
+
+On 2026-09-25, the local bar-store audit traced a broad quarantine surge to
+catch-up ingests that saved an intraday daily candle. When Yahoo later returned
+that session's final close, the overlap detector treated the one-bar change as
+a data error. The ingest now withholds today's candle before 17:00 ET and
+excludes only provenance-confirmed intraday candles from basis comparison;
+completed overlap bars still guard splits and bad ticks. Score-all discovery
+checks each ticker's last stored session and fetches stale names from the
+network. The market-data health endpoint reports a completed ingest below 80%
+coverage as degraded. Same-day score-all rescans now replace changed score
+rows in `daily_scores.jsonl`, so a repaired bar can change today's watchlist
+rank instead of leaving the first scan's stale score in place.
+
+Live repair verification at 11:56 ET on 2026-09-25: the full ingest covered
+5,548/5,721 tickers (97.0%), quarantined 108, healed 3, filled 16,935
+historical gaps, and reported zero throttling. The four active score-all desks
+then completed scan-only refreshes with healthy scan verdicts. Their current
+boards had a 2026-09-24 local bar for 498/500 (`max`), 150/150
+(`asymmetric-catalyst-hunters`), 131/131 (`unloved-microcap-cash-cows`), and
+133/134 (`reality-override`) names. The scan path fetched the remaining stale
+or absent universe names from the network; no trading-book refresh or execution
+was part of these scans. The separate specialized `max2` scan then recovered
+through the normal 12:00 ET maintenance catch-up and finished healthy. Recheck
+the current store and scan health for any later operational claim.
 
 ## 8. Dashboard and services
 

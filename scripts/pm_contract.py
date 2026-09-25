@@ -180,7 +180,7 @@ def call_plan(client, *, prompt, model, effort, on_thinking, on_output,
     # Section ceilings detect pathological prompt composition without rejecting
     # normal day-to-day variation in headlines, history, or candidate density.
     limits = {"book_risk": (4000, 10000), "candidates": (12000, 40000),
-              "market": (2000, 8000), "memory": (2000, 16000)}
+              "market": (2000, 16000), "memory": (2000, 16000)}
     if section_limits:
         limits.update(section_limits)
     manifest = {}
