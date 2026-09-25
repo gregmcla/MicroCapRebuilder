@@ -94,6 +94,21 @@ def test_closed_session_keeps_last_bar_but_labels_it_not_fresh():
     assert out[0]["decision_price_fresh"] is False
 
 
+def test_after_hours_keeps_scored_close_without_extended_quote_request():
+    candidates = [_candidate("AAA", 90.0), _candidate("BBB", 80.0)]
+    with patch("data_freshness.market_status", return_value="AFTER_HOURS"), \
+         patch("unified_analysis.fetch_extended_hours_prices") as extended_quotes, \
+         patch("unified_analysis.fetch_prices_batch") as daily_quotes:
+        out = _refresh_ai_candidate_prices(candidates)
+    assert [c["ticker"] for c in out] == ["AAA", "BBB"]
+    assert [c["current_price"] for c in out] == [90.0, 80.0]
+    assert all(c["decision_price_source"] == "last_regular_bar" for c in out)
+    assert all(c["decision_price_as_of"] is None for c in out)
+    assert all(c["decision_price_fresh"] is False for c in out)
+    extended_quotes.assert_not_called()
+    daily_quotes.assert_not_called()
+
+
 def test_configured_max_position_is_the_actual_resulting_cap():
     data = {"allocation_plan": [_buy(shares=500)], "sells": []}
     buys, _ = _validate_allocation(

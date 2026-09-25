@@ -1316,7 +1316,7 @@ def _build_allocation_prompt(
             sector = sector_map.get(ticker, c.get("sector", "Unknown"))
             data_comp = c.get("data_completeness", 6)
             _typed_values, _typed_provenance = _format_typed_evidence(c)
-            cand_lines.append(f"\n  {ticker}: now ${price:.2f}")
+            cand_lines.append(f"\n  {ticker}: decision price ${price:.2f}")
             cand_lines.append(
                 f"    factor_coverage={data_comp}/6 (coverage, not accuracy or confidence)"
             )

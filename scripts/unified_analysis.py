@@ -232,10 +232,12 @@ def _refresh_ai_candidate_prices(scored_candidates: list) -> list:
     """Put a session-appropriate decision price in every AI candidate.
 
     Scan scores can remain useful for hours, but the price used to size a
-    proposed trade cannot. During an active session, candidates without a
-    trustworthy current quote are removed rather than shown with an old price.
-    Closed/weekend analyses retain the last regular bar and label it honestly;
-    execution will re-price from the latest observed one-minute market print.
+    proposed trade cannot. During regular and pre-market sessions, candidates
+    without a trustworthy current quote are removed rather than shown with an
+    old price.
+    After-hours, closed, and weekend analyses retain the last regular bar from
+    scoring and label it honestly. Sparse extended-hours trading must not erase
+    the PM's buy board. Execution independently obtains an eligible fill price.
     """
     if not scored_candidates:
         return scored_candidates
@@ -246,11 +248,15 @@ def _refresh_ai_candidate_prices(scored_candidates: list) -> list:
     now_iso = datetime.now().astimezone().isoformat(timespec="seconds")
     tickers = [str(c.get("ticker") or "").upper() for c in scored_candidates]
 
-    if status in {"CLOSED", "WEEKEND"}:
+    if status in {"AFTER_HOURS", "CLOSED", "WEEKEND"}:
         for candidate in scored_candidates:
             candidate["decision_price_source"] = "last_regular_bar"
             candidate["decision_price_as_of"] = None
             candidate["decision_price_fresh"] = False
+        print(
+            f"  Decision-price refresh ({status}): retaining "
+            f"{len(scored_candidates)} scored candidates at their last regular bar"
+        )
         return scored_candidates
 
     trusted: dict[str, float] = {}

@@ -97,6 +97,11 @@ The old generic “deploy the cash” pressure has been removed from authority. 
 may hold cash when the desk DNA and evidence support it; deterministic minimum or
 maximum exposure comes only from validated config.
 
+After-hours PM analysis retains each scored candidate's last regular-session bar
+as its labeled decision price. It does not request sparse one-minute extended-hours
+quotes for the entire buy board. These proposal prices are not fill prices;
+execution obtains and validates its own price under the existing off-session rule.
+
 ## PM response contract (2026-09-07)
 
 MAX2 routes PM allocation through OpenAI `gpt-5.6-sol` and its post-execution
