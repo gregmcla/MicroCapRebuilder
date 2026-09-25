@@ -21,10 +21,11 @@ book. Lifecycle exists only in `data/portfolios.json`:
 | `paused` | no | no | no |
 | `retired` | no | no | no |
 
-Committed registry: **5 active** desks (`max`, `max2`,
-`asymmetric-catalyst-hunters`, `unloved-microcap-cash-cows`,
-`reality-override`), **7 paused** desks (`quiet-strength`, `consensus-lag`,
-`maxfork`, `reinvestment-engines`, `trump`, `wildness`, `gregmac`), and **1
+Current registry: **4 active** desks (`max`, `max2`,
+`asymmetric-catalyst-hunters`, `unloved-microcap-cash-cows`), **8 paused**
+desks (`quiet-strength`, `consensus-lag`, `maxfork`,
+`reinvestment-engines`, `trump`, `wildness`, `gregmac`,
+`reality-override`), and **1
 retired** desk (`5years`).
 All 13 tracked configs validate against schema version 5. Re-derive the roster
 before quoting it; it is intentionally not duplicated into desk configs.
