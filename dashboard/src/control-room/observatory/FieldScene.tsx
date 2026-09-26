@@ -14,10 +14,12 @@ import type {
 } from "./fieldModel";
 import { num, usd } from "../lib/format";
 import MarketDepth from "./MarketDepth";
+import { fieldLayout } from "./fieldLayout";
 import AttentionLinks from "./AttentionLinks";
 import type { AttentionBeat } from "./attentionModel";
 
 interface Props {
+  failed?: boolean;
   fallback?: boolean;
   pid: string;
   name: string;
@@ -54,11 +56,11 @@ interface Props {
   output: string;
 }
 const titles: Record<FieldPhase, string> = {
-  book: "Establish context",
-  discovery: "Resolve the market",
-  pm: "Form the decision",
-  validation: "Test the conviction",
-  review: "Decision formed",
+  book: "The starting point",
+  discovery: "The field narrows",
+  pm: "Evidence in motion",
+  validation: "Conviction, tested",
+  review: "The decision, in full",
 };
 const ordinals: Record<FieldPhase, string> = {
   book: "01",
@@ -72,6 +74,7 @@ const curve = (x: number, y: number, ex: number, ey: number) =>
 const EMPTY_WATCHLIST: WatchlistCandidate[] = [];
 
 export default function FieldScene({
+  failed = false,
   fallback = false,
   pid,
   name,
@@ -111,6 +114,7 @@ export default function FieldScene({
   const [size, setSize] = useState({ w: 950, h: 500 });
   const [motion, setMotion] = useState(true);
   const [query, setQuery] = useState("");
+  const [boardOpen, setBoardOpen] = useState(false);
   const [board, setBoard] = useState<"watchlist" | "candidates">("watchlist");
   useEffect(() => {
     if (!host.current) return;
@@ -121,15 +125,13 @@ export default function FieldScene({
     return () => observer.disconnect();
   }, []);
   const { w, h } = size;
-  const narrow = w < 620;
-  const cx = w * 0.53,
-    cy = h * 0.46;
-  const radius = Math.min(w * 0.135, h * 0.235);
+  const layout = fieldLayout(w, h);
+  const { compact: narrow, cx, cy, radius } = layout;
   const tickers = useMemo(() => watchlist.map((c) => c.ticker), [watchlist]);
   const available = [
     ...new Set([...candidates.map((c) => c.ticker), ...tickers]),
   ];
-  const count = narrow ? 8 : 18;
+  const count = layout.marketCount;
   // Reserve focus slots for offscreen names; all other anchors keep their rank.
   const priority = available.slice(0, count);
   const important = [
@@ -148,13 +150,13 @@ export default function FieldScene({
     ...missing,
   );
   const names = priority.slice(0, count).map((ticker, i) => {
-    const col = i % 2,
-      row = Math.floor(i / 2),
-      rows = Math.ceil(Math.min(count, priority.length) / 2);
+    const col = i % layout.marketColumns,
+      row = Math.floor(i / layout.marketColumns),
+      rows = Math.ceil(Math.min(count, priority.length) / layout.marketColumns);
     return {
       ticker,
-      x: w * (col ? 0.245 : 0.105),
-      y: 115 + (row / Math.max(1, rows - 1)) * (h - 226) + (col ? 14 : 0),
+      x: layout.marketX(col),
+      y: layout.rowY(row, rows),
     };
   });
   const proposedNames = showProposed
@@ -171,10 +173,10 @@ export default function FieldScene({
       ...held,
     ]),
   ];
-  const visibleBook = bookNames.slice(0, narrow ? 7 : 12);
-  const missingHeld = mentions
-    .slice(0, 6)
-    .filter((t) => held.includes(t) && !visibleBook.includes(t));
+  const visibleBook = bookNames.slice(0, layout.bookCount);
+  const missingHeld = [...new Set([...(selected ? [selected] : []), ...mentions])]
+    .filter((t) => held.includes(t) && !visibleBook.includes(t))
+    .slice(0, layout.bookCount);
   visibleBook.splice(
     Math.max(0, visibleBook.length - missingHeld.length),
     missingHeld.length,
@@ -182,11 +184,8 @@ export default function FieldScene({
   );
   const holdings = visibleBook.map((ticker, i) => ({
     ticker,
-    x: w * 0.86,
-    y:
-      112 +
-      (i / Math.max(1, Math.min(bookNames.length, narrow ? 7 : 12) - 1)) *
-        (h - 222),
+    x: layout.bookX,
+    y: layout.rowY(i, visibleBook.length),
   }));
   const rowValue = (ticker: string) =>
     projection.rows.find((r) => r.ticker === ticker);
@@ -200,7 +199,7 @@ export default function FieldScene({
   const phaseTitle = titles[phase];
   const anchors = [
     ...names.map((n) => ({ ...n, side: "market" as const })),
-    ...holdings.map((n) => ({ ...n, x: n.x - 35, side: "book" as const })),
+    ...holdings.map((n) => ({ ...n, x: n.x - (narrow ? 30 : 45), side: "book" as const })),
   ];
   const focusKey = anchors
     .filter((a) => mentions.slice(0, 6).includes(a.ticker))
@@ -213,10 +212,13 @@ export default function FieldScene({
   return (
     <>
       <div
-        className={`df-scene df-spatial phase-${phase} ${active ? "active-run" : ""} ${attention ? "has-attention" : ""}`}
+        className={`df-scene df-spatial ${motion ? "" : "motion-paused"} ${narrow ? "compact-scene" : ""} phase-${phase} ${active ? "active-run" : ""} ${attention ? "has-attention" : ""}`}
         ref={host}
         aria-label="Decision field"
       >
+        <div className="df-chapter-mark" aria-hidden="true">
+          <span>{ordinals[phase]}</span><i />
+        </div>
         <MarketDepth
           width={w}
           height={h}
@@ -230,7 +232,7 @@ export default function FieldScene({
         />
         <div className="df-spatial-top">
           <div>
-            <span className="df-eyebrow">01 / Market field</span>
+            <span className="df-eyebrow">Market / Discovery</span>
             <strong>
               {universe === null ? "Universe" : num(universe)}
               <small>
@@ -248,7 +250,7 @@ export default function FieldScene({
             </span>
           </div>
           <div className="df-spatial-book-title">
-            <span className="df-eyebrow">03 / Portfolio</span>
+            <span className="df-eyebrow">Portfolio / Book</span>
             <strong>{usd(projection.equity, { compact: true })}</strong>
             <span>Current book · {held.length} holdings</span>
           </div>
@@ -297,7 +299,7 @@ export default function FieldScene({
             return (
               <path
                 key={`${pid}:${n.ticker}:held`}
-                d={curve(cx + radius * 0.8, cy, n.x - 34, n.y)}
+                d={curve(cx + radius * 0.8, cy, n.x - (narrow ? 30 : 45), n.y)}
                 className={`df-holding-thread ${!attention && n.ticker === selected ? "selected" : ""} ${p?.status ?? ""}`}
               />
             );
@@ -305,8 +307,8 @@ export default function FieldScene({
           <line
             x1={w * 0.755}
             x2={w * 0.755}
-            y1="100"
-            y2={h - 100}
+            y1={layout.top - 10}
+            y2={layout.bottom + 10}
             className={`df-boundary ${phase === "validation" || phase === "review" ? "active" : ""}`}
           />
           <text
@@ -321,7 +323,7 @@ export default function FieldScene({
             const dest = holdings.find((n) => n.ticker === p.ticker);
             const blocked =
               p.status === "rejected" || p.status === "unverified";
-            const ey = dest?.y ?? cy + (i - (proposals.length - 1) / 2) * 36;
+            const ey = dest?.y ?? layout.rowY(i, proposals.length);
             const ex = blocked ? w * 0.755 : w * 0.825;
             return (
               <g
@@ -353,7 +355,7 @@ export default function FieldScene({
         </svg>
         <div
           className="df-core-caption"
-          style={{ left: cx, top: cy, width: radius * 1.55 }}
+          style={{ left: cx, top: cy, width: radius * 1.55, "--core-type": `${Math.min(42, radius * 0.38)}px` } as CSSProperties}
         >
           <span>{attention ? `${name} / PM focus` : "Decision engine"}</span>
           <strong
@@ -367,7 +369,9 @@ export default function FieldScene({
               ? `${mentions.length} name${mentions.length === 1 ? "" : "s"} mentioned`
               : ordinals[phase]}{" "}
             /{" "}
-            {phase === "pm"
+            {failed
+              ? "Stopped"
+              : phase === "pm"
               ? "Deliberation"
               : phase === "review"
                 ? "Recorded"
@@ -376,21 +380,25 @@ export default function FieldScene({
         </div>
         <div
           className="df-core-title"
-          style={{ left: cx, top: cy + radius * 1.34 }}
+          style={{ left: cx, top: h - 80, width: narrow ? w * 0.46 : w * 0.36 }}
           key={phase}
         >
           <span>
-            02 / {phase === "pm" ? "Portfolio manager" : "Decision formation"}
+            {ordinals[phase]} / {phase === "pm" ? "Portfolio manager" : "Decision formation"}
           </span>
           <strong>
-            {attention
-              ? "Following the PM"
+            {failed
+              ? "Analysis stopped"
+              : attention
+              ? "Following the evidence"
               : fallback
                 ? "PM unavailable"
                 : phaseTitle}
           </strong>
           <small>
-            {attention
+            {failed
+              ? "Inspect the retained run evidence"
+              : attention
               ? attentionLabel
               : fallback
                 ? "Provider failure · protective-sell fallback only"
@@ -515,7 +523,9 @@ export default function FieldScene({
         <div className="df-attention-toolbar">
           <span>
             <i />
-            {attention
+            {failed
+              ? "Inspect the retained run evidence"
+              : attention
               ? attentionLabel
               : output
                 ? "PM narrative"
@@ -589,63 +599,69 @@ export default function FieldScene({
         )}
       </section>
       <section className="df-market-board" aria-label="Market securities">
-        <div className="df-board-toolbar">
-          <div role="group" aria-label="Security source">
-            <button
-              type="button"
-              aria-pressed={board === "watchlist"}
-              onClick={() => setBoard("watchlist")}
-            >
-              Watchlist <b>{watchlist.length}</b>
-            </button>
-            <button
-              type="button"
-              aria-pressed={board === "candidates"}
-              onClick={() => setBoard("candidates")}
-            >
-              Run candidates <b>{candidates.length}</b>
-            </button>
+        <button type="button" className="df-board-disclosure" aria-expanded={boardOpen} aria-controls={`df-board-${pid}`} onClick={() => setBoardOpen(!boardOpen)}>
+          <span>Explore securities <b>{watchlist.length} watchlist · {candidates.length} run candidates</b></span>
+          <span>{boardOpen ? "Close −" : "Browse +"}</span>
+        </button>
+        <div id={`df-board-${pid}`} hidden={!boardOpen}>
+          <div className="df-board-toolbar">
+            <div role="group" aria-label="Security source">
+              <button
+                type="button"
+                aria-pressed={board === "watchlist"}
+                onClick={() => setBoard("watchlist")}
+              >
+                Watchlist <b>{watchlist.length}</b>
+              </button>
+              <button
+                type="button"
+                aria-pressed={board === "candidates"}
+                onClick={() => setBoard("candidates")}
+              >
+                Run candidates <b>{candidates.length}</b>
+              </button>
+            </div>
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Find ticker or sector"
+              aria-label="Search market securities"
+            />
           </div>
-          <input
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Find ticker or sector"
-            aria-label="Search market securities"
-          />
-        </div>
-        <div className="df-board-names">
-          {list.map((c, i) => (
-            <button
-              type="button"
-              key={`${pid}:${c.ticker}:board`}
-              className={mentions.includes(c.ticker) ? "mentioned" : ""}
-              aria-pressed={selected === c.ticker}
-              onClick={() => onSelect(c.ticker)}
-              title={`${c.ticker} · ${c.sector} · ${board === "watchlist" ? "Current watchlist" : "This run"}`}
-            >
-              <span>{String(i + 1).padStart(2, "0")}</span>
-              <b>{c.ticker}</b>
-              <small>{c.score?.toFixed(1) ?? "—"}</small>
-            </button>
-          ))}
-          {!list.length && (
-            <p>
-              {query
-                ? "No matching securities."
-                : board === "watchlist"
-                  ? (watchlistError ?? "No watchlist names available.")
-                  : "This run reported no candidates. The current watchlist remains available in its own view."}
-            </p>
-          )}
-        </div>
-        <div className="df-board-caption">
-          {board === "watchlist"
-            ? "Current watchlist context · not a reconstruction of an earlier run"
-            : "Candidate names reported by this run"}
-          <span>
-            Universe points show scale · spatial positions are not correlations
-          </span>
+          <div className="df-board-names">
+            {list.map((c, i) => (
+              <button
+                type="button"
+                key={`${pid}:${c.ticker}:board`}
+                className={mentions.includes(c.ticker) ? "mentioned" : ""}
+                aria-pressed={selected === c.ticker}
+                onClick={() => onSelect(c.ticker)}
+                title={`${c.ticker} · ${c.sector} · ${board === "watchlist" ? "Current watchlist" : "This run"}`}
+              >
+                <span>{String(i + 1).padStart(2, "0")}</span>
+                <b>{c.ticker}</b>
+                <small>{c.score?.toFixed(1) ?? "—"}</small>
+              </button>
+            ))}
+            {!list.length && (
+              <p>
+                {query
+                  ? "No matching securities."
+                  : board === "watchlist"
+                    ? (watchlistError ?? "No watchlist names available.")
+                    : "This run reported no candidates. The current watchlist remains available in its own view."}
+              </p>
+            )}
+          </div>
+          <div className="df-board-caption">
+            {board === "watchlist"
+              ? "Current watchlist context · not a reconstruction of an earlier run"
+              : "Candidate names reported by this run"}
+            <span>
+              Universe points show scale · spatial positions are not correlations
+            </span>
+          </div>
         </div>
       </section>
     </>

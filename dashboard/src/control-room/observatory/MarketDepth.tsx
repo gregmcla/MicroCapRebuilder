@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { FieldPhase } from "./fieldModel";
+import { fieldLayout } from "./fieldLayout";
 
 interface Props {
   width: number;
@@ -34,7 +35,10 @@ export default function MarketDepth({
 }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const pointer = useRef({ x: 0, y: 0 });
-  const pose = useRef({ tilt: -0.38, aperture: 1.24 });
+  const motionTime = useRef(0);
+  const pose = useRef({
+    tilt: 0.48, aperture: 1.16, spread: 0.19, thickness: 0.11, wave: 0.01,
+  });
   const kick = useRef<(() => void) | null>(null);
   const receipt = useRef({
     at: 0,
@@ -70,25 +74,22 @@ export default function MarketDepth({
     const signal = style.getPropertyValue("--signal").trim();
     const blue = style.getPropertyValue("--blue").trim();
     const light = style.getPropertyValue("--signal-strong").trim();
+    const pearl = style.getPropertyValue("--ink").trim();
     const ink = style.getPropertyValue("--ink-3").trim();
     const bg = style.getPropertyValue("--bg").trim();
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
     let frame = 0,
-      start = 0,
       last = -100,
       visible = !document.hidden;
     let viewX = 0,
       viewY = 0;
-    const cx = w * 0.53,
-      cy = h * 0.46;
-    const radius = Math.min(w * 0.135, h * 0.235);
-    const narrow = w < 620;
+    const { cx, cy, radius, compact: narrow } = fieldLayout(w, h);
     const target = {
-      book: { tilt: 0.48, aperture: 1.16 },
-      discovery: { tilt: -1.02, aperture: 1.45 },
-      pm: { tilt: -0.38, aperture: 1.24 },
-      validation: { tilt: 0.15, aperture: 1.38 },
-      review: { tilt: -0.38, aperture: 1.24 },
+      book: { tilt: 0.48, aperture: 1.16, thickness: 0.11, wave: 0.01 },
+      discovery: { tilt: -0.92, aperture: 1.48, thickness: 0.19, wave: 0.1 },
+      pm: { tilt: -0.32, aperture: 1.3, thickness: 0.25, wave: 0.055 },
+      validation: { tilt: 0.12, aperture: 1.22, thickness: 0.17, wave: -0.04 },
+      review: { tilt: -0.44, aperture: 1.16, thickness: 0.13, wave: 0.02 },
     }[phase];
     const stars = Array.from(
       { length: Math.min(3200, Math.max(0, universe ?? 0)) },
@@ -112,13 +113,13 @@ export default function MarketDepth({
       ctx.stroke();
     };
     const draw = (stamp: number) => {
-      if (!start) start = stamp;
       const animate = motion && !reduced.matches;
-      const t = animate ? (stamp - start) / 1000 : 0;
       if (visible && stamp - last > 31) {
+        if (animate && last > 0) motionTime.current += Math.min(64, stamp - last) / 1000;
+        const t = motionTime.current;
         last = stamp;
-        viewX += (pointer.current.x - viewX) * 0.035;
-        viewY += (pointer.current.y - viewY) * 0.035;
+        viewX += ((animate ? pointer.current.x : 0) - viewX) * 0.035;
+        viewY += ((animate ? pointer.current.y : 0) - viewY) * 0.035;
         ctx.clearRect(0, 0, w, h);
         ctx.globalAlpha = 1;
         // The wide, offset halo holds the composition together without adding a
@@ -150,12 +151,14 @@ export default function MarketDepth({
           path(pts, ink, 0.045 + j * 0.002, 0.65);
         }
         // Dense source cloud: count comes from this run or the labeled latest scan.
+        const spread = phase === "book" ? 0.19 : phase === "discovery" ? 0.24 : 0.16;
+        pose.current.spread += (spread - pose.current.spread) * (animate ? 0.04 : 1);
         stars.forEach((s, i) => {
           const a = s.a + t * 0.007 * (s.z > 0.5 ? 1 : -1);
-          const x = w * 0.185 + Math.cos(a) * s.r * w * 0.24 + viewX * s.z * 10;
+          const x = w * 0.19 + Math.cos(a) * s.r * w * pose.current.spread + viewX * s.z * 10;
           const y = cy + Math.sin(a) * s.r * h * 0.34 + viewY * s.z * 9;
           const taper = Math.max(0.1, 1 - Math.abs(x - w * 0.18) / (w * 0.28));
-          ctx.globalAlpha = (0.12 + s.z * 0.48) * taper;
+          ctx.globalAlpha = (0.15 + s.z * 0.52) * taper;
           ctx.fillStyle = i % 6 === 0 ? light : blue;
           ctx.fillRect(x, y, s.size, s.size);
         });
@@ -171,14 +174,18 @@ export default function MarketDepth({
             ctx.fillText(ticker, x, y);
           });
         }
+        // Each factual chapter gives the instrument a distinct silhouette:
+        // context is quiet, discovery opens, attention gathers, gates resolve.
+        pose.current.thickness += (target.thickness - pose.current.thickness) * (animate ? 0.045 : 1);
+        pose.current.wave += (target.wave - pose.current.wave) * (animate ? 0.045 : 1);
         // Perspective toroidal field. The rings rotate as a spatial view only;
         // counters and decisions advance solely on actual backend events.
         const spin = t * 0.075;
         pose.current.tilt +=
-          (target.tilt - pose.current.tilt) * (reduced.matches ? 1 : 0.055);
+          (target.tilt - pose.current.tilt) * (animate ? 0.055 : 1);
         pose.current.aperture +=
           (target.aperture - pose.current.aperture) *
-          (reduced.matches ? 1 : 0.055);
+          (animate ? 0.055 : 1);
         const tilt = pose.current.tilt + viewY * 0.07;
         const yaw = -0.3 + viewX * 0.05;
         const ringPoint = (
@@ -194,10 +201,12 @@ export default function MarketDepth({
           );
           const r =
             radius *
-            (pose.current.aperture + localPull + 0.23 * Math.cos(tube));
+            (pose.current.aperture + localPull +
+              pose.current.thickness * Math.cos(tube) +
+              pose.current.wave * Math.cos(a * 6 + t * 0.18));
           const x = Math.cos(a) * r;
           const y = Math.sin(a) * r;
-          const z = Math.sin(tube) * radius * 0.27;
+          const z = Math.sin(tube) * radius * (pose.current.thickness + 0.04);
           const yy = y * Math.cos(tilt) - z * Math.sin(tilt);
           const zz = y * Math.sin(tilt) + z * Math.cos(tilt);
           return [
@@ -213,7 +222,7 @@ export default function MarketDepth({
             const [x, y] = ringPoint((i / 100) * TAU + spin, tube);
             pts.push([x, y]);
           }
-          path(pts, j < 8 ? blue : signal, 0.16 + 0.34 * (j / 22), 0.75);
+          path(pts, j < 8 ? blue : signal, 0.12 + 0.38 * (j / 22), 0.65);
         }
         for (let j = 0; j < 72; j++) {
           const pts: [number, number][] = [];
@@ -228,7 +237,7 @@ export default function MarketDepth({
           receipt.current.pulse &&
           sweep >= 0 &&
           sweep < 1 &&
-          !reduced.matches
+          animate
         ) {
           const pts: [number, number][] = [];
           for (let i = 0; i <= 30; i++) {
@@ -239,6 +248,19 @@ export default function MarketDepth({
           ctx.shadowBlur = 14;
           path(pts, light, Math.sin(sweep * Math.PI) * 0.9, 2);
           ctx.shadowBlur = 0;
+        }
+        // Fine graduations belong to the instrument, not to an invented score.
+        // The bright arc is a chapter accent; it never claims percent complete.
+        for (let tick = 0; tick < 96; tick++) {
+          const a = tick / 96 * TAU;
+          const major = tick % 8 === 0;
+          const r1 = radius * 1.76;
+          const r2 = r1 + (major ? 5 : 2);
+          const squash = 0.82;
+          path([
+            [cx + Math.cos(a) * r1, cy + Math.sin(a) * r1 * squash],
+            [cx + Math.cos(a) * r2, cy + Math.sin(a) * r2 * squash],
+          ], major ? light : ink, major ? 0.32 : 0.14, 0.65);
         }
         // Long asymmetric orbital ellipses give the core a silhouette.
         for (let ring = 0; ring < 4; ring++) {
@@ -321,6 +343,42 @@ export default function MarketDepth({
           }
           ctx.shadowBlur = 0;
         });
+        // A graduated orbital wake makes the spatial motion legible at small
+        // sizes. This is decorative; it carries no progress or decision claim.
+        for (let arm = 0; arm < 3; arm++) {
+          const lead = t * 0.2 + arm * TAU / 3;
+          for (let trail = 0; trail < 24; trail++) {
+            const a = lead - trail * 0.025;
+            const [x, y] = ringPoint(a, arm * 1.8);
+            ctx.globalAlpha = (1 - trail / 24) * 0.75;
+            ctx.fillStyle = arm === 1 ? blue : light;
+            ctx.beginPath();
+            ctx.arc(x, y, trail === 0 ? 2 : 0.85, 0, TAU);
+            ctx.fill();
+          }
+        }
+        // Each observed receipt sends one finite stream into the engine.
+        // No stream is generated while the backend is quiet.
+        const receiptAge = (stamp - receipt.current.at) / 2400;
+        if (animate && receipt.current.pulse && receiptAge >= 0 && receiptAge < 1.3) {
+          for (let i = 0; i < 30; i++) {
+            const travel = receiptAge - noise(i + 90) * 0.3;
+            if (travel < 0 || travel > 1) continue;
+            const ease = travel * travel * (3 - 2 * travel);
+            const originX = w * (0.08 + noise(i + 20) * 0.23);
+            const originY = h * (0.22 + noise(i + 70) * 0.5);
+            const x = originX + (cx - radius * 0.8 - originX) * ease;
+            const y = originY + (cy - originY) * ease + Math.sin(travel * Math.PI) * 14;
+            ctx.globalAlpha = Math.sin(travel * Math.PI) * 0.75;
+            ctx.fillStyle = travel > 0.7 ? light : blue;
+            ctx.shadowColor = blue;
+            ctx.shadowBlur = 7;
+            ctx.beginPath();
+            ctx.arc(x, y, 1.2, 0, TAU);
+            ctx.fill();
+          }
+          ctx.shadowBlur = 0;
+        }
         // An opaque lens keeps the phase and desk identity legible.
         const lens = ctx.createRadialGradient(cx, cy, 0, cx, cy, radius * 0.9);
         lens.addColorStop(0, bg);
@@ -331,11 +389,26 @@ export default function MarketDepth({
         ctx.beginPath();
         ctx.arc(cx, cy, radius * 0.9, 0, TAU);
         ctx.fill();
-        ctx.strokeStyle = signal;
-        ctx.globalAlpha = 0.45;
-        ctx.lineWidth = 1.3;
+        const rim = ctx.createLinearGradient(cx - radius, cy - radius, cx + radius, cy + radius);
+        rim.addColorStop(0, blue);
+        rim.addColorStop(0.3, "transparent");
+        rim.addColorStop(0.58, signal);
+        rim.addColorStop(0.8, pearl);
+        rim.addColorStop(1, "transparent");
+        ctx.strokeStyle = rim;
+        ctx.globalAlpha = 0.9;
+        ctx.lineWidth = 1.7;
+        ctx.shadowColor = signal;
+        ctx.shadowBlur = 15;
         ctx.beginPath();
-        ctx.arc(cx, cy, radius * 0.79, -0.5, 4.35);
+        ctx.arc(cx, cy, radius * 0.82, 0, TAU);
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+        ctx.strokeStyle = light;
+        ctx.globalAlpha = 0.12;
+        ctx.lineWidth = 0.6;
+        ctx.beginPath();
+        ctx.arc(cx, cy, radius * 0.89, 0, TAU);
         ctx.stroke();
         // One finite ripple per evidence receipt; no fabricated heartbeat.
         const arrival = (stamp - receipt.current.at) / 1800;
@@ -343,7 +416,7 @@ export default function MarketDepth({
           receipt.current.pulse &&
           arrival >= 0 &&
           arrival < 1 &&
-          !reduced.matches
+          animate
         ) {
           ctx.globalAlpha = (1 - arrival) * 0.5;
           ctx.strokeStyle = light;
@@ -361,12 +434,7 @@ export default function MarketDepth({
         }
         ctx.globalAlpha = 1;
       }
-      if (
-        animate ||
-        (stamp - Math.max(start, receipt.current.at, receipt.current.focusAt) <
-          2200 &&
-          !reduced.matches)
-      )
+      if (visible && animate)
         frame = requestAnimationFrame(draw);
     };
     const move = (event: PointerEvent) => {
@@ -378,8 +446,11 @@ export default function MarketDepth({
     };
     const visibility = () => {
       visible = !document.hidden;
+      if (visible) restart();
+      else cancelAnimationFrame(frame);
     };
     const restart = () => {
+      last = -100;
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(draw);
     };

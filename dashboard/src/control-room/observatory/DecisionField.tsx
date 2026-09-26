@@ -156,6 +156,46 @@ export default function DecisionField({
   const [tab, setTab] = useState<"evidence" | "output" | "book">("evidence");
   const [search, setSearch] = useState("");
   const [expanded, setExpanded] = useState(true);
+  const [eventLogOpen, setEventLogOpen] = useState(false);
+  const [immersive, setImmersive] = useState(false);
+  const evidenceToggle = useRef<HTMLButtonElement>(null);
+  const inspector = useRef<HTMLElement>(null);
+  const field = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!immersive) return;
+    const chrome = [
+      ...(field.current?.closest(".cr-root")?.querySelectorAll<HTMLElement>(
+        ".topbar, .bottomstrip",
+      ) ?? []),
+    ];
+    const previous = chrome.map((element) => element.inert);
+    chrome.forEach((element) => { element.inert = true; });
+    return () => {
+      chrome.forEach((element, i) => { element.inert = previous[i]; });
+    };
+  }, [immersive]);
+  useEffect(() => {
+    if (expanded) return;
+    const frame = requestAnimationFrame(() => {
+      inspector.current
+        ?.querySelector<HTMLButtonElement>('[aria-selected="true"]')
+        ?.focus();
+      if (window.matchMedia("(max-width: 900px)").matches)
+        inspector.current?.scrollIntoView({ block: "nearest" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [expanded]);
+  useEffect(() => {
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (!expanded) {
+        setExpanded(true);
+        evidenceToggle.current?.focus();
+      } else setImmersive(false);
+    };
+    window.addEventListener("keydown", escape);
+    return () => window.removeEventListener("keydown", escape);
+  }, [expanded]);
   const [followOutput, setFollowOutput] = useState(true);
   const inspectorBody = useRef<HTMLDivElement>(null);
   const [receipt, setReceipt] = useState({ signature: "", at: 0, pulse: 0 });
@@ -248,6 +288,7 @@ export default function DecisionField({
     autoPlay: replaying && scenePhase === "pm",
   });
   const mentions = attention.beat?.tickers ?? [];
+  const visualPhase = attention.viewing ? "pm" : scenePhase;
   const pendingReveal = [...observed]
     .reverse()
     .find((e) => e.id.startsWith("pm_decided:"));
@@ -407,6 +448,9 @@ export default function DecisionField({
     [...events].reverse().find((e) => e.id.startsWith("failed:"))?.payload
       .error,
   );
+  const eventHeading = current?.title.toLowerCase()
+    .replace(/^./, (letter) => letter.toUpperCase())
+    .replace(/\bpm\b/g, "PM");
   const heading = waiting
     ? "Starting analysis"
     : loading
@@ -418,7 +462,7 @@ export default function DecisionField({
           : !current
             ? "No recorded analysis"
             : !atFrontier
-              ? current.title
+              ? eventHeading
               : isComplete
                 ? fallback
                   ? "PM analysis unavailable"
@@ -427,7 +471,7 @@ export default function DecisionField({
                     : packet
                       ? "Decision ready for review"
                       : "Decision recorded"
-                : current.title;
+                : eventHeading;
   const detail = waiting
     ? "Waiting for this run’s first backend event."
     : loading
@@ -462,7 +506,8 @@ export default function DecisionField({
 
   return (
     <main
-      className={`decision-field ${expanded ? "field-expanded" : ""} ${running ? "is-live" : ""} ${failed ? "is-failed" : ""}`}
+      ref={field}
+      className={`decision-field ${immersive ? "field-immersive" : ""} ${expanded ? "field-expanded" : ""} ${running ? "is-live" : ""} ${failed ? "is-failed" : ""}`}
       aria-label={`${name} Analyze decision field`}
     >
       <header className="df-header">
@@ -489,20 +534,25 @@ export default function DecisionField({
           </span>
         </div>
         <div className="df-header-meta">
+          <button type="button" className="df-focus-toggle" aria-pressed={immersive} onClick={() => setImmersive(!immersive)}>
+            {immersive ? "↙ Exit focus" : "⤢ Focus view"}
+          </button>
           <button
+            ref={evidenceToggle}
             type="button"
             className="df-view-toggle"
-            aria-pressed={expanded}
+            aria-expanded={!expanded}
+            aria-controls={`df-inspector-${pid}`}
             onClick={() => setExpanded(!expanded)}
           >
-            {expanded ? "↗ Inspect evidence" : "⤢ Expand field"}
+            {expanded ? "Inspect evidence ↗" : "Close evidence ×"}
           </button>
-          {expanded && readyCount > 0 && isComplete && (
+          {packet && isComplete && (
             <a
               className="df-header-review"
               href={to.review(pid, undefined, mode)}
             >
-              Review {readyCount} proposal{readyCount === 1 ? "" : "s"} →
+              {readyCount ? `Review ${readyCount} proposal${readyCount === 1 ? "" : "s"}` : "Open Trade Review"} →
             </a>
           )}
           {progress?.started_at || trace?.started_at ? (
@@ -525,13 +575,71 @@ export default function DecisionField({
       </header>
       <div className="df-workspace">
         <section className="df-main">
-          <div className="df-chapter" aria-live="polite">
-            <div className="df-eyebrow">
-              Observatory <span>/</span> Decision field
-              {!atFrontier && <b> · Earlier event</b>}
+          <div className="df-overview">
+            <div className="df-chapter" aria-live="polite">
+              <div className="df-eyebrow">
+                Observatory <span>/</span> Decision field
+                {!atFrontier && <b> · Earlier event</b>}
+              </div>
+              <h1>{attention.viewing ? "Following recorded PM output" : heading}</h1>
+              <p>{detail}</p>
             </div>
-            <h1>{heading}</h1>
-            <p>{detail}</p>
+            <div className="df-metrics">
+              <div>
+                <span>Universe</span>
+                <b>{displayUniverse === null ? "—" : num(displayUniverse)}</b>
+                <small>
+                  {universeSource}
+                  {universeName ? ` · ${universeName.replace(/_/g, " ")}` : ""}
+                </small>
+                {survivorCount !== null && (
+                  <small>→ {num(survivorCount)} prefiltered</small>
+                )}
+              </div>
+              <div>
+                <span>Watchlist</span>
+                <b>{watchlist ? num(watchlist.total) : "—"}</b>
+                <small>{watchlistError ?? "Current board"}</small>
+              </div>
+              <div>
+                <span>{scoring ? "Scored" : "Candidates"}</span>
+                <b>
+                  {scoring
+                    ? `${num(scoring.current)} / ${scoring.total === null ? "—" : num(scoring.total)}`
+                    : candidateCount !== null
+                      ? num(candidateCount)
+                      : candidates.length
+                        ? num(candidates.length)
+                        : "—"}
+                </b>
+              </div>
+              <div>
+                <span>
+                  {canShowValidation ? "Validated / rejected" : "Provider output"}
+                </span>
+                <b>
+                  {canShowValidation
+                    ? validationKnown
+                      ? `${passed} / ${rejected}`
+                      : "—"
+                    : outputVisible && progress?.output_chars
+                      ? `${num(progress.output_chars)} chars`
+                      : "—"}
+                </b>
+              </div>
+              {running && progress?.typical_call_ms && (
+                <div className="df-typical">
+                  <span>Typical PM call</span>
+                  <b>
+                    {mss(progress.typical_call_ms.p25 / 1000)}–
+                    {mss(progress.typical_call_ms.p75 / 1000)}
+                  </b>
+                  <small>
+                    {progress.typical_call_ms.n} past calls · not an ETA
+                  </small>
+                </div>
+              )}
+            </div>
           </div>
           {isComplete && fallback && (
             <AnalysisFallbackNotice
@@ -548,62 +656,6 @@ export default function DecisionField({
               remains visible.
             </div>
           )}
-          <div className="df-metrics">
-            <div>
-              <span>Universe</span>
-              <b>{displayUniverse === null ? "—" : num(displayUniverse)}</b>
-              <small>
-                {universeSource}
-                {universeName ? ` · ${universeName.replace(/_/g, " ")}` : ""}
-              </small>
-              {survivorCount !== null && (
-                <small>→ {num(survivorCount)} prefiltered</small>
-              )}
-            </div>
-            <div>
-              <span>Watchlist</span>
-              <b>{watchlist ? num(watchlist.total) : "—"}</b>
-              <small>{watchlistError ?? "Current board"}</small>
-            </div>
-            <div>
-              <span>{scoring ? "Scored" : "Candidates"}</span>
-              <b>
-                {scoring
-                  ? `${num(scoring.current)} / ${scoring.total === null ? "—" : num(scoring.total)}`
-                  : candidateCount !== null
-                    ? num(candidateCount)
-                    : candidates.length
-                      ? num(candidates.length)
-                      : "—"}
-              </b>
-            </div>
-            <div>
-              <span>
-                {canShowValidation ? "Validated / rejected" : "Provider output"}
-              </span>
-              <b>
-                {canShowValidation
-                  ? validationKnown
-                    ? `${passed} / ${rejected}`
-                    : "—"
-                  : outputVisible && progress?.output_chars
-                    ? `${num(progress.output_chars)} chars`
-                    : "—"}
-              </b>
-            </div>
-            {running && progress?.typical_call_ms && (
-              <div className="df-typical">
-                <span>Typical PM call</span>
-                <b>
-                  {mss(progress.typical_call_ms.p25 / 1000)}–
-                  {mss(progress.typical_call_ms.p75 / 1000)}
-                </b>
-                <small>
-                  {progress.typical_call_ms.n} past calls · not an ETA
-                </small>
-              </div>
-            )}
-          </div>
           {scoring && scoring.total !== null && scoring.total > 0 && (
             <div
               className="df-score-track"
@@ -621,9 +673,10 @@ export default function DecisionField({
             </div>
           )}
           <FieldScene
+            failed={failed}
             fallback={!!fallback && isComplete && atFrontier}
             pid={pid}
-            phase={attention.viewing ? "pm" : scenePhase}
+            phase={visualPhase}
             candidates={candidates}
             candidateCount={candidateCount}
             held={held}
@@ -698,6 +751,8 @@ export default function DecisionField({
         </section>
         <aside
           className="df-inspector"
+          ref={inspector}
+          id={`df-inspector-${pid}`}
           aria-label="Decision evidence inspector"
         >
           <div className="df-tabs" role="tablist" aria-label="Inspect the run">
@@ -723,6 +778,7 @@ export default function DecisionField({
                 ) : null}
               </button>
             ))}
+            <button type="button" className="df-inspector-close" aria-label="Close evidence" onClick={() => { setExpanded(true); evidenceToggle.current?.focus(); }}>×</button>
           </div>
           <div
             className="df-inspector-body"
@@ -1003,9 +1059,9 @@ export default function DecisionField({
           </div>
         </aside>
       </div>
-      <footer className="df-timeline">
+      <footer className={`df-timeline ${eventLogOpen ? "log-open" : ""}`}>
         <div className="df-timeline-toolbar">
-          <div className="df-phase-track">
+          <div className="df-phase-track" aria-label="Analysis stages">
             {steps.map(([id, label], i) => {
               const target = events.findIndex((e) => e.phase === id);
               return (
@@ -1013,7 +1069,8 @@ export default function DecisionField({
                   type="button"
                   key={id}
                   disabled={target < 0}
-                  aria-pressed={scenePhase === id}
+                  aria-pressed={visualPhase === id}
+                  className={target >= 0 && steps.findIndex(([phase]) => phase === visualPhase) > i ? "is-past" : ""}
                   onClick={() => selectEvent(target)}
                 >
                   <span>{String(i + 1).padStart(2, "0")}</span>
@@ -1023,6 +1080,9 @@ export default function DecisionField({
             })}
           </div>
           <div className="df-timeline-actions">
+            <button type="button" aria-expanded={eventLogOpen} aria-controls={`df-events-${pid}`} onClick={() => setEventLogOpen(!eventLogOpen)}>
+              {eventLogOpen ? "Close log −" : "Event log +"}
+            </button>
             {!running && events.length > 1 && (
               <button
                 type="button"
@@ -1057,27 +1117,31 @@ export default function DecisionField({
             </span>
           </div>
         </div>
-        {events.length ? (
-          <EventRail events={events} index={index} onSelect={selectEvent} />
-        ) : (
-          <div className="df-no-events">
-            {waiting ? "Awaiting first event" : "No events available"}
+        <div id={`df-events-${pid}`} hidden={!eventLogOpen}>
+          {eventLogOpen && (
+            events.length ? (
+              <EventRail events={events} index={index} onSelect={selectEvent} />
+            ) : (
+              <div className="df-no-events">
+                {waiting ? "Awaiting first event" : "No events available"}
+              </div>
+            )
+          )}
+          <div className="df-timeline-caption">
+            <span>
+              {progress?.stages?.length
+                ? "Backend stage timestamps"
+                : "Recorded trace step completion times"}
+              {replaying ? " · paced replay" : ""}
+            </span>
+            <span>
+              {running && progress?.elapsed_ms !== undefined
+                ? `Last backend update at ${mss(progress.elapsed_ms / 1000)}`
+                : trace?.trace_id
+                  ? `Trace ${trace.trace_id}`
+                  : ""}
+            </span>
           </div>
-        )}
-        <div className="df-timeline-caption">
-          <span>
-            {progress?.stages?.length
-              ? "Backend stage timestamps"
-              : "Recorded trace step completion times"}
-            {replaying ? " · paced replay" : ""}
-          </span>
-          <span>
-            {running && progress?.elapsed_ms !== undefined
-              ? `Last backend update at ${mss(progress.elapsed_ms / 1000)}`
-              : trace?.trace_id
-                ? `Trace ${trace.trace_id}`
-                : ""}
-          </span>
         </div>
       </footer>
       <span

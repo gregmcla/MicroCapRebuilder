@@ -14,7 +14,7 @@ import {
 import { completedTrace, progressMatchesTrace } from "./fieldModel";
 import { pendingPacketMatches, progressBelongsToLaunch } from "./runState";
 import DecisionField from "./DecisionField";
-import { to, type AnalysisMode } from "../router";
+import type { AnalysisMode } from "../router";
 
 interface Props {
   pid: string;
@@ -86,17 +86,8 @@ function ObservatoryRun({ pid, phase, mode, launchMs }: Props) {
     return () => window.clearInterval(timer);
   }, [doneId, running, matches, refetchPending]);
 
-  // A newly launched Analyze run ends at Trade Review after briefly exposing
-  // its final proposal paths. Recorded Observatory visits remain on the field.
-  useEffect(() => {
-    if (!freshRoute || !doneId || running || waiting || failed || !matches || !slot)
-      return;
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const timer = window.setTimeout(() => {
-      window.location.hash = to.review(pid, undefined, mode).slice(1);
-    }, reduced ? 600 : 2200);
-    return () => window.clearTimeout(timer);
-  }, [doneId, failed, freshRoute, matches, mode, pid, running, slot, waiting]);
+  // Keep the completed choreography and replay available until the operator
+  // explicitly opens the mode-matched review packet.
 
   const error = book.error || progress.error || pending.error || trace.error;
   const connectionError =

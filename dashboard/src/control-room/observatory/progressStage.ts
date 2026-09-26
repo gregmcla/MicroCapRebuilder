@@ -130,7 +130,7 @@ export function progressStageVisual(stage: AnalyzeStage | undefined): LiveStageV
       return {
         id: stage.name,
         title: "PM DELIBERATING",
-        detail: "The writing pane is the backend’s live PM reasoning stream.",
+        detail: "Provider output lights the securities it mentions as new text arrives.",
         kind: "pm",
       };
     case "pm_decided":
