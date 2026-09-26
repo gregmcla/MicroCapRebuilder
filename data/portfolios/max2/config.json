@@ -248,9 +248,9 @@
       "require_metadata": true,
       "min_market_cap_m": 300,
       "max_market_cap_m": 999999,
-      "min_avg_volume": 500000,
+      "min_avg_volume": 20000,
       "strict_min_avg_volume": true,
-      "min_avg_dollar_volume": 25000000,
+      "min_avg_dollar_volume": 3000000,
       "min_price": 5.0,
       "max_price": 3000.0,
       "word_boundary_name_match": true

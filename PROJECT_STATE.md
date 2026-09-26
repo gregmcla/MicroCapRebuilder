@@ -107,6 +107,11 @@ execution obtains and validates its own price under the existing off-session rul
 MAX2 routes PM allocation through OpenAI `gpt-5.6-sol` and its post-execution
 journal finalizer through OpenAI `gpt-5.6-terra`.
 
+MAX2 discovery uses specialized scans (`score_all_enabled: false`) with a
+100-name ceiling. On 2026-09-26, the operator lowered its discovery liquidity
+minimums to 20,000 average daily shares and $3,000,000 average daily dollar volume.
+The configured signal scans and strict share-volume enforcement remain enabled.
+
 Anthropic PM allocation now requests a compact `pm-plan-v1` JSON schema: actions,
 typed evidence, a 150-word thesis and at most 400 words of decision notes. A full
 journal replacement is no longer requested. Narrative-only violations are
