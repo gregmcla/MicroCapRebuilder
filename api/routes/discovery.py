@@ -168,6 +168,26 @@ def get_scan_status(portfolio_id: str = Depends(validate_portfolio_id)):
     with _scan_jobs_lock:
         job = _scan_jobs.get(portfolio_id)
         if not job:
+            # CLI/config-triggered scans and API restarts have no in-memory
+            # job receipt. Recover completed counts from the durable scan
+            # record rather than making the refreshed board look unscanned.
+            import scan_health
+            health = scan_health.read(portfolio_id) or {}
+            if health.get("finished_at"):
+                failed = health.get("degraded") or health.get("status") == "aborted"
+                return {
+                    "status": "error" if failed else "idle", "last_scanned": last_scanned,
+                    "error": "; ".join(health.get("reasons", [])) if failed else None,
+                    "finished_at": health["finished_at"],
+                    "result": {
+                        "evaluated": health.get("scored"),
+                        "discovered": health.get("candidates"),
+                        "total_active": health.get("watchlist_active"),
+                        "universe": health.get("universe"),
+                        "degraded_scan": health.get("degraded", False),
+                        "warnings": health.get("warnings", []),
+                    },
+                }
             return {"status": "idle", "last_scanned": last_scanned}
         # Snapshot the dict under the lock so the response is internally consistent
         return {
@@ -178,5 +198,3 @@ def get_scan_status(portfolio_id: str = Depends(validate_portfolio_id)):
             "error": job["error"],
             "last_scanned": last_scanned,
         }
-
-

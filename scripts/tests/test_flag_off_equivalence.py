@@ -36,6 +36,7 @@ STAGE_ACTIVATED = frozenset({
     "maxfork", "asymmetric-catalyst-hunters", "unloved-microcap-cash-cows",
     "quiet-strength", "consensus-lag", "max", "max2",
 })
+RESOLUTION_ACTIVATED = STAGE_ACTIVATED | {"pure-score-chaser"}
 
 
 @pytest.fixture(scope="module")
@@ -109,9 +110,12 @@ def test_unactivated_stage_flags_are_off_and_stage2_is_global_only(monkeypatch):
         assert name_screen.word_boundary_enabled(cfg) is expected, (
             f"{desk}: stage 1 is "
             f"{'off but should be on' if expected else 'ON but was never approved'}")
-        assert sr.deterministic_enabled(cfg) is expected, (
+        # The score-only desk scans the entire US feed and must resolve each
+        # name's cached fundamentals instead of sampling 500 random names.
+        expected_resolution = desk in RESOLUTION_ACTIVATED
+        assert sr.deterministic_enabled(cfg) is expected_resolution, (
             f"{desk}: stage 3 is "
-            f"{'off but should be on' if expected else 'ON but was never approved'}")
+            f"{'off but should be on' if expected_resolution else 'ON but was never approved'}")
         assert fd.CATCHUP_CONFIG_KEY not in cfg, \
             f"{desk}: stage 2 is global — no desk may declare it"
         assert fd.catchup_enabled(cfg) is False, f"{desk}: stage 2 per-desk"
@@ -267,7 +271,7 @@ def test_prewarm_branch_follows_each_desks_own_flag(monkeypatch):
              patch.object(sd, "_get_stock_info", return_value={}), \
              patch.object(sd, "_save_disk_info_cache"):
             sd._prewarm_info_cache(["AAA"])
-            if desk in STAGE_ACTIVATED:
+            if desk in RESOLUTION_ACTIVATED:
                 assert det.called, f"{desk}: approved for Stage 3 but took the legacy prewarm"
             else:
                 assert not det.called, f"{desk}: took the deterministic prewarm unapproved"
@@ -325,19 +329,19 @@ def test_the_write_barrier_arms_exactly_on_the_approved_desks(monkeypatch):
     deferral is the whole fail-closed guarantee), and an unapproved desk must
     keep Step 1 exactly where it was.
 
-    The gate is `stage3 or deterministic`, so this also catches a desk left
-    half-activated — either flag alone arms it, and a desk carrying only one is
-    a configuration nobody chose.
+    The gate is `stage3 or deterministic`. The full-US score desk explicitly
+    opts into resolution without the separate metadata-coverage rollout; pin
+    each chosen flag so accidental partial activations still fail.
     """
     import scan_resolution as sr_mod
     import watchlist_manager as wm
     monkeypatch.delenv(sr_mod.DETERMINISTIC_ENV, raising=False)
     monkeypatch.delenv(wm.STAGE3_ENV, raising=False)
     for desk, cfg in _desk_configs().items():
-        expected = desk in STAGE_ACTIVATED
+        expected = desk in RESOLUTION_ACTIVATED
         s3, determ = wm.stage3_enabled(cfg), sr_mod.deterministic_enabled(cfg)
-        assert s3 is determ, \
-            f"{desk} is half-activated (stage3={s3}, deterministic={determ})"
+        assert s3 is (desk in STAGE_ACTIVATED), f"{desk}: unexpected metadata-coverage flag"
+        assert determ is expected, f"{desk}: unexpected resolution flag"
         assert (s3 or determ) is expected, (
             f"{desk}: write barrier is "
             f"{'disarmed but should be armed' if expected else 'ARMED but was never approved'}")

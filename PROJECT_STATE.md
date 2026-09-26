@@ -191,6 +191,11 @@ market context, and system safety facts, but no journal, trade/veto history,
 performance memory, factor-efficacy history, or reflection observations.
 `pure-score-chaser` (Top Score Candidates) now uses these same three disabled
 context/learning switches and OpenAI `gpt-5.6-sol` for PM allocation (2026-09-26).
+Its scan uses the full supported US exchange-listing feed every run: curated/ETF
+sources are off, extended-tier and discovery scan limits are explicitly null, and
+deterministic fundamentals resolution replaces random-500 sampling. Operator-set
+price/liquidity/cap filters still apply; the ranked watchlist retains its 150 slots.
+Omitted scan limits preserve the other desks' existing sampling behavior.
 Single-name caps are desk-specific, with no MCR-wide 25% ceiling; `max`, `max2`,
 `reality-override`, `asymmetric-catalyst-hunters`, and
 `unloved-microcap-cash-cows` currently use 55%.
@@ -324,6 +329,10 @@ Counts, progress and failures must reflect backend facts.
 Settings review validates only explicit edits to visible fields. Missing optional
 keys (including a new desk's model override) and null controls do not create phantom
 changes or block valid edits; explicitly cleared or invalid inputs still block save.
+Universe filter edits in Settings also update the scanner's matching discovery
+bounds and an enabled screener's market-cap bounds; conflicting explicit edits fail.
+Completed scan counts are recovered from durable health records when the API has
+no in-memory job, including after restart or a CLI scan; failed records stay visible.
 
 The Observatory (2026-09-26) fits the animation to its stage, adapts name density,
 expands securities/event details on demand, and offers full-window Focus view.

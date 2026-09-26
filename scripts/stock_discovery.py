@@ -1913,13 +1913,14 @@ class StockDiscovery:
         self.scan_universe = sorted(self.scan_universe)  # canonical base
         _rnd.Random(_week).shuffle(self.scan_universe)
 
-        # Cap universe to avoid exceeding the API timeout (~480s).
-        MAX_UNIVERSE = 3000
-        if len(self.scan_universe) > MAX_UNIVERSE:
-            _dropped = len(self.scan_universe) - MAX_UNIVERSE
-            print(f"  Universe capped at {MAX_UNIVERSE} (was {len(self.scan_universe)}; "
+        # Retain the legacy budget unless a desk explicitly requests a full
+        # scan with null. This is independent of the final watchlist size.
+        max_scan_tickers = self.discovery_config.get("max_scan_tickers", 3000)
+        if max_scan_tickers is not None and len(self.scan_universe) > max_scan_tickers:
+            _dropped = len(self.scan_universe) - max_scan_tickers
+            print(f"  Universe capped at {max_scan_tickers} (was {len(self.scan_universe)}; "
                   f"{_dropped} rotated out this week — not a fixed alphabetical tail)")
-            self.scan_universe = self.scan_universe[:MAX_UNIVERSE]
+            self.scan_universe = self.scan_universe[:max_scan_tickers]
 
         print(f"Running discovery scans on {len(self.scan_universe)} tickers...")
 

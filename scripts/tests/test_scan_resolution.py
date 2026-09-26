@@ -47,10 +47,10 @@ def test_flag_defaults_off_and_coerces_strictly(monkeypatch):
 
 
 #: See test_resolution_audit.STAGE_ACTIVATED — same roster, mirrored so each
-#: policy file stands alone. All seven active desks are now activated.
+#: policy file stands alone. The full-US score desk also opts into resolution.
 STAGE_ACTIVATED = frozenset({
     "maxfork", "asymmetric-catalyst-hunters", "unloved-microcap-cash-cows",
-    "quiet-strength", "consensus-lag", "max", "max2",
+    "quiet-strength", "consensus-lag", "max", "max2", "pure-score-chaser",
 })
 
 

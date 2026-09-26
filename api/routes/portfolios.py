@@ -364,6 +364,32 @@ def update_portfolio_config(
         raise HTTPException(status_code=404, detail=f"Portfolio '{portfolio_id}' not found")
     current = json.loads(path.read_text())
     updated = _deep_merge(current, req.changes)
+    # Settings exposes universe.filters, while StockDiscovery reads
+    # discovery.filters. Keep edits to their shared bounds in sync, including
+    # any active upstream screener, so a displayed edit actually reaches scans.
+    universe_changes = req.changes.get("universe") or {}
+    filter_changes = (universe_changes.get("filters") or {}) if isinstance(universe_changes, dict) else {}
+    discovery_changes = req.changes.get("discovery") or {}
+    explicit = (discovery_changes.get("filters") or {}) if isinstance(discovery_changes, dict) else {}
+    if isinstance(filter_changes, dict):
+        for key in ("min_market_cap_m", "max_market_cap_m", "min_avg_volume", "min_price", "max_price"):
+            if key not in filter_changes:
+                continue
+            requested = filter_changes[key]
+            if isinstance(explicit, dict) and key in explicit and explicit[key] != requested:
+                raise HTTPException(status_code=400, detail=f"Conflicting universe and discovery filter: {key}")
+            updated.setdefault("discovery", {}).setdefault("filters", {})[key] = requested
+            screener = updated.get("universe", {}).get("sources", {}).get("screener", {})
+            if screener.get("enabled") and key in ("min_market_cap_m", "max_market_cap_m"):
+                cap_key = "market_cap_min" if key == "min_market_cap_m" else "market_cap_max"
+                try:
+                    cap_value = float(requested) * 1_000_000 if requested is not None else None
+                except (TypeError, ValueError):
+                    raise HTTPException(status_code=400, detail=f"Invalid market cap filter: {key}")
+                explicit_screen = universe_changes.get("sources", {}).get("screener", {})
+                if cap_key in explicit_screen and explicit_screen[cap_key] != cap_value:
+                    raise HTTPException(status_code=400, detail=f"Conflicting universe and screener filter: {key}")
+                screener[cap_key] = cap_value
     # Preserve the declared derivation when the dashboard changes either input.
     # An explicit loss-limit edit must also explicitly select its source and is
     # left for the contract validator to accept or reject.

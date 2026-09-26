@@ -317,7 +317,9 @@ class UniverseProvider:
         rng = random.Random(week_seed)
         rng.shuffle(self._extended_tickers)
 
-        if len(self._extended_tickers) > self.extended_max:
+        # An explicit null opts into the entire source universe. Omitted or
+        # numeric limits retain the existing per-desk sampling behavior.
+        if self.extended_max is not None and len(self._extended_tickers) > self.extended_max:
             self._extended_tickers = self._extended_tickers[:self.extended_max]
 
         # Core stays sorted (small curated list); extended keeps shuffled order

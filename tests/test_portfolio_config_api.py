@@ -25,6 +25,54 @@ def _config():
     })
 
 
+def test_settings_universe_bounds_reach_discovery_and_screener(tmp_path, monkeypatch):
+    path = tmp_path / "config.json"
+    config = _config()
+    config["discovery"] = {"filters": {"min_price": 2, "strict_min_avg_volume": True}}
+    config["universe"] = {"sources": {"screener": {"enabled": True, "market_cap_min": 50e6}}}
+    path.write_text(json.dumps(config))
+    monkeypatch.setattr(routes, "_config_path", lambda _pid: path)
+    bounds = {"min_market_cap_m": 5, "max_market_cap_m": 9999999999,
+              "min_price": .5, "max_price": 50000, "min_avg_volume": 1000}
+    routes.update_portfolio_config(routes.UpdateConfigRequest(changes={"universe": {"filters": bounds}}),
+                                   BackgroundTasks(), portfolio_id="desk")
+    saved = json.loads(path.read_text())
+    assert saved["universe"]["filters"] == bounds
+    assert saved["discovery"]["filters"] == {**bounds, "strict_min_avg_volume": True}
+    assert saved["universe"]["sources"]["screener"]["market_cap_min"] == 5e6
+    assert saved["universe"]["sources"]["screener"]["market_cap_max"] == 9999999999e6
+
+
+def test_conflicting_filter_edits_leave_config_unchanged(tmp_path, monkeypatch):
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps(_config()))
+    before = path.read_bytes()
+    monkeypatch.setattr(routes, "_config_path", lambda _pid: path)
+    tasks = BackgroundTasks()
+    with pytest.raises(HTTPException) as exc:
+        routes.update_portfolio_config(routes.UpdateConfigRequest(changes={
+            "universe": {"filters": {"min_price": .5}},
+            "discovery": {"filters": {"min_price": 2}},
+        }), tasks, portfolio_id="desk")
+    assert exc.value.status_code == 400
+    assert path.read_bytes() == before
+    assert not tasks.tasks
+
+
+def test_conflicting_screener_bound_is_not_silently_overwritten(tmp_path, monkeypatch):
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps(_config()))
+    before = path.read_bytes()
+    monkeypatch.setattr(routes, "_config_path", lambda _pid: path)
+    with pytest.raises(HTTPException) as exc:
+        routes.update_portfolio_config(routes.UpdateConfigRequest(changes={"universe": {
+            "filters": {"min_market_cap_m": 5},
+            "sources": {"screener": {"enabled": True, "market_cap_min": 50e6}},
+        }}), BackgroundTasks(), portfolio_id="desk")
+    assert exc.value.status_code == 400
+    assert path.read_bytes() == before
+
+
 def test_invalid_update_does_not_touch_existing_file(tmp_path, monkeypatch):
     path = tmp_path / "config.json"
     path.write_text(json.dumps(_config(), indent=2) + "\n")
