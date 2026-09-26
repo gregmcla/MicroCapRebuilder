@@ -112,6 +112,10 @@ MAX2 discovery uses specialized scans (`score_all_enabled: false`) with a
 minimums to 20,000 average daily shares and $3,000,000 average daily dollar volume.
 The configured signal scans and strict share-volume enforcement remain enabled.
 
+Asymmetric discovery's operator-selected range is $50 million–$500 billion market
+cap and $0.50–$5,000 per share as of 2026-09-26. The universe declarations and
+upstream screener market-cap range match those discovery limits.
+
 Anthropic PM allocation now requests a compact `pm-plan-v1` JSON schema: actions,
 typed evidence, a 150-word thesis and at most 400 words of decision notes. A full
 journal replacement is no longer requested. Narrative-only violations are
