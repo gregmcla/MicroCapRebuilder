@@ -1,0 +1,468 @@
+{
+  "purpose": "Research-only refresh; no production efficacy reports or gate inputs changed.",
+  "method": "factor_efficacy.compute_efficacy with _report_path redirected to a fresh audit directory; existing score/config inputs and cached_download pricing; no prior-report carry-forward.",
+  "limitations": [
+    "Ticker-date observations are not independent trials.",
+    "At most 600 stride-sampled names per desk; pooled Pearson IC against SPY-relative returns.",
+    "Recent changing universes/configs and absent scorer versions limit causal attribution.",
+    "No costs, confidence intervals, or out-of-sample optimization in this diagnostic."
+  ],
+  "reports": [
+    {
+      "portfolio": "pure-score-chaser",
+      "score_dates": 1,
+      "first_date": "2026-09-26",
+      "last_date": "2026-09-26",
+      "report": {
+        "portfolio_id": "pure-score-chaser",
+        "generated_at": "2026-09-26T14:57:05",
+        "lookback_days": 45,
+        "benchmark": "SPY",
+        "horizons": [
+          5,
+          10
+        ],
+        "n_observations": 0,
+        "factors": {
+          "momentum": {
+            "ic": {
+              "5": null,
+              "10": null
+            },
+            "ic_mean": null,
+            "n": 0,
+            "top_decile_alpha": null,
+            "bottom_decile_alpha": null,
+            "verdict": "UNKNOWN"
+          },
+          "quality": {
+            "ic": {
+              "5": null,
+              "10": null
+            },
+            "ic_mean": null,
+            "n": 0,
+            "top_decile_alpha": null,
+            "bottom_decile_alpha": null,
+            "verdict": "UNKNOWN"
+          },
+          "earnings": {
+            "ic": {
+              "5": null,
+              "10": null
+            },
+            "ic_mean": null,
+            "n": 0,
+            "top_decile_alpha": null,
+            "bottom_decile_alpha": null,
+            "verdict": "UNKNOWN"
+          },
+          "volume": {
+            "ic": {
+              "5": null,
+              "10": null
+            },
+            "ic_mean": null,
+            "n": 0,
+            "top_decile_alpha": null,
+            "bottom_decile_alpha": null,
+            "verdict": "UNKNOWN"
+          },
+          "volatility": {
+            "ic": {
+              "5": null,
+              "10": null
+            },
+            "ic_mean": null,
+            "n": 0,
+            "top_decile_alpha": null,
+            "bottom_decile_alpha": null,
+            "verdict": "UNKNOWN"
+          },
+          "value_timing": {
+            "ic": {
+              "5": null,
+              "10": null
+            },
+            "ic_mean": null,
+            "n": 0,
+            "top_decile_alpha": null,
+            "bottom_decile_alpha": null,
+            "verdict": "UNKNOWN"
+          }
+        },
+        "tickers_requested": 600,
+        "tickers_priced": 600,
+        "degraded": false
+      }
+    },
+    {
+      "portfolio": "max",
+      "score_dates": 19,
+      "first_date": "2026-08-26",
+      "last_date": "2026-09-25",
+      "report": {
+        "portfolio_id": "max",
+        "generated_at": "2026-09-26T14:58:10",
+        "lookback_days": 45,
+        "benchmark": "SPY",
+        "horizons": [
+          5,
+          10
+        ],
+        "n_observations": 4757,
+        "factors": {
+          "momentum": {
+            "ic": {
+              "5": -0.0451,
+              "10": -0.0144
+            },
+            "ic_mean": -0.0297,
+            "n": 4757,
+            "top_decile_alpha": -3.87,
+            "bottom_decile_alpha": -2.84,
+            "verdict": "NEUTRAL"
+          },
+          "quality": {
+            "ic": {
+              "5": 0.0273,
+              "10": 0.0362
+            },
+            "ic_mean": 0.0318,
+            "n": 4757,
+            "top_decile_alpha": -2.05,
+            "bottom_decile_alpha": -7.41,
+            "verdict": "NEUTRAL"
+          },
+          "earnings": {
+            "ic": {
+              "5": 0.0653,
+              "10": 0.0955
+            },
+            "ic_mean": 0.0804,
+            "n": 4757,
+            "top_decile_alpha": 5.55,
+            "bottom_decile_alpha": -8.82,
+            "verdict": "PREDICTIVE"
+          },
+          "volume": {
+            "ic": {
+              "5": -0.0343,
+              "10": -0.0287
+            },
+            "ic_mean": -0.0315,
+            "n": 4757,
+            "top_decile_alpha": -3.06,
+            "bottom_decile_alpha": -2.0,
+            "verdict": "INVERTED"
+          },
+          "volatility": {
+            "ic": {
+              "5": 0.0814,
+              "10": 0.0883
+            },
+            "ic_mean": 0.0848,
+            "n": 4757,
+            "top_decile_alpha": -1.91,
+            "bottom_decile_alpha": -8.89,
+            "verdict": "PREDICTIVE"
+          },
+          "value_timing": {
+            "ic": {
+              "5": 0.0023,
+              "10": 0.0076
+            },
+            "ic_mean": 0.0049,
+            "n": 4757,
+            "top_decile_alpha": -2.86,
+            "bottom_decile_alpha": -3.46,
+            "verdict": "NEUTRAL"
+          }
+        },
+        "tickers_requested": 600,
+        "tickers_priced": 598,
+        "degraded": false
+      }
+    },
+    {
+      "portfolio": "max2",
+      "score_dates": 0,
+      "first_date": null,
+      "last_date": null,
+      "report": {
+        "portfolio_id": "max2",
+        "generated_at": "2026-09-26T14:59:11",
+        "lookback_days": 45,
+        "benchmark": "SPY",
+        "horizons": [
+          1,
+          2
+        ],
+        "n_observations": 0,
+        "factors": {}
+      }
+    },
+    {
+      "portfolio": "asymmetric-catalyst-hunters",
+      "score_dates": 19,
+      "first_date": "2026-08-27",
+      "last_date": "2026-09-26",
+      "report": {
+        "portfolio_id": "asymmetric-catalyst-hunters",
+        "generated_at": "2026-09-26T14:59:11",
+        "lookback_days": 45,
+        "benchmark": "SPY",
+        "horizons": [
+          5,
+          10
+        ],
+        "n_observations": 3020,
+        "factors": {
+          "momentum": {
+            "ic": {
+              "5": 0.0008,
+              "10": 0.0304
+            },
+            "ic_mean": 0.0156,
+            "n": 3020,
+            "top_decile_alpha": -3.42,
+            "bottom_decile_alpha": -3.68,
+            "verdict": "NEUTRAL"
+          },
+          "quality": {
+            "ic": {
+              "5": 0.0307,
+              "10": 0.0702
+            },
+            "ic_mean": 0.0505,
+            "n": 3020,
+            "top_decile_alpha": -3.66,
+            "bottom_decile_alpha": -5.64,
+            "verdict": "PREDICTIVE"
+          },
+          "earnings": {
+            "ic": {
+              "5": 0.0751,
+              "10": 0.1162
+            },
+            "ic_mean": 0.0956,
+            "n": 3020,
+            "top_decile_alpha": 3.96,
+            "bottom_decile_alpha": -4.68,
+            "verdict": "PREDICTIVE"
+          },
+          "volume": {
+            "ic": {
+              "5": -0.0117,
+              "10": -0.0215
+            },
+            "ic_mean": -0.0166,
+            "n": 3020,
+            "top_decile_alpha": -4.11,
+            "bottom_decile_alpha": -3.25,
+            "verdict": "NEUTRAL"
+          },
+          "volatility": {
+            "ic": {
+              "5": 0.0647,
+              "10": 0.1372
+            },
+            "ic_mean": 0.101,
+            "n": 3020,
+            "top_decile_alpha": -1.06,
+            "bottom_decile_alpha": -14.97,
+            "verdict": "PREDICTIVE"
+          },
+          "value_timing": {
+            "ic": {
+              "5": -0.0228,
+              "10": -0.0121
+            },
+            "ic_mean": -0.0175,
+            "n": 3020,
+            "top_decile_alpha": -2.85,
+            "bottom_decile_alpha": -2.28,
+            "verdict": "NEUTRAL"
+          }
+        },
+        "tickers_requested": 600,
+        "tickers_priced": 593,
+        "degraded": false
+      }
+    },
+    {
+      "portfolio": "unloved-microcap-cash-cows",
+      "score_dates": 19,
+      "first_date": "2026-08-26",
+      "last_date": "2026-09-25",
+      "report": {
+        "portfolio_id": "unloved-microcap-cash-cows",
+        "generated_at": "2026-09-26T15:00:10",
+        "lookback_days": 45,
+        "benchmark": "SPY",
+        "horizons": [
+          5,
+          10
+        ],
+        "n_observations": 2288,
+        "factors": {
+          "momentum": {
+            "ic": {
+              "5": -0.0207,
+              "10": -0.0279
+            },
+            "ic_mean": -0.0243,
+            "n": 2288,
+            "top_decile_alpha": -4.2,
+            "bottom_decile_alpha": -3.86,
+            "verdict": "NEUTRAL"
+          },
+          "quality": {
+            "ic": {
+              "5": 0.1584,
+              "10": 0.2043
+            },
+            "ic_mean": 0.1814,
+            "n": 2288,
+            "top_decile_alpha": -1.49,
+            "bottom_decile_alpha": -10.13,
+            "verdict": "PREDICTIVE"
+          },
+          "earnings": {
+            "ic": {
+              "5": 0.1781,
+              "10": 0.2488
+            },
+            "ic_mean": 0.2135,
+            "n": 2288,
+            "top_decile_alpha": 4.36,
+            "bottom_decile_alpha": -8.99,
+            "verdict": "PREDICTIVE"
+          },
+          "volume": {
+            "ic": {
+              "5": 0.0104,
+              "10": -0.054
+            },
+            "ic_mean": -0.0218,
+            "n": 2288,
+            "top_decile_alpha": -5.55,
+            "bottom_decile_alpha": -4.25,
+            "verdict": "NEUTRAL"
+          },
+          "volatility": {
+            "ic": {
+              "5": 0.1251,
+              "10": 0.1801
+            },
+            "ic_mean": 0.1526,
+            "n": 2288,
+            "top_decile_alpha": -1.04,
+            "bottom_decile_alpha": -11.25,
+            "verdict": "PREDICTIVE"
+          },
+          "value_timing": {
+            "ic": {
+              "5": 0.0581,
+              "10": 0.0418
+            },
+            "ic_mean": 0.05,
+            "n": 2288,
+            "top_decile_alpha": -3.63,
+            "bottom_decile_alpha": -4.72,
+            "verdict": "NEUTRAL"
+          }
+        },
+        "tickers_requested": 347,
+        "tickers_priced": 344,
+        "degraded": false
+      }
+    },
+    {
+      "portfolio": "max",
+      "comparison": "mandate-matched 1/2 sessions",
+      "report": {
+        "portfolio_id": "max",
+        "generated_at": "2026-09-26T15:01:52",
+        "lookback_days": 45,
+        "benchmark": "SPY",
+        "horizons": [
+          1,
+          2
+        ],
+        "n_observations": 5874,
+        "factors": {
+          "momentum": {
+            "ic": {
+              "1": -0.0361,
+              "2": -0.0486
+            },
+            "ic_mean": -0.0423,
+            "n": 5874,
+            "top_decile_alpha": -1.1,
+            "bottom_decile_alpha": -0.39,
+            "verdict": "INVERTED"
+          },
+          "quality": {
+            "ic": {
+              "1": -0.0043,
+              "2": 0.0089
+            },
+            "ic_mean": 0.0023,
+            "n": 5874,
+            "top_decile_alpha": -0.68,
+            "bottom_decile_alpha": -2.65,
+            "verdict": "NEUTRAL"
+          },
+          "earnings": {
+            "ic": {
+              "1": 0.028,
+              "2": 0.0499
+            },
+            "ic_mean": 0.039,
+            "n": 5874,
+            "top_decile_alpha": 3.14,
+            "bottom_decile_alpha": -3.23,
+            "verdict": "NEUTRAL"
+          },
+          "volume": {
+            "ic": {
+              "1": -0.0453,
+              "2": -0.0636
+            },
+            "ic_mean": -0.0545,
+            "n": 5874,
+            "top_decile_alpha": -1.33,
+            "bottom_decile_alpha": -0.46,
+            "verdict": "INVERTED"
+          },
+          "volatility": {
+            "ic": {
+              "1": 0.0138,
+              "2": 0.0478
+            },
+            "ic_mean": 0.0308,
+            "n": 5874,
+            "top_decile_alpha": -0.42,
+            "bottom_decile_alpha": -3.96,
+            "verdict": "NEUTRAL"
+          },
+          "value_timing": {
+            "ic": {
+              "1": 0.0001,
+              "2": 0.019
+            },
+            "ic_mean": 0.0096,
+            "n": 5874,
+            "top_decile_alpha": -0.68,
+            "bottom_decile_alpha": -0.7,
+            "verdict": "NEUTRAL"
+          }
+        },
+        "tickers_requested": 600,
+        "tickers_priced": 600,
+        "degraded": false
+      }
+    }
+  ]
+}

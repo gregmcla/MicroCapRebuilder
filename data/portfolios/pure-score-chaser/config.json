@@ -247,7 +247,7 @@
       "max_tickers": 150,
       "stale_days_threshold": 30,
       "core_tickers_file": "data/core_watchlist.jsonl",
-      "max_sector_pct": 25,
+      "max_sector_pct": null,
       "remove_poor_performers": true,
       "min_trades_for_removal": 3,
       "max_loss_rate_for_removal": 0.75,

@@ -195,6 +195,16 @@ Its scan uses the full supported US exchange-listing feed every run: curated/ETF
 sources are off, extended-tier and discovery scan limits are explicitly null, and
 deterministic fundamentals resolution replaces random-500 sampling. Operator-set
 price/liquidity/cap filters still apply; the ranked watchlist retains its 150 slots.
+Its watchlist sector cap is explicitly disabled (`max_sector_pct: null`). That
+operator choice is honored before either balancer branch, independently of the
+metadata/lifecycle rollout flag; omitted settings retain the legacy default and
+explicit numeric call-site overrides still apply. Execution sector constraints
+were already disabled. Verified with 112 focused tests, the live config/balancer,
+API health after restart, and all four desk system-verifier checks (2026-09-26).
+The scoring architecture audit and proposed mandate-specific selection design
+are in `docs/research/2026-09-26-scoring-architecture.md`; this is research only,
+with no factor/weight rollout. Refreshed efficacy evidence is kept with that
+report rather than published to live gate inputs.
 Omitted scan limits preserve the other desks' existing sampling behavior.
 Single-name caps are desk-specific, with no MCR-wide 25% ceiling; `max`, `max2`,
 `reality-override`, `asymmetric-catalyst-hunters`, and

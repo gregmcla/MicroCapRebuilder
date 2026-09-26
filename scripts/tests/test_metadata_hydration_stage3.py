@@ -653,6 +653,20 @@ def test_r7_flag_off_never_enters_the_frozen_window(isolated):
     assert seen and not any(seen), "flag OFF froze writes"
 
 
+def test_explicit_no_sector_cap_without_stage3(isolated):
+    """A desk can disable sector caps without enabling other rollout changes."""
+    mgr = _mgr(isolated, stage3=False, max_tickers=100, max_sector_pct=None)
+    _seed(mgr, [_entry(f"T{i:02d}", score=100 - i) for i in range(40)])
+    before = mgr._watchlist_file.read_bytes()
+
+    assert mgr.balance_sectors() == {}
+    assert mgr._watchlist_file.read_bytes() == before
+
+    # An explicit per-call cap still applies, even on an uncapped desk.
+    assert mgr.balance_sectors(max_sector_pct=25) == {"Technology": 30}
+    assert len(_by_ticker(mgr)) == 10
+
+
 def test_r7_flag_off_uses_the_legacy_balancer(isolated):
     """Structural, not observational: the Stage-3 method is unreachable."""
     import watchlist_manager as wm

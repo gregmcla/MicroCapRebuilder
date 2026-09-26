@@ -1921,6 +1921,14 @@ class WatchlistManager:
         Returns:
             Dict of sectors and how many removed from each
         """
+        # Explicitly disabling concentration limits is an operator choice,
+        # independent of the metadata/lifecycle rollout flag. Numeric call-site
+        # overrides still win; omitted configuration keeps the legacy default.
+        if (max_sector_pct is None
+                and "max_sector_pct" in self.discovery_config
+                and self.discovery_config["max_sector_pct"] is None):
+            return {}
+
         if stage3_enabled(self.config):
             return self._balance_sectors_stage3(max_sector_pct)
 
