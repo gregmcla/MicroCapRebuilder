@@ -189,6 +189,8 @@ A desk may explicitly disable historical allocator context with
 shadow learning; its allocator still receives the live book, current candidates,
 market context, and system safety facts, but no journal, trade/veto history,
 performance memory, factor-efficacy history, or reflection observations.
+`pure-score-chaser` (Top Score Candidates) now uses these same three disabled
+context/learning switches and OpenAI `gpt-5.6-sol` for PM allocation (2026-09-26).
 Single-name caps are desk-specific, with no MCR-wide 25% ceiling; `max`, `max2`,
 `reality-override`, `asymmetric-catalyst-hunters`, and
 `unloved-microcap-cash-cows` currently use 55%.
@@ -319,6 +321,9 @@ the current store and scan health for any later operational claim.
 API: `127.0.0.1:8001`. Vite: `127.0.0.1:5173`, proxying `/api`.
 Control Room is default; `?ui=classic` preserves the legacy fallback.
 Counts, progress and failures must reflect backend facts.
+Settings review validates only explicit edits to visible fields. Missing optional
+keys (including a new desk's model override) and null controls do not create phantom
+changes or block valid edits; explicitly cleared or invalid inputs still block save.
 
 The Observatory (2026-09-26) fits the animation to its stage, adapts name density,
 expands securities/event details on demand, and offers full-window Focus view.

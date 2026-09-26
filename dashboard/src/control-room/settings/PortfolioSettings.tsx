@@ -4,18 +4,7 @@ import ContextDrawer from "../shell/ContextDrawer";
 import { crApi } from "../lib/api";
 import { usePortfolioConfig } from "../lib/hooks";
 import { to } from "../router";
-
-type FieldKind = "text" | "textarea" | "number";
-
-interface FieldDef {
-  path: string;
-  label: string;
-  detail: string;
-  kind: FieldKind;
-  step?: number;
-  min?: number;
-  max?: number;
-}
+import { readPath, settingsChanges, type FieldDef } from "./settingsDraft";
 
 interface GroupDef {
   id: string;
@@ -159,13 +148,6 @@ const GROUPS: GroupDef[] = [
   },
 ];
 
-function readPath(root: Record<string, unknown>, path: string): unknown {
-  return path.split(".").reduce<unknown>((value, key) => {
-    if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
-    return (value as Record<string, unknown>)[key];
-  }, root);
-}
-
 function writePath(root: Record<string, unknown>, path: string, value: unknown) {
   const keys = path.split(".");
   let node = root;
@@ -201,31 +183,10 @@ export default function PortfolioSettings({
   const [reviewing, setReviewing] = useState(false);
   const [savedMessage, setSavedMessage] = useState<string | null>(null);
 
-  const changed = useMemo(() => {
-    if (!config.data) return [];
-    return GROUPS.flatMap((group) =>
-      group.fields.flatMap((field) => {
-        const before = readPath(config.data!, field.path);
-        const raw = draft[field.path] ?? (before == null ? "" : String(before));
-        let after: unknown = raw;
-        let error: string | null = null;
-        if (field.kind === "number") {
-          const parsed = Number(raw);
-          if (!raw.trim() || !Number.isFinite(parsed)) {
-            error = "Enter a finite number.";
-          } else if (field.min != null && parsed < field.min) {
-            error = `Minimum ${field.min}.`;
-          } else if (field.max != null && parsed > field.max) {
-            error = `Maximum ${field.max}.`;
-          }
-          after = parsed;
-        } else if (!raw.trim()) {
-          error = "This value cannot be empty.";
-        }
-        return Object.is(before, after) ? [] : [{ field, before, after, error }];
-      }),
-    );
-  }, [config.data, draft]);
+  const changed = useMemo(
+    () => settingsChanges(config.data, draft, GROUPS.flatMap((group) => group.fields)),
+    [config.data, draft],
+  );
 
   const hasErrors = changed.some((item) => item.error);
 
