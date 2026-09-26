@@ -50,7 +50,7 @@ export default function ProposalRow({
           <span className="pd">
             {num(shares)} @ {usd(o.price, { cents: true })}
           </span>
-          {dependent ? <span className="deptag">⚠ DEPENDS ON REJECTED FUNDING</span> : null}
+          {dependent ? <span className="deptag">⚠ SIZE / CONSTRAINT LIMIT</span> : null}
           {fundCut ? <span className="fundtag">✕ FUNDING REMOVED</span> : null}
         </span>
         <span className="pn">{usd(shares * o.price, { compact: true })}</span>

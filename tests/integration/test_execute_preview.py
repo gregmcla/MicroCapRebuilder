@@ -252,3 +252,82 @@ def test_api_execute_preview(seed_portfolio, no_network_state):
     r = client.post(f"/api/{other.portfolio_id}/execute/preview",
                     json={"accepted_proposal_ids": []})
     assert r.status_code == 400
+
+
+def _seed_snapshot_desk(seed_portfolio):
+    import analysis_service
+    sp = seed_portfolio(
+        starting_capital=9200.0,
+        config_overrides={"max_position_pct": 100.0, "max_invested_pct": 98.0,
+                          "min_cash_pct": 0.0},
+        positions=[{"ticker": "OLD", "shares": 100, "current_price": 90.0,
+                    "market_value": 9000.0, "stop_loss": 80.0}],
+        transactions=[{"transaction_id": "seed", "date": "2026-09-25",
+                       "ticker": "OLD", "action": "BUY", "shares": 100,
+                       "price": 90.0, "total_value": 9000.0}],
+    )
+    slot = {"trace_id": "snapshot", "approved": [
+        _sell("OLD", "sell", 100, 100.0),
+        _buy("NEW", "buy", 98, 100.0, 99.5),
+    ], "modified": [], "portfolio_context": {
+        "total_equity": 10200.0, "cash": 200.0,
+        "positions": [{"ticker": "OLD", "shares": 100,
+                       "weight": 10000 / 10200 * 100}],
+    }}
+    path = analysis_service.slot_path(sp.portfolio_id)
+    path.write_text(json.dumps(slot))
+    return sp, path, slot
+
+
+def test_preview_reuses_analysis_marks_instead_of_older_saved_prices(
+    seed_portfolio, no_network_state,
+):
+    import analysis_service
+    sp, path, slot = _seed_snapshot_desk(seed_portfolio)
+    before = path.read_bytes()
+    positions_path = path.parent / "positions.csv"
+    positions_before = positions_path.read_bytes()
+    preview = analysis_service.preview_slot(sp.portfolio_id, ["sell", "buy"])
+    assert preview["feasible"] is True
+    assert preview["book_prices"] == "analysis_snapshot"
+    assert preview["decisions"][1]["authorized_shares"] == 98
+    assert path.read_bytes() == before
+    assert positions_path.read_bytes() == positions_before
+
+    # The old mixed-price path falsely reduced this same fully funded batch.
+    slot["portfolio_context"] = {}
+    path.write_text(json.dumps(slot))
+    stale = analysis_service.preview_slot(sp.portfolio_id, ["sell", "buy"])
+    assert stale["feasible"] is False
+    assert "MAX_INVESTED_PCT" in stale["decisions"][1]["reason_codes"]
+
+
+def test_partial_fill_retry_uses_remaining_book(seed_portfolio, no_network_state):
+    import analysis_service
+    sp, path, slot = _seed_snapshot_desk(seed_portfolio)
+    slot["portfolio_context"]["cash"] = 0.0  # pre-execution cash is obsolete
+    slot["retry_state"] = {"completed": 1, "remaining": 2}
+    path.write_text(json.dumps(slot))
+    result = analysis_service.preview_slot(sp.portfolio_id, ["sell", "buy"])
+    assert result["book_prices"] == "persisted"
+    assert result["cash_now"] == 200.0
+
+
+@pytest.mark.parametrize("changed", ["cash", "shares", "ticker", "weight"])
+def test_snapshot_does_not_hide_changed_books_or_invalid_values(
+    seed_portfolio, no_network_state, changed,
+):
+    import analysis_service
+    sp, path, slot = _seed_snapshot_desk(seed_portfolio)
+    context = slot["portfolio_context"]
+    if changed == "cash":
+        context["cash"] += 100
+    elif changed == "shares":
+        context["positions"][0]["shares"] += 1
+    elif changed == "ticker":
+        context["positions"][0]["ticker"] = "OTHER"
+    else:
+        context["positions"][0]["weight"] = float("nan")
+    path.write_text(json.dumps(slot))
+    with pytest.raises(analysis_service.ExecuteConflict, match="Run Analyze again"):
+        analysis_service.preview_slot(sp.portfolio_id, ["sell", "buy"])

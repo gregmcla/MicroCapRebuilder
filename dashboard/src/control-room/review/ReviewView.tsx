@@ -28,6 +28,7 @@ import { deskCalc, deskCodes, mandateHint, prettyModel } from "../lib/derive";
 import { Spark } from "../lib/spark";
 import MiniTile from "../fleet/MiniTile";
 import ProposalRow from "./ProposalRow";
+import FeasibilityDetails from "./FeasibilityDetails";
 import {
   derive,
   executionDisposition,
@@ -217,7 +218,9 @@ export default function ReviewView({
       // dev fallback when preview endpoint unavailable: last buys are the dependents
       return buys.slice(-2).map((b) => b.original.ticker);
     }
-    return previewFresh ? preview!.dependent_buys : [];
+    return previewFresh ? preview!.decisions
+      .filter((decision) => decision.action_type === "BUY" && decision.outcome !== "ACCEPT")
+      .map((decision) => decision.ticker) : [];
   }, [forceInfeasible, preview, previewFresh, buys]);
 
   const cutSells = useMemo(
@@ -255,7 +258,9 @@ export default function ReviewView({
 
   const proceeds = previewFresh ? preview!.proceeds : 0;
   const cost = previewFresh ? preview!.cost : 0;
-  const cashAfter = previewFresh ? preview!.cash_after : (state?.cash ?? 0);
+  const cashAfter = previewFresh
+    ? preview!.cash_now + preview!.proceeds - preview!.cost
+    : (state?.cash ?? 0);
 
   const commit = useCallback(async () => {
     if (!model.armed || !feasible || !executionOpen || busy) return;
@@ -652,22 +657,12 @@ export default function ReviewView({
                   The engine preview did not return successfully. Your decisions are still saved,
                   but this console will not arm execution without a fresh feasibility result.
                 </p>
+                <p>{previewError}</p>
               </div>
             ) : !feasible ? (
               <div className="blocker" role="alert">
                 <b>✕ Infeasible — execution cannot be armed</b>
-                <p>
-                  Approved buys need <span className="dep">{usd(Math.max(0, -cashAfter))}</span> more
-                  than approved sells raise.
-                  {dependents.length ? (
-                    <>
-                      {" "}
-                      <span className="dep">{dependents.join(" + ")}</span> were sized against the
-                      rejected {cutSells.join(", ")} sell{cutSells.length > 1 ? "s" : ""} — the linked
-                      rows above are tagged.
-                    </>
-                  ) : null}
-                </p>
+                <FeasibilityDetails preview={previewFresh ? preview : null} />
                 <div className="fixbtns">
                   {dependents.length ? (
                     <button
@@ -683,7 +678,7 @@ export default function ReviewView({
                       MARK {dependents.join(" + ")} UNDECIDED
                     </button>
                   ) : null}
-                  {cutSells.length ? (
+                  {cutSells.length && previewFresh && preview!.shortfall > 0 ? (
                     <button
                       onClick={() =>
                         dispatch({

@@ -107,10 +107,11 @@ export interface PreviewResult {
   cash_after: number;
   shortfall: number;
   decisions: PreviewDecision[];
-  /** Buys RESIZEd/REJECTed for cash/budget reasons — sized against rejected funding. */
+  /** Buys restricted by cash/exposure limits; does not imply a rejected sell. */
   dependent_buys: string[];
   constraint_source: string;
   prices: "decision_time";
+  book_prices?: "analysis_snapshot" | "persisted";
   trace_id: string | null;
   mode: string;
 }

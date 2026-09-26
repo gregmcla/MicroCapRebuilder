@@ -69,6 +69,11 @@ the 2026-07-29 remediation.
   validation. Accepted, rejected, and malformed proposals retain identity.
 - Dashboard execution accepts exact proposal IDs, not tickers or reconstructed
   action objects.
+- Trade Review previews use the analysis price snapshot when holdings and cash
+  still match, reconstructed from the slot's unrounded position weights and equity.
+  Legacy slots and partial-fill retries use the persisted current book. Execution
+  still re-prices independently. Blockers show actual constraint reasons and
+  permitted shares; a sizing limit is not labeled as a rejected funding sell.
 - Mandate fit requires current typed evidence. Model confidence is descriptive and
   cannot authorize a trade or bypass a deterministic rule.
 - Seed tickers help create a portfolio; they do not receive a permanent gate bypass.

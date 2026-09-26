@@ -23,8 +23,10 @@ Guarantees provided here (not in the callers):
 - Atomic slot-file writes; rename-claim execute with restore-on-failure.
 """
 import json
+import math
 import os
 import time
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
@@ -696,8 +698,9 @@ def execute_slot(
         raise
 
 
-# Reason codes accompanying a buy's non-ACCEPT outcome that mean "this buy
-# depends on cash the accepted subset does not raise" (task 1.4).
+# Cash/exposure limits accompanying a buy's non-ACCEPT outcome. They do not
+# prove that a rejected sell caused the restriction; consumers must show the
+# actual decision reason and use `shortfall` for a cash deficit.
 _CASH_REASON_CODES = frozenset(
     {"INSUFFICIENT_CASH", "MAX_INVESTED_PCT", "MIN_CASH_PCT"}
 )
@@ -887,6 +890,49 @@ def _actionable_slot_entries(slot: dict) -> list[tuple[str, dict]]:
     return actionable
 
 
+def _preview_price_snapshot(state, context: dict):
+    """Restore analysis marks without changing holdings, cash, or live books.
+
+    Existing slots record unrounded position weights and total equity, which
+    preserve their decision-time market values. Never combine those values
+    with a subsequently traded book. Old slots without a snapshot retain the
+    existing persisted-book preview behavior.
+    """
+    if not {"positions", "cash", "total_equity"}.issubset(context):
+        return state, "persisted"
+    try:
+        equity = float(context["total_equity"])
+        cash = float(context["cash"])
+        if not math.isfinite(equity) or equity <= 0 or not math.isfinite(cash):
+            raise ValueError("invalid snapshot equity/cash")
+        rows = context["positions"]
+        snapshot = {str(row["ticker"]): row for row in rows}
+        held = dict(zip(state.positions["ticker"], state.positions["shares"]))
+        if (
+            len(snapshot) != len(rows)
+            or set(snapshot) != set(held)
+            or not math.isclose(cash, float(state.cash), abs_tol=0.01, rel_tol=0)
+            or any(float(snapshot[t]["shares"]) != float(shares)
+                   for t, shares in held.items())
+        ):
+            raise ExecuteConflict("Portfolio holdings or cash changed since analysis. Run Analyze again before reviewing this batch.")
+        frame = state.positions.copy(deep=True)
+        for index, row in frame.iterrows():
+            value = equity * float(snapshot[row["ticker"]]["weight"]) / 100
+            shares = float(row["shares"])
+            if not math.isfinite(value) or value <= 0 or shares <= 0:
+                raise ValueError("invalid snapshot position value")
+            frame.at[index, "current_price"] = value / shares
+            frame.at[index, "market_value"] = value
+        positions_value = float(frame["market_value"].sum())
+        if not math.isclose(positions_value + cash, equity, abs_tol=0.05, rel_tol=0):
+            raise ValueError("snapshot values do not reconcile")
+        return replace(state, positions=frame, positions_value=positions_value,
+                       total_equity=equity), "analysis_snapshot"
+    except (KeyError, TypeError, ValueError, OverflowError) as exc:
+        raise ExecuteConflict("Analysis price snapshot is invalid. Run Analyze again before reviewing this batch.") from exc
+
+
 def preview_slot(
     portfolio_id: str,
     accepted_proposal_ids: list[str],
@@ -904,12 +950,13 @@ def preview_slot(
         its requested shares (the console never arms a batch the engine would
         shrink). Per the frozen contract this is a BUY-side gate only.
       * ``dependent_buys`` names accepted buys whose outcome is not ACCEPT for
-        a cash/budget reason — the buys that depend on rejected funding sells.
+        a cash/exposure reason; this does not imply a rejected funding sell.
       * ``shortfall`` = max(0, -(cash_now + proceeds - cost)), i.e. the cash
         hole BEFORE the engine caps buys down; ``cash_after`` is the engine's
         post-cap final book cash.
-      * Prices are the slot's decision-time prices (``"prices":
-        "decision_time"``) — provisional until execute revalidates live.
+      * Proposal prices are decision-time prices. ``book_prices`` identifies
+        whether holdings use the analysis snapshot or persisted current book.
+        Both are provisional until execute revalidates live.
       * Never claims/renames the slot, never writes, never fetches prices.
 
     Raises NoAnalysisToExecute (no slot), ExecuteConflict (slot integrity),
@@ -950,6 +997,12 @@ def preview_slot(
 
     # NEVER fetch_prices=True here — preview must be zero-network.
     state = load_portfolio_state(fetch_prices=False, portfolio_id=portfolio_id)
+    if (slot.get("retry_state") or {}).get("completed", 0):
+        # Partial fills deliberately changed the book; their retained proposals
+        # must be checked against the remaining positions and realized cash.
+        book_prices = "persisted"
+    else:
+        state, book_prices = _preview_price_snapshot(state, slot.get("portfolio_context") or {})
     policy = constraint_policy_from_config(load_config(portfolio_id) or {})
     sector_map = (slot.get("portfolio_context") or {}).get("sector_map") or {}
 
@@ -1006,6 +1059,7 @@ def preview_slot(
         "trace_id": slot.get("trace_id"),
         "mode": mode,
         "prices": "decision_time",
+        "book_prices": book_prices,
     }
 
 
