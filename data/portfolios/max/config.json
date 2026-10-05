@@ -1,5 +1,8 @@
 {
-  "ai_model": "claude-opus-4-6",
+  "ai_provider": "openai",
+  "ai_model": "gpt-5.6-sol",
+  "journal_ai_provider": "openai",
+  "journal_ai_model": "gpt-5.6-terra",
   "starting_capital": 5000000.0,
   "initial_deployment_target_pct": 90.0,
   "risk_per_trade_pct": 15.0,
@@ -318,5 +321,7 @@
     "evidence_mode": "observe"
   },
   "min_cash_pct": 0.0,
-  "require_count_reduction_for_new_names_when_over_max_positions": false
+  "require_count_reduction_for_new_names_when_over_max_positions": false,
+  "memory_enabled": true,
+  "journal_enabled": true
 }
