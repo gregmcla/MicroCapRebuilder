@@ -1,6 +1,6 @@
 {
   "ai_provider": "openai",
-  "ai_model": "gpt-5.6-sol",
+  "ai_model": "gpt-6.1-sol",
   "journal_ai_provider": "openai",
   "journal_ai_model": "gpt-5.6-terra",
   "starting_capital": 5000000.0,
