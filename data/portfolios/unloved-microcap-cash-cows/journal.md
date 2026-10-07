@@ -1,4 +1,4 @@
-> `[LEDGER AT WRITE TIME 2026-08-31T11:29: 8 open position(s) · $101,747.03 cash · 282 trade(s) executed ever. Proposals are NOT fills — nothing trades until it is approved and executed. System-generated; not the PM's words.]`
+> `[LEDGER AT WRITE TIME 2026-09-25T21:06: 8 open position(s) · $100,491.79 cash · 292 trade(s) executed ever. Proposals are NOT fills — nothing trades until it is approved and executed. System-generated; not the PM's words.]`
 
 <!--MCR:BEGIN EXECUTION RECORD-->
 > `[EXECUTION RECORD 2026-08-31T11:29 · contract=2 · trace=unloved-microcap-cash-cows_20260831_112442_0e77 · outcome=FULL · 2 executed / 2 proposed]`
@@ -54,3 +54,5 @@ Post-trade ledger: **$142,708.23 cash, 8 open positions, 280 trades ever.** 277 
 - Alpha is -9.8%. Is that the gate underperforming, or 17 idle days of cash? Roughly $197k moved this cycle and cash fell to ~13% — measure the answer in 30 days.
 - Utilities ~23% and no longer the >25% offender. Reopen to adds, or does the volatility IC printing identically ten sessions running argue for holding weight and no more?
 - Ledger reconciliation clean four cycles: 269 → 276 → 277 → 280. Keep checking every cycle.
+
+[2026-09-25] DESK PAUSED — removed from scan/analyze rotation; canonical execution disabled.
