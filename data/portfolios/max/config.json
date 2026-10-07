@@ -295,7 +295,7 @@
     "ai_rationale": null
   },
   "ai_driven": true,
-  "strategy_dna": "Extreme aggressive approach, your only goal is to make the MAXIMUM amount of unrealized profit in the next 2 days GO!!!",
+  "strategy_dna": "Extreme aggressive approach, no constraints at all. Go be a bad ass motherfucker who is smarter than every hedge fund and pick the best fucking stocks. make a shit ton of gains.",
   "candidate_gates": {
     "composite_min": 60,
     "min_survivors": 10
