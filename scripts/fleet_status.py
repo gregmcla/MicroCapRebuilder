@@ -202,8 +202,9 @@ def _over_cap(portfolio_id: str) -> Optional[dict]:
         if not isinstance(cap, int) or isinstance(cap, bool) or cap < 1:
             return None
         from portfolio_state import _load_csv
-        from schema import POSITION_COLUMNS
-        positions = _load_csv(get_positions_file(portfolio_id), POSITION_COLUMNS)
+        from schema import POSITION_COLUMNS, POSITION_OPTIONAL_COLUMNS
+        positions = _load_csv(get_positions_file(portfolio_id), POSITION_COLUMNS,
+                              optional=POSITION_OPTIONAL_COLUMNS)
         count = int(len(positions))
         if count <= cap:
             return None

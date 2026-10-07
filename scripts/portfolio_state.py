@@ -40,6 +40,7 @@ from data_files import (
 from schema import (
     TRANSACTION_COLUMNS,
     POSITION_COLUMNS,
+    POSITION_OPTIONAL_COLUMNS,
     DAILY_SNAPSHOT_COLUMNS,
     Action,
 )
@@ -275,7 +276,8 @@ def load_portfolio_state(fetch_prices: bool = True, portfolio_id: str | None = N
 
     config = _load_config_from_file(portfolio_id)
     # Load CSVs
-    positions = _load_csv(get_positions_file(portfolio_id), POSITION_COLUMNS)
+    positions = _load_csv(get_positions_file(portfolio_id), POSITION_COLUMNS,
+                          optional=POSITION_OPTIONAL_COLUMNS)
     transactions = _load_csv(get_transactions_file(portfolio_id), TRANSACTION_COLUMNS)
     snapshots = _load_csv(get_daily_snapshots_file(portfolio_id), DAILY_SNAPSHOT_COLUMNS)
 
@@ -347,21 +349,25 @@ def load_portfolio_state(fetch_prices: bool = True, portfolio_id: str | None = N
     )
 
 
-def _load_csv(path, columns) -> pd.DataFrame:
+def _load_csv(path, columns, optional=()) -> pd.DataFrame:
     """Load a CSV file, returning empty DataFrame with correct columns if missing.
 
     Validates loaded headers against the expected column list. Missing columns
     are added (filled with NaN) so downstream code sees the expected schema.
     Extra columns are PRESERVED — they're typically forward-compat fields
     (newer code added them; older _load_csv shouldn't silently drop). Both
-    drifts are logged loudly so the next reader can investigate."""
+    drifts are logged loudly so the next reader can investigate.
+
+    `optional` names known additive columns: they are preserved when present,
+    never added when absent, and never reported as drift."""
     if path.exists():
         df = pd.read_csv(path)
         if not df.empty:
             expected = set(columns)
             actual = set(df.columns)
             missing = expected - actual
-            extra = actual - expected
+            known_optional = actual & set(optional)
+            extra = actual - expected - known_optional
             if missing or extra:
                 print(
                     f"[WARN] CSV schema drift in {path}: "
@@ -369,7 +375,7 @@ def _load_csv(path, columns) -> pd.DataFrame:
                     f"adding missing as NaN, preserving extras"
                 )
                 # Expected columns first (preserve declared order), then extras
-                keep_cols = list(columns) + sorted(extra)
+                keep_cols = list(columns) + sorted(extra | known_optional)
                 df = df.reindex(columns=keep_cols)
             return df
     return pd.DataFrame(columns=columns)

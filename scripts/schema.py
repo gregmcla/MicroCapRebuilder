@@ -56,6 +56,17 @@ POSITION_COLUMNS = [
     "effective_stop_type", # which component won: fixed|trailing|volatility|regime|min_stop_pct[...]
 ]
 
+# Additive columns written by the day-change session split (portfolio_state).
+# Deliberately NOT in POSITION_COLUMNS: older desks' files lack them, and the
+# loader must leave them absent so the writer defaults them to 0.0 rather than
+# NaN. Listing them here keeps a file that has them from logging schema drift.
+POSITION_OPTIONAL_COLUMNS = [
+    "regular_session_change",
+    "regular_session_change_pct",
+    "extended_hours_change",
+    "extended_hours_change_pct",
+]
+
 # ─── Daily Snapshots Schema ───────────────────────────────────────────────────
 # Daily portfolio state for equity curve tracking
 DAILY_SNAPSHOT_COLUMNS = [
