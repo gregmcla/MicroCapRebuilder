@@ -40,8 +40,11 @@ fi
 trap "mcr_release_lockdir '$LOCKDIR' '$$'" EXIT INT TERM
 
 # Keep Mac awake for the duration of this script (no-op if already on AC power).
-caffeinate -i &
-CAFF_PID=$!
+CAFF_PID=""
+if command -v caffeinate >/dev/null 2>&1; then
+    caffeinate -i &
+    CAFF_PID=$!
+fi
 trap "kill $CAFF_PID 2>/dev/null || true; mcr_release_lockdir '$LOCKDIR' '$$'" EXIT INT TERM
 
 log "=========================================="

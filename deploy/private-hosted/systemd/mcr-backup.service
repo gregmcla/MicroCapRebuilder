@@ -1,0 +1,18 @@
+[Unit]
+Requires=mcr-startup.service
+After=mcr-startup.service
+Description=Consistent server-only MCR snapshot
+ConditionPathExists=/run/mcr/armed
+OnFailure=mcr-alert.service
+
+[Service]
+Type=oneshot
+User=root
+Group=mcr
+Environment=TZ=America/New_York
+EnvironmentFile=/etc/mcr/runtime.env
+EnvironmentFile=-/etc/mcr/credentials.env
+WorkingDirectory=/opt/mcr/current
+UMask=0077
+ExecStart=/opt/mcr/current/.venv/bin/python /opt/mcr/current/deploy/private-hosted/hostctl.py capture --source-package /var/lib/mcr/recovery/source-package.tar.gz --backup-root /var/lib/mcr/backups
+TimeoutStartSec=3h

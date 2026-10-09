@@ -1,3 +1,4 @@
+import pytest
 """Tests for suggest_config_for_dna()."""
 import json
 import sys
@@ -76,3 +77,8 @@ def test_suggest_config_raises_on_missing_api_key():
             assert False, "Should have raised ValueError"
         except ValueError as e:
             assert "API key" in str(e)
+
+
+@pytest.fixture(autouse=True)
+def _offline_key(monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "offline-synthetic-placeholder")

@@ -1,6 +1,7 @@
 """Portfolio state endpoints."""
 
 import threading
+from hosted_runtime import tracked_thread
 import time
 from datetime import date
 
@@ -489,7 +490,7 @@ def get_ticker_info(ticker: str, portfolio_id: str = Depends(validate_portfolio_
         except Exception:
             pass
 
-    t = threading.Thread(target=fetch, daemon=True)
+    t = tracked_thread(target=fetch, daemon=True)
     t.start()
     t.join(timeout=15)
 

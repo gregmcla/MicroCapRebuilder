@@ -1,0 +1,12 @@
+{
+  "base_commit": "53cea68218eb4e5bb997fc9abdad3db492c3c3f9",
+  "source_overlays": {
+    "PROJECT_STATE.md": "bf0b5cbad0b0cec28b7b3a3f197210b0ec09957d2c14f5193b84b1827d99d400",
+    "scripts/security_type.py": "870b46ee863ac4d4a4323013836450a4f91fe4861bcfd1fb07ffb3d9ad19893d",
+    "scripts/stock_scorer.py": "51e88ce04b6dced7137024c654937b06957d423a1291479a3e209be0acf6df49",
+    "scripts/scoring_architecture.py": "23a96cf9ed82675f3d0b0cb3f5c7530aec1f89e7a2f5bf3ad15ae7671a4c12fa",
+    "tests/test_scoring_architecture.py": "a51829ce4c36b9df47b4a55a17d8287f105b1bc9fc3e4568f7639b3661aaef03",
+    "docs/research/2026-09-27-scoring-phases-1-3.md": "2b9f52c0ca3fba7f4d8686ccf7a4eedec2dc2288cf900b1efde38b8403d1cea2"
+  },
+  "excluded": "all production data, credentials, journals, registry and desk config overlays; unrelated work"
+}

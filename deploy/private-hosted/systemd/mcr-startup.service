@@ -1,0 +1,23 @@
+[Unit]
+Description=Offline operator-approved MCR startup checks
+After=systemd-tmpfiles-setup.service local-fs.target
+Before=mcr-api.service mcr-bot.service mcr-book-backup.socket
+OnFailure=mcr-alert.service
+
+[Service]
+Type=oneshot
+User=root
+Group=mcr
+EnvironmentFile=/etc/mcr/runtime.env
+WorkingDirectory=/opt/mcr/current
+ExecStart=/opt/mcr/current/.venv/bin/python /opt/mcr/current/scripts/hosted_startup.py --approval-file /etc/mcr/activation.json --app-root /opt/mcr/current --data-root /var/lib/mcr/data --runtime-file /etc/mcr/runtime.env --instance-file /etc/mcr/instance-id --control-root /run/mcr --operator-fence /etc/mcr/operator-fenced
+RemainAfterExit=true
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/run/mcr
+
+[Install]
+WantedBy=multi-user.target

@@ -62,8 +62,11 @@ trap 'exit 143' TERM
 
 # Keep the Mac awake for the duration of this script (no-op if already on AC
 # power).
-caffeinate -i &
-CAFF_PID=$!
+CAFF_PID=""
+if command -v caffeinate >/dev/null 2>&1; then
+    caffeinate -i &
+    CAFF_PID=$!
+fi
 
 log "=========================================="
 log "$MODE_LABEL START"

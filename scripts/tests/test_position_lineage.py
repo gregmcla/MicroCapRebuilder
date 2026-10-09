@@ -3,6 +3,7 @@
 import json
 import shutil
 import sys
+from datetime import date
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
@@ -29,21 +30,31 @@ _DATA_BASE = Path(__file__).parent.parent.parent / "data" / "portfolios" / _TEST
 
 
 @pytest.fixture(autouse=True)
-def _isolate_data_dir():
-    """Opt out of scripts/tests/conftest.py's repo-wide autouse MCR_DATA_DIR
-    isolation (same fixture name -> a module-local fixture overrides the
-    conftest one for every test in this file). This suite deliberately reads
-    and writes the REAL data/ tree under a namespaced test portfolio id
-    (_test_position_lineage, see _DATA_BASE below) with its own before/after
-    cleanup (_cleanup, next). Redirecting MCR_DATA_DIR here would make
-    position_lineage.py's own _data_dir()-based reads look in a different
-    (tmp_path) directory than the one _seed_* helpers write into below,
-    breaking every test in this file."""
-    yield
+def _isolate_data_dir(tmp_path, monkeypatch):
+    """Align legacy readers and ScoreStore before disposable fixture writes."""
+    import position_lineage
+    import score_store
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(position_lineage, "_data_dir", lambda: tmp_path)
+    monkeypatch.setattr(score_store, "DEFAULT_DATA_DIR", tmp_path)
+    # Freeze the clock matching fixed May fixtures; keep the real 120-day filter.
+    class FixtureDate(date):
+        @classmethod
+        def today(cls):
+            return cls(2026, 5, 6)
+    monkeypatch.setattr(score_store, "date", FixtureDate)
+    return tmp_path
 
 
 @pytest.fixture(autouse=True)
-def _cleanup():
+def _cleanup(tmp_path, monkeypatch, _isolate_data_dir):
+    global _DATA_BASE
+    monkeypatch.setattr(sys.modules[__name__], "_DATA_BASE", tmp_path / "portfolios" / _TEST_PID)
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    import position_lineage
+    import score_store
+    monkeypatch.setattr(position_lineage, "_data_dir", lambda: tmp_path)
+    monkeypatch.setattr(score_store, "DEFAULT_DATA_DIR", tmp_path)
     shutil.rmtree(_DATA_BASE, ignore_errors=True)
     _DATA_BASE.mkdir(parents=True, exist_ok=True)
     yield

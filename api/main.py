@@ -1,6 +1,7 @@
 """FastAPI app — thin REST layer over existing Python trading modules."""
 
 import resource
+import os
 
 # Raise file descriptor limit — scans open many yfinance/cache files simultaneously
 try:
@@ -38,11 +39,15 @@ app = FastAPI(title="GScott Trading Cockpit", version="0.1.0")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=([v.strip() for v in os.getenv("MCR_ALLOWED_ORIGINS", "").split(",") if v.strip()]
+                   if os.getenv("MCR_PRIVATE_HOSTED") == "1" else ["*"]),
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+from hosted_runtime import HostedRequestGuard
+app.add_middleware(HostedRequestGuard)
 
 # Portfolio management + bare-prefix routes MUST come before portfolio-scoped
 # routes (otherwise /api/portfolios, /api/fleet/*, /api/system/* can be
@@ -71,3 +76,12 @@ app.include_router(bench_routes.router)
 @app.get("/api/health")
 def health():
     return {"status": "ok"}
+
+
+@app.get("/api/hosted/quiescence")
+def hosted_quiescence():
+    from hosted_runtime import activity, enabled
+    if not enabled():
+        from fastapi import HTTPException
+        raise HTTPException(status_code=404, detail="Hosted runtime disabled")
+    return activity()

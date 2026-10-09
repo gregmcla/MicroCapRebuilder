@@ -1,0 +1,8 @@
+// Merge into the tailnet policy only during authorized setup. Replace identity.
+// Remove overlapping broad grants: grants are additive, not deny overrides.
+{
+  "tagOwners": { "tag:mcr": ["YOUR_PERSONAL_LOGIN"] },
+  "grants": [
+    { "src": ["YOUR_PERSONAL_LOGIN"], "dst": ["tag:mcr"], "ip": ["tcp:443", "tcp:22"] }
+  ]
+}

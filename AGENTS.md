@@ -29,6 +29,18 @@ update it after meaningful repository changes.
 - Do not alter trading rules, learning promotions, portfolio state, or execute
   actions unless the user explicitly puts that mutation in scope.
 
+## Hosted development boundary
+
+- The private VPS is authoritative; the Mac MCR writers are disarmed. Read
+  `deploy/private-hosted/DEVELOPMENT.md` before deployment or operational work.
+- Local code changes, tests and Git pushes do not authorize deployment, production
+  data synchronization, paid calls, job/bot activation or restarting Mac writers.
+- Use isolated local fixtures for runtime inspection. The backend restart guidance
+  below applies only to an explicitly authorized local development runtime; do not
+  restart the preserved Mac production copy to verify a code change.
+- Source artifacts exclude data/credentials. Git-tracked desk configs and journals
+  are historical development inputs, not the VPS's authoritative runtime state.
+
 ## Run and verify
 
 This section is the shared verification policy for Codex and Claude.

@@ -1,0 +1,190 @@
+"""Root-owned local Unix broker for newly enrolled book backup creation.
+
+No network listener, arbitrary paths, legacy import, analysis or execution command.
+"""
+import argparse
+import json
+import os
+import socket
+import struct
+import sys
+import uuid
+import shutil
+import re
+import stat
+import hashlib
+from contextlib import contextmanager
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+from managed_backups import Store, usage, safe_path
+from hosted_runtime import writer_lease
+
+
+@contextmanager
+def open_at(root_fd, relative, *, directory=False):
+    parts = Path(relative).parts
+    if not parts or any(part in {"..", "/"} for part in parts):
+        raise ValueError('unsafe relative book path')
+    parent = os.dup(root_fd)
+    file = None
+    try:
+        for name in parts[:-1]:
+            child = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
+            os.close(parent); parent = child
+        flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+        if directory: flags |= os.O_DIRECTORY
+        file = os.open(parts[-1], flags, dir_fd=parent)
+        yield file
+    finally:
+        if file is not None: os.close(file)
+        os.close(parent)
+
+
+def file_row(fd):
+    metadata = os.fstat(fd)
+    if not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1:
+        raise ValueError('only regular non-hardlinked canonical sources allowed')
+    result = hashlib.sha256()
+    os.lseek(fd, 0, os.SEEK_SET)
+    for block in iter(lambda: os.read(fd, 1024**2), b''): result.update(block)
+    os.lseek(fd, 0, os.SEEK_SET)
+    return {'dev': metadata.st_dev, 'ino': metadata.st_ino, 'size': metadata.st_size,
+            'mode': stat.S_IMODE(metadata.st_mode), 'mtime_ns': metadata.st_mtime_ns, 'sha256': result.hexdigest()}
+
+
+def source_manifest(root_fd, selections):
+    files, dirs = {}, {}
+    def walk(fd, name):
+        metadata = os.fstat(fd)
+        if stat.S_ISDIR(metadata.st_mode):
+            dirs[name] = {'dev': metadata.st_dev, 'ino': metadata.st_ino}
+            for child in sorted(os.listdir(fd)):
+                with open_at(fd, child) as opened: walk(opened, name + '/' + child)
+        else:
+            files[name] = file_row(fd)
+    for source, output in selections:
+        try:
+            with open_at(root_fd, source) as fd: walk(fd, output)
+        except FileNotFoundError:
+            continue  # optional BOOK_FILES may not exist; required books checked separately
+    return {'files': files, 'dirs': dirs}
+
+
+def copy_file(root_fd, source, target, expected):
+    with open_at(root_fd, source) as source_fd:
+        if file_row(source_fd) != expected:
+            raise ValueError('book source changed before copy')
+        # No source mode inheritance. Private output exists before the first byte.
+        dest_fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        try:
+            os.fchmod(dest_fd, 0o600)
+            for block in iter(lambda: os.read(source_fd, 1024**2), b''):
+                view = memoryview(block)
+                while view: view = view[os.write(dest_fd, view):]
+            os.fsync(dest_fd)
+        finally:
+            os.close(dest_fd)
+    from managed_backups import digest
+    if digest(target) != expected['sha256']:
+        raise ValueError('book copy hash mismatch')
+
+
+def create_book(store, data_root, book_files, shared_files, portfolio_id=None):
+    data = safe_path(data_root)
+    if store.root.is_relative_to(data) or data.is_relative_to(store.root):
+        raise ValueError('book source overlaps managed output')
+    # Pin every ancestor via openat/O_NOFOLLOW, even if the mcr account renames a directory.
+    anchor = os.open('/', os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        with open_at(anchor, str(data).lstrip('/'), directory=True) as root_fd:
+            with open_at(root_fd, 'portfolios.json') as registry_fd:
+                registry_fingerprint = file_row(registry_fd)
+                registry = json.loads(b''.join(iter(lambda: os.read(registry_fd, 1024**2), b'')))['portfolios']
+            ids = [portfolio_id] if portfolio_id is not None else list(registry)
+            if any(not isinstance(pid, str) or not re.fullmatch(r'[A-Za-z0-9_-]+', pid) or pid not in registry for pid in ids):
+                raise ValueError('book request must name a registered desk')
+            selections = [(f'portfolios/{pid}/{name}', f'{pid}/{name}') for pid in ids for name in book_files]
+            selections += [(name, '_shared/' + name) for name in shared_files]
+            before = source_manifest(root_fd, selections)
+            if not before['files']: return None
+            if 'positions.csv' in book_files:
+                for pid in ids:
+                    if any(f'{pid}/{name}' not in before['files'] for name in ('positions.csv','transactions.csv')):
+                        raise ValueError('canonical book missing')
+            if len(list((store.root / 'books').iterdir())) >= store.policy['book_cap']:
+                raise ValueError('book count ceiling; fresh native capture needed')
+            estimate = sum(row['size'] for row in before['files'].values())
+            if shutil.disk_usage(store.root).free < max(10 * 1024**3, estimate * 3):
+                raise ValueError('insufficient book/capture headroom')
+            budget = int(os.getenv('MCR_BACKUP_BUDGET_BYTES', str(store.policy['budget_bytes'])))
+            if budget and usage(store.policy['aggregate_root']) + estimate * 2 + 1024**2 > budget:
+                raise ValueError('measured aggregate backup budget exceeded')
+            stage = store.root / 'books' / ('.incomplete-' + uuid.uuid4().hex)
+            stage.mkdir(mode=0o750)
+            # Resolve each output back to its fixed selection; no caller supplies paths.
+            for output, row in before['files'].items():
+                for prefix, destination in selections:
+                    if output == destination or output.startswith(destination + '/'):
+                        source = prefix + output[len(destination):]
+                        break
+                target = stage / output
+                target.parent.mkdir(parents=True, exist_ok=True, mode=0o750)
+                copy_file(root_fd, source, target, row)
+            # All sources must match the original common copy interval before sealing.
+            if source_manifest(root_fd, selections) != before:
+                raise ValueError('book source set changed; incomplete copy protected')
+            with open_at(root_fd, 'portfolios.json') as registry_fd:
+                if file_row(registry_fd) != registry_fingerprint:
+                    raise ValueError('registry changed during book copy')
+            return store.complete(stage, 'books', ids)
+    finally:
+        os.close(anchor)
+
+
+def serve_connection(connection, store, data_root, allowed_uid):
+    from hosted_runtime import service_authorized
+    if not service_authorized('mcr-book-backup.socket'):
+        raise PermissionError('book broker not included in operator approval')
+    # Linux SO_PEERCRED verifies the actual local caller; no client identity headers.
+    _pid, uid, _gid = struct.unpack('3i', connection.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
+    if uid not in {0, allowed_uid}:
+        raise PermissionError('book broker peer rejected')
+    connection.settimeout(30)
+    blob = bytearray()
+    while not blob.endswith(b'\n'):
+        part = connection.recv(1024)
+        if not part or len(blob) + len(part) > 4096:
+            raise ValueError('invalid/oversized book request')
+        blob.extend(part)
+    request = json.loads(blob)
+    if set(request) != {'portfolio_id'}:
+        raise ValueError('book broker accepts no caller paths or commands')
+    from backup_books import BOOK_FILES, SHARED_BOOK_FILES
+    with writer_lease():
+        with store.lock():
+            path = create_book(store, data_root, BOOK_FILES, SHARED_BOOK_FILES, request['portfolio_id'])
+    connection.sendall((json.dumps({'path': str(path) if path else None}) + '\n').encode())
+
+
+def main():
+    import pwd
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--policy', type=Path, required=True)
+    parser.add_argument('--data-root', type=Path, required=True)
+    args = parser.parse_args()
+    if os.geteuid() != 0 or int(os.getenv('LISTEN_FDS', '0')) != 1 or int(os.getenv('LISTEN_PID', '0')) != os.getpid():
+        raise PermissionError('root systemd socket activation required')
+    listener = socket.fromfd(3, socket.AF_UNIX, socket.SOCK_STREAM)
+    store = Store(args.policy)
+    while True:
+        connection, _ = listener.accept()
+        with connection:
+            try:
+                serve_connection(connection, store, args.data_root, pwd.getpwnam('mcr').pw_uid)
+            except Exception as error:
+                connection.sendall((json.dumps({'error': str(error)}) + '\n').encode())
+
+
+if __name__ == '__main__':
+    main()

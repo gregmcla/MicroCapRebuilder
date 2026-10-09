@@ -1,0 +1,35 @@
+[Unit]
+Requires=mcr-startup.service
+After=mcr-startup.service
+Description=Private MCR bot
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/run/mcr/armed
+
+[Service]
+Type=simple
+User=mcr
+Group=mcr
+Environment=TZ=America/New_York
+EnvironmentFile=/etc/mcr/runtime.env
+EnvironmentFile=-/etc/mcr/credentials.env
+WorkingDirectory=/opt/mcr/current
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/mcr /var/log/mcr /run/mcr
+LimitNOFILE=8192
+ExecStart=/opt/mcr/current/.venv/bin/python /opt/mcr/current/deploy/private-hosted/hostctl.py run bot
+Restart=on-failure
+RestartSec=5
+SuccessExitStatus=75
+KillMode=control-group
+TimeoutStopSec=45min
+SendSIGKILL=no
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

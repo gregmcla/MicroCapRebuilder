@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import threading
+from hosted_runtime import tracked_thread
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict
@@ -103,7 +104,7 @@ def start_scan(portfolio_id: str = Depends(validate_portfolio_id)):
         }
         _scan_jobs[portfolio_id] = job
 
-    thread = threading.Thread(target=_run_scan_job, args=(portfolio_id,), daemon=True)
+    thread = tracked_thread(target=_run_scan_job, args=(portfolio_id,), daemon=True)
     with _scan_jobs_lock:
         job["thread"] = thread
     thread.start()

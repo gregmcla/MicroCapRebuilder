@@ -1,0 +1,14 @@
+[Unit]
+Requires=mcr-startup.service
+After=mcr-startup.service
+Description=MCR health timer (install disabled; phase F activation only)
+
+[Timer]
+OnBootSec=30s
+OnCalendar=*-*-* *:00,15,30,45:00 America/New_York
+Persistent=false
+AccuracySec=1s
+Unit=mcr-health.service
+
+[Install]
+WantedBy=timers.target

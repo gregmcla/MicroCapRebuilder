@@ -5,6 +5,7 @@ Hermetic: no network, no live data/ reads. The verdict logic is the part that
 can suspend a live gate, so it is tested directly rather than through a scan.
 """
 import sys
+import json
 from pathlib import Path
 
 import pytest
@@ -14,7 +15,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import factor_efficacy as fe
 
 
-def test_max2_uses_its_configured_one_and_two_session_horizons():
+def test_max2_uses_its_configured_one_and_two_session_horizons(tmp_path, monkeypatch):
+    import data_files
+    monkeypatch.setattr(data_files, "PORTFOLIOS_DIR", tmp_path / "portfolios")
+    config = tmp_path / "portfolios/max2/config.json"
+    config.parent.mkdir(parents=True)
+    config.write_text(json.dumps({"starting_capital": 50_000.0, "factor_efficacy": {"horizons": [1, 2]}}))
     assert fe.configured_horizons("max2") == (1, 2)
 
 

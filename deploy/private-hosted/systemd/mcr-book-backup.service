@@ -1,0 +1,24 @@
+[Unit]
+Requires=mcr-startup.service
+After=mcr-startup.service
+OnFailure=mcr-alert.service
+Description=Root producer for newly enrolled MCR book backups
+Requires=mcr-book-backup.socket
+After=mcr-book-backup.socket
+ConditionPathExists=/run/mcr/armed
+
+[Service]
+Type=simple
+User=root
+Group=mcr
+EnvironmentFile=/etc/mcr/runtime.env
+WorkingDirectory=/opt/mcr/current
+UMask=0077
+ExecStart=/opt/mcr/current/.venv/bin/python /opt/mcr/current/scripts/book_backup_broker.py --policy /etc/mcr/retention/policy.json --data-root /var/lib/mcr/data
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/mcr/backups/managed /etc/mcr/retention /run/mcr
+StandardOutput=journal
+StandardError=journal

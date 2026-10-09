@@ -17,6 +17,8 @@ Usage:
 """
 import argparse
 import json
+import os
+import uuid
 import shutil
 import time
 from datetime import datetime
@@ -47,6 +49,14 @@ MIN_KEEP = 10  # never prune below this many snapshots, regardless of age
 
 
 def _backups_dir() -> Path:
+    if os.getenv("MCR_PRIVATE_HOSTED") == "1":
+        root = os.getenv("MCR_BOOK_BACKUP_DIR")
+        if not root:
+            raise ValueError("hosted book-backup directory must be explicit")
+        path = Path(root)
+        if not path.is_absolute() or path.is_symlink() or path.resolve() == (DATA_DIR / "backups").resolve():
+            raise ValueError("hosted backups require a separate absolute, non-symlink namespace")
+        return path
     return DATA_DIR / "backups"
 
 
@@ -64,11 +74,40 @@ def backup_books(portfolio_id: Optional[str] = None) -> Optional[Path]:
     Never raises on individual file problems — a failed backup must not block
     a trade — but returns None if nothing at all was copied.
     """
+    from managed_backups import enabled as managed_enabled
+    if managed_enabled():
+        # Root local broker produces/seals NEW copies; caller can never sign or adopt archives.
+        import socket
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+                connection.settimeout(120)
+                connection.connect(os.environ.get("MCR_BOOK_BROKER_SOCKET", "/run/mcr/book-backup.sock"))
+                connection.sendall((json.dumps({"portfolio_id": portfolio_id}) + "\n").encode())
+                blob = bytearray()
+                while not blob.endswith(b"\n"):
+                    part = connection.recv(4096)
+                    if not part or len(blob) + len(part) > 65536:
+                        raise ValueError("invalid book broker response")
+                    blob.extend(part)
+                reply = json.loads(blob)
+                if reply.get("error"):
+                    raise ValueError(reply["error"])
+                return Path(reply["path"]) if reply.get("path") else None
+        except (OSError, ValueError) as error:
+            print(f"[backup] managed book backup failed: {error}")
+            return None  # Existing backup failure semantics remain unchanged.
     pids = [portfolio_id] if portfolio_id else _portfolio_ids()
     if not pids:
         return None
 
     stamp = datetime.now().strftime("%Y-%m-%d_%H%M%S")
+    if os.getenv("MCR_PRIVATE_HOSTED") == "1":
+        limit = int(os.getenv("MCR_BOOK_BACKUP_MAX_SNAPSHOTS", "100"))
+        existing = [p for p in _backups_dir().glob("*") if p.is_dir()]
+        if len(existing) >= limit:
+            print("[backup] hosted snapshot limit reached; no history pruned")
+            return None
+        stamp += "_" + uuid.uuid4().hex[:8]
     dest_root = _backups_dir() / stamp
     copied = 0
     for pid in pids:
@@ -114,6 +153,19 @@ def backup_books(portfolio_id: Optional[str] = None) -> Optional[Path]:
 
 def _newest_backup_mtime(portfolio_id: str) -> float:
     """Newest backup mtime FOR ONE DESK across all snapshot dirs (0.0 if none)."""
+    from managed_backups import enabled as managed_enabled, public_policy
+    if managed_enabled():
+        from datetime import timezone
+        policy = public_policy()
+        times = []
+        for folder in (Path(policy["root"]) / "books").iterdir():
+            receipt = folder / "receipt.json"
+            if not receipt.is_file():
+                continue
+            row = json.loads(receipt.read_text())["payload"]
+            if portfolio_id in row["desks"]:
+                times.append(datetime.fromisoformat(row["created_at"]).timestamp())
+        return max(times, default=0.0)
     bdir = _backups_dir()
     if not bdir.is_dir():
         return 0.0
@@ -148,6 +200,8 @@ def ensure_daily_backup(max_age_hours: float = 24.0) -> Optional[Path]:
 
 def _prune_old() -> None:
     """Remove snapshot dirs older than RETENTION_DAYS, keeping MIN_KEEP newest."""
+    if os.getenv("MCR_PRIVATE_HOSTED") == "1":
+        return  # Preview-only retention; existing history is never pruned.
     bdir = _backups_dir()
     if not bdir.is_dir():
         return

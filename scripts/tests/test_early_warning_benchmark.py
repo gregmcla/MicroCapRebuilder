@@ -12,6 +12,7 @@ prompt. Same portfolio-blind-singleton class as the capital-preservation halt.
 import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
+from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -19,7 +20,10 @@ import early_warning as ew
 from market_regime import MarketRegime
 
 
-def test_regime_shift_alert_uses_desk_benchmark_not_global_default():
+def test_regime_shift_alert_uses_desk_benchmark_not_global_default(monkeypatch):
+    # This test checks benchmark propagation, not a production desk's books.
+    state = SimpleNamespace(config={"benchmark_symbol": "^GSPC", "fallback_benchmark": "SPY"})
+    monkeypatch.setattr(ew, "load_portfolio_state", lambda **kwargs: state)
     system = ew.EarlyWarningSystem(portfolio_id="max")  # max is a ^GSPC desk
     desk_benchmark = system.state.config.get("benchmark_symbol")
     assert desk_benchmark, "test desk must have a configured benchmark"

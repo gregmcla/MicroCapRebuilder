@@ -93,14 +93,14 @@ async function handle<T>(res: Response): Promise<T> {
 }
 
 async function get<T>(path: string): Promise<T> {
-  return handle<T>(await fetch(`${BASE}${path}`));
+  return handle<T>(await fetch(`${BASE}${path}`, { headers: { "X-MCR-Operator-Request": "1" } }));
 }
 
 async function post<T>(path: string, body?: unknown): Promise<T> {
   return handle<T>(
     await fetch(`${BASE}${path}`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "X-MCR-Operator-Request": "1" },
       body: body ? JSON.stringify(body) : undefined,
     }),
   );
@@ -110,14 +110,14 @@ async function put<T>(path: string, body?: unknown): Promise<T> {
   return handle<T>(
     await fetch(`${BASE}${path}`, {
       method: "PUT",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "X-MCR-Operator-Request": "1" },
       body: body ? JSON.stringify(body) : undefined,
     }),
   );
 }
 
 async function del<T>(path: string): Promise<T> {
-  return handle<T>(await fetch(`${BASE}${path}`, { method: "DELETE" }));
+  return handle<T>(await fetch(`${BASE}${path}`, { method: "DELETE", headers: { "X-MCR-Operator-Request": "1" } }));
 }
 
 export const api = {

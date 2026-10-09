@@ -381,6 +381,30 @@ Current operational edges:
   branches. Do not work inside them or trust their stale `CLAUDE.md` files. Decide
   separately whether to archive/remove them.
 
+## Private hosting and development (2026-10-09)
+
+The private OVH VPS is authoritative on the approved immutable v7 release.
+Mac MCR writers remain disarmed; do not restart them for development checks.
+Migration verified exact source/state, detached whole-state restore and all15-desk
+cash/holdings/evaluation semantics, graceful drain, ordinary reboot, private UI,
+permissions and email delivery/exact human ACK. No paid setup calls or MCR actions.
+Telegram and scan/update/ingest/catch-up remain masked. Native backups, health/email
+support and guarded approved-host startup are enabled. Retention32GiB/26hours,
+only NEW managed archives eligible; legacy history protected.
+The retired screenshot desk remains untouched; its absent transactions ledger
+blocks supplementary full-fleet book capture, while native whole-state and
+individual active-desk backups pass. Three existing stop-field diagnostic failures
+on two paused/one retired desk were reproduced against unchanged original state.
+
+Hosting support is integrated on committed main without the unfinished shadow
+scoring source/research overlays. Those remain privately recoverable, not adopted.
+Deployed v7 still includes the earlier overlays; no Git housekeeping deploy occurs.
+Read `deploy/private-hosted/DEVELOPMENT.md` before coding/releasing. Future source
+builds derive actual Git commit/packaged overlays and support exact expected-commit
+checking; historical migration provenance remains explicitly historical.
+The current VPS data is authoritative; Git configs/journals and old Mac copies
+must never overwrite it. Local tests use disposable state. Git push does not deploy.
+
 ## 10. Verification and maintenance
 
 The shared verification and completion policy is in [AGENTS.md](AGENTS.md).

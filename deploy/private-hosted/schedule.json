@@ -1,0 +1,29 @@
+{
+  "timezone": "America/New_York",
+  "maintenance": {
+    "scan": [
+      "Mon..Fri *-*-* 06:30:00 America/New_York",
+      "Mon..Fri *-*-* 09:35:00 America/New_York"
+    ],
+    "update": [
+      "Mon..Fri *-*-* 09:32:00 America/New_York",
+      "Mon..Fri *-*-* 12:00:00 America/New_York",
+      "Mon..Fri *-*-* 16:15:00 America/New_York"
+    ],
+    "ingest": [
+      "Mon..Fri *-*-* 17:00:00 America/New_York"
+    ],
+    "backup": [
+      "*-*-* 03:00:00 America/New_York"
+    ],
+    "catchup": [
+      "*-*-* *:00,15,30,45:00 America/New_York"
+    ],
+    "health": [
+      "*-*-* *:00,15,30,45:00 America/New_York"
+    ]
+  },
+  "auto_analyze": false,
+  "auto_execute": false,
+  "timers_installed_enabled": false
+}

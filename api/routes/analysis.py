@@ -37,6 +37,7 @@ class ExecuteRequest(BaseModel):
     # bounded last-observed minute; closed periods use the same observed path.
     # Neither may silently substitute a daily close or model price.
     allow_closed: bool = False
+    expected_trace_id: Optional[str] = None
     # Control Room task 1.6: optional reason annotations for the proposals the
     # operator left unchecked. Never changes WHICH proposals execute — that is
     # still selected_proposal_ids; ids here must be disjoint from it.
@@ -234,6 +235,7 @@ def execute(
         return analysis_service.execute_slot(
             portfolio_id, mode=mode, selected_proposal_ids=selected,
             allow_closed=allow_closed, rejected=rejected,
+            expected_trace_id=body.expected_trace_id if body else None,
         )
     except analysis_service.NoAnalysisToExecute as e:
         raise HTTPException(status_code=400, detail=str(e))

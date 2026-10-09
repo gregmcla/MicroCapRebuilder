@@ -1,0 +1,15 @@
+[Unit]
+Requires=mcr-startup.service
+After=mcr-startup.service
+Description=Private local MCR book-backup broker socket
+ConditionPathExists=/run/mcr/armed
+
+[Socket]
+ListenStream=/run/mcr/book-backup.sock
+SocketUser=mcr
+SocketGroup=mcr
+SocketMode=0600
+Service=mcr-book-backup.service
+
+[Install]
+WantedBy=sockets.target

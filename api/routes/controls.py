@@ -211,7 +211,7 @@ def get_quote(ticker: str, portfolio_id: str = Depends(validate_portfolio_id)):
     """Get live price + portfolio risk defaults for a ticker."""
     from portfolio_state import fetch_prices_batch
     import yfinance as yf
-    from threading import Thread
+    from hosted_runtime import tracked_thread as Thread
 
     prices, failures, prev_closes, _ = fetch_prices_batch([ticker])
     if ticker in failures or ticker not in prices:

@@ -156,7 +156,7 @@ export const crApi = {
   ): Promise<{ status: number; body: ExecuteResult & { detail?: string } }> => {
     const res = await fetch(`/api/${pid}/execute${mode !== "full" ? `?mode=${mode}` : ""}`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "X-MCR-Operator-Request": "1" },
       body: JSON.stringify({
         selected_proposal_ids: selectedProposalIds,
         rejected,

@@ -822,6 +822,12 @@ def schedule_pending(portfolio_id: str) -> None:
 
 
 def _drain_worker(portfolio_id: str) -> None:
+    from hosted_runtime import writer_lease
+    with writer_lease():
+        _drain_worker_with_lease(portfolio_id)
+
+
+def _drain_worker_with_lease(portfolio_id: str) -> None:
     import fcntl
     directory = pending_dir(portfolio_id)
     directory.mkdir(parents=True, exist_ok=True)

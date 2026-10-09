@@ -1,0 +1,28 @@
+[Unit]
+Requires=mcr-startup.service
+After=mcr-startup.service
+Description=Manual-first MCR maintenance scan
+After=network-online.target
+ConditionPathExists=/run/mcr/armed
+
+[Service]
+Type=oneshot
+User=mcr
+Group=mcr
+Environment=TZ=America/New_York
+EnvironmentFile=/etc/mcr/runtime.env
+EnvironmentFile=-/etc/mcr/credentials.env
+WorkingDirectory=/opt/mcr/current
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/mcr /var/log/mcr /run/mcr
+LimitNOFILE=8192
+ExecStart=/opt/mcr/current/.venv/bin/python /opt/mcr/current/deploy/private-hosted/hostctl.py run scan
+SuccessExitStatus=75
+KillMode=control-group
+TimeoutStartSec=2h
+TimeoutStopSec=45min
+SendSIGKILL=no

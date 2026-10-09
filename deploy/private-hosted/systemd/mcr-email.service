@@ -1,0 +1,24 @@
+[Unit]
+Description=Private MCR read-only email status observer
+After=network-online.target mcr-startup.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+WorkingDirectory=/opt/mcr/current
+Environment=PYTHON_DOTENV_DISABLED=1
+ExecStart=/opt/mcr/current/.venv/bin/python -B /opt/mcr/current/deploy/private-hosted/canonical_email_monitor.py heartbeat
+StateDirectory=mcr-email
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/mcr-email
+InaccessiblePaths=-/etc/mcr/credentials.env /var/lib/mcr/data
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+TimeoutStartSec=3min
+TimeoutStopSec=10s

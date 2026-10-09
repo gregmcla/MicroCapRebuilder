@@ -39,6 +39,8 @@ def _authorized_chat_id():
 def _is_authorized(update: "Update") -> bool:
     auth = _authorized_chat_id()
     if auth is None:
+        if os.getenv("MCR_PRIVATE_HOSTED") == "1":
+            return False
         return True  # no chat configured → single-user dev, don't lock out
     chat = getattr(update, "effective_chat", None)
     return chat is not None and chat.id == auth
@@ -90,8 +92,43 @@ def _load_pending(portfolio_id: str) -> dict | None:
         return None
 
 
-def _delete_pending(portfolio_id: str) -> None:
-    (_PENDING_DIR / f"{portfolio_id}.json").unlink(missing_ok=True)
+def _delete_pending(portfolio_id: str, expected: dict | None = None) -> bool:
+    from telegram_pending import pending_guard
+    with pending_guard(_PENDING_DIR, portfolio_id):
+        current = _load_pending(portfolio_id)
+        if expected is not None and current != expected:
+            return False
+        (_PENDING_DIR / f"{portfolio_id}.json").unlink(missing_ok=True)
+        return True
+
+
+def _claim_callback(query, action: str, portfolio_id: str) -> tuple[str, dict | None]:
+    """Compare message + chat + slot generation before removing pending work."""
+    from analysis_service import slot_guard, pending_proposals, VALID_MODES
+    from telegram_pending import pending_guard
+    if action not in {"approve", "reject"}:
+        return "stale", None
+    # Both senders and callbacks acquire slot first, then pending-file lock.
+    with slot_guard(portfolio_id, "full"):
+        with pending_guard(_PENDING_DIR, portfolio_id):
+            pending = _load_pending(portfolio_id)
+            message = getattr(query, "message", None)
+            chat = getattr(message, "chat", None)
+            if not pending or not message:
+                return "stale", None
+            trace_id = str(pending.get("trace_id") or "")
+            mode = pending.get("mode", "full")
+            if (mode not in VALID_MODES or mode != "full" or not trace_id
+                    or pending.get("message_id") != getattr(message, "message_id", None)
+                    or str(pending.get("chat_id", "")) != str(getattr(chat, "id", ""))):
+                return "stale", pending
+            current = pending_proposals(portfolio_id, mode) or {}
+            if str(current.get("trace_id") or "") != trace_id:
+                return "stale", pending
+            status = "expired" if _is_expired(pending) else action
+            (_PENDING_DIR / f"{portfolio_id}.json").unlink(missing_ok=True)
+            return status, pending
+
 
 
 def _is_expired(pending: dict) -> bool:
@@ -160,28 +197,20 @@ async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
 
     action, portfolio_id = data.split(":", 1)
 
-    if action == "reject":
-        _delete_pending(portfolio_id)
+    try:
+        status, pending = _claim_callback(query, action, portfolio_id)
+    except ValueError:
+        status, pending = "stale", None
+    if status == "stale":
+        await query.edit_message_text(f"📊 {portfolio_id.upper()} · ⏱ Stale approval — review the current analysis")
+        return
+    if status == "expired":
+        await query.edit_message_text(f"📊 {portfolio_id.upper()} · ⏱ Expired — no trades fired")
+        return
+    if status == "reject":
         await query.edit_message_text(f"📊 {portfolio_id.upper()} · ❌ Rejected")
         log.info("REJECT received for %s", portfolio_id)
         return
-
-    if action != "approve":
-        return
-
-    # APPROVE
-    pending = _load_pending(portfolio_id)
-    if pending is None:
-        await query.edit_message_text(f"📊 {portfolio_id.upper()} · ⏱ Already expired or rejected")
-        return
-
-    if _is_expired(pending):
-        _delete_pending(portfolio_id)
-        await query.edit_message_text(f"📊 {portfolio_id.upper()} · ⏱ Expired — no trades fired")
-        return
-
-    # Delete pending BEFORE executing to prevent double-execute on re-tap
-    _delete_pending(portfolio_id)
 
     await query.edit_message_text(f"📊 {portfolio_id.upper()} · ⏳ Executing...")
     log.info("APPROVE received for %s — calling execute endpoint", portfolio_id)
@@ -189,8 +218,9 @@ async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
     try:
         # Async http so the asyncio event loop stays responsive — REJECT taps,
         # /status commands, and the expiry loop continue working while execute runs.
-        async with httpx.AsyncClient(timeout=300.0) as http:
-            resp = await http.post(f"{_API_BASE}/api/{portfolio_id}/execute")
+        async with httpx.AsyncClient(headers={"X-MCR-Operator-Request": "1"}, timeout=300.0) as http:
+            resp = await http.post(f"{_API_BASE}/api/{portfolio_id}/execute",
+                                   json={"expected_trace_id": pending["trace_id"]})
         if resp.status_code == 200:
             data_resp = resp.json()
             executed = data_resp.get("executed", {})
@@ -289,7 +319,7 @@ async def handle_status(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
     msg = await update.message.reply_text("⏳ Fetching live positions...")
 
     # One AsyncClient for all calls — connection reuse + non-blocking event loop
-    async with httpx.AsyncClient(timeout=60.0) as http:
+    async with httpx.AsyncClient(headers={"X-MCR-Operator-Request": "1"}, timeout=60.0) as http:
         try:
             resp = await http.get(f"{_API_BASE}/api/portfolios", timeout=10.0)
             portfolios = resp.json().get("portfolios", [])
@@ -356,7 +386,7 @@ async def _resolve_arg(update: Update, http: httpx.AsyncClient, args: list[str],
 
 
 async def handle_scan(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    async with httpx.AsyncClient(timeout=60.0) as http:
+    async with httpx.AsyncClient(headers={"X-MCR-Operator-Request": "1"}, timeout=60.0) as http:
         pid = await _resolve_arg(update, http, context.args, "scan")
         if pid is None:
             return
@@ -407,7 +437,7 @@ async def handle_scan(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
 
 
 async def handle_analyze(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    async with httpx.AsyncClient(timeout=300.0) as http:
+    async with httpx.AsyncClient(headers={"X-MCR-Operator-Request": "1"}, timeout=300.0) as http:
         pid = await _resolve_arg(update, http, context.args, "analyze")
         if pid is None:
             return
@@ -468,12 +498,13 @@ async def _expiry_loop() -> None:
                 mid = pending.get("message_id")
                 chat_id = pending.get("chat_id", os.getenv("TELEGRAM_CHAT_ID", ""))
                 log.info("Expiring pending approval for %s (message_id=%s)", pid, mid)
+                if not _delete_pending(pid, expected=pending):
+                    continue
                 if mid and chat_id:
                     _edit_message_sync(
                         mid, chat_id,
                         f"📊 {pid.upper()} · ⏱ Expired — no trades fired",
                     )
-                _delete_pending(pid)
 
 
 async def _post_init(application: Application) -> None:

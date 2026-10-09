@@ -25,7 +25,10 @@ _BASE = Path(__file__).parent.parent.parent / "data" / "portfolios" / _TEST_PID
 
 
 @pytest.fixture(autouse=True)
-def _cleanup():
+def _cleanup(tmp_path, monkeypatch):
+    global _BASE
+    monkeypatch.setattr(sys.modules[__name__], "_BASE", tmp_path / "portfolios" / _TEST_PID)
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
     shutil.rmtree(_BASE, ignore_errors=True)
     _BASE.mkdir(parents=True, exist_ok=True)
     yield

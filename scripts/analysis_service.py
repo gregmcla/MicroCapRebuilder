@@ -23,6 +23,12 @@ Guarantees provided here (not in the callers):
 - Atomic slot-file writes; rename-claim execute with restore-on-failure.
 """
 import json
+import fcntl
+import threading
+import hashlib
+import uuid
+from contextlib import contextmanager
+from functools import wraps
 import math
 import os
 import time
@@ -78,6 +84,66 @@ def executing_path(portfolio_id: str, mode: str = "full") -> Path:
     base = PORTFOLIOS_DIR / portfolio_id
     suffix = {"full": "", "buys_only": ".buys", "sells_only": ".sells"}[mode]
     return base / f".executing{suffix}.json"
+
+
+_slot_locks = threading.local()
+
+@contextmanager
+def _slot_path_guard(path: Path):
+    """One short, reentrant interprocess critical section per slot generation.
+
+    No provider/price calls or book execution occur inside this lock.
+    """
+    key = str(path.absolute())
+    held = getattr(_slot_locks, "held", {})
+    if key in held:
+        yield
+        return
+    lock_path = path.with_name(path.name + ".slot.lock")
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with lock_path.open("a") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        held[key] = handle
+        _slot_locks.held = held
+        try:
+            yield
+        finally:
+            held.pop(key)
+            fcntl.flock(handle, fcntl.LOCK_UN)
+
+
+def slot_guard(portfolio_id: str, mode: str = "full"):
+    return _slot_path_guard(slot_path(portfolio_id, mode))
+
+
+def _serialized_slot(function):
+    @wraps(function)
+    def wrapped(portfolio_id, mode="full", *args, **kwargs):
+        with slot_guard(portfolio_id, mode):
+            return function(portfolio_id, mode, *args, **kwargs)
+    return wrapped
+
+
+def _return_claim(executing_file: Path, analysis_file: Path, slot=None):
+    """Never restore an older claim over a newly published pending generation."""
+    with _slot_path_guard(analysis_file):
+        if slot is not None:
+            tmp = executing_file.with_name(executing_file.name + ".retry.tmp")
+            try:
+                tmp.write_text(json.dumps(slot))
+                tmp.replace(executing_file)
+            finally:
+                tmp.unlink(missing_ok=True)
+        if not executing_file.exists():
+            return
+        if analysis_file.exists():
+            recovery = analysis_file.parent / "execution_recovery"
+            recovery.mkdir(exist_ok=True)
+            trace = json.loads(executing_file.read_text()).get("trace_id", "unknown")
+            name = hashlib.sha256(str(trace).encode()).hexdigest()[:20]
+            executing_file.rename(recovery / f"{name}-{uuid.uuid4().hex}.json")
+        else:
+            executing_file.rename(analysis_file)
 
 
 def _analyze_lock_path(portfolio_id: str, mode: str) -> Path:
@@ -161,6 +227,7 @@ def _refresh_watchlist_if_stale(portfolio_id: str) -> bool:
         return False
 
 
+@_serialized_slot
 def _write_slot(portfolio_id: str, mode: str, serialized: dict) -> None:
     """Atomic tmp+replace slot write (partial JSON would 500 a later execute)."""
     f = slot_path(portfolio_id, mode)
@@ -186,17 +253,10 @@ def _restore_retryable_slot(
     durable, preserving the same one-winner execute semantics as the initial
     atomic rename.
     """
-    tmp = executing_file.with_name(executing_file.name + ".retry.tmp")
-    try:
-        with open(tmp, "w") as fh:
-            json.dump(slot, fh)
-        tmp.replace(executing_file)
-        executing_file.rename(analysis_file)
-    except Exception:
-        tmp.unlink(missing_ok=True)
-        raise
+    _return_claim(executing_file, analysis_file, slot)
 
 
+@_serialized_slot
 def _retain_retryable_decisions(
     portfolio_id: str,
     mode: str,
@@ -395,11 +455,10 @@ def analyze(
         from unified_analysis import run_unified_analysis
         result = run_unified_analysis(dry_run=True, portfolio_id=portfolio_id, mode=mode)
         serialized = serializer(result)
-        _record_superseded_slot(portfolio_id, mode)
-        _write_slot(portfolio_id, mode, serialized)
-        # A new slot generation supersedes any operator decisions recorded
-        # against the previous batch (Control Room task 1.5).
-        _clear_stale_decisions(portfolio_id, mode, serialized.get("trace_id"))
+        with slot_guard(portfolio_id, mode):
+            _record_superseded_slot(portfolio_id, mode)
+            _write_slot(portfolio_id, mode, serialized)
+            _clear_stale_decisions(portfolio_id, mode, serialized.get("trace_id"))
         emitter.stage("plan_ready", trace_id=serialized.get("trace_id"),
                       ai_mode=serialized.get("ai_mode"))
         _commit_resolved_cycle(portfolio_id, serialized)
@@ -447,6 +506,7 @@ def execute_slot(
     serializer=None,
     allow_closed: bool = False,
     rejected: Optional[list[dict]] = None,
+    expected_trace_id: Optional[str] = None,
 ) -> dict:
     """Execute the pending analysis slot through the shared guarded path.
 
@@ -481,20 +541,22 @@ def execute_slot(
         )
 
     analysis_file = slot_path(portfolio_id, mode)
-    if not analysis_file.exists():
-        # Distinguish "someone else is executing right now" (409) from
-        # "there's genuinely nothing to execute" (400) — a double-click's
-        # loser must see a conflict, not a missing analysis.
-        if executing_path(portfolio_id, mode).exists():
-            raise ExecuteConflict("Execute already in progress for this analysis.")
-        raise NoAnalysisToExecute(f"No analysis to execute for mode={mode}. Run analyze first.")
-
     executing_file = executing_path(portfolio_id, mode)
-    try:
-        analysis_file.rename(executing_file)
-    except FileNotFoundError:
-        raise ExecuteConflict("Already executing or no analysis available.")
+    with slot_guard(portfolio_id, mode):
+        if executing_file.exists():
+            raise ExecuteConflict("Execute already in progress for this analysis.")
+        if not analysis_file.exists():
+            raise NoAnalysisToExecute(f"No analysis to execute for mode={mode}. Run analyze first.")
+        if expected_trace_id is not None:
+            current = json.loads(analysis_file.read_text())
+            if not expected_trace_id or str(current.get("trace_id") or "") != expected_trace_id:
+                raise ExecuteConflict("Approval belongs to a different analysis generation.")
+        try:
+            analysis_file.rename(executing_file)
+        except FileNotFoundError:
+            raise ExecuteConflict("Already executing or no analysis available.")
 
+    claim_owned = True
     try:
         with open(executing_file) as f:
             last_analysis = json.load(f)
@@ -620,7 +682,8 @@ def execute_slot(
         # restored and the pending journal draft rides along with it.
         if result.get("blocked"):
             try:
-                executing_file.rename(analysis_file)
+                _return_claim(executing_file, analysis_file)
+                claim_owned = False
                 print("  ↩️  Execution blocked — analysis slot restored for retry")
             except OSError as restore_exc:
                 print(f"[execute] Could not restore slot after block: {restore_exc}")
@@ -664,6 +727,7 @@ def execute_slot(
                 "message": result.get("message"),
             }
             _restore_retryable_slot(executing_file, analysis_file, last_analysis)
+            claim_owned = False
             try:
                 _retain_retryable_decisions(
                     portfolio_id,
@@ -681,18 +745,21 @@ def execute_slot(
                 "unfilled proposal(s); completed fills cannot replay"
             )
             return serializer(result)
-        executing_file.unlink(missing_ok=True)
+        with slot_guard(portfolio_id, mode):
+            executing_file.unlink(missing_ok=True)
+            claim_owned = False
         # Slot consumed → the operator's staged decisions are spent. (A blocked
         # or failed execute restores the slot above/below and keeps them.)
         try:
-            clear_decisions(portfolio_id, mode)
+            clear_decisions(portfolio_id, mode, expected_trace_id=str(last_analysis.get("trace_id") or ""))
         except Exception as decisions_exc:
             print(f"[decisions] sidecar cleanup failed (non-fatal): {decisions_exc}")
         return serializer(result)
     except Exception:
         # Restore the slot so the user can retry after fixing the issue
         try:
-            executing_file.rename(analysis_file)
+            if claim_owned:
+                _return_claim(executing_file, analysis_file)
         except Exception as restore_exc:
             print(f"[execute] Could not restore analysis file after failure: {restore_exc}")
         raise
@@ -730,6 +797,11 @@ def _read_decisions_file(portfolio_id: str, mode: str) -> Optional[dict]:
 
 
 def record_decisions(portfolio_id: str, decisions: dict, mode: str = "full") -> dict:
+    with slot_guard(portfolio_id, mode):
+        return _record_decisions_unlocked(portfolio_id, decisions, mode=mode)
+
+
+def _record_decisions_unlocked(portfolio_id: str, decisions: dict, mode: str = "full") -> dict:
     """Persist operator tri-state decisions for the CURRENT pending slot.
 
     ``decisions`` maps proposal_id → entry. An entry is either None /
@@ -825,6 +897,7 @@ def record_decisions(portfolio_id: str, decisions: dict, mode: str = "full") -> 
     return doc
 
 
+@_serialized_slot
 def read_decisions(portfolio_id: str, mode: str = "full") -> dict:
     """{trace_id, decisions} for the CURRENT pending slot; empty when there is
     no slot or the sidecar belongs to an older slot generation."""
@@ -845,11 +918,18 @@ def read_decisions(portfolio_id: str, mode: str = "full") -> dict:
     }
 
 
-def clear_decisions(portfolio_id: str, mode: str = "full") -> None:
+@_serialized_slot
+def clear_decisions(portfolio_id: str, mode: str = "full", expected_trace_id: Optional[str] = None) -> None:
     """Remove the sidecar (slot consumed or superseded)."""
+    if expected_trace_id is not None:
+        existing = _read_decisions_file(portfolio_id, mode)
+        if not existing or str(existing.get("trace_id") or "") != expected_trace_id:
+            return
+
     decisions_path(portfolio_id, mode).unlink(missing_ok=True)
 
 
+@_serialized_slot
 def _clear_stale_decisions(portfolio_id: str, mode: str, new_trace_id) -> None:
     """Drop a sidecar left over from a previous slot generation. Never raises —
     decision hygiene must not break an analyze."""

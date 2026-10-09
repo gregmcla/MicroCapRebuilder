@@ -31,6 +31,8 @@ def test_full_round_trip_ai_driven(
     mock_yfinance,
     mock_public_com,
     mock_news_off,
+    mock_bars,
+    mock_info_prewarm,
 ):
     """
     Seed $1M cash, watchlist of 3 candidates. Mock Claude to APPROVE 3 BUYs.
@@ -39,6 +41,12 @@ def test_full_round_trip_ai_driven(
     """
     mock_yfinance.prices = {"AAPL": 150.0, "MSFT": 300.0, "NVDA": 500.0}
     mock_public_com.prices = {"AAPL": 150.0, "MSFT": 300.0, "NVDA": 500.0}
+
+    from integration.conftest import make_bars_df
+    for ticker, price in mock_yfinance.prices.items():
+        mock_bars.bars[ticker] = make_bars_df([price * (0.7 + i * 0.003) for i in range(100)])
+        mock_info_prewarm.info[ticker] = {"sector": "Technology", "marketCap": 5_000_000_000,
+                                       "averageVolume": 1_000_000, "quoteType": "EQUITY"}
 
     sp = seed_portfolio(
         starting_capital=1_000_000.0,

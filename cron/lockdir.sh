@@ -36,7 +36,11 @@ mcr_acquire_lockdir() {
     # writing pid. Never steal a young one. Old ownerless locks are abandoned
     # crash fossils; the former wrappers left these forever after SIGKILL.
     if [ -z "$owner_pid" ]; then
-        lock_mtime="$(stat -f '%m' "$lock_dir" 2>/dev/null || echo 0)"
+        if [ "$(uname -s)" = "Darwin" ]; then
+            lock_mtime="$(stat -f '%m' "$lock_dir" 2>/dev/null || echo 0)"
+        else
+            lock_mtime="$(stat -c '%Y' "$lock_dir" 2>/dev/null || echo 0)"
+        fi
         now_epoch="$(date +%s)"
         lock_age=$((now_epoch - lock_mtime))
         if [ "$lock_mtime" -le 0 ] || [ "$lock_age" -lt "$stale_after_seconds" ]; then

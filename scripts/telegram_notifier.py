@@ -8,6 +8,7 @@ import logging
 import os
 import sys
 import time
+import uuid
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
@@ -312,17 +313,28 @@ def _build_proposals_message(
     return "\n".join(lines).strip()
 
 
-def _write_pending(portfolio_id: str, message_id: int, expires_at: datetime) -> None:
+def _write_pending(portfolio_id: str, message_id: int, expires_at: datetime,
+                   trace_id: str | None = None, mode: str = "full") -> None:
     _PENDING_DIR.mkdir(parents=True, exist_ok=True)
     chat_id = os.getenv("TELEGRAM_CHAT_ID", "")
     data = {
         "portfolio_id": portfolio_id,
+        "trace_id": trace_id,
+        "mode": mode,
         "message_id": message_id,
         "chat_id": chat_id,
         "analyzed_at": datetime.now(timezone.utc).isoformat(),
         "expires_at": expires_at.isoformat(),
     }
-    (_PENDING_DIR / f"{portfolio_id}.json").write_text(json.dumps(data))
+    from telegram_pending import pending_guard
+    with pending_guard(_PENDING_DIR, portfolio_id):
+        path = _PENDING_DIR / f"{portfolio_id}.json"
+        temp = path.with_name(f".{portfolio_id}.{uuid.uuid4().hex}.tmp")
+        try:
+            temp.write_text(json.dumps(data))
+            temp.replace(path)
+        finally:
+            temp.unlink(missing_ok=True)
 
 
 def _is_expired(pending: dict) -> bool:
@@ -356,6 +368,10 @@ def send_analysis_proposals(portfolio_id: str) -> None:
         return
     with open(analysis_file) as f:
         result = json.load(f)
+    trace_id = str(result.get("trace_id") or "")
+    if not trace_id:
+        log.warning("Cannot solicit approval for a trace-less analysis: %s", portfolio_id)
+        return
     approved = result.get("approved", [])
     if not approved:
         return
@@ -402,7 +418,13 @@ def send_analysis_proposals(portfolio_id: str) -> None:
     }
     message_id = _send_message(text, reply_markup=reply_markup)
     if message_id:
-        _write_pending(portfolio_id, message_id, expires_at)
+        # Enrichment/send can be slow. Never replace a newer pending record
+        # with a notification whose source slot was superseded during send.
+        from analysis_service import slot_guard, pending_proposals
+        with slot_guard(portfolio_id, "full"):
+            current = pending_proposals(portfolio_id, "full") or {}
+            if str(current.get("trace_id") or "") == trace_id:
+                _write_pending(portfolio_id, message_id, expires_at, trace_id)
 
 
 # ---------------------------------------------------------------------------

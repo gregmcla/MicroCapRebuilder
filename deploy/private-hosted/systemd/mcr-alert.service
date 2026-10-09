@@ -1,0 +1,6 @@
+[Unit]
+Description=MCR local operational failure receipt
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/logger -p daemon.err -t mcr "MCR health/backup failed; inspect journalctl -u mcr-health -u mcr-backup. External delivery must be configured and authorized during pilot."

@@ -74,6 +74,7 @@ from __future__ import annotations
 
 import fcntl
 import json
+import hashlib
 import os
 import time
 from datetime import datetime, timezone
@@ -145,28 +146,43 @@ def git_sha() -> Optional[str]:
     loose ref has been packed away. Returns None rather than raising: an
     unreadable `.git` is a missing label, not a failed capture.
     """
+    location = _REPO_ROOT / ".git"
     try:
-        head = (_REPO_ROOT / ".git" / "HEAD").read_text().strip()
-    except OSError:
-        return None
-    if not head.startswith("ref:"):
-        return head or None
-    ref = head[4:].strip()
-    try:
-        return (_REPO_ROOT / ".git" / ref).read_text().strip() or None
-    except OSError:
-        pass
-    try:
-        for line in (_REPO_ROOT / ".git" / "packed-refs").read_text().splitlines():
-            line = line.strip()
-            if not line or line.startswith(("#", "^")):
-                continue
-            sha, _, name = line.partition(" ")
-            if name.strip() == ref:
-                return sha or None
+        if location.is_file():
+            text = location.read_text().strip()
+            if not text.startswith("gitdir: "):
+                return None
+            location = (_REPO_ROOT / text[8:]).resolve()
+        head = (location / "HEAD").read_text().strip()
+        common = location
+        if (location / "commondir").is_file():
+            common = (location / (location / "commondir").read_text().strip()).resolve()
+        if not head.startswith("ref:"):
+            return head or None
+        ref = head[4:].strip()
+        if (common / ref).is_file():
+            return (common / ref).read_text().strip() or None
+        for line in (common / "packed-refs").read_text().splitlines():
+            if line.strip() and not line.startswith(("#", "^")):
+                sha, _, name = line.partition(" ")
+                if name.strip() == ref:
+                    return sha
     except OSError:
         pass
     return None
+
+
+def artifact_provenance() -> Optional[dict]:
+    """A packaged dirty build is labeled separately from its base Git commit."""
+    path = _REPO_ROOT / "BUILD-MANIFEST.json"
+    try:
+        raw = path.read_bytes()
+        manifest = json.loads(raw)
+        return {"base_commit": manifest["base_commit"],
+                "source_overlays": manifest["source_overlays"],
+                "manifest_sha256": hashlib.sha256(raw).hexdigest()}
+    except (OSError, ValueError, KeyError):
+        return None
 
 
 def _signature(path: Path) -> Optional[List[int]]:
@@ -319,6 +335,7 @@ def build_record(portfolio_id: str, board, resolution, sector_map: Optional[dict
         "captured_at": datetime.now(timezone.utc).isoformat(),
         "portfolio_id": str(portfolio_id),
         "git_sha": git_sha(),
+        "artifact_provenance": artifact_provenance(),
         "board_size": actual.denominator,
         "sector_map_size": len(sector_map),
         "config_flags": _flag_snapshot(config),
