@@ -11,7 +11,7 @@ Generates a comprehensive text report with:
 
 Usage: python scripts/generate_report.py
 
-Output: reports/daily_report.txt
+Output: data/reports/daily_report.txt
 """
 
 from datetime import date
@@ -27,7 +27,8 @@ from factor_learning import FactorLearner, get_weight_suggestions
 from portfolio_state import load_portfolio_state
 
 # ─── Paths ────────────────────────────────────────────────────────────────────
-REPORTS_DIR = Path(__file__).parent.parent / "reports"
+# Derived output belongs to writable state, never an immutable release.
+REPORTS_DIR = Path(__file__).parent.parent / "data" / "reports"
 
 
 def get_today_transactions(df: pd.DataFrame) -> pd.DataFrame:
@@ -258,7 +259,7 @@ def generate_report(portfolio_id: str | None = None) -> str:
 
 def save_report(content: str):
     """Save report to file."""
-    REPORTS_DIR.mkdir(exist_ok=True)
+    REPORTS_DIR.mkdir(parents=True, exist_ok=True)
     report_path = REPORTS_DIR / "daily_report.txt"
     with open(report_path, "w") as f:
         f.write(content)

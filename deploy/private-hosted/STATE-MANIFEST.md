@@ -8,6 +8,8 @@ Whole-state capture is byte-preserving and inventories hidden files recursively.
 | data/telegram/pending/** and other hidden/shared state | Included recursively; callbacks stay tied to original message/chat/trace/mode, old or trace-less callbacks fail closed. |
 | data/shared caches, market_store, yf_cache, metadata | Included as a whole tree; scan-only store remains excluded from execution decision paths. |
 | data/backups/** | Excluded from routine snapshots to avoid recursion; preserve every existing directory in a separately verified legacy archive at the later authorized migration. Never prune it. |
+| data/backups/watchlist/{id}/watchlist_DATE.jsonl | First pre-save watchlist safety copy each day, using `_global` for the legacy no-desk path. Excluded with data/backups/**; current portfolios/**/watchlist.jsonl (or data/watchlist.jsonl) remains in every native whole-state capture. These copies are supplementary, not the whole-state recovery authority, and are not enrolled into managed rotation by this path change. Existing copies/legacy archives are never moved or pruned. |
+| data/reports/** | Derived CLI report output, included with the whole data tree. The API report endpoint returns text without creating this output file. |
 | cron/logs/** | Required operational/catch-up receipts. Logs may contain sensitive history; 0700/0600 backup permissions and restricted server access required. |
 | recovery/BUILD-MANIFEST.json | Required final implementation provenance. |
 | recovery/source-package.tar.gz | Required exact code/frontend recovery artifact. |

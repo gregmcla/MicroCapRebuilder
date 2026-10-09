@@ -22,25 +22,11 @@ _REPO_PORTFOLIOS = Path(__file__).resolve().parent.parent.parent / "data" / "por
 
 
 @pytest.fixture(autouse=True)
-def _cleanup():
-    """Sweep the repo-relative desk dir, before and after.
-
-    `conftest._isolate_data_dir` points MCR_DATA_DIR at a fresh tmp_path per
-    test, so the isolated location needs no cleanup. This sweeps the LIVE tree
-    instead: a regression that writes there must not leave a stray dir behind
-    for the next run to inherit. The guard tests are what fail; this only keeps
-    the working tree from accumulating debris while they do.
-
-    Deliberately does NOT call `_events_path()` — that helper mkdirs, so using
-    it here would create the very directory the guards assert is absent.
-    """
-    def _sweep():
-        for stray in _REPO_PORTFOLIOS.glob(_TEST_PID + "*"):
-            shutil.rmtree(stray, ignore_errors=True)
-
-    _sweep()
+def _preserve_live_tree():
+    """Detect escaped writes; never sweep the real checkout's desk history."""
+    before = _event_files_and_dirs()
     yield
-    _sweep()
+    assert _event_files_and_dirs() == before
 
 
 def test_record_and_read_single_event():
@@ -201,18 +187,22 @@ def test_reading_a_missing_portfolio_creates_no_live_directory(tmp_path, monkeyp
     assert _event_files_and_dirs() == before, "a read created a live directory"
 
 
-def test_the_fingerprint_helper_actually_detects_a_change(tmp_path):
+def test_the_fingerprint_helper_actually_detects_a_change(tmp_path, monkeypatch):
     """Positive control for the guard above.
 
     Without this, a helper that silently returned `({}, [])` — e.g. after a
     typo'd glob — would make all three guards pass unconditionally.
     """
-    before = _event_files_and_dirs()
-    probe = _REPO_PORTFOLIOS / _TEST_PID
-    try:
-        probe.mkdir(parents=True, exist_ok=True)
-        assert _event_files_and_dirs() != before, \
-            "the fingerprint is blind to a new directory in the live tree"
-    finally:
-        shutil.rmtree(probe, ignore_errors=True)
-    assert _event_files_and_dirs() == before
+    with monkeypatch.context() as probe_patch:
+        reference = tmp_path / "reference-portfolios"
+        reference.mkdir()
+        probe_patch.setattr(sys.modules[__name__], "_REPO_PORTFOLIOS", reference)
+        before = _event_files_and_dirs()
+        probe = _REPO_PORTFOLIOS / _TEST_PID
+        try:
+            probe.mkdir(parents=True, exist_ok=True)
+            assert _event_files_and_dirs() != before, \
+                "the fingerprint is blind to a new directory in the live tree"
+        finally:
+            shutil.rmtree(probe, ignore_errors=True)
+        assert _event_files_and_dirs() == before

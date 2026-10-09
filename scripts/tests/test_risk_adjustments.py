@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """Tests for risk_adjustments log + drift detector."""
-import shutil
 import sys
 import time
 from pathlib import Path
@@ -22,10 +21,13 @@ _BASE = Path(__file__).parent.parent.parent / "data" / "portfolios" / _TEST_PID
 
 
 @pytest.fixture(autouse=True)
-def _cleanup():
-    shutil.rmtree(_BASE, ignore_errors=True)
+def _isolated_risk_adjustments(tmp_path, monkeypatch):
+    """Redirect the constructor/write root before any risk-log operation."""
+    import risk_adjustments
+    monkeypatch.setattr(risk_adjustments, "_DATA_DIR", tmp_path)
+    monkeypatch.setattr(sys.modules[__name__], "_BASE",
+                        tmp_path / "portfolios" / _TEST_PID)
     yield
-    shutil.rmtree(_BASE, ignore_errors=True)
 
 
 # ─── Basic write/read ────────────────────────────────────────────────────────

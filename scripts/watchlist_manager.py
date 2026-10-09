@@ -105,7 +105,9 @@ def _legacy_scan_reasons(stats: dict, config: Optional[dict] = None) -> list[str
 # ─── Paths ────────────────────────────────────────────────────────────────────
 SCRIPT_DIR = Path(__file__).parent
 DATA_DIR = SCRIPT_DIR.parent / "data"
-BACKUP_DIR = SCRIPT_DIR.parent / "backup"
+# Use the same state root as the watchlist. Hosted data/ is the approved
+# symlink into /var/lib/mcr/data; application releases remain read-only.
+BACKUP_DIR = DATA_DIR / "backups" / "watchlist"
 CONFIG_FILE = DATA_DIR / "config.json"
 WATCHLIST_FILE = DATA_DIR / "watchlist.jsonl"
 CORE_WATCHLIST_FILE = DATA_DIR / "core_watchlist.jsonl"
@@ -265,7 +267,7 @@ class WatchlistManager:
             # clobber every other portfolio's "safety" backup, and copied on all
             # ~6 saves per scan. Scope it per portfolio and snapshot once/day.
             if self._watchlist_file.exists():
-                backup_dir = BACKUP_DIR / self.portfolio_id
+                backup_dir = BACKUP_DIR / (self.portfolio_id or "_global")
                 backup_dir.mkdir(parents=True, exist_ok=True)
                 backup_path = backup_dir / f"watchlist_{date.today().isoformat()}.jsonl"
                 if not backup_path.exists():

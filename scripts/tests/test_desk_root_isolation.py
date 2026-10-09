@@ -38,22 +38,11 @@ _REPO_PORTFOLIOS = Path(__file__).resolve().parent.parent.parent / "data" / "por
 
 
 @pytest.fixture(autouse=True)
-def _sweep_live_tree():
-    """Remove this test's desk from the LIVE tree, before and after.
-
-    Only ever touches directories matching this test's own `_PID` prefix, so
-    it can never delete a real desk. The guards below are what fail on a
-    regression; this only stops the working tree accumulating debris while
-    they do.
-    """
-    def _go():
-        for stray in _REPO_PORTFOLIOS.glob(_PID + "*"):
-            import shutil
-            shutil.rmtree(stray, ignore_errors=True)
-
-    _go()
+def _preserve_live_tree():
+    """Detect escaped writes without deleting pre-existing fixture history."""
+    before = _live_fingerprint()
     yield
-    _go()
+    assert _live_fingerprint() == before
 
 
 def _desk(root: Path) -> Path:
@@ -164,16 +153,22 @@ def test_locking_an_unknown_desk_creates_nothing_under_the_real_tree(tmp_path, m
     assert _live_fingerprint() == before, "locking created a live directory"
 
 
-def test_the_live_fingerprint_actually_detects_a_change(tmp_path):
+def test_the_live_fingerprint_actually_detects_a_change(tmp_path, monkeypatch):
     """Positive control: a helper that silently returned `({}, [])` would make
     every guard above pass unconditionally."""
     import shutil
-    before = _live_fingerprint()
-    probe = _REPO_PORTFOLIOS / (_PID + "_probe")
-    try:
-        probe.mkdir(parents=True, exist_ok=True)
-        assert _live_fingerprint() != before, \
-            "the fingerprint is blind to a new directory in the live tree"
-    finally:
-        shutil.rmtree(probe, ignore_errors=True)
-    assert _live_fingerprint() == before
+    # Exercise the same detector on a synthetic reference tree. The other
+    # guards still fingerprint the real checkout, which is never writable.
+    with monkeypatch.context() as probe_patch:
+        reference = tmp_path / "reference-portfolios"
+        reference.mkdir()
+        probe_patch.setattr(sys.modules[__name__], "_REPO_PORTFOLIOS", reference)
+        before = _live_fingerprint()
+        probe = _REPO_PORTFOLIOS / (_PID + "_probe")
+        try:
+            probe.mkdir(parents=True, exist_ok=True)
+            assert _live_fingerprint() != before, \
+                "the fingerprint is blind to a new directory in the live tree"
+        finally:
+            shutil.rmtree(probe, ignore_errors=True)
+        assert _live_fingerprint() == before

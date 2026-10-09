@@ -405,6 +405,13 @@ checking; historical migration provenance remains explicitly historical.
 The current VPS data is authoritative; Git configs/journals and old Mac copies
 must never overwrite it. Local tests use disposable state. Git push does not deploy.
 
+Local output-path repair prepared on 2026-10-09: the deployed v7 Scan failure
+comes from its unmapped release-root backup/ directory. Watchlist daily safety
+copies now target data/backups/watchlist/; CLI report output targets data/reports/.
+These source changes are not deployed. The VPS remains on v7 and its Scan failure
+remains unresolved until an independently approved release. See
+deploy/private-hosted/SCAN-PATH-REPAIR.md for verification, scope and release gates.
+
 ## 10. Verification and maintenance
 
 The shared verification and completion policy is in [AGENTS.md](AGENTS.md).

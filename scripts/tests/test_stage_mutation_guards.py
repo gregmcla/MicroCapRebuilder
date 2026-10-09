@@ -350,6 +350,8 @@ def test_mutation_removing_before_the_guard_destroys_preservation(tmp_path,
     """
     import hashlib
     monkeypatch.delenv(sr.DETERMINISTIC_ENV, raising=False)
+    import watchlist_manager
+    monkeypatch.setattr(watchlist_manager, "BACKUP_DIR", tmp_path / "watchlist-backups")
 
     # NEW order: guard first, and it blocks — nothing is written.
     mgr = _barrier_mgr(tmp_path / "new")
