@@ -112,13 +112,17 @@ def record_fund(ticker: str) -> None:
 
 
 def is_fund_like(ticker: str, name: Optional[str] = None, info: Optional[dict] = None,
-                 allowlist: Optional[set] = None) -> bool:
+                 allowlist: Optional[set] = None,
+                 blocklist: Optional[set[str]] = None) -> bool:
     """True if this instrument looks like a fund/trust vehicle rather than
     an operating company. Missing data is never treated as fund-like."""
     if allowlist and ticker and ticker.upper() in {str(t).upper() for t in allowlist}:
         return False
 
-    if ticker and str(ticker).upper() in load_blocklist():
+    # None retains the live persistent blocklist. An explicit snapshot lets
+    # read-only shadow evaluation avoid ambient production state.
+    if ticker and str(ticker).upper() in (load_blocklist() if blocklist is None else
+                                            {str(t).upper() for t in blocklist}):
         return True
 
     if name:
@@ -153,6 +157,7 @@ def is_disallowed_instrument(
     name: Optional[str] = None,
     info: Optional[dict] = None,
     allowed_security_types: Optional[set[str]] = None,
+    blocklist: Optional[set[str]] = None,
 ) -> bool:
     """Return whether a security misses a common-stock/ETF universe mandate.
 
@@ -175,4 +180,4 @@ def is_disallowed_instrument(
             return "etf" not in allowed
         if quote_type and quote_type != "EQUITY":
             return True
-    return is_fund_like(symbol, name=display_name, info=info)
+    return is_fund_like(symbol, name=display_name, info=info, blocklist=blocklist)

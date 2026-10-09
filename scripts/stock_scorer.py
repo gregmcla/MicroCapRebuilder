@@ -93,7 +93,13 @@ def load_config() -> dict:
 
 
 class StockScorer:
-    """Multi-factor stock scoring system with regime-aware weights."""
+    """Legacy six-factor scorer, frozen as the versioned candidate baseline.
+
+    Existing callers retain this class and its exact formulas and rounding.
+    The baseline name is for comparison; it does not imply calibrated returns.
+    """
+
+    BASELINE_ID = "legacy-six-factor-v1"
 
     # Default weights (used if config doesn't specify)
     DEFAULT_WEIGHTS = {
