@@ -417,11 +417,13 @@ store. One paid MAX Analyze verified the v10 provider fix (completed, no fallbac
 and the first approve/execute cycle sold HPE and SNX in full and half of RGA and
 STNG off-session. Still pending: asymmetric journal finalization (since 2026-10-11)
 and job timers. Daily snapshots stay stale until update runs.
-Job timers stay masked on v11. Activation tooling (`activate-timers-v11.py`,
-read-only preflight, runbook) is in `qa/timers-v11-20261022/`: it installs the job
-units under `/etc/systemd/system`, updates the activation record, the observer's
-`expected.json` and the recovery bundle, and re-arms with the API stopped. Stage 1
-(scan + update) can run on v11. Stage 2 (ingest + catch-up) needs a release with
+Stage 1 job timers are live since 2026-10-22 19:36 ET (scan 06:30/09:35, update
+09:32/12:00/16:15 ET weekdays; receipts `/var/lib/mcr-timers-v11-stage1-r1/`);
+ingest, catch-up and the Telegram bot stay masked. Activation tooling
+(`activate-timers-v11.py`, read-only preflight, runbook) is in
+`qa/timers-v11-20261022/`: it installs the job units under `/etc/systemd/system`,
+updates the activation record, the observer's `expected.json` and the recovery
+bundle, and re-arms with the API stopped. Stage 2 (ingest + catch-up) needs a release with
 main's catch-up fix: v11 catch-up exits 1 when its ingest is deferred by the
 market-data lock (75), which would fail the unit every 15 min during the 17:00
 ingest; main now keeps the deferral visible as a degraded status record but exits 0.
