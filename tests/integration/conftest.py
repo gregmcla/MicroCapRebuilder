@@ -8,7 +8,8 @@ Strategy:
   * yfinance batch fetcher via portfolio_state.fetch_prices_batch
   * Public.com via public_quotes.fetch_live_quotes
   * Social sentiment via DISABLE_SOCIAL=true env var
-  * News fetch via macro_context._fetch_ticker_news → []
+  * News fetch via macro_context.get_position_headlines → {} (opt-in mock_news_off)
+  * Everything else on Yahoo is offline by default (_yahoo_offline)
 """
 import os
 import sys
@@ -339,15 +340,48 @@ def mock_social_off(monkeypatch):
     monkeypatch.setenv("DISABLE_SOCIAL", "true")
 
 
+@pytest.fixture(autouse=True)
+def _yahoo_offline(monkeypatch):
+    """Yahoo is unreachable unless a test seeds data (mock_bars, mock_yfinance,
+    mock_info_prewarm, mock_news_off).
+
+    Analyze/execute tests used to reach live Yahoo through seams nothing
+    mocked — the prompt's macro indicators and headlines, the regime
+    benchmark, scorer bars, the state-fetch route, discovery's `.info`
+    prewarm and execute's last-mile sector lookup — so their inputs moved with
+    the market. Empty bars and a failing Ticker are exactly what those paths
+    see when Yahoo is down, and they already treat that as non-fatal.
+    """
+    import pandas as pd
+    import yfinance
+
+    class _OfflineTicker:
+        def __init__(self, ticker, *args, **kwargs):
+            self.ticker = ticker
+
+        def __getattr__(self, name):
+            if name.startswith("_"):
+                raise AttributeError(name)
+            raise OSError(f"Yahoo is offline in integration tests: Ticker({self.ticker!r}).{name}")
+
+    # The provider entry points themselves, so every consumer binding of
+    # cached_download is covered and a test's own patch of either still wins
+    # (test_store_scan's `patch("yfinance.download", side_effect=_boom)`).
+    monkeypatch.setattr(yfinance, "download", lambda *args, **kwargs: pd.DataFrame())
+    monkeypatch.setattr(yfinance, "Ticker", _OfflineTicker)
+
+
 @pytest.fixture
 def mock_news_off(monkeypatch):
-    """Stub macro_context news fetch to empty list (non-fatal failure simulation)."""
-    try:
-        import macro_context
+    """Stub macro_context news fetch to no headlines (non-fatal failure simulation).
 
-        monkeypatch.setattr(macro_context, "_fetch_ticker_news", lambda *a, **k: [])
-    except (ImportError, AttributeError):
-        pass
+    It used to patch a `_fetch_ticker_news` that no longer exists inside an
+    `except AttributeError: pass`, so it silently did nothing; a missing
+    target now fails loudly.
+    """
+    import macro_context
+
+    monkeypatch.setattr(macro_context, "get_position_headlines", lambda *a, **k: {})
 
 
 @pytest.fixture

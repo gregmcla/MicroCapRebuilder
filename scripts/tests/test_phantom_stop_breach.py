@@ -43,6 +43,12 @@ from ai_allocator import (  # noqa: E402
 from market_regime import MarketRegime  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def _no_macro_context(monkeypatch):
+    """The prompt's macro block is fetched live from Yahoo; these tests read position lines."""
+    monkeypatch.setattr("ai_allocator.get_macro_context", lambda tickers: "")
+
+
 # ─── Live incident data (from data/portfolios/max/transactions.csv) ───────────
 # Vendored as literals, not read from data/ — see the "fixture templated from
 # live data" bug class: fixtures that read live dirs silently degrade.

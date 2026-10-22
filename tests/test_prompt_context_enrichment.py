@@ -134,18 +134,19 @@ def _run_prompt(prompt_extras=None, entry_date=None, portfolio_id="test"):
     from ai_allocator import _build_allocation_prompt
     from market_regime import MarketRegime
     state = _make_state(entry_date=entry_date, portfolio_id=portfolio_id)
-    prompt, _blocks = _build_allocation_prompt(
-        state=state,
-        layer1_sells=[],
-        scored_candidates=[],
-        sector_map={},
-        regime=MarketRegime.BULL,
-        warning_severity="NORMAL",
-        strategy_dna="Test strategy",
-        available_cash=50000.0,
-        prompt_extras=prompt_extras,
-        portfolio_id=portfolio_id,
-    )
+    with patch("ai_allocator.get_macro_context", return_value=""):
+        prompt, _blocks = _build_allocation_prompt(
+            state=state,
+            layer1_sells=[],
+            scored_candidates=[],
+            sector_map={},
+            regime=MarketRegime.BULL,
+            warning_severity="NORMAL",
+            strategy_dna="Test strategy",
+            available_cash=50000.0,
+            prompt_extras=prompt_extras,
+            portfolio_id=portfolio_id,
+        )
     return prompt
 
 

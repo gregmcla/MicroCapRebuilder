@@ -46,20 +46,48 @@ def _isolate_data_dir(tmp_path, monkeypatch):
          in the constructor, before `save_scores` is ever called) from a
          hardcoded module-level `DEFAULT_DATA_DIR` — also not
          `MCR_DATA_DIR`-aware.
+      4. Runtime-only roots still bound at import from the repo's `data/`
+         (deploy/private-hosted/SCAN-PATH-REPAIR.md: tests redirect them,
+         production keeps them). The 2026-10-22 full gate left
+         `test_telegram_generation.py`'s analysis slot and Telegram pending
+         approval, `test_position_lineage.py`'s `decisions/` directory, and
+         live Yahoo bars in the real tree through exactly these; the
+         integration execute tests also wrote `risk_adjustments`'
+         `.last_known_stops.json` into real `_test_pipeline_*` desks that
+         `cleanup_orphans` swept away, so only a directory mtime showed. The
+         Telegram modules are redirected only once some test has imported
+         them: importing them here would run their `.env` load (and
+         telegram_bot's `logging.basicConfig`) for every test. The root
+         conftest's session guard catches a lazy import that slips past.
 
     Every test in this directory gets this for free; no individual test
-    needs to remember to isolate these two extra seams itself.
+    needs to remember to isolate these extra seams itself.
     """
     monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
 
     from stock_discovery import StockDiscovery
+    import analysis_service
+    import decision_trace
+    import risk_adjustments
     import score_store
+    import yf_session
 
     monkeypatch.setattr(StockDiscovery, "_disk_cache_loaded", False)
     monkeypatch.setattr(StockDiscovery, "_disk_info_cache", {})
     monkeypatch.setattr(StockDiscovery, "_disk_cache_source", None)
     monkeypatch.setattr(StockDiscovery, "_disk_cache_signature", None)
     monkeypatch.setattr(score_store, "DEFAULT_DATA_DIR", tmp_path / "data")
+
+    monkeypatch.setattr(analysis_service, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(analysis_service, "PORTFOLIOS_DIR", tmp_path / "portfolios")
+    monkeypatch.setattr(decision_trace, "_DATA_DIR", tmp_path / "portfolios")
+    monkeypatch.setattr(risk_adjustments, "_DATA_DIR", tmp_path)
+    monkeypatch.setattr(yf_session, "_CACHE_DIR", tmp_path / "yf_cache")
+    if "telegram_notifier" in sys.modules:
+        monkeypatch.setattr(sys.modules["telegram_notifier"], "_PENDING_DIR", tmp_path / "telegram" / "pending")
+        monkeypatch.setattr(sys.modules["telegram_notifier"], "_PORTFOLIOS_DIR", tmp_path / "portfolios")
+    if "telegram_bot" in sys.modules:
+        monkeypatch.setattr(sys.modules["telegram_bot"], "_PENDING_DIR", tmp_path / "telegram" / "pending")
 
     return tmp_path
 

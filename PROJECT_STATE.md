@@ -428,6 +428,11 @@ Claude's entry point delegates to it; the isolation skill provides the detailed
 fixture contract. Use the checks appropriate to the change rather than running
 backend, frontend, and operational gates for every edit.
 
+Since 2026-10-22 the repository-root `conftest.py` fails a test run that changes
+anything under `data/` or reaches Yahoo, and `_isolate_data_dir` also redirects
+analysis slots, decision traces, risk-adjustment shadows, the yf cache and Telegram
+pending dirs; details in the `verifying-changes` skill.
+
 Instruction guidance consolidated on 2026-09-05. This was a documentation change;
 application behavior and runtime health were not revalidated by that cleanup.
 Historical test results are retained in

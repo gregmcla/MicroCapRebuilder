@@ -90,6 +90,9 @@ portfolio-state, learning-promotion, or execution mutations outside the request.
   `score_store.DEFAULT_DATA_DIR` is a module-level constant, and the constructor
   creates a real portfolio directory before any method runs. Patch that constant
   before constructing any `ScoreStore`.
+- The repository-root `conftest.py` fails the session if a test run changes
+  anything under `data/`, and fails any test that reaches Yahoo. Fix the leak in
+  `_isolate_data_dir` or stub the provider; never weaken the guard.
 - Before writing, changing, or running tests that touch the shared cache,
   `sector_mapping.json`, `ScoreStore`, or data paths, use the
   `$verifying-changes` skill and follow the verified fixture pattern.

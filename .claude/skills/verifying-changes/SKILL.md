@@ -76,6 +76,27 @@ re-merge on-disk contents first, so the nightly `ingest_daily` slice and a
 maintenance backfill can't drop each other's entries. A direct `pickle.dump`
 re-introduces the lost-update bug the seam exists to close.
 
+## Legacy runtime roots and the backstops
+
+Several modules still bind a repo-relative `data/` root at import
+(deploy/private-hosted/SCAN-PATH-REPAIR.md: tests redirect, production keeps).
+Both directory conftests' `_isolate_data_dir` point the runtime-only ones at
+`tmp_path`: `analysis_service` slots, `decision_trace`, `risk_adjustments`,
+`yf_session._CACHE_DIR`, and the Telegram pending dirs once a test has imported
+those modules. A module-level fixture named `_isolate_data_dir` must request the
+conftest one (`def _isolate_data_dir(_isolate_data_dir, ...)`); shadowing it
+silently drops all of the above.
+
+The repository-root `conftest.py` makes a leak fail loudly: the session fails if
+anything under `data/` was added, removed or modified (directory mtimes
+included, so create-then-delete shows), and a test that reached Yahoo fails at
+teardown even if the code swallowed the error. Fix the leak — redirect the root
+in `_isolate_data_dir`, or stub the provider seam (`ai_allocator.get_macro_context`,
+`yf.download`, `yf.Ticker`) — never weaken the guard. Integration tests run with
+Yahoo offline by default (`_yahoo_offline`); seed data with `mock_bars` and
+friends. A cleanup fixture that `rmtree`s a path in the real tree is a leak
+being hidden, not isolation.
+
 ## Which suite to run
 
 Follow the shared verification policy in repository-root `AGENTS.md` (section
