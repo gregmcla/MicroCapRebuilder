@@ -1228,7 +1228,11 @@ class StockDiscovery:
                 else:
                     consecutive_throttled = 0
 
-    def _load_universe_from_store(self, tickers: List[str]) -> Optional[int]:
+    def _load_universe_from_store(
+        self,
+        tickers: List[str],
+        periods: tuple = ("3mo",),
+    ) -> Optional[int]:
         """Phase 3.7: bulk-load the scan's 3mo bars straight from the local
         Parquet store (`market_store.read_bars_dict`) when the store is warm
         — this is the scan-only seam, deliberately NOT routed through
@@ -1255,6 +1259,19 @@ class StockDiscovery:
         universe must not silently starve `_price_cache` — it must fall
         through to the network instead).
 
+        periods: which price-cache periods the caller's scans read, mirroring
+        `_prewarm_cache`. "3mo" is always loaded (the coverage floor and the
+        price/volume prefilter run on it). Score-all needs nothing else; the
+        specialized scans also read "1y" frames (momentum breakouts' 52-week
+        high, oversold bounces' 200-day SMA), so that branch passes
+        ("1y", "3mo"). One store read at the 1y window then feeds both keys:
+        the 3mo frame is its 63-session tail, identical to a 63-session read.
+        A 1y frame is taken from the store only when it spans the full 252
+        sessions — a shorter local history may be the store's backfill depth
+        rather than the ticker's, and a truncated year would understate the
+        52-week high and fail the 200-day SMA — so those names get their 1y
+        frame from the network prewarm instead.
+
         Never raises: any problem reaching or reading the store (missing
         module, corrupt parquet, whatever) degrades to "cold" — a store
         problem must never break a scan.
@@ -1271,7 +1288,9 @@ class StockDiscovery:
             from yf_session import _store_readthrough_enabled
             if not _store_readthrough_enabled():
                 return None
-            from market_store import staleness as _store_staleness, read_bars_dict
+            from market_store import (
+                staleness as _store_staleness, read_bars_dict, period_to_sessions,
+            )
             _st = _store_staleness()
             _store_warm = (
                 _st.get("last_session") is not None
@@ -1280,7 +1299,11 @@ class StockDiscovery:
             )
             if not _store_warm:
                 return None
-            frames = read_bars_dict(tickers, lookback_sessions=63)
+            want_1y = "1y" in periods
+            sessions_3mo = period_to_sessions("3mo")
+            sessions_1y = period_to_sessions("1y")
+            frames = read_bars_dict(
+                tickers, lookback_sessions=sessions_1y if want_1y else sessions_3mo)
             # A globally current store can still have thousands of tickers
             # stranded on an older bar after per-ticker ingest quarantine.
             # Count only frames reaching the store's latest completed session.
@@ -1297,16 +1320,25 @@ class StockDiscovery:
                       f"— below the {floor:.0%} floor, falling through to network prewarm")
                 return None
             for t, frame in fresh_frames.items():
-                self._price_cache[f"{t}_3mo"] = frame
+                self._price_cache[f"{t}_3mo"] = frame.tail(sessions_3mo)
+                if want_1y and len(frame) >= sessions_1y:
+                    self._price_cache[f"{t}_1y"] = frame
             missing = [t for t in tickers if t not in fresh_frames]
             if missing:
                 # Fetch only the missing/stale names; never score them from
                 # their older local history or silently omit them from a
                 # nominally healthy store-backed scan.
-                self._prewarm_cache(missing, periods=("3mo",))
+                self._prewarm_cache(missing, periods=periods)
             print(f"  Store warm ({_st['age_sessions']} sessions behind): loaded "
                   f"{len(fresh_frames)}/{len(tickers)} current tickers from the local store "
                   f"({len(missing)} refreshed from network)")
+            if want_1y:
+                short_1y = [t for t in tickers
+                            if t in fresh_frames and f"{t}_1y" not in self._price_cache]
+                if short_1y:
+                    self._prewarm_cache(short_1y, periods=("1y",))
+                print(f"  Store 1y history: {len(fresh_frames) - len(short_1y)} full-year "
+                      f"frames from the local store ({len(short_1y)} short, fetched from network)")
             return len(fresh_frames)
         except Exception as e:
             print(f"  Store load skipped, falling back to network ({e})")
@@ -1930,9 +1962,14 @@ class StockDiscovery:
             print(f"  Score-all mode: {len(self.scan_universe)} tickers")
             return self._score_all_universe()
 
-        # Phase 1: Batch download price data
+        # Phase 1: Batch download price data. Like score-all, prefer the warm
+        # local bar store and run the network prewarm only when the store
+        # can't cover today. These scans read "1y" frames as well as "3mo",
+        # so the store fills both. (2026-10-22: skipping the store here cost
+        # MAX2 131 Yahoo downloads and a 429 s scan against the 240 s budget.)
         t0 = time.time()
-        self._prewarm_cache(self.scan_universe)
+        if self._load_universe_from_store(self.scan_universe, periods=("1y", "3mo")) is None:
+            self._prewarm_cache(self.scan_universe)
         print(f"  Price pre-warm done in {time.time() - t0:.1f}s")
 
         # Phase 1b: Refresh current prices via Public.com (real-time, single batch call).
