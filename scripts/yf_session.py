@@ -87,6 +87,7 @@ _locks_lock = threading.Lock()
 # A stale-watchlist Analyze consequently accumulated hundreds of Yahoo sockets.
 _DOWNLOAD_LOCK = threading.Lock()
 _DOWNLOAD_STUCK = threading.Event()
+_DOWNLOAD_STATE_LOCK = threading.Lock()
 _DOWNLOAD_LOCK_POLL_SECONDS = 0.1
 _CACHED_DOWNLOAD_TIMEOUT_SECONDS = 60
 _log = get_logger("yf_bars")
@@ -106,6 +107,7 @@ def _serialized_download(
     hang into reduced coverage/circuit-breaker behavior instead of a socket and
     thread amplification loop.
     """
+    deadline = time.monotonic() + max(0.0, float(hard_timeout_s))
     if _DOWNLOAD_STUCK.is_set():
         _diag.warning(
             "yf.download suppressed while a timed-out transport is still running for %s",
@@ -116,7 +118,13 @@ def _serialized_download(
     # Healthy concurrent calls retain the existing serialized behavior. Poll
     # instead of blocking blindly so a caller already waiting on the lock can
     # observe that the owner timed out and fail fast too.
-    while not _DOWNLOAD_LOCK.acquire(timeout=_DOWNLOAD_LOCK_POLL_SECONDS):
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            _diag.warning("yf.download admission timed out for %s", tickers)
+            return pd.DataFrame()
+        if _DOWNLOAD_LOCK.acquire(timeout=min(_DOWNLOAD_LOCK_POLL_SECONDS, remaining)):
+            break
         if _DOWNLOAD_STUCK.is_set():
             _diag.warning(
                 "yf.download suppressed while a timed-out transport is still running for %s",
@@ -125,24 +133,27 @@ def _serialized_download(
             return pd.DataFrame()
 
     result = [pd.DataFrame()]
+    completed = threading.Event()
 
     def _do_download() -> None:
         try:
             call_kwargs = dict(kwargs)
             # yfinance/curl gets its own transport bound as the first line of
             # defense. The outer join remains the hard caller-side safeguard.
-            call_kwargs.setdefault("timeout", min(float(hard_timeout_s), 10.0))
+            call_kwargs.setdefault("timeout", min(remaining, 10.0))
             downloaded = yf.download(tickers, **call_kwargs)
             if isinstance(downloaded, pd.DataFrame):
                 result[0] = downloaded
         except Exception as e:
             _diag.warning("yf.download failed for %s: %s", tickers, e)
         finally:
-            # Release first, then clear the quarantine. Clearing first leaves
-            # a race where the timed-out caller can set the event afterward
-            # and strand the process in a permanently suppressed state.
-            _DOWNLOAD_LOCK.release()
-            _DOWNLOAD_STUCK.clear()
+            # Completion and caller quarantine marking share one state lock.
+            # Thread teardown may still be alive after yf.download returned;
+            # is_alive() cannot safely identify transport ownership here.
+            with _DOWNLOAD_STATE_LOCK:
+                completed.set()
+                _DOWNLOAD_STUCK.clear()
+                _DOWNLOAD_LOCK.release()
 
     worker = threading.Thread(target=_do_download, daemon=True)
     try:
@@ -150,17 +161,16 @@ def _serialized_download(
     except Exception:
         _DOWNLOAD_LOCK.release()
         raise
-    worker.join(timeout=hard_timeout_s)
-    if worker.is_alive():
-        _DOWNLOAD_STUCK.set()
-        # Close the race where the worker exits between is_alive() and set().
-        if not worker.is_alive():
-            _DOWNLOAD_STUCK.clear()
+    worker.join(timeout=max(0.0, deadline - time.monotonic()))
+    with _DOWNLOAD_STATE_LOCK:
+        pending = not completed.is_set()
+        if pending:
+            _DOWNLOAD_STUCK.set()
+    if pending:
         ticker_label = tickers if isinstance(tickers, str) else f"{len(tickers)} tickers"
         _diag.warning(
             "yf.download timed out after %ss for %s; suppressing new downloads until transport exits",
-            hard_timeout_s,
-            ticker_label,
+            hard_timeout_s, ticker_label,
         )
         return pd.DataFrame()
     return result[0]

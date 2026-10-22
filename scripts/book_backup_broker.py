@@ -90,6 +90,39 @@ def copy_file(root_fd, source, target, expected):
         raise ValueError('book copy hash mismatch')
 
 
+def idle_retired_without_ledger(snapshot, pid, registry, manifest):
+    """Validate the protected copy via the state authority, never mutable source paths."""
+    files = manifest['files']
+    if registry[pid].get('status') != 'retired': return False
+    if any(f'{pid}/{name}' not in files for name in ('positions.csv', 'config.json', 'daily_snapshots.csv')):
+        return False
+    ledger = files.get(f'{pid}/evaluation/ledger.jsonl')
+    if ledger and ledger['size']: return False  # preserve evidence; refuse any history
+    import math
+    import data_files
+    import portfolio_state
+    from types import SimpleNamespace
+    old_paths = (data_files.DATA_DIR, data_files.PORTFOLIOS_DIR, data_files.CONFIG_FILE)
+    old_env = os.environ.get('MCR_DATA_DIR')
+    old_regime = portfolio_state._get_cached_regime_analysis
+    try:
+        os.environ['MCR_DATA_DIR'] = str(snapshot)
+        data_files.DATA_DIR, data_files.PORTFOLIOS_DIR, data_files.CONFIG_FILE = snapshot, snapshot, snapshot/'config.json'
+        portfolio_state._get_cached_regime_analysis = lambda config: SimpleNamespace(regime='UNKNOWN')
+        state = portfolio_state.load_portfolio_state(fetch_prices=False, portfolio_id=pid)
+        capital = float(state.config['starting_capital'])
+        if not (state.positions.empty and state.transactions.empty and not state.snapshots.empty
+                and math.isfinite(capital) and capital >= 0 and state.cash == capital): return False
+        for field, wanted in (('cash', capital), ('positions_value', 0), ('total_equity', capital), ('day_pnl', 0), ('day_pnl_pct', 0)):
+            if not all(math.isfinite(v) and v == wanted for v in state.snapshots[field].astype(float)): return False
+        return True
+    finally:
+        data_files.DATA_DIR, data_files.PORTFOLIOS_DIR, data_files.CONFIG_FILE = old_paths
+        portfolio_state._get_cached_regime_analysis = old_regime
+        if old_env is None: os.environ.pop('MCR_DATA_DIR', None)
+        else: os.environ['MCR_DATA_DIR'] = old_env
+
+
 def create_book(store, data_root, book_files, shared_files, portfolio_id=None):
     data = safe_path(data_root)
     if store.root.is_relative_to(data) or data.is_relative_to(store.root):
@@ -108,10 +141,15 @@ def create_book(store, data_root, book_files, shared_files, portfolio_id=None):
             selections += [(name, '_shared/' + name) for name in shared_files]
             before = source_manifest(root_fd, selections)
             if not before['files']: return None
+            missing_ledgers = []
             if 'positions.csv' in book_files:
                 for pid in ids:
-                    if any(f'{pid}/{name}' not in before['files'] for name in ('positions.csv','transactions.csv')):
+                    if f'{pid}/positions.csv' not in before['files']:
                         raise ValueError('canonical book missing')
+                    if f'{pid}/transactions.csv' not in before['files']:
+                        if registry[pid].get('status') != 'retired':
+                            raise ValueError('canonical book missing')
+                        missing_ledgers.append(pid)
             if len(list((store.root / 'books').iterdir())) >= store.policy['book_cap']:
                 raise ValueError('book count ceiling; fresh native capture needed')
             estimate = sum(row['size'] for row in before['files'].values())
@@ -131,6 +169,12 @@ def create_book(store, data_root, book_files, shared_files, portfolio_id=None):
                 target = stage / output
                 target.parent.mkdir(parents=True, exist_ok=True, mode=0o750)
                 copy_file(root_fd, source, target, row)
+            # The exception is decided on root-private, fingerprinted copies.
+            # Reading mutable absolute source paths could validate a substituted
+            # empty book while sealing different pinned source bytes.
+            for pid in missing_ledgers:
+                if not idle_retired_without_ledger(stage, pid, registry, before):
+                    raise ValueError('canonical book missing')
             # All sources must match the original common copy interval before sealing.
             if source_manifest(root_fd, selections) != before:
                 raise ValueError('book source set changed; incomplete copy protected')

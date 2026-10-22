@@ -459,3 +459,48 @@ def test_link_introduced_after_inventory_is_not_followed(historical, monkeypatch
     with pytest.raises(ValueError, match='unsafe'):
         boot.check_claims(data, {}, {relative: digest})
     assert raced and path.read_bytes() == b'synthetic historical analysis evidence\n'
+
+
+def test_book_backup_preserves_idle_retired_desk_without_inventing_ledger(canonical_empty_desk):
+    import managed_backups as managed
+    import book_backup_broker as broker
+    from backup_books import BOOK_FILES, SHARED_BOOK_FILES
+    data,desk=canonical_empty_desk
+    (data.parent/'.synthetic-mcr').touch()
+    policy=data.parent/'authority/policy.json'
+    managed.enroll(data.parent/'new-managed',policy,'synthetic-book',synthetic=True)
+    store=managed.Store(policy)
+    before={p.relative_to(data):(p.read_bytes(),p.stat().st_mtime_ns) for p in data.rglob('*') if p.is_file()}
+    with store.lock():result=broker.create_book(store,data,BOOK_FILES,SHARED_BOOK_FILES)
+    assert store.receipt(result)['desks']==['empty-retired']
+    assert (result/'empty-retired/positions.csv').read_bytes()==(desk/'positions.csv').read_bytes()
+    assert not (desk/'transactions.csv').exists() and not (result/'empty-retired/transactions.csv').exists()
+    assert before=={p.relative_to(data):(p.read_bytes(),p.stat().st_mtime_ns) for p in data.rglob('*') if p.is_file()}
+
+
+@pytest.mark.parametrize('kind',['active','incubating','paused','holdings','activity','missing-snapshot','evidence'])
+def test_book_missing_ledger_exception_is_narrow(canonical_empty_desk,kind):
+    import managed_backups as managed
+    import book_backup_broker as broker
+    from backup_books import BOOK_FILES, SHARED_BOOK_FILES
+    import pandas as pd
+    from schema import POSITION_COLUMNS
+    data,desk=canonical_empty_desk
+    if kind in {'active','incubating','paused'}:
+        r=json.loads((data/'portfolios.json').read_text());r['portfolios']['empty-retired']['status']=kind
+        (data/'portfolios.json').write_text(json.dumps(r))
+    elif kind=='holdings':
+        row={col:0 for col in POSITION_COLUMNS};row.update(ticker='FIXTURE',shares=1,market_value=10)
+        pd.DataFrame([row],columns=POSITION_COLUMNS).to_csv(desk/'positions.csv',index=False)
+    elif kind=='activity':
+        p=desk/'daily_snapshots.csv';f=pd.read_csv(p);f.loc[0,'positions_value']=10;f.to_csv(p,index=False)
+    elif kind=='missing-snapshot':(desk/'daily_snapshots.csv').unlink()
+    else:
+        (desk/'evaluation').mkdir();(desk/'evaluation/ledger.jsonl').write_text('synthetic unknown evidence; must refuse')
+    (data.parent/'.synthetic-mcr').touch();policy=data.parent/'authority/policy.json'
+    managed.enroll(data.parent/'new-managed',policy,'synthetic-book',synthetic=True);store=managed.Store(policy)
+    before={p.relative_to(data):(p.read_bytes(),p.stat().st_mtime_ns) for p in data.rglob('*') if p.is_file()}
+    with store.lock(),pytest.raises(ValueError,match='canonical book missing'):
+        broker.create_book(store,data,BOOK_FILES,SHARED_BOOK_FILES)
+    assert before=={p.relative_to(data):(p.read_bytes(),p.stat().st_mtime_ns) for p in data.rglob('*') if p.is_file()}
+    assert not (desk/'transactions.csv').exists()
