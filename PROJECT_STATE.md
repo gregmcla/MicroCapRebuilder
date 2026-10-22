@@ -381,36 +381,33 @@ Current operational edges:
   branches. Do not work inside them or trust their stale `CLAUDE.md` files. Decide
   separately whether to archive/remove them.
 
-## Private hosting and development (2026-10-09)
+## Private hosting and development (verified 2026-10-21)
 
-The private OVH VPS is authoritative on the approved immutable v7 release.
+The private OVH VPS is authoritative on the approved immutable v10 release
+`v10-b7df019ead07` (deployed 2026-10-14 16:34 UTC, receipts in
+`/var/lib/mcr-deploy-v10-20261014-r2/`). Release lineage: v7 -> v8 (2026-10-09,
+scan output path, commit `d68fedbd8` on `codex/release-v8-path-fix`) -> v9
+(2026-10-09, price recovery) -> v10 (2026-10-14, OpenAI response contract). The v9
+and v10 source overlays are committed on `codex/release-v10-response-contract`
+(`994203455` v9, `06dbda564` v10, cut from `d68fedbd8`), pushed, not merged to main.
+Overlay bytes were hash-verified against both artifact reviews before committing.
+
 Mac MCR writers remain disarmed; do not restart them for development checks.
-Migration verified exact source/state, detached whole-state restore and all15-desk
-cash/holdings/evaluation semantics, graceful drain, ordinary reboot, private UI,
-permissions and email delivery/exact human ACK. No paid setup calls or MCR actions.
-Telegram and scan/update/ingest/catch-up remain masked. Native backups, health/email
-support and guarded approved-host startup are enabled. Retention32GiB/26hours,
-only NEW managed archives eligible; legacy history protected.
-The retired screenshot desk remains untouched; its absent transactions ledger
-blocks supplementary full-fleet book capture, while native whole-state and
-individual active-desk backups pass. Three existing stop-field diagnostic failures
-on two paused/one retired desk were reproduced against unchanged original state.
+Enabled on the VPS: mcr-api, book-backup socket/service, backup/health/email timers.
+Masked: mcr-bot, mcr-scan, mcr-update, mcr-ingest, mcr-catchup (services and timers).
+Roster on the VPS: active = max, max2, asymmetric-catalyst-hunters, stan;
+unloved-microcap-cash-cows paused. The Git-tracked `data/portfolios.json` and Mac
+copies are not authoritative and must never overwrite server state. Git push does
+not deploy. Read `deploy/private-hosted/DEVELOPMENT.md` before coding/releasing.
 
-Hosting support is integrated on committed main without the unfinished shadow
-scoring source/research overlays. Those remain privately recoverable, not adopted.
-Deployed v7 still includes the earlier overlays; no Git housekeeping deploy occurs.
-Read `deploy/private-hosted/DEVELOPMENT.md` before coding/releasing. Future source
-builds derive actual Git commit/packaged overlays and support exact expected-commit
-checking; historical migration provenance remains explicitly historical.
-The current VPS data is authoritative; Git configs/journals and old Mac copies
-must never overwrite it. Local tests use disposable state. Git push does not deploy.
-
-Local output-path repair prepared on 2026-10-09: the deployed v7 Scan failure
-comes from its unmapped release-root backup/ directory. Watchlist daily safety
-copies now target data/backups/watchlist/; CLI report output targets data/reports/.
-These source changes are not deployed. The VPS remains on v7 and its Scan failure
-remains unresolved until an independently approved release. See
-deploy/private-hosted/SCAN-PATH-REPAIR.md for verification, scope and release gates.
+Known degradation as of 2026-10-21: last full market ingest 2026-10-08 (87%
+coverage); MAX in "AI BYPASSED - MECHANICAL FALLBACK" since 2026-10-09; scans
+degraded (MAX 500/3000, MAX2 96/3000); asymmetric journal finalization pending
+since 2026-10-11; the planned post-v10 manual MAX Analyze has not run. Pending
+owner-approved steps (manual ingest/scans, one paid MAX Analyze, unmask job timers,
+first approve/execute cycle) are listed in `docs/session_notes/2026-10-21-handoff.md`.
+Deployment evidence lives outside Git under
+`~/.codex/worktrees/mcr-hosting-git-baseline/qa/`.
 
 ## 10. Verification and maintenance
 
