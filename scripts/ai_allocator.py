@@ -26,6 +26,7 @@ from ai_review import ReviewedAction, ReviewDecision, get_ai_client
 from market_regime import MarketRegime, RegimeAnalysis
 from schema import CLAUDE_MODEL, DEFAULT_AI_EFFORT
 from llm_provider import (
+    OpenAIResponseError,
     call_openai_response,
     get_openai_client,
     normalize_effort,
@@ -382,16 +383,46 @@ def run_ai_allocation(
             def _emit_out(_): pass
 
         if provider == "openai":
-            response = call_openai_response(
-                client,
-                prompt=prompt,
-                model=model,
-                effort=effort,
-                max_output_tokens=(32000 if effort else 16000),
-                timeout=(600.0 if effort else 180.0),
-                on_reasoning=_emit_thinking,
-                on_output=_emit_out,
-            )
+            try:
+                response = call_openai_response(
+                    client,
+                    prompt=prompt,
+                    model=model,
+                    effort=effort,
+                    max_output_tokens=(32000 if effort else 16000),
+                    timeout=(600.0 if effort else 180.0),
+                    on_reasoning=_emit_thinking,
+                    on_output=_emit_out,
+                )
+            except OpenAIResponseError as exc:
+                if trace is not None:
+                    try:
+                        from decision_trace import AiAllocatorCallStep as _ACStep
+                        receipt = exc.receipt
+                        trace.add_step(_ACStep(
+                            step_name="ai_allocator_call",
+                            started_at=_call_started_at,
+                            duration_ms=receipt.elapsed_ms,
+                            model=receipt.response_model or model,
+                            response_char_count=receipt.output_chars,
+                            response_token_count=(receipt.usage or {}).get("output_tokens"),
+                            finish_reason=receipt.terminal_status,
+                            raw_response="",
+                            usage=receipt.usage,
+                            request_id=receipt.request_id,
+                            response_id=receipt.response_id,
+                            terminal_status=receipt.terminal_status,
+                            terminal_reason=receipt.terminal_reason,
+                            terminal_error=receipt.terminal_error,
+                            last_event=receipt.last_event,
+                            max_tokens=receipt.max_output_tokens,
+                            effort=receipt.effort,
+                            requested_model=receipt.requested_model,
+                            error=str(exc),
+                        ))
+                    except Exception:
+                        logging.exception("Could not record failed OpenAI call receipt")
+                raise
         else:
             from pm_contract import call_plan
             import hashlib
@@ -431,19 +462,33 @@ def run_ai_allocation(
             response_text = getattr(response.content[0], "text", "") or ""
 
         if trace is not None and provider == "openai":
-            from decision_trace import AiAllocatorCallStep as _ACStep
-            _usage = getattr(response, "usage", None)
-            _tok = getattr(_usage, "output_tokens", None) if _usage else None
-            trace.add_step(_ACStep(
-                step_name="ai_allocator_call",
-                started_at=_call_started_at,
-                duration_ms=int((_time.time() - _call_start) * 1000),
-                model=getattr(response, "model", model),
-                response_char_count=len(response_text),
-                response_token_count=_tok,
-                finish_reason=str(getattr(response, "stop_reason", "") or ""),
-                raw_response=response_text,
-            ))
+            try:
+                from decision_trace import AiAllocatorCallStep as _ACStep
+                _usage = getattr(response, "usage", None)
+                _tok = getattr(_usage, "output_tokens", None) if _usage else None
+                _receipt = getattr(response, "receipt", None)
+                trace.add_step(_ACStep(
+                    step_name="ai_allocator_call",
+                    started_at=_call_started_at,
+                    duration_ms=int((_time.time() - _call_start) * 1000),
+                    model=getattr(response, "model", model),
+                    response_char_count=len(response_text),
+                    response_token_count=_tok,
+                    finish_reason=str(getattr(response, "stop_reason", "") or ""),
+                    raw_response=response_text,
+                    usage=_receipt.usage if _receipt else None,
+                    request_id=_receipt.request_id if _receipt else None,
+                    response_id=_receipt.response_id if _receipt else None,
+                    terminal_status=_receipt.terminal_status if _receipt else None,
+                    terminal_reason=_receipt.terminal_reason if _receipt else None,
+                    terminal_error=_receipt.terminal_error if _receipt else None,
+                    last_event=_receipt.last_event if _receipt else None,
+                    max_tokens=_receipt.max_output_tokens if _receipt else None,
+                    effort=_receipt.effort if _receipt else None,
+                    requested_model=_receipt.requested_model if _receipt else None,
+                ))
+            except Exception:
+                logging.exception("Could not record completed OpenAI call receipt")
 
         if not response_text or not response_text.strip():
             raise ValueError("Empty response from AI allocator")
@@ -453,6 +498,10 @@ def run_ai_allocation(
         # the buys array got cut). Never act on a partial plan — raise so the
         # fallback path (which alerts) takes over.
         _stop_reason = str(getattr(response, "stop_reason", "") or "")
+        if provider == "openai" and _stop_reason != "completed":
+            raise ValueError(
+                f"OpenAI allocation was not completed (stop_reason={_stop_reason or 'missing'})"
+            )
         if _stop_reason == "max_tokens":
             raise ValueError(
                 f"AI allocation truncated (stop_reason=max_tokens, "

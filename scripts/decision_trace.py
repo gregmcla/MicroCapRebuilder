@@ -99,6 +99,12 @@ class AiAllocatorCallStep(BaseStep):
     section_budgets: Optional[dict] = None
     usage: Optional[dict] = None
     request_id: Optional[str] = None
+    response_id: Optional[str] = None
+    terminal_status: Optional[str] = None
+    terminal_reason: Optional[str] = None
+    terminal_error: Optional[str] = None
+    last_event: Optional[str] = None
+    requested_model: Optional[str] = None
 
 
 @dataclass(kw_only=True)

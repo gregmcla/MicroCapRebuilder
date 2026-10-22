@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import journal_finalizer as jf  # noqa: E402
 import portfolio_journal as pj  # noqa: E402
@@ -306,6 +307,93 @@ def test_finalizer_can_use_distinct_openai_terra_route(desk, monkeypatch):
     assert calls[0]["provider"] == "openai"
     assert calls[0]["model"] == "gpt-5.6-terra"
     assert calls[0]["effort"] == "medium"
+
+
+def test_openai_finalizer_failure_receipt_persists_in_pending_record(desk, monkeypatch):
+    from openai_sse import VALID_PLAN, client_for_events, stream_events
+
+    route = {"ai_provider": "openai", "ai_model": "gpt-test"}
+    monkeypatch.setattr(jf, "get_openai_client", lambda: client_for_events(
+        stream_events(terminal="incomplete", reason="content_filter", text=VALID_PLAN)
+    ))
+    assert jf.finalize(
+        PID, trace_id="failed-openai", draft="draft",
+        reconciliation=jf.build_reconciliation([], []),
+        outcome=pj.OUTCOME_INTENTIONAL_HOLD, ledger={}, config=route,
+    ) is False
+    assert pj.read_journal(PID) in (None, "")
+    pending = jf.write_pending(PID, {"trace_id": "failed-openai", "draft": "draft"})
+    receipt = json.loads(pending.read_text())["openai_failure_receipts"][0]
+    assert receipt["terminal_status"] == "incomplete"
+    assert receipt["terminal_reason"] == "content_filter"
+    assert receipt["request_id"] == "req_synthetic"
+    assert receipt["response_id"] == "resp_synthetic"
+    assert receipt["output_chars"] == len(VALID_PLAN)
+
+    # A later successful retry commits prose and cannot leak the prior receipt.
+    monkeypatch.setattr(jf, "get_openai_client", lambda: client_for_events(
+        stream_events(text="## Thesis\nNo trades occurred.")
+    ))
+    assert jf.finalize(
+        PID, trace_id="failed-openai", draft="draft",
+        reconciliation=jf.build_reconciliation([], []),
+        outcome=pj.OUTCOME_INTENTIONAL_HOLD, ledger={}, config=route,
+    ) is True
+    assert "No trades occurred" in pj.read_journal(PID)
+    assert jf._openai_failure_receipt.get() is None
+    unrelated = jf.write_pending(PID, {"trace_id": "other", "draft": "other"})
+    assert "openai_failure_receipts" not in json.loads(unrelated.read_text())
+
+
+def test_openai_pending_receipts_are_context_and_trace_scoped(desk, monkeypatch):
+    from contextvars import copy_context
+    from openai_sse import client_for_events, stream_events
+
+    route = {"ai_provider": "openai", "ai_model": "gpt-test"}
+    contexts = [copy_context(), copy_context()]
+    for context, trace_id, reason in zip(
+        contexts, ("trace-a", "trace-b"), ("max_output_tokens", "content_filter"),
+    ):
+        monkeypatch.setattr(jf, "get_openai_client", lambda reason=reason: client_for_events(
+            stream_events(terminal="incomplete", reason=reason)
+        ))
+        assert context.run(
+            jf.finalize, PID, trace_id=trace_id, draft="draft",
+            reconciliation=jf.build_reconciliation([], []),
+            outcome=pj.OUTCOME_INTENTIONAL_HOLD, ledger={}, config=route,
+        ) is False
+    for context, trace_id, reason in zip(
+        contexts, ("trace-a", "trace-b"), ("max_output_tokens", "content_filter"),
+    ):
+        path = context.run(jf.write_pending, PID, {"trace_id": trace_id})
+        receipts = json.loads(path.read_text())["openai_failure_receipts"]
+        assert [item["terminal_reason"] for item in receipts] == [reason]
+        assert context.run(jf._openai_failure_receipt.get) is None
+
+
+def test_openai_pending_retry_preserves_and_appends_failure_receipts(desk, monkeypatch):
+    from openai_sse import client_for_events, stream_events
+
+    route = {"ai_provider": "openai", "ai_model": "gpt-test"}
+    (desk / "config.json").write_text(json.dumps(route))
+    pending = jf.write_pending(PID, {
+        "trace_id": "retry-openai", "draft": "draft", "attempts": 0,
+        "created_at": "2030-01-01T00:00:00",
+        "reconciliation": jf.build_reconciliation([], []),
+        "outcome": pj.OUTCOME_INTENTIONAL_HOLD, "ledger": {},
+        "openai_failure_receipts": [{"terminal_status": "eof", "usage": None}],
+    })
+    monkeypatch.setattr(jf, "get_openai_client", lambda: client_for_events(
+        stream_events(terminal="failed", error={"code": "server_error", "message": "synthetic"}, usage=None)
+    ))
+    result = jf.finalize_pending(PID)
+    assert result["blocked"] == "retry-openai"
+    stored = json.loads(pending.read_text())
+    assert stored["attempts"] == 1
+    assert [r["terminal_status"] for r in stored["openai_failure_receipts"]] == ["eof", "failed"]
+    assert stored["openai_failure_receipts"][-1]["usage"] is None
+    assert pj.read_journal(PID) in (None, "")
+    assert jf._openai_failure_receipt.get() is None
 
 
 def test_legacy_prior_journal_is_labelled_unverified(desk, monkeypatch):
