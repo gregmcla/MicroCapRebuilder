@@ -222,6 +222,7 @@ def test_score_all_uses_portfolio_config_weights():
 
         # ScoreStore is lazy-imported — patch at the source module
         with patch.object(StockScorer, "__init__", capturing_init), \
+             patch.object(StockScorer, "_fetch_price_data", return_value=None), \
              patch.object(sd, "_prewarm_cache"), \
              patch.object(sd, "_prewarm_info_cache"), \
              patch.object(sd, "_passes_price_volume_filter", return_value=True), \

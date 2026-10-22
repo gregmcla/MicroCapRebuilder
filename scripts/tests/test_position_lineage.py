@@ -30,8 +30,13 @@ _DATA_BASE = Path(__file__).parent.parent.parent / "data" / "portfolios" / _TEST
 
 
 @pytest.fixture(autouse=True)
-def _isolate_data_dir(tmp_path, monkeypatch):
-    """Align legacy readers and ScoreStore before disposable fixture writes."""
+def _isolate_data_dir(_isolate_data_dir, tmp_path, monkeypatch):
+    """Align legacy readers and ScoreStore before disposable fixture writes.
+
+    Extends, never replaces, the conftest fixture of the same name: shadowing
+    it skipped the decision_trace redirect, so every run minted an empty
+    data/portfolios/_test_position_lineage/decisions/ in the real tree.
+    """
     import position_lineage
     import score_store
     monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))

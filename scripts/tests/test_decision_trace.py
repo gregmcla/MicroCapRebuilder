@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Tests for decision_trace module — typed step variants, round-trip, index."""
 import json
-import shutil
 import sys
 from pathlib import Path
 
@@ -30,16 +29,9 @@ from decision_trace import (
 )
 
 
+# Traces land in a fresh tmp_path per test: the conftest points
+# decision_trace._DATA_DIR there, so no cleanup of the real tree is needed.
 _TEST_PID = "_test_decision_trace"
-_DATA_BASE = Path(__file__).parent.parent.parent / "data" / "portfolios" / _TEST_PID
-
-
-@pytest.fixture(autouse=True)
-def _cleanup_test_portfolio():
-    """Remove the test portfolio dir before and after each test."""
-    shutil.rmtree(_DATA_BASE, ignore_errors=True)
-    yield
-    shutil.rmtree(_DATA_BASE, ignore_errors=True)
 
 
 # ─── Step variants ───────────────────────────────────────────────────────────
