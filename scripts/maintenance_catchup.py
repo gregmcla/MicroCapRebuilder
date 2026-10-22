@@ -226,6 +226,13 @@ def run(now: Optional[datetime] = None, root: Optional[Path] = None,
         "status": "running",
     }
     _write_status(payload, root)
+    # Two different signals. `degraded` is the durable status record: any task
+    # that did not complete, deferrals included, stays visible to the
+    # dashboard and system events. `failed` is the process exit code systemd
+    # sees: a deferral (75: another maintenance job owns the lock) is routine
+    # and must not fail mcr-catchup.service, or every 15-min tick during the
+    # 17:00 ingest would trip the email observer (2026-10-22).
+    degraded = False
     failed = False
     market_data_blocked = None
     for task in tasks:
@@ -257,10 +264,11 @@ def run(now: Optional[datetime] = None, root: Optional[Path] = None,
             else:
                 market_data_blocked = f"skipped: {label} failed (exit {rc})"
         payload["results"].append({"name": task.name, "returncode": rc, "detail": detail})
-        failed = failed or rc != 0
+        degraded = degraded or rc != 0
+        failed = failed or rc not in (0, 75)
         _write_status(payload, root)
     payload["finished_at"] = datetime.now(tz=ET).isoformat(timespec="seconds")
-    payload["status"] = "degraded" if failed else "healthy"
+    payload["status"] = "degraded" if degraded else "healthy"
     _write_status(payload, root)
     return 1 if failed else 0
 

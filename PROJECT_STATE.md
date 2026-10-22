@@ -417,15 +417,15 @@ store. One paid MAX Analyze verified the v10 provider fix (completed, no fallbac
 and the first approve/execute cycle sold HPE and SNX in full and half of RGA and
 STNG off-session. Still pending: asymmetric journal finalization (since 2026-10-11)
 and job timers. Daily snapshots stay stale until update runs.
-Job timers cannot be enabled on v10: its email observer hard-codes scan/update/
-ingest/catch-up as forbidden. Main now lets the observer follow the approved list,
-so timers need a v11 release window. That window must also install the job units
-under `/etc/systemd/system`, update `/etc/mcr-email/expected.json`, re-arm with
-the API stopped, and keep ingest/catch-up masked until one supervised ingest
-shows its record. Main now writes the ingest record before evaluation grading,
-grades in a separate step inside a 6600 s job budget, skips grading on catch-up
-replays, and lets `cron/scan.sh` exit 0 with a warning when a scan completes
-degraded (`mcr fetch` exit 3); real failures still fail the job.
+Job timers stay masked on v11. Activation tooling (`activate-timers-v11.py`,
+read-only preflight, runbook) is in `qa/timers-v11-20261022/`: it installs the job
+units under `/etc/systemd/system`, updates the activation record, the observer's
+`expected.json` and the recovery bundle, and re-arms with the API stopped. Stage 1
+(scan + update) can run on v11. Stage 2 (ingest + catch-up) needs a release with
+main's catch-up fix: v11 catch-up exits 1 when its ingest is deferred by the
+market-data lock (75), which would fail the unit every 15 min during the 17:00
+ingest; main now keeps the deferral visible as a degraded status record but exits 0.
+The stage 2 preflight probes this behavior and refuses until it passes.
 Deployment evidence lives outside Git under
 `~/.codex/worktrees/mcr-hosting-git-baseline/qa/`.
 

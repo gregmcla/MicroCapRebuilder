@@ -181,13 +181,16 @@ def test_run_records_each_result_and_never_scans_after_ingest_failure(tmp_path):
 
 
 def test_overlap_deferral_is_visible_and_not_reported_healthy(tmp_path):
+    """A deferral stays visible as a degraded status record, but it is not a
+    process failure: the hosted unit must not fail just because another
+    maintenance job owns the lock."""
     _desk(tmp_path, "desk", watchlist_age_s=3 * 3600, snapshot=True)
     _ingest(tmp_path, "2026-07-29T17:30:00")
 
     def runner(task):
         return 75 if task.name == "scan" else 0
 
-    assert mc.run(_now(18), tmp_path, ["desk"], runner=runner) == 1
+    assert mc.run(_now(18), tmp_path, ["desk"], runner=runner) == 0
     status = json.loads(mc.status_path(tmp_path).read_text())
     assert status["status"] == "degraded"
     scan = next(row for row in status["results"] if row["name"] == "scan")
@@ -207,7 +210,8 @@ def test_running_ingest_defers_scan_without_launching_it(tmp_path):
         calls.append(task.name)
         return 75 if task.name == "ingest" else 0
 
-    assert mc.run(_now(18), tmp_path, ["desk"], runner=runner) == 1
+    # Deferred, not failed: exit 0 so the unit does not fail (2026-10-22).
+    assert mc.run(_now(18), tmp_path, ["desk"], runner=runner) == 0
     assert calls == ["backup", "ingest"]
 
     status = json.loads(mc.status_path(tmp_path).read_text())
@@ -265,3 +269,50 @@ def test_replayed_ingest_leaves_grading_to_the_scheduled_run(tmp_path):
         assert ingest.command[0] == "env"
         assert "MCR_INGEST_SKIP_GRADING=1" in ingest.command
         assert ingest.command[-1].endswith("cron/ingest.sh")
+
+
+def test_evening_ingest_overlap_defers_without_failing_the_unit(tmp_path):
+    """2026-10-22: the 17:00 ingest holds the market-data lock ~90 min. Every
+    15-min catch-up tick in that window finds the day's ingest due, gets 75
+    from cron/ingest.sh, and must exit 0 so mcr-catchup.service does not fail
+    (and trip the email observer) every weekday evening."""
+    _desk(tmp_path, "desk", watchlist_age_s=3 * 3600)
+    _ingest(tmp_path, "2026-07-28T17:30:00")
+    calls = []
+
+    def runner(task):
+        calls.append(task.name)
+        return 75 if task.name == "ingest" else 0
+
+    assert mc.run(_now(17, 15), tmp_path, ["desk"], runner=runner) == 0
+    assert "scan" not in calls, "no scan may launch while the ingest owns the lock"
+    status = json.loads(mc.status_path(tmp_path).read_text())
+    assert status["status"] == "degraded"
+    ingest = next(r for r in status["results"] if r["name"] == "ingest")
+    assert ingest == {"name": "ingest", "returncode": 75,
+                      "detail": "deferred: maintenance job already owns its lock"}
+    scan = next(r for r in status["results"] if r["name"] == "scan")
+    assert scan["returncode"] == 75
+    assert scan["detail"] == "deferred: ingest already owns the shared market-data lock"
+
+
+def test_timed_out_ingest_still_fails_the_unit(tmp_path):
+    _desk(tmp_path, "desk")
+    _ingest(tmp_path, "2026-07-27T17:30:00")  # Jul 28 is required at noon Jul 29
+
+    def runner(task):
+        return 124 if task.name == "ingest" else 0
+
+    assert mc.run(_now(12), tmp_path, ["desk"], runner=runner) == 1
+    status = json.loads(mc.status_path(tmp_path).read_text())
+    assert status["status"] == "degraded"
+
+
+def test_a_real_failure_beside_a_deferral_still_fails_the_unit(tmp_path):
+    _desk(tmp_path, "desk", watchlist_age_s=3 * 3600, snapshot=False)
+    _ingest(tmp_path, "2026-07-29T17:30:00")
+
+    def runner(task):
+        return {"scan": 75, "books": 2}.get(task.name, 0)
+
+    assert mc.run(_now(12), tmp_path, ["desk"], runner=runner) == 1
