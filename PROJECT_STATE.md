@@ -381,13 +381,18 @@ Current operational edges:
   branches. Do not work inside them or trust their stale `CLAUDE.md` files. Decide
   separately whether to archive/remove them.
 
-## Private hosting and development (verified 2026-10-21)
+## Private hosting and development (verified 2026-10-22)
 
-The private OVH VPS is authoritative on the approved immutable v10 release
-`v10-b7df019ead07` (deployed 2026-10-14 16:34 UTC, receipts in
-`/var/lib/mcr-deploy-v10-20261014-r2/`). Release lineage: v7 -> v8 (2026-10-09,
+The private OVH VPS is authoritative on the approved immutable v11 release
+`v11-85e25b062c2e` (code-only, deployed 2026-10-22 14:08 UTC from main `5f8e92478`,
+no overlays; artifact `85e25b06...`, manifest `d371b913...`; receipts in
+`/var/lib/mcr-deploy-v11-r1/`; build, Linux validation and runbook in
+`~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v11-20261022/`). Job timers
+remain masked. The email alert latch raised 2026-10-14 16:17 UTC (failed first v10
+attempt) is still unacknowledged. Release lineage: v7 -> v8 (2026-10-09,
 scan output path, commit `d68fedbd8` on `codex/release-v8-path-fix`) -> v9
-(2026-10-09, price recovery) -> v10 (2026-10-14, OpenAI response contract). The v9
+(2026-10-09, price recovery) -> v10 (2026-10-14, OpenAI response contract) -> v11
+(2026-10-22, ingest/scan/observer fixes, MAX2 store path). The v9
 and v10 source overlays are on main (`b495cb7b8` v9, `2a1c03461` v10, cherry-picked
 from `codex/release-v10-response-contract`); their runtime files hash-match the v10
 artifact review, except `yf_session.py`, which also carries the 2026-10-22 ingest
