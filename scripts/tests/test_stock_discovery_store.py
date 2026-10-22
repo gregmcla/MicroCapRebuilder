@@ -200,3 +200,174 @@ def test_score_all_universe_wiring_runs_prewarm_when_store_cold(tmp_path, monkey
 
     mock_load.assert_called_once_with(["AAA", "BBB"])
     mock_prewarm.assert_called()
+
+
+# ─── Specialized-scan branch (score_all_enabled: false) ──────────────────────
+#
+# 2026-10-22 VPS scans: MAX2 — the only desk with score_all_enabled false —
+# never consulted the store. Its branch of run_all_scans called
+# _prewarm_cache(scan_universe) with the default ("1y", "3mo") periods, made
+# 131 live yf_bars downloads, spent 376 s in price prewarm and was degraded
+# "wall clock 429s over budget 240s", while the score-all desks finished from
+# the store in 40-60 s. These scans also read "1y" frames (momentum
+# breakouts' 52-week high, oversold bounces' 200-day SMA), so the store must
+# fill both cache keys.
+
+
+def _make_specialized_discovery(universe):
+    sd = _make_discovery()
+    sd.scan_universe = list(universe)
+    sd.full_universe = False
+    sd.discovery_config = {
+        "score_all_enabled": False,
+        "max_scan_tickers": None,
+        "scan_types": {
+            "momentum_breakouts": True,
+            "oversold_bounces": True,
+            "sector_leaders": True,
+            "volume_anomalies": True,
+            "relative_volume_surge": True,
+        },
+    }
+    return sd
+
+
+def _run_specialized_safely(sd, monkeypatch):
+    """Run the real specialized branch of run_all_scans with only the
+    genuinely external subsystems neutralized: Public.com (real .env key),
+    the survivors' `.info` prewarm (live Yahoo fundamentals), and the
+    network bar download, which is recorded rather than performed so a test
+    can prove which tickers reached it. Every scan type runs for real
+    against whatever the price cache holds."""
+    import public_quotes
+    import stock_discovery
+    monkeypatch.setattr(public_quotes, "is_configured", lambda: False)
+    monkeypatch.setattr(sd, "_prewarm_info_cache", lambda tickers: None, raising=False)
+
+    network_calls = []
+
+    def record_download(tickers, *a, **k):
+        network_calls.append(([tickers] if isinstance(tickers, str) else list(tickers),
+                              k.get("period")))
+        return pd.DataFrame()
+
+    monkeypatch.setattr(stock_discovery, "cached_download", record_download)
+
+    seen = []
+    real_fetch = sd._fetch_price_data
+
+    def spy_fetch(ticker, period="3mo"):
+        df = real_fetch(ticker, period)
+        seen.append((ticker, period, None if df is None else len(df)))
+        return df
+
+    monkeypatch.setattr(sd, "_fetch_price_data", spy_fetch, raising=False)
+
+    from stock_discovery import StockDiscovery
+    result = StockDiscovery.run_all_scans(sd)
+    return result, network_calls, seen
+
+
+def test_specialized_scan_uses_warm_store_no_network_prewarm(tmp_path, monkeypatch):
+    """Warm store covering the universe with a full year of bars: the
+    specialized branch never calls the network prewarm, never downloads a
+    store-covered ticker, and the scan types read 63-session 3mo frames and
+    252-session 1y frames straight from the price cache."""
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    _seed_warm(["AAA", "BBB"], n=300)
+
+    sd = _make_specialized_discovery(["AAA", "BBB"])
+    with patch.object(sd, "_prewarm_cache") as mock_prewarm:
+        _, network_calls, seen = _run_specialized_safely(sd, monkeypatch)
+
+    mock_prewarm.assert_not_called()
+    downloaded = {t for tickers, _ in network_calls for t in tickers}
+    assert not downloaded & {"AAA", "BBB"}, network_calls
+
+    for t in ("AAA", "BBB"):
+        assert len(sd._price_cache[f"{t}_3mo"]) == 63
+        assert len(sd._price_cache[f"{t}_1y"]) == 252
+        assert list(sd._price_cache[f"{t}_1y"].columns) == ["Open", "High", "Low", "Close", "Volume"]
+        # momentum breakouts / oversold bounces read the 1y frame,
+        # sector leaders / volume scans read the 3mo frame.
+        assert (t, "1y", 252) in seen
+        assert (t, "3mo", 63) in seen
+
+
+def test_store_1y_load_derives_identical_3mo_frames(tmp_path, monkeypatch):
+    """One store read at the 1y window feeds both keys; its 3mo slice is
+    exactly the frame the score-all path's 63-session read produces."""
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    _seed_warm(["AAA", "BBB"], n=300)
+
+    three_month_only = _make_discovery()
+    assert three_month_only._load_universe_from_store(["AAA", "BBB"]) == 2
+    assert "AAA_1y" not in three_month_only._price_cache
+
+    both = _make_discovery()
+    assert both._load_universe_from_store(["AAA", "BBB"], periods=("1y", "3mo")) == 2
+    for t in ("AAA", "BBB"):
+        pd.testing.assert_frame_equal(both._price_cache[f"{t}_3mo"],
+                                      three_month_only._price_cache[f"{t}_3mo"])
+        year = both._price_cache[f"{t}_1y"]
+        assert len(year) == 252
+        pd.testing.assert_frame_equal(year.tail(63), both._price_cache[f"{t}_3mo"])
+
+
+def test_store_1y_load_fetches_short_and_missing_history_from_network(tmp_path, monkeypatch):
+    """A 1y frame comes from the store only when it spans the full 252
+    sessions: a shorter local history may be the store's backfill depth, not
+    the ticker's, and a truncated year would understate the 52-week high and
+    fail the 200-day SMA. Short names get only their 1y fetched from the
+    network; a name absent from the store gets both periods, exactly as the
+    network prewarm would have fetched it."""
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    _seed_warm(["AAA", "BBB", "CCC"], n=300)
+    _seed_warm(["SHRT"], n=100)
+
+    sd = _make_discovery()
+    with patch.object(sd, "_prewarm_cache") as mock_prewarm:
+        loaded = sd._load_universe_from_store(
+            ["AAA", "BBB", "CCC", "SHRT", "GONE"], periods=("1y", "3mo"))
+
+    assert loaded == 4
+    assert len(sd._price_cache["SHRT_3mo"]) == 63
+    assert "SHRT_1y" not in sd._price_cache
+    assert len(sd._price_cache["AAA_1y"]) == 252
+    calls = [(list(c.args[0]), c.kwargs.get("periods")) for c in mock_prewarm.call_args_list]
+    assert (["GONE"], ("1y", "3mo")) in calls
+    assert (["SHRT"], ("1y",)) in calls
+    assert len(calls) == 2
+
+
+def test_specialized_scan_cold_store_keeps_network_prewarm(tmp_path, monkeypatch):
+    """Empty store: the specialized branch runs the same network prewarm it
+    always has — the whole universe, default ("1y", "3mo") periods."""
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+
+    sd = _make_specialized_discovery(["AAA", "BBB"])
+    with patch.object(sd, "_prewarm_cache") as mock_prewarm:
+        _run_specialized_safely(sd, monkeypatch)
+
+    mock_prewarm.assert_called_once()
+    args, kwargs = mock_prewarm.call_args
+    assert sorted(args[0]) == ["AAA", "BBB"]
+    assert kwargs == {}
+
+
+def test_specialized_scan_kill_switch_keeps_network_prewarm(tmp_path, monkeypatch):
+    """MCR_STORE_READTHROUGH=0 with a warm, fully covering store: the
+    specialized branch ignores the store and runs the network prewarm."""
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("MCR_STORE_READTHROUGH", "0")
+    _seed_warm(["AAA", "BBB"], n=300)
+
+    sd = _make_specialized_discovery(["AAA", "BBB"])
+    with patch.object(sd, "_prewarm_cache") as mock_prewarm:
+        _run_specialized_safely(sd, monkeypatch)
+
+    mock_prewarm.assert_called_once()
+    args, kwargs = mock_prewarm.call_args
+    assert sorted(args[0]) == ["AAA", "BBB"]
+    assert kwargs == {}
+    assert sd._price_cache == {}
