@@ -400,12 +400,15 @@ unloved-microcap-cash-cows paused. The Git-tracked `data/portfolios.json` and Ma
 copies are not authoritative and must never overwrite server state. Git push does
 not deploy. Read `deploy/private-hosted/DEVELOPMENT.md` before coding/releasing.
 
-Known degradation as of 2026-10-21: last full market ingest 2026-10-08 (87%
-coverage); MAX in "AI BYPASSED - MECHANICAL FALLBACK" since 2026-10-09; scans
-degraded (MAX 500/3000, MAX2 96/3000); asymmetric journal finalization pending
-since 2026-10-11; the planned post-v10 manual MAX Analyze has not run. Pending
-owner-approved steps (manual ingest/scans, one paid MAX Analyze, unmask job timers,
-first approve/execute cycle) are listed in `docs/session_notes/2026-10-21-handoff.md`.
+Owner-approved recovery run 2026-10-22 (VPS, manual transient units): ingest wrote
+bars through 2026-10-21 but was killed by its 5400 s watchdog in the post-write
+grading pass, so no ingest_log record exists; 536 tickers stay stranded at
+2026-09-25 (fix on branch `claude/determined-roentgen-7067c1`). Scans: MAX, asymmetric
+and stan healthy; MAX2 degraded because its specialized scan never reads the bar
+store. One paid MAX Analyze verified the v10 provider fix (completed, no fallback),
+and the first approve/execute cycle sold HPE and SNX in full and half of RGA and
+STNG off-session. Still pending: asymmetric journal finalization (since 2026-10-11)
+and job timers. Daily snapshots stay stale until update runs.
 Job timers cannot be enabled on v10: its email observer hard-codes scan/update/
 ingest/catch-up as forbidden. Main now lets the observer follow the approved list,
 so timers need a v11 release window. That window must also install the job units
