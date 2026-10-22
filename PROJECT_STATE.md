@@ -388,9 +388,12 @@ The private OVH VPS is authoritative on the approved immutable v10 release
 `/var/lib/mcr-deploy-v10-20261014-r2/`). Release lineage: v7 -> v8 (2026-10-09,
 scan output path, commit `d68fedbd8` on `codex/release-v8-path-fix`) -> v9
 (2026-10-09, price recovery) -> v10 (2026-10-14, OpenAI response contract). The v9
-and v10 source overlays are committed on `codex/release-v10-response-contract`
-(`994203455` v9, `06dbda564` v10, cut from `d68fedbd8`), pushed, not merged to main.
-Overlay bytes were hash-verified against both artifact reviews before committing.
+and v10 source overlays are on main (`b495cb7b8` v9, `2a1c03461` v10, cherry-picked
+from `codex/release-v10-response-contract`); their runtime files hash-match the v10
+artifact review, except `yf_session.py`, which also carries the 2026-10-22 ingest
+cache cutoff. The v7 scoring overlays (`d68fedbd8`: scoring_architecture,
+security_type, stock_scorer) stay off main by choice, so a v11 built from main
+differs from v10 in those three inert files; review that delta at release.
 
 Mac MCR writers remain disarmed; do not restart them for development checks.
 Enabled on the VPS: mcr-api, book-backup socket/service, backup/health/email timers.
