@@ -4300,6 +4300,20 @@
 .cr-root .settings-intro p { color: var(--ink-3); font-size: 8.5px; line-height: 1.5; }
 .cr-root .settings-loading,
 .cr-root .settings-error,
+/* DNA edits: settings that follow from the new DNA, and the alignment banner. */
+.cr-root .dna-alignment { display: flex; gap: 10px; margin: 18px 0; padding: 11px 13px; border-left: 2px solid var(--amber, var(--ink-2)); background: var(--line); color: var(--ink-2); font-size: 9px; }
+.cr-root .dna-alignment b { color: var(--ink); font-size: 9px; }
+.cr-root .dna-alignment p { margin-top: 4px; line-height: 1.45; }
+.cr-root .dna-proposal { margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--line-2); }
+.cr-root .dna-proposal > p { margin-top: 7px; color: var(--ink-3); font-size: 9px; line-height: 1.5; }
+.cr-root .dna-proposal button { margin-top: 10px; min-height: 32px; padding: 0 12px; border: 1px solid var(--line-2); color: var(--ink-2); font-size: 8px; text-transform: uppercase; }
+.cr-root .dna-proposal ul { margin-top: 10px; list-style: none; padding: 0; }
+.cr-root .dna-proposal li { padding: 9px 0; border-bottom: 1px solid var(--line); }
+.cr-root .dna-proposal li label { display: flex; align-items: center; gap: 9px; font-size: 9px; color: var(--ink-2); }
+.cr-root .dna-proposal li label span { margin-left: auto; font-family: var(--mono); color: var(--ink-3); }
+.cr-root .dna-proposal li small { display: block; margin: 4px 0 0 22px; color: var(--ink-3); font-size: 8px; }
+.cr-root .dna-proposal li.overridden { opacity: .6; }
+.cr-root .dna-proposal .error { color: var(--red); font-family: var(--mono); font-size: 8px; }
 .cr-root .settings-saved { display: flex; gap: 10px; margin: 18px 0; padding: 13px 0; border-block: 1px solid var(--line-2); color: var(--ink-3); font-size: 9px; }
 .cr-root .settings-error { display: block; color: var(--red); }
 .cr-root .settings-error p,

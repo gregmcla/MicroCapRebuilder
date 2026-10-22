@@ -91,6 +91,12 @@ export const crApi = {
   config: (pid: string) => api.getPortfolioConfig(pid),
   updateConfig: (pid: string, changes: Record<string, unknown>) =>
     api.updatePortfolioConfig(pid, changes),
+  /** One AI interview call; reads only. Owner applies via updateConfig. */
+  proposeDnaSettings: (pid: string, strategyDna: string) =>
+    apiPost<import("../settings/dnaProposal").DnaProposal>(
+      `/portfolios/${pid}/dna/proposal`, { strategy_dna: strategyDna }),
+  dnaAlignment: (pid: string) =>
+    apiGet<import("../settings/dnaProposal").DnaAlignment>(`/portfolios/${pid}/dna/alignment`),
   interviewMandate: (mandate: string, startingCapital: number) =>
     api.interviewMandate(mandate, startingCapital),
   birthPortfolio: (body: {

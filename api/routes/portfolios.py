@@ -364,6 +364,12 @@ def update_portfolio_config(
         raise HTTPException(status_code=404, detail=f"Portfolio '{portfolio_id}' not found")
     current = json.loads(path.read_text())
     updated = _deep_merge(current, req.changes)
+    # A DNA edit starts a new strategy epoch: the PM prompt notes the change
+    # until the PM writes its first journal under the new DNA (dna_change.py).
+    if "strategy_dna" in req.changes and (req.changes.get("strategy_dna") or "").strip() != (
+            current.get("strategy_dna") or "").strip():
+        from datetime import datetime as _dt
+        updated["strategy_dna_changed_at"] = _dt.now().isoformat(timespec="seconds")
     # Settings exposes universe.filters, while StockDiscovery reads
     # discovery.filters. Keep edits to their shared bounds in sync, including
     # any active upstream screener, so a displayed edit actually reaches scans.
@@ -411,6 +417,52 @@ def update_portfolio_config(
         raise HTTPException(status_code=400, detail=f"invalid config update: {exc}")
     background_tasks.add_task(_trigger_scan, portfolio_id)
     return {"success": True, "message": "Config updated. Rescanning watchlist in background."}
+
+
+class DnaProposalRequest(BaseModel):
+    strategy_dna: str
+
+
+@router.post("/{portfolio_id}/dna/proposal")
+def propose_dna_settings(
+    req: DnaProposalRequest,
+    portfolio_id: str = Depends(validate_portfolio_id),
+):
+    """Settings a new DNA implies (before / after / why). Reads only; one AI
+    interview call, the same one the Hiring Desk runs at creation. The owner
+    applies the accepted changes through PUT /config."""
+    import dna_change
+    from portfolio_factory import FactoryError, interview_mandate
+    path = _config_path(portfolio_id)
+    if not path.exists():
+        raise HTTPException(status_code=404, detail=f"Portfolio '{portfolio_id}' not found")
+    current = json.loads(path.read_text())
+    try:
+        interview = interview_mandate(req.strategy_dna, float(current.get("starting_capital") or 0) or 100_000.0)
+    except FactoryError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return dna_change.build_proposal(current, interview, req.strategy_dna)
+
+
+@router.get("/{portfolio_id}/dna/alignment")
+def dna_alignment(portfolio_id: str = Depends(validate_portfolio_id)):
+    """Where the DNA, the settings derived from it and the watchlist disagree."""
+    import dna_change
+    from data_files import get_watchlist_file
+    path = _config_path(portfolio_id)
+    if not path.exists():
+        raise HTTPException(status_code=404, detail=f"Portfolio '{portfolio_id}' not found")
+    rows = []
+    watchlist = get_watchlist_file(portfolio_id)
+    if watchlist.exists():
+        for line in watchlist.read_text().splitlines():
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(row, dict) and row.get("status", "ACTIVE") == "ACTIVE":
+                rows.append(row)
+    return dna_change.alignment(json.loads(path.read_text()), rows)
 
 
 class RenamePortfolioRequest(BaseModel):

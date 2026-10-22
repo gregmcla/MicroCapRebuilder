@@ -1775,6 +1775,19 @@ def _build_allocation_prompt(
             # record and stop; which way that cuts is the PM's call, not the prompt's.
         )
 
+    # Strategy epoch: when the DNA was replaced, journal notes written before
+    # then describe the previous mandate. Facts only; self-expiring once the PM
+    # journals under the new DNA (dna_change.strategy_change_block).
+    _strategy_change_block = ""
+    if memory_enabled and journal_enabled and portfolio_id:
+        try:
+            import dna_change
+            from portfolio_journal import _history_path
+            _strategy_change_block = dna_change.strategy_change_block(
+                state.config, _history_path(portfolio_id))
+        except Exception as _sc_exc:
+            print(f"  [AI Allocator] strategy-change note skipped (non-fatal): {_sc_exc}")
+
     _journal_block = ""
     try:
         from portfolio_journal import read_journal, is_legacy_journal
@@ -1899,7 +1912,7 @@ def _build_allocation_prompt(
 YOUR MANDATE — STRATEGY DNA:
 {strategy_dna or "Generate alpha through disciplined stock selection. Buy high-quality companies with strong momentum. Preserve capital. Manage risk tightly."}
 {_asymmetric_portfolio_directive}
-{_incubation_block}{_no_record_block}{_journal_block}
+{_strategy_change_block}{_incubation_block}{_no_record_block}{_journal_block}
 
 PORTFOLIO STATE:
 - Total Equity: ${state.total_equity:,.0f}

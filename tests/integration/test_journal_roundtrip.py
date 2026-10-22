@@ -254,6 +254,31 @@ def test_legacy_journal_is_labelled_unverified_in_the_prompt(
     assert "Treat it as intent, not record" in prompt
 
 
+def test_strategy_change_is_stated_until_a_new_journal_is_written(
+    seed_portfolio, mock_anthropic, mock_yfinance, mock_public_com, mock_news_off,
+):
+    """2026-10-22: after a DNA rewrite the PM kept grading theses written under
+    the old mandate. The prompt now dates the change, until the PM journals."""
+    mock_yfinance.prices = {}
+    mock_public_com.prices = {}
+    sp = _seed(seed_portfolio)
+    import portfolio_journal as pj
+    pj.commit_journal(sp.portfolio_id, "## Thesis\nOld-mandate thesis.",
+                      pj.OUTCOME_INTENTIONAL_HOLD, trace_id="seed-trace",
+                      reconciliation={"executed": [], "not_executed": []})
+    from datetime import datetime, timedelta
+    path = sp.portfolio_dir / "config.json"
+    cfg = json.loads(path.read_text())
+    cfg["strategy_dna_changed_at"] = (datetime.now() + timedelta(seconds=1)).isoformat(timespec="seconds")
+    path.write_text(json.dumps(cfg))
+
+    mock_anthropic.next_response = _alloc_response(journal_update="## Thesis\nv2")
+    _analyze(sp.portfolio_id)
+    prompt = _last_prompt(mock_anthropic)
+    assert "STRATEGY CHANGED" in prompt
+    assert prompt.index("STRATEGY CHANGED") < prompt.index("PORTFOLIO JOURNAL")
+
+
 # ─── Cross-desk isolation ─────────────────────────────────────────────────────
 
 

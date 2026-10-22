@@ -1,3 +1,4 @@
+import pytest
 """Regression tests for the system-wide decision-integrity contract."""
 
 from datetime import datetime, timedelta, timezone
@@ -257,6 +258,41 @@ def test_candidate_fact_builder_normalizes_yfinance_debt_to_equity_once():
     assert by_field["debt_to_equity"]["value"] == 0.5
     assert by_field["debt_to_equity"]["kind"] == "RAW_VALUE"
     assert len(by_field["business_summary"]["value"]) == 140
+
+
+def _bare_score():
+    return SimpleNamespace(
+        company_description="identity", revenue_growth=None,
+        earnings_growth_pct=None, gross_margins=None, roe=None,
+        debt_to_equity=None, forward_pe=None, trailing_pe=None,
+        composite_score=70.0, price_momentum_score=60.0,
+        earnings_growth_score=50.0, quality_score=55.0,
+        value_timing_score=65.0, volume_score=45.0, volatility_score=75.0,
+    )
+
+
+def test_candidate_facts_carry_market_cap_in_millions():
+    """2026-10-22: a sub-$300M mandate PM had to guess size from share price
+    because market cap never reached its facts, and refused every name."""
+    now = datetime.now(timezone.utc)
+    facts = _candidate_evidence_facts(
+        _bare_score(), info={"marketCap": 245_600_000}, as_of=now.isoformat(),
+        age_days=0.0, built_at=now,
+    )
+    cap = {f["field"]: f for f in facts}["market_cap_m"]
+    assert cap["value"] == 245.6
+    assert cap["kind"] == "RAW_VALUE" and cap["status"] == "CURRENT"
+    assert cap["source"] == "yfinance.info"
+
+
+@pytest.mark.parametrize("raw", [None, 0, -5, "n/a", float("nan")])
+def test_missing_or_invalid_market_cap_is_omitted_not_invented(raw):
+    now = datetime.now(timezone.utc)
+    facts = _candidate_evidence_facts(
+        _bare_score(), info={"marketCap": raw}, as_of=now.isoformat(),
+        age_days=0.0, built_at=now,
+    )
+    assert "market_cap_m" not in {f["field"] for f in facts}
 
 
 def test_candidate_fact_builder_treats_bad_timestamp_as_unknown():

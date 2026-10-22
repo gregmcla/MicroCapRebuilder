@@ -94,7 +94,20 @@ _RAW_EVIDENCE_FIELDS = (
     ("debt_to_equity", EvidenceSemantic.BALANCE_SHEET),
     ("forward_pe", EvidenceSemantic.VALUATION),
     ("trailing_pe", EvidenceSemantic.VALUATION),
+    # Size in $M, so a mandate like "under $300M" can be checked, not guessed.
+    ("market_cap_m", EvidenceSemantic.VALUATION),
 )
+
+
+def _market_cap_m(info: dict):
+    """yfinance marketCap in $ millions; None when missing or not positive."""
+    try:
+        cap = float((info or {}).get("marketCap"))
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(cap) or cap <= 0:
+        return None
+    return round(cap / 1_000_000, 1)
 
 
 def _evidence_scalar(value):
@@ -131,6 +144,7 @@ def _candidate_evidence_facts(score, *, info: dict, as_of: str | None,
                            else score.debt_to_equity),
         "forward_pe": score.forward_pe,
         "trailing_pe": score.trailing_pe,
+        "market_cap_m": _market_cap_m(info),
     }
     try:
         parsed_as_of = datetime.fromisoformat(as_of) if as_of else None
@@ -436,6 +450,7 @@ def _run_ai_driven_analysis(
                             "debt_to_equity": s.debt_to_equity,
                             "forward_pe": s.forward_pe,
                             "trailing_pe": s.trailing_pe,
+                            "market_cap_m": _market_cap_m(info_cache.get(s.ticker) or {}),
                             "composite_score": s.composite_score,
                             "price_momentum": s.price_momentum_score,
                             "value_timing": s.value_timing_score,
