@@ -530,3 +530,156 @@ def test_ingest_survives_fundamentals_slice_failure(tmp_path, monkeypatch):
     assert log["covered"] == 2               # bars ingest unaffected
     assert log["fundamentals_refreshed"] == 0
     assert len(ms.read_bars(tickers=["AAA"])) == 10
+
+
+# ─── 2026-09-25 incident: cached partial-day bars + stranded single-bar errors ──
+
+def _et(*args):
+    return dt.datetime(*args, tzinfo=ZoneInfo("America/New_York"))
+
+
+def _seed_warm(ticker, idx, close=100.0, last_close=None, ingested_at="2026-09-20 17:05:00"):
+    frame = pd.DataFrame({
+        "Open": close, "High": close + 1, "Low": close - 1,
+        "Close": close, "Adj Close": close, "Volume": 1_000_000,
+        "Dividends": 0.0, "Stock Splits": 0.0,
+    }, index=idx)
+    if last_close is not None:
+        frame.loc[idx[-1], "Close"] = last_close
+        frame.loc[idx[-1], "Adj Close"] = last_close
+        frame.loc[idx[-1], "Volume"] = 130_000
+    seed = ing._yf_to_store_rows(ticker, frame)
+    seed["ingested_at"] = pd.Timestamp(ingested_at)
+    ms.write_bars(seed)
+    return frame
+
+
+def test_cached_partial_day_bar_served_after_cutoff_is_not_stored(tmp_path, monkeypatch):
+    """2026-09-25: a mid-session ingest filled the yf_bars download cache with
+    partial-day bars. The 17:00 run then got cache hits, `_closed_bars_only`
+    passed everything (now >= 17:00), and the stale intraday candle was stored
+    as the final 2026-09-25 bar. The ingest's default fetch must treat a cache
+    entry written before the most recent final-bar cutoff as expired."""
+    import yf_session as yfs
+    from unittest.mock import patch
+    import os, time
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    cache_dir = tmp_path / "yf_cache"
+    monkeypatch.setattr(yfs, "_CACHE_DIR", cache_dir)
+    # Make the plain TTL irrelevant: only the final-bar cutoff may reject the entry.
+    monkeypatch.setattr(yfs, "_TTL_OVERRIDE", 10 ** 9)
+
+    idx = pd.bdate_range("2026-09-14", periods=9)        # 09-14 .. 09-24
+    _seed_warm("AAA", idx)
+    fetch_idx = pd.bdate_range("2026-09-14", periods=10)  # .. 09-25
+    final = pd.DataFrame({
+        "Open": 100.0, "High": 101.0, "Low": 99.0, "Close": 100.0,
+        "Adj Close": 100.0, "Volume": 1_000_000, "Dividends": 0.0, "Stock Splits": 0.0,
+    }, index=fetch_idx)
+    partial = final.copy()
+    partial.loc[fetch_idx[-1], "Close"] = 99.0
+    partial.loc[fetch_idx[-1], "Adj Close"] = 99.0
+    partial.loc[fetch_idx[-1], "Volume"] = 130_000
+
+    served = {"frame": partial, "calls": 0}
+
+    def net(*_a, **_k):
+        served["calls"] += 1
+        return served["frame"]
+
+    with patch.object(yfs.yf, "download", net):
+        # 11:00 ET run: fills the cache with the partial bar; store keeps 09-24.
+        morning = _et(2026, 9, 25, 11, 0)
+        log = ing.ingest(tickers=["AAA"], now_date=morning.date(), now_at=morning)
+        assert log["covered"] == 1 and served["calls"] == 1
+        assert ms.read_bars(tickers=["AAA"])["date"].max() == dt.date(2026, 9, 24)
+        # Backdate the cache entry to the morning fetch time.
+        files = list(cache_dir.glob("*.pkl"))
+        assert len(files) == 1
+        stamp = morning.timestamp()
+        os.utime(files[0], (stamp, stamp))
+
+        # 17:30 ET run: Yahoo now has the final bar; the cache must NOT serve
+        # the morning's partial candle.
+        served["frame"] = final
+        evening = _et(2026, 9, 25, 17, 30)
+        log = ing.ingest(tickers=["AAA"], now_date=evening.date(), now_at=evening)
+        assert served["calls"] == 2, "evening ingest must bypass the pre-cutoff cache entry"
+        assert log["quarantined"] == 0 and log["covered"] == 1
+        after = ms.read_bars(tickers=["AAA"]).sort_values("date")
+        assert after["date"].iloc[-1] == dt.date(2026, 9, 25)
+        assert after["close"].iloc[-1] == 100.0
+
+        # The entry the evening run just wrote (after the cutoff) is still a
+        # valid hit for the same request later that evening: no re-download.
+        served["frame"] = None  # would blow up _yf_to_store_rows if downloaded
+        later = _et(2026, 9, 25, 19, 0)
+        same_start = pd.Timestamp(dt.date(2026, 9, 24)) - pd.Timedelta(
+            days=ing._INCREMENTAL_OVERLAP_BUFFER_DAYS
+        )
+        again = ing._default_fetch(later)(
+            "AAA", start=same_start, period=None, auto_adjust=False, actions=True
+        )
+        assert served["calls"] == 2
+        assert again["Close"].iloc[-1] == 100.0
+
+
+def test_lone_last_bar_within_band_is_replaced_not_stranded(tmp_path, monkeypatch):
+    """536 tickers sat at last stored date 2026-09-25 for weeks because their
+    confirmed (ingested_at >= 17:00) last bar was ~1% off Yahoo's final close:
+    "error" -> quarantine -> same overlap next night -> quarantine forever.
+    When the ONLY disagreeing overlap bar is the most recent stored bar and the
+    deviation is inside the replacement band, upsert it and advance."""
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    idx = pd.bdate_range("2026-09-14", periods=10)       # .. 09-25
+    _seed_warm("AAA", idx, last_close=99.0, ingested_at="2026-09-25 17:04:00")
+
+    fetch_idx = pd.bdate_range("2026-09-14", periods=28)  # .. 10-21
+    fresh = pd.DataFrame({
+        "Open": 100.0, "High": 101.0, "Low": 99.0, "Close": 100.0,
+        "Adj Close": 100.0, "Volume": 1_000_000, "Dividends": 0.0, "Stock Splits": 0.0,
+    }, index=fetch_idx)                                     # 09-25 final close = 100 (~1% off)
+
+    now = _et(2026, 10, 21, 17, 30)
+    log = ing.ingest(tickers=["AAA"], now_date=now.date(), now_at=now,
+                     fetch=lambda _t, **_k: fresh)
+    assert log["quarantined"] == 0
+    assert log["covered"] == 1
+    assert log["healed"] == 0
+    assert log.get("last_bar_replaced") == 1
+    after = ms.read_bars(tickers=["AAA"]).sort_values("date").reset_index(drop=True)
+    assert after["date"].iloc[-1] == dt.date(2026, 10, 21)
+    replaced = after.loc[after["date"] == dt.date(2026, 9, 25)]
+    assert len(replaced) == 1
+    assert replaced["close"].iloc[0] == 100.0
+    assert replaced["volume"].iloc[0] == 1_000_000
+
+
+@pytest.mark.parametrize("case", ["two_bars_off", "last_bar_far_off", "older_bar_off"])
+def test_real_overlap_errors_still_quarantine(tmp_path, monkeypatch, case):
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    idx = pd.bdate_range("2026-09-14", periods=10)       # .. 09-25
+    _seed_warm("AAA", idx, ingested_at="2026-09-25 17:04:00")
+    before = ms.read_bars(tickers=["AAA"]).sort_values("date").reset_index(drop=True)
+
+    fetch_idx = pd.bdate_range("2026-09-14", periods=28)
+    fresh = pd.DataFrame({
+        "Open": 100.0, "High": 101.0, "Low": 99.0, "Close": 100.0,
+        "Adj Close": 100.0, "Volume": 1_000_000, "Dividends": 0.0, "Stock Splits": 0.0,
+    }, index=fetch_idx)
+    if case == "two_bars_off":
+        fresh.loc[fetch_idx[9], "Close"] = 101.0   # 09-25, +1%
+        fresh.loc[fetch_idx[8], "Close"] = 101.0   # 09-24, +1%
+    elif case == "last_bar_far_off":
+        fresh.loc[fetch_idx[9], "Close"] = 120.0   # +20%: outside the band
+    else:
+        fresh.loc[fetch_idx[8], "Close"] = 101.0   # only an OLDER bar is off
+
+    now = _et(2026, 10, 21, 17, 30)
+    log = ing.ingest(tickers=["AAA"], now_date=now.date(), now_at=now,
+                     fetch=lambda _t, **_k: fresh)
+    assert log["quarantined"] == 1
+    assert log["covered"] == 0
+    assert "last_bar_replaced" not in log
+    after = ms.read_bars(tickers=["AAA"]).sort_values("date").reset_index(drop=True)
+    pd.testing.assert_frame_equal(before, after)
