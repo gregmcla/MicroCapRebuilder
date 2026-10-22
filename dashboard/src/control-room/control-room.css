@@ -5164,3 +5164,4 @@
   letter-spacing: .018em;
   text-transform: none;
 }
+.cr-root .cr-sandbox-badge { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); z-index: 9999; padding: 4px 12px; border: 1px solid var(--red); background: var(--red-dim); color: var(--red); font-family: var(--mono); font-size: 9px; letter-spacing: .14em; pointer-events: none; }

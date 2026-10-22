@@ -18,6 +18,9 @@ import PortfolioManagement from "./fleet/management/PortfolioManagement";
 import { BulkOperationsProvider } from "./fleet/management/BulkOperationsContext";
 import OperationsLedger from "./operations/OperationsLedger";
 
+// Local dev sandbox (dev/run_sandbox.sh): real fleet view plus a fixed badge.
+const SANDBOX = import.meta.env.VITE_MCR_SANDBOX === "1";
+
 interface EBState {
   error: Error | null;
 }
@@ -114,6 +117,11 @@ export default function ControlRoomApp() {
 
   return (
     <div className={"cr-root" + (isObs ? " cr-obs" : "")}>
+      {SANDBOX ? (
+        <div className="cr-sandbox-badge" role="status" title="Local sandbox: copied data, no Telegram, paid AI off unless enabled">
+          DEV SANDBOX
+        </div>
+      ) : null}
       <CrErrorBoundary>
         <BulkOperationsProvider>
           <Topbar />
@@ -173,7 +181,7 @@ export default function ControlRoomApp() {
                 mode={route.mode}
               />
             </>
-          ) : import.meta.env.DEV ? (
+          ) : import.meta.env.DEV && !SANDBOX ? (
             <>
               <ParityHarness />
               <BottomStrip view="fleet" />
