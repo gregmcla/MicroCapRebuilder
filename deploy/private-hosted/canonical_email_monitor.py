@@ -83,16 +83,46 @@ def signal(url, failed):
             raise ValueError('status endpoint did not acknowledge')
 
 
-ALLOWED = ['mcr-api.service', 'mcr-book-backup.socket', 'mcr-backup.timer', 'mcr-health.timer']
+# The protected core: the observer exists to watch these, so every approved
+# generation must keep all four running.
+BASELINE_SERVICES = ('mcr-api.service', 'mcr-book-backup.socket', 'mcr-backup.timer', 'mcr-health.timer')
+# Units an approved generation MAY add. Each timer brings its oneshot service,
+# which has no [Install] section and therefore reads "static" once unmasked.
+# Together with the baseline this equals hosted_startup.ALLOWED_UNITS.
+JOB_TIMERS = {'mcr-scan.timer': 'mcr-scan.service', 'mcr-update.timer': 'mcr-update.service',
+              'mcr-ingest.timer': 'mcr-ingest.service', 'mcr-catchup.timer': 'mcr-catchup.service'}
+STANDALONE_JOBS = ('mcr-bot.service',)
+OPTIONAL_UNITS = (*JOB_TIMERS, *JOB_TIMERS.values(), *STANDALONE_JOBS)
 UNIT_NAMES = ['mcr-startup.service', 'mcr-api.service', 'mcr-book-backup.service',
     'mcr-book-backup.socket', 'mcr-backup.service', 'mcr-backup.timer',
     'mcr-health.service', 'mcr-health.timer', 'mcr-alert.service',
     'mcr-email.service', 'mcr-email.timer']
 UNIT_RELATIVE_FILES = UNIT_NAMES + ['mcr-alert.service.d/canonical.conf',
     'mcr-backup.service.d/canonical-source.conf']
-FORBIDDEN = ['mcr-bot.service', 'mcr-scan.service', 'mcr-scan.timer',
-             'mcr-update.service', 'mcr-update.timer', 'mcr-ingest.service',
-             'mcr-ingest.timer', 'mcr-catchup.service', 'mcr-catchup.timer']
+# A scheduled job service may be idle or mid-run; a failed run is left to the
+# failed-unit check so it is reported, not silently accepted.
+JOB_SERVICE_STATES = [{'ActiveState': s, 'UnitFileState': 'static'}
+                      for s in ('inactive', 'activating', 'active', 'deactivating')]
+
+
+def approved_job_units(services):
+    """Unit files an approved service list adds beyond the baseline bindings."""
+    units = []
+    for name in services:
+        if name in JOB_TIMERS:
+            units += [name, JOB_TIMERS[name]]
+        elif name in STANDALONE_JOBS:
+            units.append(name)
+    return units
+
+
+def check_services(services):
+    if (not isinstance(services, list) or not all(isinstance(s, str) for s in services)
+            or len(set(services)) != len(services)
+            or not set(BASELINE_SERVICES) <= set(services)
+            or not set(services) <= {*BASELINE_SERVICES, *JOB_TIMERS, *STANDALONE_JOBS}):
+        raise ValueError('unexpected service whitelist')
+    return services
 
 
 def protected_text(path, private=False):
@@ -142,8 +172,7 @@ def expectations():
         raise ValueError('unexpected observer expectations')
     if not isinstance(doc['instance_id'], str) or not doc['instance_id']:
         raise ValueError('missing designated instance')
-    if doc['services'] != ALLOWED:
-        raise ValueError('unexpected service whitelist')
+    check_services(doc['services'])
     for name in ['manifest_sha256', 'runtime_sha256', 'source_archive_sha256']:
         if not isinstance(doc[name], str) or not re.fullmatch('[a-f0-9]{64}', doc[name]):
             raise ValueError('invalid expected hash')
@@ -154,7 +183,8 @@ def expectations():
     if type(doc['backup_max_age_hours']) not in [int, float] or not 1 <= doc['backup_max_age_hours'] <= 48:
         raise ValueError('invalid backup freshness')
     units = doc['unit_hashes']
-    if not isinstance(units, dict) or set(units) != {str(UNIT_ROOT/n) for n in UNIT_RELATIVE_FILES}:
+    bound = UNIT_RELATIVE_FILES + approved_job_units(doc['services'])
+    if not isinstance(units, dict) or set(units) != {str(UNIT_ROOT/n) for n in bound}:
         raise ValueError('missing approved unit definitions')
     for name, value in units.items():
         if not isinstance(name, str) or not Path(name).is_absolute() or not Path(name).is_relative_to(UNIT_ROOT) or '..' in Path(name).parts or not isinstance(value, str) or not re.fullmatch('[a-f0-9]{64}', value):
@@ -236,16 +266,19 @@ def contained():
     for name, value in expected['unit_hashes'].items():
         if digest(name) != value:
             raise ValueError('approved unit definition differs')
-    effective_units()
+    services = expected['services']
+    effective_units(services)
     maintenance = backup_in_progress()
     if os.path.lexists(OPERATOR_FENCE) or (os.path.lexists(CONTROL/'fenced') and not maintenance):
         raise ValueError('operator/local fence is present')
     arm = json.loads(protected_text(CONTROL/'armed'))
     if type(arm.get('desks_checked')) is not int or arm['desks_checked'] <= 0 or arm.get('historical_analysis_acknowledgements') != approval.get('historical_analysis_acknowledgements'):
         raise ValueError('startup state receipt differs')
-    if arm.get('instance') != expected['instance_id'] or arm.get('source') != expected['manifest_sha256'] or arm.get('services') != ALLOWED:
+    # hosted_startup arms the approved units that are enabled, in approval
+    # order; every approved unit must be enabled, so the lists are equal.
+    if arm.get('instance') != expected['instance_id'] or arm.get('source') != expected['manifest_sha256'] or arm.get('services') != services:
         raise ValueError('startup admission differs')
-    for u in ALLOWED:
+    for u in services:
         state = unit_state(u)
         if state == {'ActiveState': 'active', 'UnitFileState': 'enabled'}:
             continue
@@ -254,15 +287,20 @@ def contained():
             {'ActiveState': 'deactivating', 'UnitFileState': 'enabled'}]:
             continue
         raise ValueError('approved service unavailable')
-    for u in FORBIDDEN:
-        if unit_state(u) != {'ActiveState': 'inactive', 'UnitFileState': 'masked'}:
+    for timer, job in JOB_TIMERS.items():
+        if timer in services and unit_state(job) not in JOB_SERVICE_STATES:
+            raise ValueError('approved job service unavailable')
+    approved = set(approved_job_units(services))
+    for u in OPTIONAL_UNITS:
+        if u not in approved and unit_state(u) != {'ActiveState': 'inactive', 'UnitFileState': 'masked'}:
             raise ValueError('unapproved service present')
     return expected, values, app, maintenance
 
 
-def effective_units():
+def effective_units(services=()):
     # Bind exhaustive loaded fragments/drop-ins, not merely files on disk.
-    for unit in UNIT_NAMES:
+    # Approved job units must load from the reviewed root with no drop-ins.
+    for unit in UNIT_NAMES + approved_job_units(services):
         raw = subprocess.check_output(['systemctl', 'show', unit, '-p', 'FragmentPath',
                                       '-p', 'DropInPaths', '-p', 'NeedDaemonReload'], text=True, timeout=5)
         rows = raw.splitlines()

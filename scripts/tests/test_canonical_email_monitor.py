@@ -56,7 +56,7 @@ def canonical(tmp_path,monkeypatch):
         p=m.UNIT_ROOT/n;write(p,'synthetic inert unit\n');units[str(p)]=sha(p)
     expected={'version':1,'instance_id':'synthetic-authoritative-host',
         'manifest_sha256':sha(app/'BUILD-MANIFEST.json'),'runtime_sha256':sha(m.RUNTIME),
-        'source_archive_sha256':sha(m.RECOVERY),'services':m.ALLOWED,
+        'source_archive_sha256':sha(m.RECOVERY),'services':list(m.BASELINE_SERVICES),
         'budget_bytes':32*1024**3,'min_free_bytes':10*1024**3,
         'backup_max_age_hours':26,'unit_hashes':units}
     write(m.EXPECTED,expected);write(m.INSTANCE,expected['instance_id']+'\n')
@@ -65,9 +65,9 @@ def canonical(tmp_path,monkeypatch):
         'historical_analysis_acknowledgements':{},'recovery_acknowledgements':{}}
     write(m.ACTIVATION,activation)
     write(m.CONTROL/'armed',{'instance':expected['instance_id'],'source':expected['manifest_sha256'],
-        'services':m.ALLOWED,'desks_checked':1,'historical_analysis_acknowledgements':{}})
-    states={u:{'ActiveState':'active','UnitFileState':'enabled'} for u in m.ALLOWED}
-    states.update({u:{'ActiveState':'inactive','UnitFileState':'masked'} for u in m.FORBIDDEN})
+        'services':list(m.BASELINE_SERVICES),'desks_checked':1,'historical_analysis_acknowledgements':{}})
+    states={u:{'ActiveState':'active','UnitFileState':'enabled'} for u in m.BASELINE_SERVICES}
+    states.update({u:{'ActiveState':'inactive','UnitFileState':'masked'} for u in m.OPTIONAL_UNITS})
     monkeypatch.setattr(m,'unit_state',lambda u:states[u]);monkeypatch.setattr(m,'backup_in_progress',lambda:False)
     # Linux permission facts are tested separately; portable fixtures model the intended root ownership.
     if __import__('os').geteuid()!=0:
@@ -79,13 +79,134 @@ def canonical(tmp_path,monkeypatch):
         original_fstat=m.os.fstat
         monkeypatch.setattr(m.os,'fstat',lambda fd:SimpleNamespace(st_mode=original_fstat(fd).st_mode,st_uid=0))
     write(m.BOOT_ID,'synthetic-boot\n')
-    monkeypatch.setattr(m,'effective_units',lambda:None)
+    monkeypatch.setattr(m,'effective_units',lambda *a:None)
     return m,expected,activation,values,states,app
+
+
+def approve(m,e,a,states,timers,*,arm=True):
+    """Approve job timers the way a reviewed release window would: bind each
+    timer and its oneshot service unit file, list the timer in expected,
+    activation and the startup admission record, and model systemd states."""
+    services=list(m.BASELINE_SERVICES)+list(timers)
+    for timer in timers:
+        for unit in (timer,m.JOB_TIMERS[timer]):
+            p=m.UNIT_ROOT/unit;write(p,'synthetic inert job unit\n');e['unit_hashes'][str(p)]=sha(p)
+        states[timer]={'ActiveState':'active','UnitFileState':'enabled'}
+        states[m.JOB_TIMERS[timer]]={'ActiveState':'inactive','UnitFileState':'static'}
+    e['services']=services;a['services']=services
+    write(m.EXPECTED,e);write(m.ACTIVATION,a)
+    if arm:
+        p=m.CONTROL/'armed';write(p,{**json.loads(p.read_text()),'services':services})
+    return services
 
 
 def test_approved_generation_and_services_accept(canonical):
     m,*_=canonical
-    assert m.contained()[0]['services']==m.ALLOWED
+    assert m.contained()[0]['services']==list(m.BASELINE_SERVICES)
+
+
+def test_permitted_units_match_startup_allowlist():
+    spec=importlib.util.spec_from_file_location('allowlist_monitor',DEPLOY/'canonical_email_monitor.py')
+    g=importlib.util.module_from_spec(spec);spec.loader.exec_module(g)
+    startup=(Path(__file__).resolve().parents[1]/'hosted_startup.py').read_text()
+    import ast
+    tree=ast.parse(startup)
+    allowed=next(ast.literal_eval(node.value) for node in tree.body
+                 if isinstance(node,ast.Assign) and any(getattr(t,'id',None)=='ALLOWED_UNITS' for t in node.targets))
+    assert set(g.BASELINE_SERVICES)|set(g.JOB_TIMERS)|set(g.STANDALONE_JOBS)==allowed
+    assert set(g.OPTIONAL_UNITS)=={*g.JOB_TIMERS,*g.JOB_TIMERS.values(),*g.STANDALONE_JOBS}
+
+
+def test_approved_job_timers_accept_and_others_stay_forbidden(canonical):
+    m,e,a,v,states,_=canonical
+    services=approve(m,e,a,states,['mcr-scan.timer','mcr-update.timer'])
+    assert m.contained()[0]['services']==services
+    states['mcr-scan.service']['ActiveState']='activating'  # a scheduled scan mid-run
+    m.contained()
+    for unit in ['mcr-ingest.timer','mcr-catchup.service','mcr-bot.service']:
+        saved=states[unit];states[unit]={'ActiveState':'active','UnitFileState':'enabled'}
+        with pytest.raises(ValueError,match='unapproved service'):m.contained()
+        states[unit]=saved
+
+
+@pytest.mark.parametrize('unit,state',[
+    ('mcr-scan.timer',{'ActiveState':'inactive','UnitFileState':'enabled'}),
+    ('mcr-scan.timer',{'ActiveState':'active','UnitFileState':'disabled'}),
+    ('mcr-scan.service',{'ActiveState':'inactive','UnitFileState':'masked'}),
+    ('mcr-scan.service',{'ActiveState':'failed','UnitFileState':'static'}),
+    ('mcr-scan.service',{'ActiveState':'active','UnitFileState':'enabled'})])
+def test_approved_job_in_wrong_state_refuses(canonical,unit,state):
+    m,e,a,v,states,_=canonical
+    approve(m,e,a,states,['mcr-scan.timer']);states[unit]=state
+    with pytest.raises(ValueError):m.contained()
+
+
+@pytest.mark.parametrize('missing',['mcr-scan.timer','mcr-scan.service'])
+def test_approved_job_requires_bound_unit_definitions(canonical,missing):
+    m,e,a,v,states,_=canonical
+    approve(m,e,a,states,['mcr-scan.timer'])
+    del e['unit_hashes'][str(m.UNIT_ROOT/missing)];write(m.EXPECTED,e)
+    with pytest.raises(ValueError,match='unit definitions'):m.contained()
+
+
+def test_unapproved_job_unit_hash_is_not_accepted(canonical):
+    m,e,*_=canonical
+    p=m.UNIT_ROOT/'mcr-ingest.timer';write(p,'synthetic inert job unit\n')
+    e['unit_hashes'][str(p)]=sha(p);write(m.EXPECTED,e)
+    with pytest.raises(ValueError,match='unit definitions'):m.contained()
+
+
+def test_approved_job_unit_tampering_refuses(canonical):
+    m,e,a,v,states,_=canonical
+    approve(m,e,a,states,['mcr-update.timer'])
+    p=m.UNIT_ROOT/'mcr-update.service';p.write_text(p.read_text()+'tampered')
+    with pytest.raises(ValueError,match='unit definition differs'):m.contained()
+
+
+@pytest.mark.parametrize('services',[
+    'drop_baseline','unknown_unit','duplicate','service_without_timer','not_a_list'])
+def test_service_whitelist_shape_fails_closed(canonical,services):
+    m,e,*_=canonical
+    base=list(m.BASELINE_SERVICES)
+    e['services']={'drop_baseline':base[1:]+['mcr-scan.timer'],
+                   'unknown_unit':base+['mcr-pilot-broker.service'],
+                   'duplicate':base+['mcr-scan.timer','mcr-scan.timer'],
+                   'service_without_timer':base+['mcr-scan.service'],
+                   'not_a_list':'mcr-api.service'}[services]
+    write(m.EXPECTED,e)
+    with pytest.raises(ValueError,match='service whitelist'):m.contained()
+
+
+def test_activation_must_approve_the_same_jobs_as_observer(canonical):
+    m,e,a,v,states,_=canonical
+    approve(m,e,a,states,['mcr-scan.timer'])
+    write(m.ACTIVATION,{**a,'services':list(m.BASELINE_SERVICES)})
+    with pytest.raises(ValueError,match='activation differs'):m.contained()
+
+
+def test_admission_must_include_every_approved_job(canonical):
+    m,e,a,v,states,_=canonical
+    approve(m,e,a,states,['mcr-scan.timer','mcr-update.timer'],arm=False)
+    with pytest.raises(ValueError,match='startup admission'):m.contained()
+
+
+def test_effective_units_cover_approved_job_units(canonical,monkeypatch):
+    m,*_=canonical
+    spec=importlib.util.spec_from_file_location('effective_jobs_monitor',DEPLOY/'canonical_email_monitor.py')
+    g=importlib.util.module_from_spec(spec);spec.loader.exec_module(g)
+    monkeypatch.setattr(g,'UNIT_ROOT',m.UNIT_ROOT)
+    seen=[]
+    def output(cmd,**kw):
+        unit=cmd[2];seen.append(unit)
+        extras={'mcr-alert.service':['mcr-alert.service.d/canonical.conf'],
+                'mcr-backup.service':['mcr-backup.service.d/canonical-source.conf']}.get(unit,[])
+        fragment=('/usr/local/lib/systemd/system/'+unit if unit=='mcr-scan.service' else str(g.UNIT_ROOT/unit))
+        dropins=' '.join(str(g.UNIT_ROOT/n) for n in extras)
+        return f'FragmentPath={fragment}\nDropInPaths={dropins}\nNeedDaemonReload=no\n'
+    monkeypatch.setattr(g.subprocess,'check_output',output)
+    g.effective_units()  # baseline only: the unreviewed scan fragment is never consulted
+    assert 'mcr-scan.service' not in seen
+    with pytest.raises(ValueError,match='effective unit'):g.effective_units(['mcr-scan.timer'])
 
 
 @pytest.mark.parametrize('target',['OPERATOR_FENCE','local'])
@@ -137,7 +258,7 @@ def test_disabled_or_failed_approved_service_refuses(canonical,unit):
 
 
 @pytest.mark.parametrize('unit',['mcr-bot.service','mcr-scan.timer','mcr-update.service','mcr-ingest.timer','mcr-catchup.timer'])
-def test_forbidden_services_always_refuse(canonical,unit):
+def test_unapproved_services_refuse(canonical,unit):
     m,e,a,v,states,_=canonical;states[unit]={'ActiveState':'active','UnitFileState':'enabled'}
     with pytest.raises(ValueError):m.contained()
 

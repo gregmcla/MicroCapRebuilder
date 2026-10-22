@@ -406,6 +406,13 @@ degraded (MAX 500/3000, MAX2 96/3000); asymmetric journal finalization pending
 since 2026-10-11; the planned post-v10 manual MAX Analyze has not run. Pending
 owner-approved steps (manual ingest/scans, one paid MAX Analyze, unmask job timers,
 first approve/execute cycle) are listed in `docs/session_notes/2026-10-21-handoff.md`.
+Job timers cannot be enabled on v10: its email observer hard-codes scan/update/
+ingest/catch-up as forbidden. Main now lets the observer follow the approved list,
+so timers need a v11 release window. That window must also install the job units
+under `/etc/systemd/system`, update `/etc/mcr-email/expected.json`, re-arm with
+the API stopped, and keep ingest/catch-up masked until an ingest writes its
+record before the 5400 s watchdog. `cron/scan.sh` exits nonzero when any desk's
+scan degrades, which fails `mcr-scan.service` and the observer's failed-unit check.
 Deployment evidence lives outside Git under
 `~/.codex/worktrees/mcr-hosting-git-baseline/qa/`.
 
