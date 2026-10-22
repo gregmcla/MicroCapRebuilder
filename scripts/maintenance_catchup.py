@@ -135,9 +135,13 @@ def plan(now: Optional[datetime] = None, root: Optional[Path] = None,
     completed = last_full_ingest_day(root)
     ingest_due = required is not None and (completed is None or completed < required)
     if ingest_due:
-        command = ("bash", str(REPO / "cron" / "ingest.sh"))
+        # A replayed ingest shares this unit's 2h budget with the scan/update
+        # tasks below, so it skips evaluation grading (idempotent telemetry
+        # that the next scheduled ingest runs).
+        command = ("MCR_INGEST_SKIP_GRADING=1", "bash", str(REPO / "cron" / "ingest.sh"))
         if now.weekday() >= 5:
-            command = ("env", "MCR_ALLOW_WEEKEND_INGEST=1", *command)
+            command = ("MCR_ALLOW_WEEKEND_INGEST=1", *command)
+        command = ("env", *command)
         tasks.append(Task(
             "ingest",
             f"latest full ingest is {completed or 'missing'}; {required} is required",

@@ -67,6 +67,12 @@ set +e
 RC=0
 OK_TARGETS=""
 FAILED_TARGETS=""
+DEGRADED_TARGETS=""
+# `mcr fetch` exits 3 when a scan ran to completion but was flagged degraded:
+# the prior board is kept and the reasons are in scan health. That is a
+# warning, not a job failure -- otherwise one known-degraded desk fails the
+# scheduled scan unit every day (2026-10-22, MAX2). Real failures still fail.
+EXIT_SCAN_DEGRADED=3
 if [ "${#TARGETS[@]}" -gt 0 ]; then
     # Catch-up passes only the stale desks.  The scheduled 6:30 invocation has
     # no arguments and retains the intentional fleet-wide scan below.
@@ -75,6 +81,8 @@ if [ "${#TARGETS[@]}" -gt 0 ]; then
         ONE_RC=$?
         if [ "$ONE_RC" -eq 0 ]; then
             OK_TARGETS="${OK_TARGETS}${OK_TARGETS:+ }${portfolio_id}"
+        elif [ "$ONE_RC" -eq "$EXIT_SCAN_DEGRADED" ]; then
+            DEGRADED_TARGETS="${DEGRADED_TARGETS}${DEGRADED_TARGETS:+ }${portfolio_id}"
         else
             FAILED_TARGETS="${FAILED_TARGETS}${FAILED_TARGETS:+ }${portfolio_id}"
             RC=$ONE_RC
@@ -83,17 +91,26 @@ if [ "${#TARGETS[@]}" -gt 0 ]; then
 else
     "$DIR/mcr" fetch --scan --scan-only >> "$LOG" 2>&1
     RC=$?
+    if [ "$RC" -eq "$EXIT_SCAN_DEGRADED" ]; then
+        DEGRADED_TARGETS="one or more desks (see scan health)"
+        RC=0
+    fi
 fi
 set -e
+if [ -n "$DEGRADED_TARGETS" ]; then
+    log "SCAN DEGRADED (warning, not a job failure) -- degraded: $DEGRADED_TARGETS"
+fi
 log "=== SCAN COMPLETE (rc=$RC) ==="
 
 # Telegram scan summary (non-fatal)
 if [ "${#TARGETS[@]}" -gt 0 ]; then
+    # Degraded desks are still reported to the human as not-OK.
+    NOTIFY_FAILED="${FAILED_TARGETS}${FAILED_TARGETS:+${DEGRADED_TARGETS:+ }}${DEGRADED_TARGETS}"
     python3 scripts/telegram_notifier.py scan-summary \
-        --ok "$OK_TARGETS" --failed "$FAILED_TARGETS" >> "$LOG" 2>&1 || true
+        --ok "$OK_TARGETS" --failed "$NOTIFY_FAILED" >> "$LOG" 2>&1 || true
 else
     PORTFOLIOS=$(python3 scripts/list_portfolios.py 2>>"$LOG" || true)
-    if [ "$RC" -eq 0 ]; then
+    if [ "$RC" -eq 0 ] && [ -z "$DEGRADED_TARGETS" ]; then
         python3 scripts/telegram_notifier.py scan-summary --ok "$(echo $PORTFOLIOS | tr '\n' ' ')" --failed "" >> "$LOG" 2>&1 || true
     else
         python3 scripts/telegram_notifier.py scan-summary --ok "" --failed "$(echo $PORTFOLIOS | tr '\n' ' ')" >> "$LOG" 2>&1 || true

@@ -50,10 +50,11 @@ fi
 CAFF_PID=""
 WATCHDOG_PID=""
 TIMEOUT_FLAG="/tmp/mcr_ingest_timeout.$$"
+GRADE_TIMEOUT_FLAG="/tmp/mcr_ingest_grade_timeout.$$"
 cleanup() {
     if [ -n "$WATCHDOG_PID" ]; then kill "$WATCHDOG_PID" 2>/dev/null || true; fi
     if [ -n "$CAFF_PID" ]; then kill "$CAFF_PID" 2>/dev/null || true; fi
-    rm -f "$TIMEOUT_FLAG"
+    rm -f "$TIMEOUT_FLAG" "$GRADE_TIMEOUT_FLAG"
     mcr_release_lockdir "$LOCKDIR" "$$"
 }
 trap cleanup EXIT
@@ -82,6 +83,78 @@ if [ -f .env ]; then
 fi
 unset DISABLE_SOCIAL
 
+# Deadlines. The ingest phase keeps its own cap. The whole job, including the
+# separate evaluation grading step, stays inside MCR_INGEST_JOB_BUDGET_SECONDS so
+# it ends before the hosted units' TimeoutStartSec=2h. On 2026-10-22 grading ran
+# inside the ingest process, outlasted the single 5400 s watchdog, and the kill
+# landed before the ingest record was written.
+INGEST_TIMEOUT_SECONDS="${MCR_INGEST_TIMEOUT_SECONDS:-5400}"
+case "$INGEST_TIMEOUT_SECONDS" in
+    ''|*[!0-9]*|0) INGEST_TIMEOUT_SECONDS=5400 ;;
+esac
+JOB_BUDGET_SECONDS="${MCR_INGEST_JOB_BUDGET_SECONDS:-6600}"
+case "$JOB_BUDGET_SECONDS" in
+    ''|*[!0-9]*|0) JOB_BUDGET_SECONDS=6600 ;;
+esac
+GRADING_TERM_GRACE_SECONDS="${MCR_GRADING_TERM_GRACE_SECONDS:-60}"
+case "$GRADING_TERM_GRACE_SECONDS" in
+    ''|*[!0-9]*) GRADING_TERM_GRACE_SECONDS=60 ;;
+esac
+if [ "$INGEST_TIMEOUT_SECONDS" -gt "$JOB_BUDGET_SECONDS" ]; then
+    INGEST_TIMEOUT_SECONDS="$JOB_BUDGET_SECONDS"
+fi
+JOB_START=$(date +%s)
+
+# Run a command in the background with a deadline. On expiry: touch the flag,
+# send TERM, allow the grace period, then KILL. The timer's own sleep is killed
+# when the command finishes first, so no orphaned sleep outlives this script.
+JOB_RC=0
+run_with_deadline() {
+    local seconds="$1" grace="$2" flag="$3" label="$4"
+    shift 4
+    "$@" >> "$LOG" 2>&1 &
+    local job_pid=$!
+    (
+        timer_pid=""
+        trap 'if [ -n "$timer_pid" ]; then kill "$timer_pid" 2>/dev/null; fi; exit 0' TERM
+        sleep "$seconds" &
+        timer_pid=$!
+        wait "$timer_pid"
+        if kill -0 "$job_pid" 2>/dev/null; then
+            touch "$flag"
+            log "$label TIMEOUT after ${seconds}s -- terminating pid $job_pid"
+            kill -TERM "$job_pid" 2>/dev/null || true
+            sleep "$grace" &
+            timer_pid=$!
+            wait "$timer_pid"
+            kill -KILL "$job_pid" 2>/dev/null || true
+        fi
+    ) &
+    WATCHDOG_PID=$!
+    wait "$job_pid"
+    JOB_RC=$?
+    kill "$WATCHDOG_PID" 2>/dev/null || true
+    wait "$WATCHDOG_PID" 2>/dev/null || true
+    WATCHDOG_PID=""
+}
+
+INGEST_LOG="$DIR/data/market_store/meta/ingest_log.jsonl"
+record_count() {
+    if [ -f "$INGEST_LOG" ]; then wc -l < "$INGEST_LOG" | tr -d ' '; else echo 0; fi
+}
+RECORDS_BEFORE=$(record_count)
+
+# The full ingest appends its record and leaves grading to the step below.
+# Catch-up sets MCR_INGEST_SKIP_GRADING=1 so a replayed ingest cannot crowd
+# out the scan/update tasks that share its unit; grading is idempotent and the
+# next scheduled ingest picks it up.
+INGEST_ARGS=("$@")
+FULL_INGEST=0
+if [ "${1:-}" != "--fundamentals-only" ]; then
+    INGEST_ARGS=(--skip-grading)
+    FULL_INGEST=1
+fi
+
 log "=== INGEST START ==="
 # Run the ingest with -e relaxed just for this call so we can capture its
 # real exit code below instead of letting `set -e` kill the script before
@@ -93,41 +166,49 @@ log "=== INGEST START ==="
 # failure. A partial/degraded ingest is reported in the JSON verdict below,
 # never treated as a failure.
 set +e
-INGEST_TIMEOUT_SECONDS="${MCR_INGEST_TIMEOUT_SECONDS:-5400}"
-case "$INGEST_TIMEOUT_SECONDS" in
-    ''|*[!0-9]*|0) INGEST_TIMEOUT_SECONDS=5400 ;;
-esac
-python3 scripts/ingest_daily.py "$@" >> "$LOG" 2>&1 &
-INGEST_PID=$!
-(
-    sleep "$INGEST_TIMEOUT_SECONDS"
-    if kill -0 "$INGEST_PID" 2>/dev/null; then
-        touch "$TIMEOUT_FLAG"
-        log "INGEST TIMEOUT after ${INGEST_TIMEOUT_SECONDS}s -- terminating pid $INGEST_PID"
-        kill -TERM "$INGEST_PID" 2>/dev/null || true
-        sleep 10
-        kill -KILL "$INGEST_PID" 2>/dev/null || true
-    fi
-) &
-WATCHDOG_PID=$!
-wait "$INGEST_PID"
-RC=$?
-kill "$WATCHDOG_PID" 2>/dev/null || true
-wait "$WATCHDOG_PID" 2>/dev/null || true
-WATCHDOG_PID=""
+run_with_deadline "$INGEST_TIMEOUT_SECONDS" 10 "$TIMEOUT_FLAG" "INGEST" \
+    python3 scripts/ingest_daily.py "${INGEST_ARGS[@]}"
+RC=$JOB_RC
 if [ -f "$TIMEOUT_FLAG" ]; then
     RC=124
 fi
 set -e
 log "=== INGEST COMPLETE (rc=$RC) ==="
 
-# Tail the one-line JSON verdict into this log so a human can see what
-# happened without opening the sidecar file separately.
-INGEST_LOG="$DIR/data/market_store/meta/ingest_log.jsonl"
-if [ -f "$INGEST_LOG" ]; then
+# Report only this run's own record. A killed or crashed run writes none, and
+# the previous line in the sidecar is not this run's verdict.
+if [ "$(record_count)" -gt "$RECORDS_BEFORE" ]; then
     log "VERDICT: $(tail -1 "$INGEST_LOG")"
 else
-    log "VERDICT: no ingest_log.jsonl found at $INGEST_LOG"
+    log "VERDICT: no ingest record written by this run"
+fi
+
+# Evaluation grading: telemetry over the store just written. It runs only after
+# the record is durable, under the remaining job budget, and never changes RC.
+if [ "$FULL_INGEST" -eq 1 ]; then
+    if [ "$RC" -ne 0 ]; then
+        log "EVALUATION GRADING SKIPPED: the ingest did not complete"
+    elif [ "${MCR_INGEST_SKIP_GRADING:-0}" = "1" ]; then
+        log "EVALUATION GRADING SKIPPED (MCR_INGEST_SKIP_GRADING=1); the next scheduled ingest grades"
+    else
+        REMAINING=$(( JOB_BUDGET_SECONDS - ($(date +%s) - JOB_START) ))
+        if [ "$REMAINING" -le 0 ]; then
+            log "EVALUATION GRADING SKIPPED: job budget of ${JOB_BUDGET_SECONDS}s exhausted"
+        else
+            log "=== EVALUATION GRADING START (deadline ${REMAINING}s) ==="
+            set +e
+            run_with_deadline "$REMAINING" "$GRADING_TERM_GRACE_SECONDS" \
+                "$GRADE_TIMEOUT_FLAG" "EVALUATION GRADING" \
+                python3 scripts/ingest_daily.py --grade-only
+            GRADE_RC=$JOB_RC
+            set -e
+            if [ -f "$GRADE_TIMEOUT_FLAG" ] || [ "$GRADE_RC" -ne 0 ]; then
+                log "EVALUATION GRADING INCOMPLETE (rc=$GRADE_RC): telemetry only; ingest rc stays $RC"
+            else
+                log "EVALUATION GRADING COMPLETE"
+            fi
+        fi
+    fi
 fi
 
 exit $RC

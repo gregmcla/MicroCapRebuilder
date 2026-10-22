@@ -59,6 +59,12 @@ def _confirm(prompt: str, assume_yes: bool) -> bool:
 
 # ── fetch ─────────────────────────────────────────────────────────────────────
 
+# A scan that ran to completion but was flagged degraded (it keeps the prior
+# board and reports why through scan health). Distinct from 1 so cron/scan.sh
+# can log it as a warning instead of failing the scheduled job (2026-10-22:
+# MAX2's daily wall-clock overrun would otherwise fail the hosted scan unit).
+EXIT_SCAN_DEGRADED = 3
+
 
 def cmd_fetch(args) -> int:
     """Refresh the books with live prices + snapshot; scan watchlist if stale.
@@ -71,6 +77,7 @@ def cmd_fetch(args) -> int:
     import update_positions
 
     rc = 0
+    degraded = False
     for pid in _resolve_targets(args):
         print(f"\n━━ fetch {pid} ━━")
         if not args.scan_only:
@@ -99,8 +106,12 @@ def cmd_fetch(args) -> int:
                 health = scan_health.read(pid) or {}
                 status = health.get("status") or (
                     "degraded" if health.get("degraded") else "unknown")
-                if status != "healthy" or health.get("degraded"):
-                    print(f"  ✗ scan {status}: {'; '.join(health.get('reasons') or [])}")
+                reasons = '; '.join(health.get('reasons') or [])
+                if status == "degraded":
+                    print(f"  ⚠ scan degraded (prior board kept): {reasons}")
+                    degraded = True
+                elif status != "healthy" or health.get("degraded"):
+                    print(f"  ✗ scan {status}: {reasons}")
                     rc = 1
                 else:
                     print("  ✓ watchlist refreshed — scan healthy")
@@ -115,6 +126,8 @@ def cmd_fetch(args) -> int:
         else:
             age = watchlist_age_seconds(pid)
             print(f"  watchlist fresh ({age / 3600:.1f}h old) — no scan needed")
+    if rc == 0 and degraded:
+        return EXIT_SCAN_DEGRADED
     return rc
 
 

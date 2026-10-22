@@ -236,13 +236,19 @@ def test_provider_failures_are_counted_and_do_not_persist_junk(isolated):
 # ── the default path is untouched ──────────────────────────────────────────
 
 def test_default_cli_path_still_runs_the_full_ingest(isolated, monkeypatch):
-    """No args => ingest(), exactly as before the flag existed."""
-    src = SCRIPT.read_text()
-    assert "_args.fundamentals_only" in src
-    # The full-ingest branch still calls ingest() + _append_ingest_log + print.
-    tail = src.split("if __name__ ==")[-1]
-    assert "_result = ingest()" in tail
-    assert "--fundamentals-only" in tail
+    """No args => ingest() + its record, exactly as before the flag existed."""
+    ingest_daily, _ = isolated
+    seen = []
+    monkeypatch.setattr(ingest_daily, "ingest",
+                        lambda: seen.append("ingest") or {"requested": 0})
+    monkeypatch.setattr(ingest_daily, "_append_ingest_log",
+                        lambda record: seen.append("record"))
+    monkeypatch.setattr(ingest_daily, "run_post_ingest_grading",
+                        lambda: seen.append("grade") or {})
+    monkeypatch.setattr(ingest_daily, "fundamentals_only",
+                        lambda *a, **k: pytest.fail("default path ran the metadata mode"))
+    assert ingest_daily.main([]) == 0
+    assert seen[:2] == ["ingest", "record"]
 
 
 def test_cli_help_advertises_the_mode():

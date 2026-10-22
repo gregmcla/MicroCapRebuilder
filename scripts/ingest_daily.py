@@ -830,20 +830,8 @@ def ingest(tickers: list = None, now_date=None, fetch=None, fetch_info=None,
     if frames:
         ms.write_bars(pd.concat(frames, ignore_index=True))
 
-    # Local-only evaluation pass. It reads the bar store just written above and
-    # append-only cohort ledgers; it imports no analysis/trading/quote path and
-    # its own fail-soft boundary means evaluation can never change ingest
-    # success. Running even when `frames` is empty lets an idempotent maintenance
-    # retry finish grading evidence already present in the store.
-    try:
-        from evaluation_runtime import grade_after_ingest
-        grade_after_ingest()
-    except Exception as e:
-        logger.exception(
-            "EVALUATION TELEMETRY FAILURE after ingest; ingest remains successful (%s)",
-            e,
-        )
-
+    # Evaluation grading is NOT run here: callers grade after the ingest
+    # record is durable (see `run_post_ingest_grading` and `main`).
     holes_after = len(ms.holes(tickers, as_of=now_date)) if tickers else 0
     holes_filled = max(0, holes_before - holes_after)
 
@@ -955,6 +943,35 @@ def _ingest_log_path() -> Path:
     return data_dir / "market_store" / "meta" / "ingest_log.jsonl"
 
 
+def run_post_ingest_grading() -> dict:
+    """Local-only evaluation pass over the bar store the ingest just wrote.
+
+    It reads the store and append-only cohort ledgers and imports no
+    analysis/trading/quote path. It runs only AFTER the ingest record is
+    appended: on 2026-10-22 the VPS grading pass outlasted the wrapper's
+    watchdog, the kill landed before the record was written, and a run that
+    had already stored fresh bars looked like a missed ingest to catch-up.
+    Fail-soft: a grading failure is logged and can never change ingest
+    success. Grading is idempotent, so running it even when the ingest wrote
+    nothing lets a later run finish evidence already present in the store.
+    """
+    try:
+        from evaluation_runtime import grade_after_ingest
+        return grade_after_ingest()
+    except Exception as e:
+        logger.exception(
+            "EVALUATION TELEMETRY FAILURE after ingest; ingest remains successful (%s)",
+            e,
+        )
+        return {"errors": 1}
+
+
+def _graceful_sigterm(signum, frame):
+    # Raised at a bytecode boundary, so an open ledger append finishes its
+    # line and its `with` block closes the file before the process exits.
+    raise SystemExit(143)
+
+
 def _append_ingest_log(record: dict, now=None) -> None:
     """Append one JSON line (the `ingest()` return dict plus a timestamp) to
     the ingest log sidecar. Best-effort and non-fatal: this runs after the
@@ -973,14 +990,16 @@ def _append_ingest_log(record: dict, now=None) -> None:
         logger.warning("ingest_daily: failed to append ingest_log (%s)", e)
 
 
-if __name__ == "__main__":
+def main(argv=None) -> int:
     import argparse
+    import signal
 
     logging.basicConfig(level=logging.INFO)
-    _parser = argparse.ArgumentParser(
+    parser = argparse.ArgumentParser(
         description="Nightly bar-store ingest (default), or a metadata-only "
                     "maintenance refresh.")
-    _parser.add_argument(
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument(
         "--fundamentals-only", action="store_true",
         help="refresh the shared .info cache ONLY — never downloads or writes "
              "bars, never touches portfolio state. Resolving the fleet scope "
@@ -988,34 +1007,58 @@ if __name__ == "__main__":
              "list, exactly as the nightly ingest and every scan already do. "
              "Takes the same lock as the nightly ingest and exits 75 if that "
              "lock is held.")
-    _args = _parser.parse_args()
+    modes.add_argument(
+        "--skip-grading", action="store_true",
+        help="run the bar ingest and append its record, but leave evaluation "
+             "grading to a separate --grade-only step (cron/ingest.sh gives "
+             "that step its own deadline).")
+    modes.add_argument(
+        "--grade-only", action="store_true",
+        help="run only the local evaluation grading pass over the existing "
+             "bar store; never ingests and never writes an ingest record. "
+             "SIGTERM ends it cleanly between ledger writes.")
+    args = parser.parse_args(argv)
 
-    if _args.fundamentals_only:
+    if args.fundamentals_only:
         # Fail CLOSED on contention. `cron/ingest.sh` exits 0 when it finds the
         # lock because a skipped nightly run is routine; a skipped SUPERVISED
         # run is not -- an operator draining a backlog in batches must be able
         # to tell "did nothing" from "did the work", so this exits non-zero.
         try:
             with ingest_lock():
-                _result = fundamentals_only()
-                _append_ingest_log(_result)
+                result = fundamentals_only()
+                _append_ingest_log(result)
         except IngestLockBusy as e:
             logger.error("ingest_daily: %s", e)
             print({"mode": FUNDAMENTALS_ONLY_MODE, "error": "lock_busy"})
             raise SystemExit(75)          # EX_TEMPFAIL — retry later
-        print(_result)
+        print(result)
         # Fetched-but-not-stored is a FAILURE, not a degraded success: the
         # records are gone and the backlog did not move, so the caller must
         # not treat this batch as progress.
-        if _result.get("cache_persisted") is False:
+        if result.get("cache_persisted") is False:
             raise SystemExit(74)          # EX_IOERR
-    else:
-        # ingest() isolates every per-ticker failure internally (see its
-        # docstring) and always returns a result dict on a normal run -- an
-        # exception escaping here means the ingest itself could not run (broken
-        # store, import error, etc.), which SHOULD propagate as a non-zero exit;
-        # a merely degraded run (high `quarantined`, low `covered`) is reported
-        # in the JSON line below, never a process failure.
-        _result = ingest()
-        _append_ingest_log(_result)
-        print(_result)
+        return 0
+
+    if args.grade_only:
+        signal.signal(signal.SIGTERM, _graceful_sigterm)
+        print({"mode": "grade_only", **run_post_ingest_grading()})
+        return 0
+
+    # ingest() isolates every per-ticker failure internally (see its
+    # docstring) and always returns a result dict on a normal run -- an
+    # exception escaping here means the ingest itself could not run (broken
+    # store, import error, etc.), which SHOULD propagate as a non-zero exit;
+    # a merely degraded run (high `quarantined`, low `covered`) is reported
+    # in the JSON line below, never a process failure. The record is appended
+    # BEFORE grading so telemetry can never cost a completed ingest its record.
+    result = ingest()
+    _append_ingest_log(result)
+    print(result, flush=True)
+    if not args.skip_grading:
+        run_post_ingest_grading()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

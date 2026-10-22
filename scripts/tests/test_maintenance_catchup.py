@@ -250,3 +250,18 @@ def test_failed_fundamentals_catchup_suppresses_scan(tmp_path):
     status = json.loads(mc.status_path(tmp_path).read_text())
     scan = next(row for row in status["results"] if row["name"] == "scan")
     assert scan["detail"] == "skipped: fundamentals failed (exit 9)"
+
+
+def test_replayed_ingest_leaves_grading_to_the_scheduled_run(tmp_path):
+    """Catch-up shares one 2h unit across ingest, scan and update. The ingest
+    it replays skips evaluation grading so grading cannot crowd out those
+    tasks; grading is idempotent and the next scheduled ingest runs it."""
+    for day in (29, 25):  # a weekday and a Saturday
+        root = tmp_path / str(day)
+        root.mkdir()
+        _desk(root, "desk")
+        ingest = next(t for t in mc.plan(_now(12, day=day), root, ["desk"])
+                      if t.name == "ingest")
+        assert ingest.command[0] == "env"
+        assert "MCR_INGEST_SKIP_GRADING=1" in ingest.command
+        assert ingest.command[-1].endswith("cron/ingest.sh")
