@@ -34,12 +34,15 @@ Retries are strictly oldest-first; see `finalize_pending`.
 """
 import json
 import re
+from contextvars import ContextVar
+from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
 from schema import CLAUDE_MODEL
 from llm_provider import (
+    OpenAIResponseError,
     call_openai_response,
     get_openai_client,
     normalize_effort,
@@ -58,6 +61,13 @@ TIMEOUT_SECONDS = 300.0
 # A pending record stops auto-retrying after this many failures and becomes
 # eligible for consolidation into a later cycle (see finalize_pending).
 MAX_ATTEMPTS = 3
+
+# The execute caller writes the per-trace pending record after finalize(False).
+# Keep its provider receipt in that same context so concurrent desk calls cannot
+# attach one cycle's diagnostic to another cycle's recovery record.
+_openai_failure_receipt: ContextVar[tuple[str, str, list[dict]] | None] = ContextVar(
+    "journal_openai_failure_receipt", default=None,
+)
 
 
 def _portfolio_dir(portfolio_id: str) -> Path:
@@ -432,6 +442,14 @@ def _call_model(prompt: str, model: str, *, provider: str = "anthropic",
                 create_kwargs["output_config"] = {"effort": effort}
             from pm_contract import bounded_call
             response = bounded_call(lambda _: client.messages.create(**create_kwargs), TIMEOUT_SECONDS)
+    except OpenAIResponseError as e:
+        current = _openai_failure_receipt.get()
+        if current is not None:
+            _openai_failure_receipt.set((
+                current[0], current[1], [*current[2], asdict(e.receipt)][-8:],
+            ))
+        print(f"  [journal] finalization call failed: {e}")
+        return None
     except Exception as e:
         print(f"  [journal] finalization call failed: {e}")
         return None
@@ -470,7 +488,9 @@ def finalize(portfolio_id: str, *, trace_id: str, draft: str,
     means the caller should persist a pending record for retry — trades are
     already durable, so this never rolls anything back.
     """
+    _openai_failure_receipt.set((portfolio_id, trace_id, []))
     if pj.already_committed(portfolio_id, trace_id):
+        _openai_failure_receipt.set(None)
         return True
     # A synchronous legacy caller must not bypass older queued cycles.
     predecessors = [r for r in list_pending(portfolio_id) if not pj.already_committed(portfolio_id, str(r.get("trace_id") or ""))]
@@ -546,11 +566,14 @@ def finalize(portfolio_id: str, *, trace_id: str, draft: str,
                 prior_is_legacy=prior_is_legacy)
 
         try:
-            return pj.commit_journal(
+            committed = pj.commit_journal(
                 portfolio_id, text, outcome,
                 trace_id=trace_id, reconciliation=reconciliation,
                 incubating=incubating, expected_digest=expected_digest,
             )
+            if committed:
+                _openai_failure_receipt.set(None)
+            return committed
         except pj.JournalConflict as e:
             if cas_attempt == 2:
                 print(f"  [journal] conflict persisted, deferring: {e}")
@@ -572,18 +595,27 @@ def write_pending(portfolio_id: str, record: dict) -> Optional[Path]:
     trace_id = str(record.get("trace_id") or "").strip()
     if not trace_id:
         return None
+    payload = dict(record)
+    current = _openai_failure_receipt.get()
+    if (current is not None and current[0] == portfolio_id
+            and current[1] == trace_id and current[2]):
+        prior = list(payload.get("openai_failure_receipts") or [])
+        payload["openai_failure_receipts"] = (prior + current[2])[-8:]
     d = pending_dir(portfolio_id)
     try:
         d.mkdir(parents=True, exist_ok=True)
         p = d / f"{trace_id}.json"
         import uuid
         tmp = p.with_suffix(f".{uuid.uuid4().hex}.tmp")
-        tmp.write_text(json.dumps(record, indent=2, default=str))
+        tmp.write_text(json.dumps(payload, indent=2, default=str))
         tmp.replace(p)
         return p
     except OSError as e:
         print(f"  [journal] could not persist pending record: {e}")
         return None
+    finally:
+        if current is not None and current[0] == portfolio_id and current[1] == trace_id:
+            _openai_failure_receipt.set(None)
 
 
 def list_pending(portfolio_id: str) -> list:

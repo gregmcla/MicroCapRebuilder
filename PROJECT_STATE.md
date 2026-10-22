@@ -4,6 +4,80 @@
 > from code/data rather than trusting remembered counts. Historical detail lives in
 > `docs/state_archive/`. **Last verified: 2026-09-25.**
 
+## Local OpenAI response repair — 2026-10-14 (not deployed)
+
+Authoritative VPS remains v9; a pinned read-only check today confirmed the active
+release, healthy API and approximately 50 GiB free. Earlier read-only receipts
+show successful MAX/MAX2 scans and completed OpenAI PM calls alongside MAX's
+October 9 missing-completion failure. Its initiating provider/transport reason
+was discarded by the old adapter and cannot be recovered from those traces.
+
+The local candidate preserves v9 and changes only four runtime modules:
+llm_provider, ai_allocator, decision_trace and journal_finalizer. It admits the
+SDK-parsed completed envelope immediately, closes without draining past that
+terminal event, rejects incomplete/failed/refused output before proposal parsing,
+and preserves bounded provider-failure receipts with unknown usage left unknown.
+Optional receipt failures cannot discard completed plans. Journal diagnostics are
+scoped by context, desk and trace; existing pending recovery behavior is retained.
+Prompt, model, effort, token budget, scoring, trading and learning rules are unchanged.
+
+Final offline local gate: 2410 passed, two accepted baseline configuration
+failures, nine conditional skips, six subtests. Both failures reproduced on the
+unchanged archived main baseline. Real-SDK synthetic SSE and real Analyze-service
+tests verify two validated BUY proposals reach the approval slot without changing
+synthetic positions/transactions, including post-completion read failure and
+receipt-writing failure. In-process API health, immutable-code output-path checks
+and dependency consistency passed. Independent GPT-6.1 Sol/High source review
+accepted the final implementation; reviewer did not rerun tests. No provider call,
+deployment, production state synchronization, Execute or Mac writer restart ran.
+
+External QA: mcr-hosting-git-baseline/qa/response-contract-20261012. Candidate source
+is still uncommitted in the release worktree, separately from protected main work.
+Remaining gates: separately authorized isolated Linux validation, code-only v10
+deployment with verified no-rotation backup and coherent bindings, then an explicitly
+authorized paid manual Analyze. Offline tests do not prove provider reliability
+or establish token exhaustion as the old failure's cause. Jobs/bot stay disabled.
+
+## Hosted status and verified price repair — 2026-10-09
+
+The private authoritative VPS runs approved v9 (`d091090761bb`), healthy, armed
+and unfenced. Mac production writers remain disarmed. Exact approved artifactSHA256:
+`d091090761bb2275b7f4cdae1476db99f4af54dfee609cb906c74499e54cbb53`.
+It is basecommit`d68fedbd8d86c42fc3fc9ad06c383b485ecd9e60` plus four declared source
+overlays: yf_session, portfolio_state, analytics and book_backup_broker. The repair
+remains uncommitted locally; no Git push or artifact substitution was performed.
+The three scoring runtime files and frontend are byte-identical to v8.
+
+The repair shares uncached transport admission across position/benchmark callers,
+bounds admission waits and coordinates completion/quarantine. Root book captures
+validate the established idle-retired missing-ledger exception on protected copies
+via the canonical state authority. Price freshness, cross-source, drift, scoring,
+trading and learning rules are unchanged. No ledger was invented for the retired
+screenshot desk.
+
+Linux gate101passed with synthetic state, denied network/credentials, read-only
+code and no production-path access. Local full gate2375passed,2previously accepted
+configuration failures,9conditional skips,6subtests. Independent source/orchestration
+review found no remaining blocker; requested GPT-6.1Sol/High routing was not independently
+observable. Verified fresh no-rotation backup/detached restore reconciled15desks.
+Coherent activation/observer/recovery bindings and actual final parity across3412
+canonical files passed. Fresh quote-only checks retrieved SMCI/SIMO daily and observed
+one-minute prices with quarantine clear/lock released; SIMO's16:00bar met the existing
+bounded last-observed rule, not a relaxed freshness limit. Actual fleet book-copy
+broker succeeded for15desks. Private HTTPS health passed; API remains loopback-bound.
+Telegram and all automatic action units remain masked/inactive. No Scan, Analyze,
+Execute, trade retry, paid MCR call, state sync or Mac writer restart ran.
+
+Two failed maintenance attempts recovered to v8 while preserving newest DATA;
+experimental Yahoo cold-cache initialization/failed-unit naming were corrected in
+the isolated probe/orchestration before the final successful v9 pass. Synthetic
+scratch was removed; old releases, all archives and private on-server diagnostics/
+detached restores remain intact. Existing email latch is inactive. The remaining
+functional gate is the owner's manual Analyze/approval/Execute; retained MAX2
+proposals and MAX's prior analysis were preserved. See external hosting QA
+`price-recovery-20261009/DEPLOYMENT-REPORT.md` for evidence and leftover paths.
+Git desk configs/journals and the roster below remain historical development inputs.
+
 ## 1. What MCR is
 
 MCR is a manual, simulated multi-portfolio decision system. A person starts an

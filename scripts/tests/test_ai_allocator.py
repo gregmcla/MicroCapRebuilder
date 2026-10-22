@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
+sys.path.insert(0, str(Path(__file__).parent))
 
 from ai_allocator import _parse_json, _stamp_proposal_ids, _validate_allocation
 
@@ -815,6 +816,59 @@ def test_openai_desk_missing_client_fails_to_mechanical_fallback(monkeypatch):
     )
     assert out.ai_mode == "mechanical_fallback"
     assert out.actions == []
+
+
+@pytest.mark.parametrize("terminal,reason", [
+    ("incomplete", "max_output_tokens"),
+    ("incomplete", "content_filter"),
+    ("failed", None),
+    ("error", None),
+    ("eof", None),
+])
+def test_openai_unfinished_sse_never_reaches_proposals(
+    tmp_path, monkeypatch, terminal, reason,
+):
+    """A syntactically valid plan is not a decision without response.completed."""
+    from types import SimpleNamespace
+    from ai_allocator import run_ai_allocation
+    from market_regime import MarketRegime
+    from openai_sse import client_for_events, stream_events
+    import score_store
+
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setattr(score_store, "DEFAULT_DATA_DIR", tmp_path / "data")
+    monkeypatch.setattr("capital_preservation.get_preservation_status", lambda _pid: None)
+    monkeypatch.setattr("ai_allocator._build_allocation_prompt", lambda *a, **k: ("PROMPT", []))
+    monkeypatch.setattr("ai_allocator._parse_json", lambda _text: pytest.fail("partial plan parsed"))
+    monkeypatch.setattr("ai_allocator.get_openai_client", lambda: client_for_events(
+        stream_events(terminal=terminal, reason=reason),
+    ))
+    monkeypatch.setattr("evaluation_runtime.record_menu", lambda **_k: False)
+    monkeypatch.setattr("evaluation_runtime.record_mechanical_fallback", lambda **_k: None)
+    state = SimpleNamespace(
+        positions=pd.DataFrame(), transactions=pd.DataFrame(), cash=100_000.0,
+        total_equity=100_000.0, num_positions=0, regime=MarketRegime.SIDEWAYS,
+        config={"ai_provider": "openai", "ai_model": "gpt-test", "ai_effort": "high"},
+        portfolio_id="_test_openai_terminal", regime_analysis=None,
+    )
+    steps = []
+    trace = SimpleNamespace(trace_id="test-trace", add_step=steps.append)
+    out = run_ai_allocation(
+        state=state, layer1_sells=[], scored_candidates=[], sector_map={},
+        regime=MarketRegime.SIDEWAYS, warning_severity="NORMAL",
+        strategy_dna="test", info_cache={}, trace=trace,
+    )
+    assert out.ai_mode == "mechanical_fallback"
+    assert out.actions == []
+    assert out.claim_set == []
+    call_steps = [s for s in steps if s.step_name == "ai_allocator_call"]
+    assert len(call_steps) == 1
+    assert call_steps[0].raw_response == ""
+    assert call_steps[0].terminal_status == (
+        terminal if terminal != "error" else "stream_error"
+    )
+    assert call_steps[0].response_id == "resp_synthetic"
+    assert call_steps[0].request_id == "req_synthetic"
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
