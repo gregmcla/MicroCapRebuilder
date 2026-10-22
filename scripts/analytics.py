@@ -255,13 +255,14 @@ class PortfolioAnalytics:
     def fetch_benchmark_data(self, start_date: str, end_date: str) -> pd.Series:
         """Fetch benchmark returns using portfolio's configured benchmark."""
         try:
-            import yfinance as yf
+            from yf_session import uncached_download
 
             primary = self.config.get("benchmark_symbol", "^RUT")
             fallback = self.config.get("fallback_benchmark", "IWM")
             for ticker in [primary, fallback]:
                 try:
-                    data = yf.download(ticker, start=start_date, end=end_date, progress=False)
+                    data = uncached_download(ticker, period=None, start=start_date,
+                                             end=end_date, progress=False)
                     if not data.empty and "Close" in data.columns:
                         return data["Close"].pct_change().dropna()
                 except Exception as e:

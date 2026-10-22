@@ -598,24 +598,15 @@ def fetch_prices_batch(tickers: list) -> tuple[dict, list, dict, dict]:
         return current, prev
 
     # Use 5d to ensure we get at least 2 trading days for prev close
-    # Wrap with 60s timeout to prevent API hangs from blocking dashboard responses.
-    _BATCH_TIMEOUT = 60
-    _result = [pd.DataFrame()]
-
-    def _do_download():
-        try:
-            _result[0] = yf.download(tickers, period="5d", progress=False, auto_adjust=True)
-        except Exception as e:
-            print(f"  [warn] Batch price fetch failed: {e}")
-
-    _t = threading.Thread(target=_do_download, daemon=True)
-    _t.start()
-    _t.join(timeout=_BATCH_TIMEOUT)
-    if _t.is_alive():
-        print(f"  [warn] fetch_prices_batch timed out after {_BATCH_TIMEOUT}s for {len(tickers)} tickers")
+    # All daily and execution requests share transport ownership. A raw
+    # yf.download here can reset yfinance's global result map while a scan is
+    # still filling it, stranding the original downloader indefinitely.
+    # This remains uncached; daily bars remain display/sanity inputs only.
+    from yf_session import uncached_download
+    df = uncached_download(tickers, period="5d", timeout_s=60,
+                           progress=False, auto_adjust=True)
 
     try:
-        df = _result[0]
         if not df.empty:
             # Decide whether today counts as a trading day for day_change purposes.
             # - last_trade_date_is_today: yfinance's last bar is dated today (true
@@ -666,7 +657,8 @@ def fetch_prices_batch(tickers: list) -> tuple[dict, list, dict, dict]:
         # Fall back to individual fetches
         for ticker in tickers:
             try:
-                single_df = yf.download(ticker, period="5d", progress=False, auto_adjust=True)
+                single_df = uncached_download(ticker, period="5d",
+                                              progress=False, auto_adjust=True)
                 if not single_df.empty:
                     close_col = flatten_yf_close(single_df)
                     current, prev = _extract_prices(close_col, ticker, is_series=True)
