@@ -213,6 +213,7 @@ def cached_download(
     period: str = "1y",
     *,
     allow_store: bool = False,
+    not_before: float | None = None,
     **kwargs,
 ) -> pd.DataFrame:
     """
@@ -221,6 +222,14 @@ def cached_download(
     Args:
         tickers: Single ticker string or list of tickers
         period:  yfinance period string ("1y", "3mo", etc.)
+        not_before: Optional epoch seconds. A cache entry written before this
+            instant is treated as expired even if it is inside the TTL. The
+            nightly ingest passes the most recent 17:00 ET final-bar cutoff
+            so a frame downloaded mid-session (a still-changing daily
+            candle) can never be served as the session's final bar
+            (2026-09-25 incident: a morning ingest filled this cache and the
+            17:00 run stored partial-day bars for ~540 tickers). Consumed
+            here; never forwarded to yf.download() and not part of the key.
         allow_store: Opt-in to the local bar-store read-through (Phase 3.6).
             Default False — network/disk-cache path only. Callers on the live
             decision path (risk_layer sell-signal checks, market_regime,
@@ -270,8 +279,11 @@ def cached_download(
     with lock:
         # Cache hit?
         if cache_file.exists():
-            age = time.time() - cache_file.stat().st_mtime
-            if age < ttl:
+            mtime = cache_file.stat().st_mtime
+            age = time.time() - mtime
+            if not_before is not None and mtime < not_before:
+                _log.miss(cache_key, reason="before_cutoff", age_s=int(age), ttl=ttl, ticker=ticker_str)
+            elif age < ttl:
                 try:
                     with open(cache_file, "rb") as f:
                         cached_df = pickle.load(f)

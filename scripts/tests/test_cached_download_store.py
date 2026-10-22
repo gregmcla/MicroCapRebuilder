@@ -194,3 +194,34 @@ def test_real_consumer_shape_from_store(tmp_path, monkeypatch):
     score, rsi = scorer.score_rsi(df)
     assert isinstance(score, float) and not math.isnan(score)
     assert isinstance(rsi, float) and not math.isnan(rsi)
+
+
+def test_not_before_rejects_older_cache_entry_but_keeps_newer(tmp_path, monkeypatch):
+    """`not_before`: a cache entry whose write time predates the given epoch
+    is treated as expired even inside the TTL (2026-09-25 partial-bar incident:
+    ingest_daily passes the most recent 17:00 ET final-bar cutoff here)."""
+    import os, time
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    cache_dir = tmp_path / "yf_cache"
+    monkeypatch.setattr(yfs, "_CACHE_DIR", cache_dir)
+    monkeypatch.setattr(yfs, "_TTL_OVERRIDE", 10 ** 9)
+    called = {"n": 0}
+
+    def net(*a, **k):
+        called["n"] += 1
+        return pd.DataFrame({"Close": [1.0, 2.0]})
+
+    with patch.object(yfs.yf, "download", net):
+        yfs.cached_download("AAA", period=None, start=dt.date(2026, 1, 1))
+        assert called["n"] == 1
+        (f,) = cache_dir.glob("*.pkl")
+        old = time.time() - 6 * 3600
+        os.utime(f, (old, old))
+        # Entry is older than the cutoff -> refetch.
+        yfs.cached_download("AAA", period=None, start=dt.date(2026, 1, 1),
+                            not_before=time.time() - 3600)
+        assert called["n"] == 2
+        # Rewritten just now -> a cutoff in the past is a hit.
+        yfs.cached_download("AAA", period=None, start=dt.date(2026, 1, 1),
+                            not_before=time.time() - 3600)
+        assert called["n"] == 2

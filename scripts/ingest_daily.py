@@ -35,7 +35,11 @@ Per active ticker, in order:
        - "error": a lone bad tick, not a real corporate action. QUARANTINE —
          skip this ticker entirely this run. Never rescale stored history on
          unconfirmed evidence (see corporate_actions.py's module docstring
-         for why "adjustment" and "error" must never be confused).
+         for why "adjustment" and "error" must never be confused). One
+         exception: when the ONLY disagreeing overlap bar is the most recent
+         stored bar and it is within `_LAST_BAR_REPLACE_BAND`, the fresh
+         rows are upserted (replacing that bar) so a partial-day candle that
+         was stored as final cannot strand the ticker forever (2026-09-25).
        - "none": routine day-to-day drift. Upsert the fresh rows.
   3. Assemble every ticker's frame and call `market_store.write_bars()`
      exactly once for the whole run (not per-ticker).
@@ -67,7 +71,7 @@ import pandas as pd
 
 import market_store as ms
 import metadata_cache
-from corporate_actions import detect_adjustment
+from corporate_actions import ERROR_MATERIALITY_THRESHOLD, detect_adjustment
 from data_files import get_positions_file
 from portfolio_registry import list_portfolios
 from universe_provider import get_todays_scan_universe
@@ -117,6 +121,68 @@ def _closed_bars_only(fresh: pd.DataFrame, now_at: dt.datetime) -> pd.DataFrame:
     if fresh.empty or now_at.time() >= _DAILY_BAR_FINAL_AFTER:
         return fresh
     return fresh.loc[pd.to_datetime(fresh["date"]).dt.date < now_at.date()].copy()
+
+
+def _final_bar_cutoff(now_at: dt.datetime) -> dt.datetime:
+    """The most recent instant at or before `now_at` when daily bars became
+    final (`_DAILY_BAR_FINAL_AFTER` ET). A download cached before this instant
+    may hold a still-changing candle for the latest session, so the ingest's
+    default fetch refuses cache entries older than it (2026-09-25 incident).
+    """
+    cutoff = now_at.replace(
+        hour=_DAILY_BAR_FINAL_AFTER.hour, minute=_DAILY_BAR_FINAL_AFTER.minute,
+        second=0, microsecond=0,
+    )
+    if now_at.time() < _DAILY_BAR_FINAL_AFTER:
+        cutoff -= dt.timedelta(days=1)
+    return cutoff
+
+
+def _default_fetch(now_at: dt.datetime):
+    """`cached_download` bound to the current run's final-bar cutoff."""
+    not_before = _final_bar_cutoff(now_at).timestamp()
+
+    def fetch(ticker, **kwargs):
+        return cached_download(ticker, not_before=not_before, **kwargs)
+
+    return fetch
+
+
+# Band for replacing a lone disagreeing LAST overlap bar instead of
+# quarantining. A single-bar "error" verdict whose only off bar is the most
+# recent stored bar is, in practice, a partial-day candle that got stored as
+# final (2026-09-25: ~536 tickers stranded for weeks, each ~0.5-2% off with
+# ~13% of normal volume). The fresh fetch is the authority for that bar, so
+# re-upserting it is the correction, not a rebase. 5% keeps a comfortable
+# margin over an intraday-vs-close drift while leaving a genuinely bad tick
+# (the +30% glitch the quarantine path exists for) in quarantine. Any
+# disagreement on an OLDER bar, or on two or more bars, still quarantines.
+_LAST_BAR_REPLACE_BAND = 0.05
+
+
+def _lone_last_bar_deviation(overlap_tail: pd.DataFrame, fresh: pd.DataFrame,
+                             last_stored_date) -> Optional[float]:
+    """Return the deviation (|ratio-1|) of the last stored bar when it is the
+    ONLY overlap bar disagreeing with `fresh` (by ERROR_MATERIALITY_THRESHOLD)
+    and at least one other overlap bar agrees; otherwise None."""
+    stored = overlap_tail[["date", "close"]].copy()
+    stored["date"] = pd.to_datetime(stored["date"], errors="coerce").dt.normalize()
+    new = fresh[["date", "close"]].copy()
+    new["date"] = pd.to_datetime(new["date"], errors="coerce").dt.normalize()
+    joined = stored.merge(new, on="date", suffixes=("_stored", "_fresh"))
+    joined = joined[
+        joined["close_stored"].gt(0) & joined["close_fresh"].gt(0)
+        & joined["close_stored"].notna() & joined["close_fresh"].notna()
+    ]
+    if len(joined) < 2:
+        return None
+    dev = (joined["close_fresh"] / joined["close_stored"] - 1.0).abs()
+    off = joined.loc[dev > ERROR_MATERIALITY_THRESHOLD]
+    if len(off) != 1:
+        return None
+    if off["date"].iloc[0] != pd.Timestamp(last_stored_date).normalize():
+        return None
+    return float(dev.loc[off.index[0]])
 
 
 def _confirmed_overlap(stored_tail: pd.DataFrame) -> pd.DataFrame:
@@ -577,7 +643,7 @@ def ingest(tickers: list = None, now_date=None, fetch=None, fetch_info=None,
     now_at = now_at or dt.datetime.now(tz=_ET)
     now_at = now_at.astimezone(_ET) if now_at.tzinfo else now_at.replace(tzinfo=_ET)
     if fetch is None:
-        fetch = cached_download
+        fetch = _default_fetch(now_at)
     if now_date is None:
         now_date = dt.date.today()
     if tickers is None:
@@ -598,6 +664,7 @@ def ingest(tickers: list = None, now_date=None, fetch=None, fetch_info=None,
     covered = 0
     healed = 0
     quarantined = 0
+    last_bar_replaced = 0
 
     try:
         throttle_start = get_throttle_stats().get("throttle", 0)
@@ -691,6 +758,22 @@ def ingest(tickers: list = None, now_date=None, fetch=None, fetch_info=None,
             kind = verdict["kind"]
 
             if kind == "error":
+                lone_dev = _lone_last_bar_deviation(overlap_tail, fresh, last_stored_date)
+                if lone_dev is not None and lone_dev <= _LAST_BAR_REPLACE_BAND:
+                    # Only the most recent stored bar disagrees, by a little:
+                    # a partial-day candle stored as final. Upsert the fresh
+                    # overlap (replacing that bar) instead of stranding the
+                    # ticker on the same verdict every night.
+                    logger.warning(
+                        "ingest_daily: %s replacing lone last stored bar %s "
+                        "(dev=%.4f <= %.2f band) instead of quarantining (%s)",
+                        ticker, last_stored_date, lone_dev, _LAST_BAR_REPLACE_BAND,
+                        verdict["detail"],
+                    )
+                    frames.append(fresh)
+                    covered += 1
+                    last_bar_replaced += 1
+                    continue
                 quarantined += 1
                 logger.warning("ingest_daily: quarantined %s (%s)", ticker, verdict["detail"])
                 continue
@@ -785,6 +868,9 @@ def ingest(tickers: list = None, now_date=None, fetch=None, fetch_info=None,
     # fact instead of inferring it from the refreshed count.
     if _LAST_FUNDAMENTALS_DEBT is not None:
         log["fundamentals_debt"] = _LAST_FUNDAMENTALS_DEBT
+    # Present ONLY when a lone last bar was replaced, for the same reason.
+    if last_bar_replaced:
+        log["last_bar_replaced"] = last_bar_replaced
     logger.info("ingest_daily: %s", log)
     return log
 
