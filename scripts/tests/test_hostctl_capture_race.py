@@ -100,3 +100,31 @@ def test_a_unit_whose_cgroup_never_appears_still_aborts(h, monkeypatch):
     monkeypatch.setattr(h, "unknown_mcr_processes", unknown)
     with pytest.raises(RuntimeError, match="inspectable cgroup"):
         capture(h)
+
+
+# ── zombies are not unmanaged writers ────────────────────────────────────
+
+def _fake_proc(tmp_path, entries):
+    """entries: pid -> (uid, state). A zombie stays in /proc but leaves its
+    unit's cgroup.procs, so it must not be judged against cgroup membership."""
+    proc = tmp_path / "proc"
+    for pid, (uid, state) in entries.items():
+        d = proc / str(pid)
+        d.mkdir(parents=True)
+        (d / "status").write_text(f"Name:\tpython\nState:\t{state}\nUid:\t{uid}\t{uid}\t{uid}\t{uid}\n")
+    return proc
+
+
+def test_zombie_is_not_an_unmanaged_process(h, tmp_path, monkeypatch):
+    """2026-10-23: an unreaped API child (state Z, created 23:02 ET) sat in
+    /proc but not in mcr-api.service's cgroup.procs; the 03:00 capture called
+    it unmanaged and aborted. A zombie cannot run, write or hold a lease."""
+    monkeypatch.setattr(h.pwd, "getpwnam", lambda name: types.SimpleNamespace(pw_uid=999))
+    proc = _fake_proc(tmp_path, {851619: (999, "Z (zombie)"), 777: (999, "S (sleeping)"), 1: (0, "S (sleeping)")})
+    assert h.unknown_mcr_processes({}, proc_root=proc) == [777]
+
+
+def test_live_mcr_process_outside_units_is_still_unmanaged(h, tmp_path, monkeypatch):
+    monkeypatch.setattr(h.pwd, "getpwnam", lambda name: types.SimpleNamespace(pw_uid=999))
+    proc = _fake_proc(tmp_path, {4242: (999, "R (running)")})
+    assert h.unknown_mcr_processes({}, proc_root=proc) == [4242]

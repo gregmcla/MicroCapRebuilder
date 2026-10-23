@@ -99,8 +99,12 @@ def unit_children(properties):
     return busy
 
 
-def unknown_mcr_processes(properties):
-    """Fail closed on dedicated-account producers outside reviewed unit cgroups."""
+def unknown_mcr_processes(properties, proc_root=Path('/proc')):
+    """Fail closed on dedicated-account producers outside reviewed unit cgroups.
+
+    Zombies are skipped: an exited child awaiting waitpid() stays in /proc but
+    leaves its unit's cgroup.procs, and it cannot run, write or hold a lease.
+    2026-10-23: an unreaped API child (state Z) made the 03:00 capture abort."""
     uid = pwd.getpwnam('mcr').pw_uid
     allowed = set()
     for row in properties.values():
@@ -114,16 +118,20 @@ def unknown_mcr_processes(properties):
             if file.exists():
                 allowed.update(int(value) for value in file.read_text().split())
     unknown = []
-    for process in Path('/proc').iterdir():
+    for process in Path(proc_root).iterdir():
         if not process.name.isdigit():
             continue
         try:
-            owner = next(line for line in (process / 'status').read_text().splitlines() if line.startswith('Uid:'))
-        except FileNotFoundError:
+            lines = (process / 'status').read_text().splitlines()
+            owner = next(line for line in lines if line.startswith('Uid:'))
+        except (FileNotFoundError, StopIteration):
+            continue
+        state = next((line.split()[1] for line in lines if line.startswith('State:')), '')
+        if state == 'Z':
             continue
         if uid in {int(value) for value in owner.split()[1:]} and int(process.name) not in allowed:
             unknown.append(int(process.name))
-    return unknown
+    return sorted(unknown)
 
 
 # Seams for the capture drain loop (tests substitute a fake clock).
