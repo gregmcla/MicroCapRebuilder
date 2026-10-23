@@ -95,7 +95,10 @@ def test_concentrated_desk_does_not_retry_a_two_x_position_bench(seed_portfolio)
     assert watchlist_staleness_reason(sp.portfolio_id) is None
 
 
-def test_pm_briefing_flags_thin_but_not_scan_health(seed_portfolio):
+def test_pm_briefing_has_no_board_quality_caveats(seed_portfolio):
+    """A thin board still forfeits freshness and triggers a rescan (above),
+    but the PM is not told to treat its candidates as partial: it picks from
+    the board it is given."""
     sp = seed_portfolio(starting_capital=50_000.0, watchlist=[])
     _write_thin_watchlist(sp, 13)
     scan_health_path(sp.portfolio_id).write_text(json.dumps({
@@ -103,9 +106,7 @@ def test_pm_briefing_flags_thin_but_not_scan_health(seed_portfolio):
     }))
     ctx = build_freshness_context(sp.portfolio_id)
     assert ctx["watchlist_entries"] == 13
-    warnings = " | ".join(ctx["warnings"])
-    assert "unusually thin (13" in warnings
-    assert "DEGRADED" not in warnings and "universe 38" not in warnings
+    assert ctx["warnings"] == []
 
 
 def test_degraded_scan_is_never_in_the_pm_briefing(seed_portfolio):
