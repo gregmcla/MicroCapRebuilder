@@ -386,12 +386,12 @@ Current operational edges:
 
 ## Private hosting and development (verified 2026-10-23)
 
-The private OVH VPS is authoritative on the approved immutable v15 release
-`v15-aea2d02b5489` (code-only, deployed 2026-10-23 14:20 UTC from main `32439362d`,
-no overlays; artifact `aea2d02b...`, manifest `e4ec9667...`; receipts in
-`/var/lib/mcr-deploy-v15-r1/`; materials in
-`~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v15-20261023/`, timer scripts in
-`release-v12-20261022/`). v14 (`v14-fd8268019daf`) is the rollback release. All job timers
+The private OVH VPS is authoritative on the approved immutable v16 release
+`v16-a5ae7210ecf6` (code-only, deployed 2026-10-23 18:06 UTC from main `29742af0e`,
+no overlays; artifact `a5ae7210...`, manifest `622eab39...`; receipts in
+`/var/lib/mcr-deploy-v16-r1/`; materials in
+`~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v16-20261023/`, timer scripts in
+`release-v12-20261022/`). v15 (`v15-aea2d02b5489`) is the rollback release. All job timers
 are live; only the Telegram bot stays masked. The email alert latch (03:00 backup abort
 and a manual-backup/health overlap) was acknowledged 2026-10-23 10:22 ET after a manual
 backup on v14 and a green health check. Release lineage: v7 -> v8 (2026-10-09,
@@ -404,7 +404,14 @@ catch-up failed on v12 because `hostctl run cli` turned `mcr fetch`'s degraded e
 and any lock deferral 75, into 1) -> v14 (2026-10-23, the nightly capture re-checks
 a job that starts in the same instant for 15 s and no longer counts zombie processes
 as unmanaged writers; the 2026-10-23 03:00 backup aborted on an unreaped API child) ->
-v15 (2026-10-23, off-session analysis decides on the print execution fills at). The
+v15 (2026-10-23, off-session analysis decides on the print execution fills at) -> v16
+(2026-10-23: Analyze scores candidates from the bar store; scan health, thin-list and
+early-warning content removed from PM prompts and early warnings no longer cut sizes;
+unchanged stale-price trackers are not rewritten). With v16, MAX's config was aligned to
+its "no constraints" DNA through the config endpoint (old copy in
+`/var/lib/mcr-manual-20261023/`): PM `claude-sonnet-5-5` on Anthropic (journal stays on
+OpenAI), max_loss_at_stop_pct 2.75 explicit so the 55% position cap is reachable, no
+market-cap or share-price ceilings. The
 first v14 attempt (r2) rolled back cleanly: an open dashboard rewrote
 `stale_prices.json` (same bytes, new mtime) as the API came up and tripped the
 post-activation state-parity check. Close every dashboard tab before a deploy. A
