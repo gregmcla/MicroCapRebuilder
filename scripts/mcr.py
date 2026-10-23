@@ -59,8 +59,8 @@ def _confirm(prompt: str, assume_yes: bool) -> bool:
 
 # ── fetch ─────────────────────────────────────────────────────────────────────
 
-# A scan that ran to completion but was flagged degraded (it keeps the prior
-# board and reports why through scan health). Distinct from 1 so cron/scan.sh
+# A scan that ran to completion but was flagged degraded (scan health records
+# why; some gates keep the prior board, others only flag it). Distinct from 1 so cron/scan.sh
 # can log it as a warning instead of failing the scheduled job (2026-10-22:
 # MAX2's daily wall-clock overrun would otherwise fail the hosted scan unit).
 EXIT_SCAN_DEGRADED = 3
@@ -108,7 +108,7 @@ def cmd_fetch(args) -> int:
                     "degraded" if health.get("degraded") else "unknown")
                 reasons = '; '.join(health.get('reasons') or [])
                 if status == "degraded":
-                    print(f"  ⚠ scan degraded (prior board kept): {reasons}")
+                    print(f"  ⚠ scan completed degraded: {reasons}")
                     degraded = True
                 elif status != "healthy" or health.get("degraded"):
                     print(f"  ✗ scan {status}: {reasons}")

@@ -54,11 +54,19 @@ def run_command(job, arguments):
         if job != 'api':
             raise ValueError('synthetic pilot permits API health only; all writers/bot disabled')
         # No action route can pass HostedRequestGuard in this profile.
-        subprocess.run(commands[job], cwd=ROOT, check=True)
-    else:
-        # Hold across descendants. Detached finalizers obtain an additional lease.
-        with writer_lease():
-            subprocess.run(commands[job] + arguments, cwd=ROOT, check=True)
+        return _exit_code(subprocess.run(commands[job], cwd=ROOT).returncode)
+    # Hold across descendants. Detached finalizers obtain an additional lease.
+    with writer_lease():
+        return _exit_code(subprocess.run(commands[job] + arguments, cwd=ROOT).returncode)
+
+
+def _exit_code(returncode):
+    """Hand the job's own exit code to the caller unchanged. check=True used to
+    flatten every non-zero code into a traceback and exit 1, so a lock
+    deferral (75) defeated the units' SuccessExitStatus=75 and a completed
+    but degraded scan (`mcr fetch` exit 3) read as a hard failure (2026-10-22).
+    A child killed by a signal maps to the shell's 128 + signal convention."""
+    return 128 - returncode if returncode < 0 else returncode
 
 
 def systemd_properties(unit):
@@ -285,7 +293,7 @@ def main():
     os.chdir(ROOT)
     if args.command == 'run':
         try:
-            run_command(args.job, args.arguments)
+            return run_command(args.job, args.arguments)
         except (BlockingIOError, RuntimeError) as exc:
             print(str(exc), file=sys.stderr)
             return 75
