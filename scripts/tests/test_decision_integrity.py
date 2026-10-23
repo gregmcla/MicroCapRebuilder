@@ -86,28 +86,54 @@ def test_open_session_refreshes_price_and_drops_unpriced_candidates():
     assert out[0]["decision_price_fresh"] is True
 
 
-def test_closed_session_keeps_last_bar_but_labels_it_not_fresh():
-    candidates = [_candidate("AAA", 90.0)]
-    with patch("data_freshness.market_status", return_value="CLOSED"):
+def test_closed_session_decides_on_the_print_execution_will_fill_at():
+    """2026-10-22 JAKK: analyze decided at the $29.05 regular close, the
+    off-session commit priced the $30.30 after-hours print, and the drift
+    guard dropped a trade whose price never moved between the two."""
+    candidates = [_candidate("JAKK", 29.05)]
+    observed = ({"JAKK": 30.30}, [], {"JAKK": "2026-10-22T16:54:00-04:00"})
+    with patch("data_freshness.market_status", return_value="CLOSED"), \
+         patch("unified_analysis.fetch_last_observed_prices",
+               return_value=observed) as last_observed:
         out = _refresh_ai_candidate_prices(candidates)
-    assert out[0]["current_price"] == 90.0
-    assert out[0]["decision_price_source"] == "last_regular_bar"
+    last_observed.assert_called_once_with(["JAKK"])
+    assert out[0]["current_price"] == 30.30
+    assert out[0]["scan_price"] == 29.05
+    assert out[0]["decision_price_source"] == "yfinance_last_observed_1m"
+    assert out[0]["decision_price_as_of"] == "2026-10-22T16:54:00-04:00"
     assert out[0]["decision_price_fresh"] is False
 
 
-def test_after_hours_keeps_scored_close_without_extended_quote_request():
+@pytest.mark.parametrize("status", ["AFTER_HOURS", "CLOSED", "WEEKEND"])
+def test_off_session_keeps_unprinted_candidates_at_their_last_regular_bar(status):
+    """Sparse extended-hours trading must not erase the PM's buy board."""
     candidates = [_candidate("AAA", 90.0), _candidate("BBB", 80.0)]
-    with patch("data_freshness.market_status", return_value="AFTER_HOURS"), \
+    observed = ({"AAA": 91.0}, ["BBB"], {"AAA": "2026-10-22T19:58:00-04:00"})
+    with patch("data_freshness.market_status", return_value=status), \
+         patch("unified_analysis.fetch_last_observed_prices", return_value=observed), \
          patch("unified_analysis.fetch_extended_hours_prices") as extended_quotes, \
          patch("unified_analysis.fetch_prices_batch") as daily_quotes:
         out = _refresh_ai_candidate_prices(candidates)
     assert [c["ticker"] for c in out] == ["AAA", "BBB"]
-    assert [c["current_price"] for c in out] == [90.0, 80.0]
-    assert all(c["decision_price_source"] == "last_regular_bar" for c in out)
-    assert all(c["decision_price_as_of"] is None for c in out)
+    assert [c["current_price"] for c in out] == [91.0, 80.0]
+    assert [c["decision_price_source"] for c in out] == [
+        "yfinance_last_observed_1m", "last_regular_bar",
+    ]
+    assert out[1]["decision_price_as_of"] is None
     assert all(c["decision_price_fresh"] is False for c in out)
     extended_quotes.assert_not_called()
     daily_quotes.assert_not_called()
+
+
+def test_off_session_print_fetch_failure_keeps_the_board_at_last_regular_bar():
+    candidates = [_candidate("AAA", 90.0), _candidate("BBB", 80.0)]
+    with patch("data_freshness.market_status", return_value="CLOSED"), \
+         patch("unified_analysis.fetch_last_observed_prices",
+               side_effect=RuntimeError("yahoo unavailable")):
+        out = _refresh_ai_candidate_prices(candidates)
+    assert [c["current_price"] for c in out] == [90.0, 80.0]
+    assert all(c["decision_price_source"] == "last_regular_bar" for c in out)
+    assert all(c["decision_price_as_of"] is None for c in out)
 
 
 def test_configured_max_position_is_the_actual_resulting_cap():

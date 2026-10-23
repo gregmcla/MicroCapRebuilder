@@ -249,9 +249,12 @@ def _refresh_ai_candidate_prices(scored_candidates: list) -> list:
     proposed trade cannot. During regular and pre-market sessions, candidates
     without a trustworthy current quote are removed rather than shown with an
     old price.
-    After-hours, closed, and weekend analyses retain the last regular bar from
-    scoring and label it honestly. Sparse extended-hours trading must not erase
-    the PM's buy board. Execution independently obtains an eligible fill price.
+    After-hours, closed, and weekend analyses decide on the latest observed
+    one-minute print, the same price off-session execution fills at, so the
+    decision-drift guard only fires on a real move between analyze and
+    commit. A candidate with no print keeps the last regular bar from scoring,
+    labeled honestly: sparse extended-hours trading must not erase the PM's
+    buy board.
     """
     if not scored_candidates:
         return scored_candidates
@@ -263,13 +266,35 @@ def _refresh_ai_candidate_prices(scored_candidates: list) -> list:
     tickers = [str(c.get("ticker") or "").upper() for c in scored_candidates]
 
     if status in {"AFTER_HOURS", "CLOSED", "WEEKEND"}:
+        # 2026-10-22 JAKK: deciding at the $29.05 regular close while the
+        # commit priced the $30.30 after-hours print made the drift guard drop
+        # a trade whose price never moved between analyze and commit.
+        try:
+            observed, _, observed_at = fetch_last_observed_prices(tickers)
+        except Exception as exc:
+            _diag.warning(
+                "decision-price refresh (%s): observed-print fetch failed; "
+                "keeping last regular bars: %s", status, exc,
+            )
+            observed, observed_at = {}, {}
+        repriced = 0
         for candidate in scored_candidates:
-            candidate["decision_price_source"] = "last_regular_bar"
-            candidate["decision_price_as_of"] = None
+            ticker = str(candidate.get("ticker") or "").upper()
+            price = observed.get(ticker)
+            if price and price > 0:
+                candidate["scan_price"] = candidate.get("current_price")
+                candidate["current_price"] = round(float(price), 4)
+                candidate["decision_price_source"] = "yfinance_last_observed_1m"
+                candidate["decision_price_as_of"] = observed_at.get(ticker)
+                repriced += 1
+            else:
+                candidate["decision_price_source"] = "last_regular_bar"
+                candidate["decision_price_as_of"] = None
             candidate["decision_price_fresh"] = False
         print(
-            f"  Decision-price refresh ({status}): retaining "
-            f"{len(scored_candidates)} scored candidates at their last regular bar"
+            f"  Decision-price refresh ({status}): {repriced}/"
+            f"{len(scored_candidates)} candidates at their last observed print, "
+            f"the rest at their last regular bar"
         )
         return scored_candidates
 

@@ -102,10 +102,13 @@ The old generic “deploy the cash” pressure has been removed from authority. 
 may hold cash when the desk DNA and evidence support it; deterministic minimum or
 maximum exposure comes only from validated config.
 
-After-hours PM analysis retains each scored candidate's last regular-session bar
-as its labeled decision price. It does not request sparse one-minute extended-hours
-quotes for the entire buy board. These proposal prices are not fill prices;
-execution obtains and validates its own price under the existing off-session rule.
+After-hours, closed and weekend PM analysis decides on each candidate's latest
+observed one-minute print (`fetch_last_observed_prices`), the same price off-session
+execution fills at; a candidate with no print keeps its labeled last regular-session
+bar and stays on the board. Before 2026-10-23 analysis kept every candidate at the
+regular close, so the forced off-session drift guard (2%) dropped any buy whose
+after-hours print had moved, even with no move between analyze and commit (JAKK
+2026-10-22: $29.05 close vs $30.30 print, zero fills, slot consumed).
 
 ## PM response contract (2026-09-07)
 

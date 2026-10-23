@@ -412,6 +412,44 @@ def test_premarket_large_drift_defers_even_without_desk_flag(seed_portfolio,
                for d in result["execution_summary"]["dropped"])
 
 
+@pytest.mark.parametrize("status", ["AFTER_HOURS", "CLOSED", "WEEKEND"])
+def test_off_session_analyze_and_commit_agree_on_the_same_print(seed_portfolio,
+                                                                mock_yfinance,
+                                                                mock_public_com,
+                                                                status):
+    """2026-10-22 JAKK: analyze decided at the $29.05 regular close, commit
+    priced the $30.30 after-hours print, and the drift guard dropped a trade
+    whose price never moved between analyze and commit. Both now read the
+    same observed print, so the guard only fires on a real move."""
+    mock_yfinance.prices = {"JAKK": 29.05}
+    mock_yfinance.prev_closes = {"JAKK": 29.05}
+    sp = seed_portfolio(starting_capital=100_000.0, config_overrides={
+        "ai_driven": True, "execution": {"allow_closed_market": True}})
+    observed = ({"JAKK": 30.30}, [], {"JAKK": "2026-10-22T16:54:00-04:00"})
+
+    import data_freshness
+    from unified_analysis import _refresh_ai_candidate_prices, execute_approved_actions
+    with patch.object(data_freshness, "market_status", lambda *a, **k: status), \
+         patch("unified_analysis.fetch_last_observed_prices", return_value=observed), \
+         patch("unified_analysis.fetch_extended_hours_prices",
+               return_value=({}, ["JAKK"], {})):
+        [candidate] = _refresh_ai_candidate_prices(
+            [{"ticker": "JAKK", "current_price": 29.05}]
+        )
+        price = candidate["current_price"]
+        analysis = _analysis([_proposed_buy(
+            "JAKK", 100, price, round(price * 0.9, 2), round(price * 1.3, 2),
+        )])
+        result = execute_approved_actions(
+            analysis, portfolio_id=sp.portfolio_id, allow_closed=True,
+        )
+
+    dropped = (result.get("execution_summary") or {}).get("dropped") or []
+    assert not any(d["dropped_at"] == "decision_drift" for d in dropped)
+    assert result["executed"] == 1
+    assert _read_fill_price(sp, "JAKK") == 30.30
+
+
 def test_missing_extended_and_observed_quotes_never_use_daily_or_model_price(
     seed_portfolio,
     mock_yfinance,
