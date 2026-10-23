@@ -383,18 +383,21 @@ Current operational edges:
 
 ## Private hosting and development (verified 2026-10-22)
 
-The private OVH VPS is authoritative on the approved immutable v12 release
-`v12-718d38c037ed` (code-only, deployed 2026-10-22 23:54 UTC from main `a23045b7e`,
-no overlays; artifact `718d38c0...`, manifest `21ba51ff...`; receipts in
-`/var/lib/mcr-deploy-v12-r1/`; build, Linux validation, deploy and timer scripts in
-`~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v12-20261022/`). v11
-(`v11-85e25b062c2e`, 14:08 UTC the same day) is the rollback release. All job timers
+The private OVH VPS is authoritative on the approved immutable v13 release
+`v13-46c99d5ce82e` (code-only, deployed 2026-10-23 00:21 UTC from main `81c7643a7`,
+no overlays; artifact `46c99d5c...`, manifest `80d86b92...`; receipts in
+`/var/lib/mcr-deploy-v13-r1/`; materials in
+`~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v13-20261022/`, timer scripts in
+`release-v12-20261022/`). v12 (`v12-718d38c037ed`) is the rollback release. All job timers
 are live; only the Telegram bot stays masked. The 2026-10-14 email alert latch was
 acknowledged 2026-10-22 after a fresh full health check. Release lineage: v7 -> v8 (2026-10-09,
 scan output path, commit `d68fedbd8` on `codex/release-v8-path-fix`) -> v9
 (2026-10-09, price recovery) -> v10 (2026-10-14, OpenAI response contract) -> v11
 (2026-10-22, ingest/scan/observer fixes, MAX2 store path) -> v12 (2026-10-22,
-catch-up deferral fix, DNA-aligned settings and PM market-cap facts). The v9
+catch-up deferral fix, DNA-aligned settings and PM market-cap facts) -> v13
+(2026-10-22, hostctl passes each job's exit code through: the first automatic
+catch-up failed on v12 because `hostctl run cli` turned `mcr fetch`'s degraded exit 3,
+and any lock deferral 75, into 1). The v9
 and v10 source overlays are on main (`b495cb7b8` v9, `2a1c03461` v10, cherry-picked
 from `codex/release-v10-response-contract`); their runtime files hash-match the v10
 artifact review, except `yf_session.py`, which also carries the 2026-10-22 ingest
