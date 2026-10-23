@@ -191,19 +191,15 @@ def build_freshness_context(portfolio_id: str) -> dict:
         ctx["warnings"].append(
             f"watchlist is {age_s / 3600:.1f}h old — candidate scores/prices predate this session"
         )
-    # Honest briefing: thin or degraded candidate lists are flagged to the PM
-    # even when the file is minutes old.
+    # A thin candidate list is flagged to the PM even when the file is minutes
+    # old. Scan health is not: the PM picks from the board it is given, and the
+    # degraded verdict is operator telemetry (dashboard, `mcr`). It told
+    # asymmetric's PM a complete 150/150 board "does not represent the full
+    # universe" after the desk's real $900M cap lowered its scored ratio.
     _n = ctx["watchlist_entries"]
     if _n is not None and _n < watchlist_thin_threshold(portfolio_id):
         ctx["warnings"].append(
             f"candidate list is unusually thin ({_n} entries) — treat coverage as partial"
-        )
-    _health = read_scan_health(portfolio_id)
-    if _health and _health.get("degraded"):
-        ctx["warnings"].append(
-            "last discovery scan was DEGRADED ("
-            + ("; ".join(_health.get("reasons") or []) or "unspecified")
-            + ") — the candidate list does not represent the full universe"
         )
     if status != "OPEN":
         ctx["warnings"].append(

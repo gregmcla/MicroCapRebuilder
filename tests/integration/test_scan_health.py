@@ -95,7 +95,7 @@ def test_concentrated_desk_does_not_retry_a_two_x_position_bench(seed_portfolio)
     assert watchlist_staleness_reason(sp.portfolio_id) is None
 
 
-def test_pm_briefing_flags_thin_and_degraded(seed_portfolio):
+def test_pm_briefing_flags_thin_but_not_scan_health(seed_portfolio):
     sp = seed_portfolio(starting_capital=50_000.0, watchlist=[])
     _write_thin_watchlist(sp, 13)
     scan_health_path(sp.portfolio_id).write_text(json.dumps({
@@ -105,4 +105,20 @@ def test_pm_briefing_flags_thin_and_degraded(seed_portfolio):
     assert ctx["watchlist_entries"] == 13
     warnings = " | ".join(ctx["warnings"])
     assert "unusually thin (13" in warnings
-    assert "DEGRADED" in warnings and "universe 38" in warnings
+    assert "DEGRADED" not in warnings and "universe 38" not in warnings
+
+
+def test_degraded_scan_is_never_in_the_pm_briefing(seed_portfolio):
+    """The PM picks from the board it is given; scan health is for the
+    operator (dashboard, `mcr`), not the prompt. 2026-10-23: asymmetric's
+    real $900M cap lowered its scored ratio, the relative gate called every
+    scan degraded, and the PM was told its candidate list 'does not
+    represent the full universe' about a complete 150/150 board."""
+    sp = seed_portfolio(starting_capital=50_000.0, watchlist=[])
+    _write_healthy_watchlist(sp)
+    scan_health_path(sp.portfolio_id).write_text(json.dumps({
+        "universe": 2770, "degraded": True,
+        "reasons": ["scored 27% far below this desk's median 88%"],
+    }))
+    ctx = build_freshness_context(sp.portfolio_id)
+    assert ctx["warnings"] == []
