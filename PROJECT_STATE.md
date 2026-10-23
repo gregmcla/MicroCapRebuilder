@@ -383,16 +383,18 @@ Current operational edges:
 
 ## Private hosting and development (verified 2026-10-22)
 
-The private OVH VPS is authoritative on the approved immutable v11 release
-`v11-85e25b062c2e` (code-only, deployed 2026-10-22 14:08 UTC from main `5f8e92478`,
-no overlays; artifact `85e25b06...`, manifest `d371b913...`; receipts in
-`/var/lib/mcr-deploy-v11-r1/`; build, Linux validation and runbook in
-`~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v11-20261022/`). Job timers
-remain masked. The email alert latch raised 2026-10-14 16:17 UTC (failed first v10
-attempt) is still unacknowledged. Release lineage: v7 -> v8 (2026-10-09,
+The private OVH VPS is authoritative on the approved immutable v12 release
+`v12-718d38c037ed` (code-only, deployed 2026-10-22 23:54 UTC from main `a23045b7e`,
+no overlays; artifact `718d38c0...`, manifest `21ba51ff...`; receipts in
+`/var/lib/mcr-deploy-v12-r1/`; build, Linux validation, deploy and timer scripts in
+`~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v12-20261022/`). v11
+(`v11-85e25b062c2e`, 14:08 UTC the same day) is the rollback release. All job timers
+are live; only the Telegram bot stays masked. The 2026-10-14 email alert latch was
+acknowledged 2026-10-22 after a fresh full health check. Release lineage: v7 -> v8 (2026-10-09,
 scan output path, commit `d68fedbd8` on `codex/release-v8-path-fix`) -> v9
 (2026-10-09, price recovery) -> v10 (2026-10-14, OpenAI response contract) -> v11
-(2026-10-22, ingest/scan/observer fixes, MAX2 store path). The v9
+(2026-10-22, ingest/scan/observer fixes, MAX2 store path) -> v12 (2026-10-22,
+catch-up deferral fix, DNA-aligned settings and PM market-cap facts). The v9
 and v10 source overlays are on main (`b495cb7b8` v9, `2a1c03461` v10, cherry-picked
 from `codex/release-v10-response-contract`); their runtime files hash-match the v10
 artifact review, except `yf_session.py`, which also carries the 2026-10-22 ingest
@@ -414,18 +416,15 @@ grading pass, so no ingest_log record exists; 536 tickers stay stranded at
 2026-09-25 (fix on branch `claude/determined-roentgen-7067c1`). Scans: MAX, asymmetric
 and stan healthy; MAX2 degraded because its specialized scan never reads the bar
 store. One paid MAX Analyze verified the v10 provider fix (completed, no fallback),
-and the first approve/execute cycle sold HPE and SNX in full and half of RGA and
-STNG off-session. Still pending: asymmetric journal finalization (since 2026-10-11)
-and job timers. Daily snapshots stay stale until update runs.
-Stage 1 job timers are live since 2026-10-22 19:36 ET (scan 06:30/09:35, update
-09:32/12:00/16:15 ET weekdays; receipts `/var/lib/mcr-timers-v11-stage1-r1/`);
-ingest, catch-up and the Telegram bot stay masked. Activation tooling
-(`activate-timers-v11.py`, read-only preflight, runbook) is in
-`qa/timers-v11-20261022/`: it installs the job units under `/etc/systemd/system`,
-updates the activation record, the observer's `expected.json` and the recovery
-bundle, and re-arms with the API stopped. Stage 2 (ingest + catch-up) needs a release with
-main's catch-up fix: v11 catch-up exits 1 when its ingest is deferred by the
-market-data lock (75), which would fail the unit every 15 min during the 17:00
+and the first approve/eJob timers: stage 1 (scan 06:30/09:35, update 09:32/12:00/16:15 ET weekdays) live
+since 2026-10-22 19:36 ET on v11, carried through the v12 deploy; stage 2 (ingest
+17:00 ET weekdays, catch-up every 15 min) live since 19:58 ET on v12. Receipts in
+`/var/lib/mcr-timers-v11-stage1-r1/` and `/var/lib/mcr-timers-v12-stage2-r1/`.
+`activate-timers-v12.py rollback <stage>` undoes a stage (waits for a running job
+rather than killing it). Catch-up keeps a lock deferral visible as a degraded status
+record but exits 0, so the evening ingest no longer fails its unit. Grading after the
+ingest took 77.7 of 89 budgeted minutes on 2026-10-22; watch that headroom.
+ld fail the unit every 15 min during the 17:00
 ingest; main now keeps the deferral visible as a degraded status record but exits 0.
 The stage 2 preflight probes this behavior and refuses until it passes.
 Deployment evidence lives outside Git under
