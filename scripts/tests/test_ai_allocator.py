@@ -464,7 +464,6 @@ def _minimal_prompt(mode: str = "full", portfolio_id: str = "_test_prompt") -> s
             scored_candidates=[],
             sector_map={},
             regime=MarketRegime.SIDEWAYS,
-            warning_severity="NORMAL",
             strategy_dna="Test strategy",
             available_cash=100_000.0,
             info_cache={},
@@ -657,7 +656,6 @@ def test_run_ai_allocation_threads_mode_to_prompt_and_validate(monkeypatch):
         scored_candidates=[],
         sector_map={},
         regime=MarketRegime.SIDEWAYS,
-        warning_severity="NORMAL",
         strategy_dna="test",
         info_cache={},
         regime_analysis=None,
@@ -701,7 +699,7 @@ def test_oversized_decision_notes_do_not_trigger_mechanical_fallback(monkeypatch
 
     out = run_ai_allocation(
         state=state, layer1_sells=layer1, scored_candidates=[], sector_map={},
-        regime=MarketRegime.SIDEWAYS, warning_severity="NORMAL",
+        regime=MarketRegime.SIDEWAYS,
         strategy_dna="test", info_cache={}, regime_analysis=None,
     )
 
@@ -766,7 +764,6 @@ def test_reinvestment_engine_openai_pm_route_uses_sol_high(monkeypatch):
         scored_candidates=[],
         sector_map={},
         regime=MarketRegime.SIDEWAYS,
-        warning_severity="NORMAL",
         strategy_dna="test",
         info_cache={},
         regime_analysis=None,
@@ -810,7 +807,6 @@ def test_openai_desk_missing_client_fails_to_mechanical_fallback(monkeypatch):
         scored_candidates=[],
         sector_map={},
         regime=MarketRegime.SIDEWAYS,
-        warning_severity="NORMAL",
         strategy_dna="test",
         info_cache={},
     )
@@ -855,7 +851,7 @@ def test_openai_unfinished_sse_never_reaches_proposals(
     trace = SimpleNamespace(trace_id="test-trace", add_step=steps.append)
     out = run_ai_allocation(
         state=state, layer1_sells=[], scored_candidates=[], sector_map={},
-        regime=MarketRegime.SIDEWAYS, warning_severity="NORMAL",
+        regime=MarketRegime.SIDEWAYS,
         strategy_dna="test", info_cache={}, trace=trace,
     )
     assert out.ai_mode == "mechanical_fallback"
@@ -1004,7 +1000,6 @@ def test_build_prompt_blocks_manifest_matches_prompt_content(tmp_path, monkeypat
             scored_candidates=[],
             sector_map={},
             regime=MarketRegime.SIDEWAYS,
-            warning_severity="NORMAL",
             strategy_dna="Test strategy",
             available_cash=100_000.0,
             info_cache={},
@@ -1088,7 +1083,7 @@ def _candidate_prompt(full_watchlist: bool) -> str:
         prompt, _ = _build_allocation_prompt(
             state=state, layer1_sells=[], scored_candidates=candidates,
             sector_map={"GPN": "Industrials"}, regime=MarketRegime.SIDEWAYS,
-            warning_severity="NORMAL", strategy_dna="Test strategy",
+            strategy_dna="Test strategy",
             available_cash=100_000.0, info_cache={},
             full_watchlist=full_watchlist, regime_analysis=None,
             prompt_extras=None, portfolio_id="_test_prompt", mode="full",
@@ -1156,7 +1151,7 @@ def _prompt_for_desk(pid: str, monkeypatch, closes: int, trades: int) -> str:
          patch("portfolio_journal.read_journal", return_value="## Lessons (about ME)\nMy winners (PANW/ATEN) ran in BULL."):
         prompt, blocks = _build_allocation_prompt(
             state=state, layer1_sells=[], scored_candidates=[], sector_map={},
-            regime=MarketRegime.SIDEWAYS, warning_severity="NORMAL",
+            regime=MarketRegime.SIDEWAYS,
             strategy_dna="GO! size with conviction", available_cash=1_000_000.0,
             info_cache={}, full_watchlist=False, regime_analysis=None,
             prompt_extras=None, portfolio_id=pid, mode="full",
@@ -1235,7 +1230,7 @@ def test_incubating_desk_is_told_execute_is_disabled(monkeypatch):
          patch("portfolio_registry.get_portfolio_status", return_value="incubating"):
         prompt, _ = _build_allocation_prompt(
             state=state, layer1_sells=[], scored_candidates=[], sector_map={},
-            regime=MarketRegime.SIDEWAYS, warning_severity="NORMAL",
+            regime=MarketRegime.SIDEWAYS,
             strategy_dna="GO!", available_cash=1_000_000.0, info_cache={},
             full_watchlist=False, regime_analysis=None, prompt_extras=None,
             portfolio_id="maxfork", mode="full")
@@ -1258,7 +1253,7 @@ def test_live_desk_gets_no_incubation_notice(monkeypatch):
          patch("portfolio_registry.get_portfolio_status", return_value="active"):
         prompt, _ = _build_allocation_prompt(
             state=state, layer1_sells=[], scored_candidates=[], sector_map={},
-            regime=MarketRegime.SIDEWAYS, warning_severity="NORMAL",
+            regime=MarketRegime.SIDEWAYS,
             strategy_dna="GO!", available_cash=100.0, info_cache={},
             full_watchlist=False, regime_analysis=None, prompt_extras=None,
             portfolio_id="max", mode="full")

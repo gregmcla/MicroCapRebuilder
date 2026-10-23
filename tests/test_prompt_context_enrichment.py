@@ -141,7 +141,6 @@ def _run_prompt(prompt_extras=None, entry_date=None, portfolio_id="test"):
             scored_candidates=[],
             sector_map={},
             regime=MarketRegime.BULL,
-            warning_severity="NORMAL",
             strategy_dna="Test strategy",
             available_cash=50000.0,
             prompt_extras=prompt_extras,
@@ -219,18 +218,21 @@ def test_prompt_omits_perf_block_under_5_trades():
     assert "PORTFOLIO PERFORMANCE" not in prompt
 
 
-def test_prompt_includes_alerts_block_when_warnings_exist():
-    """ACTIVE ALERTS block must appear when warnings list is non-empty."""
+def test_prompt_never_carries_early_warning_alerts():
+    """Early warnings are operator telemetry, not prompt content (Greg,
+    2026-10-23): MAX's 13% drawdown from a June peak raised DANGER on an
+    all-cash book, and the prompt told it to size at 50% and prefer risk
+    reduction, which kept it in cash and the drawdown in place."""
     from early_warning import Warning, WarningSeverity
-    w = Warning(id="low_win_rate", title="Low Win Rate",
-                description="38% over last 10 trades — below 45% threshold",
-                severity=WarningSeverity.HIGH, category="performance")
+    w = Warning(id="drawdown_critical", title="Critical Drawdown",
+                description="Portfolio is 13.2% below peak. Capital preservation mode recommended.",
+                severity=WarningSeverity.CRITICAL, category="risk")
     extras = {"trade_stats": None, "portfolio_metrics": None,
               "warnings": [w], "days_since_last_buy": None, "factor_summary": None}
     prompt = _run_prompt(prompt_extras=extras)
-    assert "ACTIVE ALERTS" in prompt
-    assert "Low Win Rate" in prompt
-    assert "HIGH" in prompt
+    assert "ACTIVE ALERTS" not in prompt
+    assert "Critical Drawdown" not in prompt
+    assert "EARLY-WARNING" not in prompt
 
 
 def test_prompt_omits_alerts_block_when_no_warnings():

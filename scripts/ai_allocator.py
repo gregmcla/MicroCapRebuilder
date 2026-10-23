@@ -102,7 +102,6 @@ def run_ai_allocation(
     scored_candidates: list,
     sector_map: dict,
     regime: MarketRegime,
-    warning_severity: str,
     strategy_dna: str,
     info_cache: Optional[dict] = None,
     regime_analysis: Optional[RegimeAnalysis] = None,
@@ -124,7 +123,6 @@ def run_ai_allocation(
         scored_candidates: list of score dicts sorted by composite_score desc
         sector_map: ticker -> sector string
         regime: current MarketRegime
-        warning_severity: "NORMAL" | "CAUTION" | "DANGER"
         strategy_dna: free-text strategy mandate from portfolio config
         info_cache: yfinance .info dict per ticker (fundamentals)
     """
@@ -270,7 +268,6 @@ def run_ai_allocation(
             scored_candidates=scored_candidates,
             sector_map=sector_map,
             regime=regime,
-            warning_severity=warning_severity,
             strategy_dna=strategy_dna,
             available_cash=available_cash,
             info_cache=info_cache,
@@ -1079,7 +1076,6 @@ def _build_allocation_prompt(
     scored_candidates: list,
     sector_map: dict,
     regime: MarketRegime,
-    warning_severity: str,
     strategy_dna: str,
     available_cash: float,
     info_cache: Optional[dict] = None,
@@ -1141,19 +1137,6 @@ def _build_allocation_prompt(
                 f"\n⚠️ CAPITAL PRESERVATION ACTIVE ({_trig_txt}). New positions are sized at "
                 f"{_mult:.0%} of normal — validation enforces this. Size conservatively.\n"
             )
-
-    # Early-warning severity (audit 4.2). warning_severity was threaded through
-    # three signatures and never shown to the model. Surface it so a CAUTION/
-    # DANGER posture actually informs sizing (the mechanical size cut it used to
-    # drive is dead on the AI path).
-    _sev = str(warning_severity or "NORMAL").upper()
-    warning_directive = ""
-    if _sev == "DANGER":
-        warning_directive = ("\n🔴 EARLY-WARNING: DANGER. Portfolio risk is elevated — size new "
-                             "positions conservatively (≈50% of normal) and prefer risk reduction.\n")
-    elif _sev == "CAUTION":
-        warning_directive = ("\n🟠 EARLY-WARNING: CAUTION. Size new positions moderately (≈75% of "
-                             "normal) and be selective.\n")
 
     # Current positions block
     if not state.positions.empty:
@@ -1521,7 +1504,6 @@ def _build_allocation_prompt(
 
     # ─── New context blocks ──────────────────────────────────────────────────────
     _perf_block = ""
-    _alerts_block = ""
     _factor_block = ""
     _freshness_block = ""
 
@@ -1559,7 +1541,6 @@ def _build_allocation_prompt(
     if prompt_extras:
         _stats = prompt_extras.get("trade_stats")
         _metrics = prompt_extras.get("portfolio_metrics")
-        _warnings = prompt_extras.get("warnings") or []
         _factor_summary = prompt_extras.get("factor_summary")
 
         # PORTFOLIO PERFORMANCE — only when >= 5 completed trades AND metrics available
@@ -1574,21 +1555,6 @@ def _build_allocation_prompt(
                 f" | avg win {_stats.avg_win_pct:+.1f}% / avg loss {_stats.avg_loss_pct:+.1f}%\n"
                 f"  Reward/risk ratio: {'∞ (no losing trades)' if _rr == float('inf') else f'{_rr:.2f}'}\n"
             )
-
-        # ACTIVE ALERTS — only when warnings list is non-empty
-        if _warnings:
-            _high_count = sum(
-                1 for w in _warnings if w.severity.value.upper() in ("HIGH", "CRITICAL")
-            )
-            _hdr = f"ACTIVE ALERTS ({len(_warnings)} total"
-            if _high_count:
-                _hdr += f", {_high_count} HIGH/CRITICAL"
-            _hdr += "):"
-            _alert_lines = [
-                f"  [{w.severity.value.upper()}] {w.title}: {w.description}"
-                for w in _warnings
-            ]
-            _alerts_block = _hdr + "\n" + "\n".join(_alert_lines) + "\n"
 
         # Factor weights (audit 4.3). The old FACTOR INTELLIGENCE block
         # ranked factors by total_contribution, which is monotone in a factor's
@@ -1922,12 +1888,12 @@ PORTFOLIO STATE:
 {positions_block}
 
 {sector_block}
-{_stale_block}{_freshness_block}{_perf_block}{_alerts_block}{_factor_block}{_efficacy_block}{_veto_block}{_trade_history_block}{_clustered_history_block}{_observations_block}{regime_block}
+{_stale_block}{_freshness_block}{_perf_block}{_factor_block}{_efficacy_block}{_veto_block}{_trade_history_block}{_clustered_history_block}{_observations_block}{regime_block}
 {macro_block}
 {l1_block}
 {recently_sold_block}
 {candidates_block}
-{_sizing_block}{mode_directive}{preservation_directive}{warning_directive}
+{_sizing_block}{mode_directive}{preservation_directive}
 HARD CONSTRAINTS (non-negotiable):
 1. Total cost of ALL buys MUST NOT exceed available cash: ${available_cash:,.2f}
 2. Every BUY entry in allocation_plan MUST include stop_loss and take_profit. NOTE: your stop_loss is a STARTING point — from the next cycle on, the risk layer sets the OPERATIVE stop as the TIGHTEST of your fixed stop, a trailing stop, a volatility stop, and a regime stop, so the position is usually protected TIGHTER than the number you set (currently the regime stop governs every position). Set an honest stop; the system will not run it looser than you asked.
@@ -2010,7 +1976,6 @@ Note: buy validation uses current cash + proceeds from your sells[], so you can 
             ("stale_prices", _stale_block),
             ("freshness", _freshness_block),
             ("performance", _perf_block),
-            ("alerts", _alerts_block),
             ("factor_intelligence", _factor_block),
             ("factor_efficacy", _efficacy_block),
             ("operator_vetoes", _veto_block),

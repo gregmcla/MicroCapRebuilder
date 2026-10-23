@@ -503,7 +503,7 @@ def test_ai_outage_returns_allocationresult_directly(
     state = load_portfolio_state(fetch_prices=False, portfolio_id=sp.portfolio_id)
     out = ai_allocator.run_ai_allocation(
         state=state, layer1_sells=[], scored_candidates=[], sector_map={},
-        regime=MarketRegime.BULL, warning_severity=0, strategy_dna="",
+        regime=MarketRegime.BULL, strategy_dna="",
         info_cache={}, regime_analysis=None, prompt_extras=None, mode="full",
         trace=None, effective_stops={},
     )

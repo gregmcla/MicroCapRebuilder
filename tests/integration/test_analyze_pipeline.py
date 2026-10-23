@@ -730,7 +730,6 @@ def test_ai_driven_sells_only_skips_watchlist_scoring(
     result = _run_ai_driven_analysis(
         state=state,
         regime=state.regime,
-        warning_severity="NORMAL",
         stale_positions={},
         layer1_sell_actions=[],
         mode="sells_only",
@@ -812,7 +811,6 @@ def test_ai_driven_buys_only_drops_layer1_sells_from_output(
     result = _run_ai_driven_analysis(
         state=state,
         regime=state.regime,
-        warning_severity="NORMAL",
         stale_positions={},
         layer1_sell_actions=[layer1_sell],
         mode="buys_only",

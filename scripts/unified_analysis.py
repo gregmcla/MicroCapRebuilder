@@ -35,7 +35,6 @@ from market_regime import MarketRegime, get_position_size_multiplier
 from opportunity_layer import OpportunityLayer
 from composition_layer import CompositionLayer
 from capital_preservation import get_preservation_status
-from early_warning import get_warning_severity, get_warnings
 from enhanced_structures import ProposedAction
 from analytics import PortfolioAnalytics
 from ai_review import (
@@ -381,7 +380,6 @@ def _refresh_ai_candidate_prices(scored_candidates: list) -> list:
 def _run_ai_driven_analysis(
     state,
     regime,
-    warning_severity: str,
     stale_positions: dict,
     layer1_sell_actions: list,
     mode: str = "full",
@@ -666,17 +664,11 @@ def _run_ai_driven_analysis(
     prompt_extras: dict = {
         "trade_stats": None,
         "portfolio_metrics": None,
-        "warnings": [],
         "days_since_last_buy": None,
         "factor_summary": None,
         "candidate_gate_note": _gate_note or None,
     }
     _portfolio_id = state.portfolio_id
-
-    try:
-        prompt_extras["warnings"] = get_warnings(portfolio_id=_portfolio_id) or []
-    except Exception as e:
-        print(f"  [AI-Driven] Warnings fetch failed (non-fatal): {e}")
 
     try:
         trade_stats = TradeAnalyzer(portfolio_id=_portfolio_id).calculate_trade_stats()
@@ -739,7 +731,6 @@ def _run_ai_driven_analysis(
         scored_candidates=scored_candidates,
         sector_map=sector_map,
         regime=regime,
-        warning_severity=warning_severity,
         strategy_dna=strategy_dna,
         info_cache=info_cache,
         regime_analysis=state.regime_analysis,
@@ -778,8 +769,6 @@ def _run_ai_driven_analysis(
         ] if not state.positions.empty else [],
         "sector_map": sector_map,
         "stale_positions_note": "",
-        "system_warning_level": warning_severity,
-        "system_warning_note": "",
     }
 
     if mode == "buys_only":
@@ -1319,7 +1308,6 @@ def _build_portfolio_context(
     state,
     proposed_actions: list,
     regime,
-    warning_severity: str,
 ) -> tuple[dict, dict]:
     """
     Build the portfolio_context dict that goes to AI review, plus the
@@ -1327,7 +1315,8 @@ def _build_portfolio_context(
 
     Pure data transform: takes already-loaded state + proposed_actions and
     returns the structured context Claude needs (positions, projected sector
-    allocation, win rate, warnings, system warning level). Extracted from the
+    allocation, win rate, stale-price note). Early warnings are operator
+    telemetry and are not part of it (2026-10-23). Extracted from the
     middle of `run_unified_analysis` (was ~90 lines inline) so the parent
     function reads as orchestration rather than data plumbing (Fix 16).
     """
@@ -1377,19 +1366,6 @@ def _build_portfolio_context(
         _diag.warning("Win rate calculation failed: %s", e)
         win_rate = 0.5
 
-    warning_note = ""
-    if warning_severity == "DANGER":
-        warning_note = (
-            "SYSTEM WARNING: Early warning system has flagged DANGER level conditions "
-            "(critical warnings active). Position sizes have been reduced 50%. "
-            "Apply extra scrutiny to all buy proposals."
-        )
-    elif warning_severity == "CAUTION":
-        warning_note = (
-            "SYSTEM WARNING: Early warning system has flagged CAUTION level conditions "
-            "(high-severity warnings active). Position sizes have been reduced 25%."
-        )
-
     portfolio_context = {
         "total_equity": state.total_equity,
         "cash": state.cash,
@@ -1409,8 +1385,6 @@ def _build_portfolio_context(
         "projected_sector_allocation": projected_sector_pct,
         "sector_map": sector_map,
         "stale_positions_note": stale_note,
-        "system_warning_level": warning_severity,
-        "system_warning_note": warning_note,
     }
     return portfolio_context, stale_positions
 
@@ -1512,20 +1486,6 @@ def run_unified_analysis(dry_run: bool = True, portfolio_id: str = None, mode: s
         print(f"  [WARN] Defaulting to preservation_active=True (safe default)")
         preservation_active = True  # Fail safe: halt buys on error
 
-    # Check early warning severity (Bug #9)
-    try:
-        warning_severity = get_warning_severity(portfolio_id=portfolio_id)
-        if warning_severity == "DANGER":
-            print("🔴 EARLY WARNING: DANGER level — position sizing reduced 50%")
-        elif warning_severity == "CAUTION":
-            print("🟠 EARLY WARNING: CAUTION level — position sizing reduced 25%")
-    except Exception as e:
-        # Audit 4.2: fail CLOSED. If we can't determine the warning level, assume
-        # the most cautious posture rather than silently clearing it to NORMAL
-        # (which is what the preservation fail-safe at :1039-1040 already does).
-        print(f"  [WARN] Early warning severity check failed — assuming CAUTION: {e}")
-        warning_severity = "CAUTION"
-
     info_cache: dict = {}  # Pre-warmed fundamental data for scoring and AI review
 
     # Step 1: Layer 1 risk management (mechanical sell triggers).
@@ -1541,7 +1501,6 @@ def run_unified_analysis(dry_run: bool = True, portfolio_id: str = None, mode: s
         return _run_ai_driven_analysis(
             state=state,
             regime=regime,
-            warning_severity=warning_severity,
             stale_positions=state.stale_alerts,
             layer1_sell_actions=proposed_actions,  # contains Layer 1 sells only at this point
             mode=mode,
@@ -1609,34 +1568,6 @@ def run_unified_analysis(dry_run: bool = True, portfolio_id: str = None, mode: s
 
         # Update proposed_actions to only include sequenced actions
         proposed_actions = [pa.action for pa in execution_plan.sequenced_actions]
-
-    # ─── Bug #9: Apply warning severity position size reductions ─────────────
-    # Applied post-hoc to all buy proposals regardless of which path generated them.
-    # Drop proposals that would fall below a minimum position value after reduction
-    # rather than passing useless micro-positions to AI review.
-    if warning_severity in ("CAUTION", "DANGER"):
-        size_reduction = 0.25 if warning_severity == "CAUTION" else 0.50
-        label = "25%" if warning_severity == "CAUTION" else "50%"
-        min_position_value = max(500.0, state.total_equity * 0.005)  # $500 or 0.5% of equity
-        reduced_count = 0
-        kept_actions = []
-        for action in proposed_actions:
-            if action.action_type != "BUY":
-                kept_actions.append(action)
-                continue
-            original_shares = action.shares
-            new_shares = int(action.shares * (1 - size_reduction))
-            position_value = new_shares * action.price
-            if new_shares < 1 or position_value < min_position_value:
-                print(f"  ⚠️  Dropping {action.ticker} buy: reduced to ${position_value:.0f} ({new_shares} shares) below minimum ${min_position_value:.0f}")
-                continue
-            action.shares = new_shares
-            if action.shares != original_shares:
-                reduced_count += 1
-            kept_actions.append(action)
-        proposed_actions = kept_actions
-        if reduced_count:
-            print(f"  ⚠️  Warning severity {warning_severity}: reduced shares by {label} on {reduced_count} buy proposal(s)")
 
     # ─── Price refresh: fetch live prices for all proposed BUY tickers ────────
     # Scoring uses a 4hr disk cache, so proposed prices can be stale. Refresh
@@ -1707,7 +1638,7 @@ def run_unified_analysis(dry_run: bool = True, portfolio_id: str = None, mode: s
     print("AI reviewing proposed actions...")
 
     portfolio_context, stale_positions = _build_portfolio_context(
-        state, proposed_actions, regime, warning_severity,
+        state, proposed_actions, regime,
     )
 
     reviewed_actions = review_proposed_actions(proposed_actions, portfolio_context, info_cache=info_cache)

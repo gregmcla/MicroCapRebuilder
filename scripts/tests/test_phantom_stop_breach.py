@@ -79,7 +79,6 @@ def _prompt_for(rows, layer1_sells=None):
         scored_candidates=[],
         sector_map={r["ticker"]: r["sector"] for r in rows},
         regime=MarketRegime.SIDEWAYS,
-        warning_severity="none",
         strategy_dna="test dna",
         available_cash=1_310_000.0,
         portfolio_id="test",
@@ -272,7 +271,7 @@ def test_prompt_shows_operative_stop_not_stored_stop():
     prompt, _ = _build_allocation_prompt(
         state=_FakeState([BRO]), layer1_sells=[], scored_candidates=[],
         sector_map={"BRO": "Financials"}, regime=MarketRegime.SIDEWAYS,
-        warning_severity="none", strategy_dna="dna", available_cash=0.0,
+        strategy_dna="dna", available_cash=0.0,
         portfolio_id="test",
         effective_stop_map={"BRO": BRO_EFFECTIVE},
         effective_stop_types={"BRO": "regime"},
