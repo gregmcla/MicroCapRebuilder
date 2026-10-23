@@ -384,23 +384,32 @@ Current operational edges:
   branches. Do not work inside them or trust their stale `CLAUDE.md` files. Decide
   separately whether to archive/remove them.
 
-## Private hosting and development (verified 2026-10-22)
+## Private hosting and development (verified 2026-10-23)
 
-The private OVH VPS is authoritative on the approved immutable v13 release
-`v13-46c99d5ce82e` (code-only, deployed 2026-10-23 00:21 UTC from main `81c7643a7`,
-no overlays; artifact `46c99d5c...`, manifest `80d86b92...`; receipts in
-`/var/lib/mcr-deploy-v13-r1/`; materials in
-`~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v13-20261022/`, timer scripts in
-`release-v12-20261022/`). v12 (`v12-718d38c037ed`) is the rollback release. All job timers
-are live; only the Telegram bot stays masked. The 2026-10-14 email alert latch was
-acknowledged 2026-10-22 after a fresh full health check. Release lineage: v7 -> v8 (2026-10-09,
+The private OVH VPS is authoritative on the approved immutable v15 release
+`v15-aea2d02b5489` (code-only, deployed 2026-10-23 14:20 UTC from main `32439362d`,
+no overlays; artifact `aea2d02b...`, manifest `e4ec9667...`; receipts in
+`/var/lib/mcr-deploy-v15-r1/`; materials in
+`~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v15-20261023/`, timer scripts in
+`release-v12-20261022/`). v14 (`v14-fd8268019daf`) is the rollback release. All job timers
+are live; only the Telegram bot stays masked. The email alert latch (03:00 backup abort
+and a manual-backup/health overlap) was acknowledged 2026-10-23 10:22 ET after a manual
+backup on v14 and a green health check. Release lineage: v7 -> v8 (2026-10-09,
 scan output path, commit `d68fedbd8` on `codex/release-v8-path-fix`) -> v9
 (2026-10-09, price recovery) -> v10 (2026-10-14, OpenAI response contract) -> v11
 (2026-10-22, ingest/scan/observer fixes, MAX2 store path) -> v12 (2026-10-22,
 catch-up deferral fix, DNA-aligned settings and PM market-cap facts) -> v13
 (2026-10-22, hostctl passes each job's exit code through: the first automatic
 catch-up failed on v12 because `hostctl run cli` turned `mcr fetch`'s degraded exit 3,
-and any lock deferral 75, into 1). The v9
+and any lock deferral 75, into 1) -> v14 (2026-10-23, the nightly capture re-checks
+a job that starts in the same instant for 15 s and no longer counts zombie processes
+as unmanaged writers; the 2026-10-23 03:00 backup aborted on an unreaped API child) ->
+v15 (2026-10-23, off-session analysis decides on the print execution fills at). The
+first v14 attempt (r2) rolled back cleanly: an open dashboard rewrote
+`stale_prices.json` (same bytes, new mtime) as the API came up and tripped the
+post-activation state-parity check. Close every dashboard tab before a deploy. A
+manual `mcr-backup.service` run should start clear of both the catch-up and the
+health ticks (both fire at :00/:15/:30/:45). The v9
 and v10 source overlays are on main (`b495cb7b8` v9, `2a1c03461` v10, cherry-picked
 from `codex/release-v10-response-contract`); their runtime files hash-match the v10
 artifact review, except `yf_session.py`, which also carries the 2026-10-22 ingest
@@ -409,8 +418,8 @@ security_type, stock_scorer) stay off main by choice, so a v11 built from main
 differs from v10 in those three inert files; review that delta at release.
 
 Mac MCR writers remain disarmed; do not restart them for development checks.
-Enabled on the VPS: mcr-api, book-backup socket/service, backup/health/email timers.
-Masked: mcr-bot, mcr-scan, mcr-update, mcr-ingest, mcr-catchup (services and timers).
+Enabled on the VPS: mcr-api, book-backup socket/service, backup/health/email timers,
+and the scan/update/ingest/catch-up job timers. Masked: mcr-bot.
 Roster on the VPS: active = max, max2, asymmetric-catalyst-hunters, stan;
 unloved-microcap-cash-cows paused. The Git-tracked `data/portfolios.json` and Mac
 copies are not authoritative and must never overwrite server state. Git push does
@@ -422,7 +431,10 @@ grading pass, so no ingest_log record exists; 536 tickers stay stranded at
 2026-09-25 (fix on branch `claude/determined-roentgen-7067c1`). Scans: MAX, asymmetric
 and stan healthy; MAX2 degraded because its specialized scan never reads the bar
 store. One paid MAX Analyze verified the v10 provider fix (completed, no fallback),
-and the first approve/eJob timers: stage 1 (scan 06:30/09:35, update 09:32/12:00/16:15 ET weekdays) live
+and the first approve/execute cycle sold HPE and SNX in full and half of RGA and
+STNG off-session. Still pending: asymmetric journal finalization (since 2026-10-11).
+
+Job timers: stage 1 (scan 06:30/09:35, update 09:32/12:00/16:15 ET weekdays) live
 since 2026-10-22 19:36 ET on v11, carried through the v12 deploy; stage 2 (ingest
 17:00 ET weekdays, catch-up every 15 min) live since 19:58 ET on v12. Receipts in
 `/var/lib/mcr-timers-v11-stage1-r1/` and `/var/lib/mcr-timers-v12-stage2-r1/`.
@@ -430,9 +442,6 @@ since 2026-10-22 19:36 ET on v11, carried through the v12 deploy; stage 2 (inges
 rather than killing it). Catch-up keeps a lock deferral visible as a degraded status
 record but exits 0, so the evening ingest no longer fails its unit. Grading after the
 ingest took 77.7 of 89 budgeted minutes on 2026-10-22; watch that headroom.
-ld fail the unit every 15 min during the 17:00
-ingest; main now keeps the deferral visible as a degraded status record but exits 0.
-The stage 2 preflight probes this behavior and refuses until it passes.
 Deployment evidence lives outside Git under
 `~/.codex/worktrees/mcr-hosting-git-baseline/qa/`.
 
