@@ -93,6 +93,13 @@ def test_mechanical_proposals_are_not_cut_at_danger(
     """Same bars and prices: a DANGER reading must not change a single share
     (it used to cut AAPL from 41 shares to 20)."""
     args = (seed_portfolio, mock_anthropic, mock_yfinance, mock_public_com, mock_bars)
+    # Capital preservation reads the global data/config.json and fails closed
+    # (halting buys) without it; pin it off so this test never depends on the
+    # repository's live config file.
+    import unified_analysis
+    from types import SimpleNamespace
+    monkeypatch.setattr(unified_analysis, "get_preservation_status",
+                        lambda portfolio_id=None: SimpleNamespace(active=False))
     monkeypatch.setattr(early_warning.EarlyWarningSystem, "check_all", lambda self: [])
     normal = _mechanical_buy_shares(*args)
     monkeypatch.setattr(early_warning.EarlyWarningSystem, "check_all", _critical_drawdown)
