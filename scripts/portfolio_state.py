@@ -910,8 +910,24 @@ def _save_stale_tracker(tracker: dict, portfolio_id: str = "") -> None:
     of the longer one. Writing to a temp file in the same directory and
     renaming makes every reader see either the whole old file or the whole
     new one, never a spliced hybrid.
+
+    Identical content is not rewritten. Every dashboard poll refreshes
+    prices, and replacing an unchanged file still moves its mtime: on
+    2026-10-23 that alone tripped the v14 deploy's post-activation
+    state-parity check and forced a rollback.
     """
     tracker_file = _get_stale_tracker_file(portfolio_id)
+    payload = json.dumps(tracker, indent=2) + "\n"
+    try:
+        if tracker_file.read_text(encoding="utf-8") == payload:
+            return
+    except FileNotFoundError:
+        pass  # first save for this desk
+    except (OSError, UnicodeDecodeError) as e:
+        _diag.warning(
+            "stale tracker for %s unreadable before save (%s); rewriting: %s",
+            portfolio_id or "default", tracker_file, e,
+        )
     tracker_file.parent.mkdir(parents=True, exist_ok=True)
     temp_path: Optional[Path] = None
     try:
@@ -920,8 +936,7 @@ def _save_stale_tracker(tracker: dict, portfolio_id: str = "") -> None:
             prefix=f".{tracker_file.name}.", suffix=".tmp", delete=False,
         ) as handle:
             temp_path = Path(handle.name)
-            json.dump(tracker, handle, indent=2)
-            handle.write("\n")
+            handle.write(payload)
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(temp_path, tracker_file)

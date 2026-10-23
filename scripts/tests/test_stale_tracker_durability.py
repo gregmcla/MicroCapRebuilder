@@ -162,6 +162,46 @@ def test_readers_never_observe_a_partial_file(tracker_file):
         assert isinstance(json.loads(tracker_file.read_text()), dict)
 
 
+# ─── Unchanged content is not rewritten ─────────────────────────────────────
+
+def _identity(path):
+    st = path.stat()
+    return st.st_ino, st.st_mtime_ns
+
+
+def test_identical_tracker_is_not_rewritten(tracker_file):
+    """2026-10-23: every dashboard poll rewrote four desks' stale_prices.json
+    with the same bytes. The new mtimes tripped the v14 deploy's
+    post-activation state-parity check and forced a rollback."""
+    ps._save_stale_tracker({"A": 1}, PID)
+    before = _identity(tracker_file)
+
+    ps._save_stale_tracker({"A": 1}, PID)
+
+    assert _identity(tracker_file) == before
+
+
+def test_changed_tracker_is_still_written(tracker_file):
+    ps._save_stale_tracker({"A": 1}, PID)
+    before = _identity(tracker_file)
+
+    ps._save_stale_tracker({"A": 2}, PID)
+
+    assert _identity(tracker_file) != before
+    assert json.loads(tracker_file.read_text()) == {"A": 2}
+
+
+def test_all_success_refresh_leaves_an_empty_tracker_untouched(tracker_file):
+    """The common GET /state case: every held ticker priced, nothing to record."""
+    ps.update_stale_tracker([], ["AAA"], active_tickers=["AAA"], portfolio_id=PID)
+    before = _identity(tracker_file)
+
+    ps.update_stale_tracker([], ["AAA"], active_tickers=["AAA"], portfolio_id=PID)
+
+    assert _identity(tracker_file) == before
+    assert json.loads(tracker_file.read_text()) == {}
+
+
 # ─── Locked read-modify-write ───────────────────────────────────────────────
 
 def test_lock_spans_the_whole_cycle_not_just_the_save(tracker_file, monkeypatch):
