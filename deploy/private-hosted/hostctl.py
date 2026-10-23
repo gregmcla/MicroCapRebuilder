@@ -126,6 +126,39 @@ def unknown_mcr_processes(properties):
     return unknown
 
 
+# Seams for the capture drain loop (tests substitute a fake clock).
+_clock = time.monotonic
+_sleep = time.sleep
+
+# A job unit and its first process start in the same instant. Until systemd
+# reports the new unit's cgroup, that process reads as unmanaged. 2026-10-23
+# 03:00 ET: the nightly backup and a catch-up tick started 3 ms apart and the
+# backup aborted on its first look. Re-check for a bounded settle window before
+# calling a process unmanaged; anything still outside every reviewed unit
+# after it aborts the capture exactly as before.
+UNMANAGED_GRACE_SECONDS = 15
+
+
+def settled_unknown(grace=UNMANAGED_GRACE_SECONDS):
+    """(unit properties, unmanaged pids): [] once every mcr process sits in a
+    reviewed unit's cgroup, else the pids still outside one after `grace`."""
+    deadline = _clock() + grace
+    while True:
+        properties = {unit: systemd_properties(unit) for unit in UNITS}
+        try:
+            unknown = unknown_mcr_processes(properties)
+        except RuntimeError:
+            # An active unit whose cgroup is not reported yet: the same race.
+            if _clock() >= deadline:
+                raise
+            unknown = None
+        if unknown == []:
+            return properties, []
+        if unknown is not None and _clock() >= deadline:
+            return properties, unknown
+        _sleep(1)
+
+
 def quiescence():
     request = urllib.request.Request('http://127.0.0.1:8001/api/hosted/quiescence',
                                      headers={'X-MCR-Operator-Request': '1'})
@@ -159,24 +192,24 @@ def capture(source_package, backup_root, budget_bytes=0, timeout=2700):
         raise ValueError('backup schedule not authorized')
     started_units = {unit for unit in UNITS if systemd_properties(unit).get('ActiveState') == 'active'}
     with admission_fence(control_dir()):
-        deadline = time.monotonic() + timeout
+        deadline = _clock() + timeout
         while True:
-            properties = {unit: systemd_properties(unit) for unit in UNITS}
-            if unknown_mcr_processes(properties):
+            properties, unknown = settled_unknown()
+            if unknown:
                 raise RuntimeError('unmanaged mcr-account process; snapshot aborted')
             busy_jobs = any(properties[unit].get('ActiveState') in {'active', 'activating', 'deactivating'} for unit in UNITS[2:])
             api_idle = 'mcr-api.service' not in started_units or quiescence()
             children = any(unit_children(properties[unit]) for unit in UNITS[:2])
             if not busy_jobs and api_idle and not children:
                 break
-            if time.monotonic() >= deadline:
+            if _clock() >= deadline:
                 raise RuntimeError('drain timed out; snapshot aborted without force-killing work')
-            time.sleep(2)
+            _sleep(2)
         for unit in sorted(started_units & set(UNITS[:2])):
-            subprocess.run(['systemctl', 'stop', unit], check=True, timeout=max(1, deadline-time.monotonic()))
+            subprocess.run(['systemctl', 'stop', unit], check=True, timeout=max(1, deadline-_clock()))
         if any(systemd_properties(unit).get('ActiveState') in {'active', 'activating', 'deactivating'} for unit in UNITS):
             raise RuntimeError('writer service did not stop')
-        if unknown_mcr_processes({unit: systemd_properties(unit) for unit in UNITS}):
+        if settled_unknown()[1]:
             raise RuntimeError('unmanaged mcr-account process after drain')
         # Root capture owns exclusive writer admission before retention locking.
         roots = {'data': ROOT / 'data', 'cron/logs': ROOT / 'cron/logs',
