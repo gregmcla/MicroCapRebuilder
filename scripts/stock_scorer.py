@@ -831,7 +831,12 @@ class StockScorer:
             data_completeness=data_completeness,
         )
 
-    def score_watchlist(self, tickers: List[str], info_cache: Optional[Dict[str, dict]] = None) -> List[StockScore]:
+    def score_watchlist(
+        self,
+        tickers: List[str],
+        info_cache: Optional[Dict[str, dict]] = None,
+        bars: Optional[Dict[str, pd.DataFrame]] = None,
+    ) -> List[StockScore]:
         """
         Score all tickers in watchlist and return sorted by composite score.
 
@@ -839,6 +844,10 @@ class StockScorer:
             tickers: List of ticker symbols
             info_cache: Optional dict mapping ticker -> yfinance .info dict.
                         When provided, enables fundamental scoring.
+            bars: Optional dict mapping ticker -> pre-fetched 3mo OHLCV frame
+                  (Analyze passes current bar-store frames). A ticker without
+                  one is fetched exactly as before. The scorer itself never
+                  reads the store: risk_layer shares it for live sell signals.
 
         Returns:
             List of StockScore objects, sorted by composite score (highest first)
@@ -847,7 +856,7 @@ class StockScorer:
 
         for ticker in tickers:
             info = (info_cache or {}).get(ticker)
-            score = self.score_stock(ticker, info=info)
+            score = self.score_stock(ticker, info=info, df=(bars or {}).get(ticker))
             if score is not None:
                 scores.append(score)
 

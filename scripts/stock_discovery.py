@@ -1277,41 +1277,25 @@ class StockDiscovery:
         problem must never break a scan.
 
         `MCR_STORE_READTHROUGH=0` is the documented instant-rollback kill
-        switch (CLAUDE.md/PROJECT_STATE.md). `yf_session.cached_download`
-        already checks it, but that's a path NO production caller reaches —
-        this method is the ONLY path that actually feeds the scan, so the
-        switch is checked here too (reusing `yf_session._store_readthrough_
-        enabled()` rather than re-reading the env var, so the two checks can
-        never drift apart).
+        switch (CLAUDE.md/PROJECT_STATE.md). `market_store.current_frames`
+        checks it through `yf_session._store_readthrough_enabled()`, the same
+        check `cached_download` uses, so the scan, Analyze scoring and the
+        read-through can never drift apart.
         """
         try:
-            from yf_session import _store_readthrough_enabled
-            if not _store_readthrough_enabled():
-                return None
-            from market_store import (
-                staleness as _store_staleness, read_bars_dict, period_to_sessions,
-            )
-            _st = _store_staleness()
-            _store_warm = (
-                _st.get("last_session") is not None
-                and _st.get("age_sessions") is not None
-                and _st["age_sessions"] <= 1
-            )
-            if not _store_warm:
-                return None
+            # Kill switch, warm check and per-ticker freshness are the shared
+            # rule set in market_store.current_frames (Analyze scoring uses it
+            # too). A globally current store can still have tickers stranded
+            # on an older bar after ingest quarantine; those are left out.
+            from market_store import current_frames, period_to_sessions
             want_1y = "1y" in periods
             sessions_3mo = period_to_sessions("3mo")
             sessions_1y = period_to_sessions("1y")
-            frames = read_bars_dict(
+            _st = current_frames(
                 tickers, lookback_sessions=sessions_1y if want_1y else sessions_3mo)
-            # A globally current store can still have thousands of tickers
-            # stranded on an older bar after per-ticker ingest quarantine.
-            # Count only frames reaching the store's latest completed session.
-            latest_session = _st["last_session"]
-            fresh_frames = {
-                t: frame for t, frame in frames.items()
-                if not frame.empty and frame.index.max().date() >= latest_session
-            }
+            if _st is None:
+                return None
+            fresh_frames = _st["frames"]
             floor = (self.discovery_config or {}).get(
                 "store_coverage_floor", _STORE_UNIVERSE_COVERAGE_FLOOR)
             if tickers and (len(fresh_frames) / len(tickers)) < floor:

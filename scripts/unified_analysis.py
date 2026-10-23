@@ -242,6 +242,33 @@ def _build_sector_map(state) -> dict:
     return sector_map
 
 
+def _store_scoring_bars(tickers: list) -> dict:
+    """Current 3mo bars from the local store for Analyze's candidate scoring.
+
+    StockScorer stays store-unaware (risk_layer shares it for live sell
+    signals), so Analyze hands it frames the way the scan does, under the
+    scan's rules (market_store.current_frames). A candidate without a current
+    store frame is fetched by the scorer exactly as before; any store problem
+    falls back to fetching everything. 2026-10-23: MAX spent 462 s fetching
+    500 candidates one by one while 461 were current in the store.
+    """
+    if not tickers:
+        return {}
+    try:
+        from market_store import current_frames, period_to_sessions
+        sessions = period_to_sessions("3mo")
+        got = current_frames(tickers, lookback_sessions=sessions)
+    except Exception as e:
+        print(f"  Store bars skipped, scoring from network ({e})")
+        return {}
+    if got is None:
+        return {}
+    frames = {t: frame.tail(sessions) for t, frame in got["frames"].items()}
+    print(f"  Store bars: {len(frames)}/{len(tickers)} candidates from the local store "
+          f"({len(tickers) - len(frames)} fetched from network)")
+    return frames
+
+
 def _refresh_ai_candidate_prices(scored_candidates: list) -> list:
     """Put a session-appropriate decision price in every AI candidate.
 
@@ -445,7 +472,9 @@ def _run_ai_driven_analysis(
             print(f"  Scoring {len(candidates)} watchlist candidate(s) for AI input...")
             _scored_at = datetime.now().astimezone()
             scorer = StockScorer(config=state.config)
-            scored_results = scorer.score_watchlist(candidates, info_cache=info_cache)
+            scored_results = scorer.score_watchlist(
+                candidates, info_cache=info_cache, bars=_store_scoring_bars(candidates),
+            )
             for s in scored_results:
                 if s:
                     current_scores = {
@@ -1068,7 +1097,7 @@ def _run_fallback_scoring_step2(
         return proposed_actions
 
     scorer = StockScorer(config=config)
-    scored_results = scorer.score_watchlist(candidates)
+    scored_results = scorer.score_watchlist(candidates, bars=_store_scoring_bars(candidates))
     scored = []
     for s in scored_results:
         if s:

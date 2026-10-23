@@ -6,6 +6,7 @@ import logging
 import os
 from contextlib import contextmanager
 from pathlib import Path
+from typing import Optional
 import numpy as np
 import pandas as pd
 import pyarrow as pa
@@ -269,6 +270,34 @@ def holes(tickers, as_of) -> pd.DataFrame:
                 if d >= first_date and d not in observed:
                     rows.append({"ticker": tkr, "date": d})
     return pd.DataFrame(rows, columns=out_cols)
+
+def current_frames(tickers, lookback_sessions: int) -> Optional[dict]:
+    """The one rule set for reading bars from the store in place of the
+    network: the scan's universe load and Analyze's candidate scoring.
+
+    None when the MCR_STORE_READTHROUGH kill switch is off, the store is
+    empty, or its newest session is more than one session behind today
+    (an empty store's `age_sessions` is 0 too, so `last_session` is checked
+    first). Otherwise {"frames", "last_session", "age_sessions"}, where
+    `frames` holds read_bars_dict frames only for tickers whose own bars
+    reach `last_session`: a ticker stranded on an older bar after ingest
+    quarantine is left out so the caller fetches it instead of scoring it
+    from old history. Errors propagate; each caller decides its fallback.
+    """
+    from yf_session import _store_readthrough_enabled
+    if not _store_readthrough_enabled():
+        return None
+    st = staleness()
+    if st.get("last_session") is None or st.get("age_sessions") is None \
+            or st["age_sessions"] > 1:
+        return None
+    latest = st["last_session"]
+    frames = read_bars_dict(tickers, lookback_sessions=lookback_sessions)
+    fresh = {
+        t: frame for t, frame in frames.items()
+        if not frame.empty and frame.index.max().date() >= latest
+    }
+    return {"frames": fresh, "last_session": latest, "age_sessions": st["age_sessions"]}
 
 def staleness() -> dict:
     """How many sessions behind today's real-world date the store's newest
