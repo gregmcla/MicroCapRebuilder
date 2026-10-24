@@ -4345,6 +4345,9 @@
 .cr-root .settings-fields textarea:focus { border-color: var(--amber-dim); }
 .cr-root .settings-fields small { display: block; min-height: 24px; margin-top: 5px; color: var(--ink-3); font-size: 7.5px; line-height: 1.4; }
 .cr-root .settings-fields code { display: block; overflow: hidden; color: #596573; font-size: 6.5px; text-overflow: ellipsis; white-space: nowrap; }
+.cr-root .settings-fields label.switch .switch-row { display: flex; align-items: center; gap: 10px; min-height: 38px; }
+.cr-root .settings-fields label.switch input { width: auto; min-height: 0; accent-color: var(--amber); cursor: pointer; }
+.cr-root .settings-fields label.switch b { color: var(--ink); font-family: var(--mono); font-size: 9px; }
 .cr-root .settings-group.lifecycle a { display: inline-block; margin-top: 14px; color: var(--blue); font-size: 8.5px; }
 .cr-root .settings-review { padding: 10px 0 20px; }
 .cr-root .settings-review h3 { margin-top: 7px; color: var(--ink); font-family: var(--serif); font-size: 21px; }

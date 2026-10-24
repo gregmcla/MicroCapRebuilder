@@ -1320,7 +1320,9 @@ def _build_allocation_prompt(
                 f"| fact_provenance={_typed_provenance}{_overlap_str(sector)}"
             )
 
-            rc = c.get("reentry_context")
+            # A past exit is memory: with the desk Memory switch off the PM
+            # sees no re-entry history (the mechanical guard still applies).
+            rc = c.get("reentry_context") if memory_enabled else None
             if rc is not None:
                 try:
                     cand_lines.append(_format_reentry_block(rc).rstrip())
@@ -1363,7 +1365,9 @@ def _build_allocation_prompt(
                 f"    fact_provenance: {_typed_provenance}"
             )
 
-            rc = c.get("reentry_context")
+            # A past exit is memory: with the desk Memory switch off the PM
+            # sees no re-entry history (the mechanical guard still applies).
+            rc = c.get("reentry_context") if memory_enabled else None
             if rc is not None:
                 try:
                     cand_lines.append(_format_reentry_block(rc).rstrip())

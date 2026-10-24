@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { settingsChanges, type FieldDef } from "../settingsDraft";
+import { changesToSave, settingsChanges, switchValue, type FieldDef } from "../settingsDraft";
 
 const fields: FieldDef[] = [
   { path: "ai_model", label: "Model", detail: "", kind: "text" },
@@ -47,5 +47,40 @@ describe("settings review draft", () => {
     const changes = settingsChanges(config, { "universe.filters.min_price": "0.50" }, fields);
     expect(changes[0]).toMatchObject({ before: 2, after: 0.5, error: null });
     expect(config.universe.filters.min_price).toBe(2);
+  });
+});
+
+describe("memory switch", () => {
+  const memory: FieldDef = {
+    path: "memory_enabled", paths: ["memory_enabled", "journal_enabled"],
+    label: "Memory", detail: "", kind: "switch",
+  };
+
+  it("reads on when neither key is set, and off when either is false", () => {
+    expect(switchValue({}, memory)).toBe(true);
+    expect(switchValue({ memory_enabled: true, journal_enabled: true }, memory)).toBe(true);
+    expect(switchValue({ memory_enabled: true, journal_enabled: false }, memory)).toBe(false);
+    expect(switchValue({ memory_enabled: false }, memory)).toBe(false);
+  });
+
+  it("is never an edit until the switch is flipped", () => {
+    expect(settingsChanges({}, {}, [memory])).toEqual([]);
+    expect(settingsChanges({}, { memory_enabled: "true" }, [memory])).toEqual([]);
+  });
+
+  it("turning it off is one reviewable change", () => {
+    const changes = settingsChanges({ memory_enabled: true }, { memory_enabled: "false" }, [memory]);
+    expect(changes.map(({ before, after, error }) => [before, after, error])).toEqual([[true, false, null]]);
+  });
+
+  it("writes the same value to memory and journal when saved", () => {
+    const changes = settingsChanges({ journal_enabled: false }, { memory_enabled: "true" }, [memory]);
+    expect(changesToSave(changes)).toEqual({ memory_enabled: true, journal_enabled: true });
+  });
+
+  it("saves ordinary fields at their own nested path", () => {
+    const changes = settingsChanges({ universe: { filters: { min_price: 2 } } },
+      { "universe.filters.min_price": "3" }, fields);
+    expect(changesToSave(changes)).toEqual({ universe: { filters: { min_price: 3 } } });
   });
 });

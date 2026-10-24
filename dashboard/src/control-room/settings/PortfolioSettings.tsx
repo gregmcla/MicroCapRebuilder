@@ -4,7 +4,14 @@ import ContextDrawer from "../shell/ContextDrawer";
 import { crApi } from "../lib/api";
 import { usePortfolioConfig } from "../lib/hooks";
 import { to } from "../router";
-import { readPath, settingsChanges, type FieldDef } from "./settingsDraft";
+import {
+  changesToSave,
+  readPath,
+  settingsChanges,
+  switchValue,
+  writePath,
+  type FieldDef,
+} from "./settingsDraft";
 import { derivationToSave, proposalPlan, type DnaProposal } from "./dnaProposal";
 
 interface GroupDef {
@@ -101,6 +108,22 @@ const GROUPS: GroupDef[] = [
     ],
   },
   {
+    id: "memory",
+    label: "Memory",
+    detail: "What the PM remembers between runs.",
+    fields: [
+      {
+        path: "memory_enabled",
+        paths: ["memory_enabled", "journal_enabled"],
+        label: "Memory",
+        detail:
+          "Off: Analyze reads no journal, lessons, past trades, rejections or performance notes, " +
+          "and nothing new is written. Nothing is deleted; turning it back on restores them.",
+        kind: "switch",
+      },
+    ],
+  },
+  {
     id: "discovery",
     label: "Discovery",
     detail: "The candidate universe’s explicit market and liquidity bounds.",
@@ -149,24 +172,9 @@ const GROUPS: GroupDef[] = [
   },
 ];
 
-function writePath(root: Record<string, unknown>, path: string, value: unknown) {
-  const keys = path.split(".");
-  let node = root;
-  keys.forEach((key, index) => {
-    if (index === keys.length - 1) {
-      node[key] = value;
-      return;
-    }
-    const current = node[key];
-    if (!current || typeof current !== "object" || Array.isArray(current)) {
-      node[key] = {};
-    }
-    node = node[key] as Record<string, unknown>;
-  });
-}
-
 function displayValue(value: unknown): string {
   if (value === undefined) return "Unavailable";
+  if (typeof value === "boolean") return value ? "On" : "Off";
   if (value === null) return "null";
   return String(value);
 }
@@ -218,8 +226,7 @@ export default function PortfolioSettings({
   const mutation = useMutation({
     mutationFn: async () => {
       if (!changed.length || hasErrors) throw new Error("No valid settings changes to save.");
-      const changes: Record<string, unknown> = {};
-      changed.forEach((item) => writePath(changes, item.field.path, item.after));
+      const changes = changesToSave(changed);
       plan.apply.forEach((change) => writePath(changes, change.path, change.after));
       const derivation = derivationToSave(freshProposal, proposalFor, draftDna);
       if (derivation) changes.dna_derivation = { ...derivation, derived_at: new Date().toISOString() };
@@ -285,7 +292,7 @@ export default function PortfolioSettings({
               <article key={item.field.path} className={item.error ? "invalid" : ""}>
                 <div>
                   <b>{item.field.label}</b>
-                  <code>{item.field.path}</code>
+                  <code>{(item.field.paths ?? [item.field.path]).join(" + ")}</code>
                 </div>
                 <dl>
                   <div><dt>Before</dt><dd>{displayValue(item.before)}</dd></div>
@@ -406,6 +413,33 @@ export default function PortfolioSettings({
                 </header>
                 <div className="settings-fields">
                   {group.fields.map((field) => {
+                    if (field.kind === "switch") {
+                      const on = draft[field.path] != null
+                        ? draft[field.path] === "true"
+                        : switchValue(config.data ?? {}, field);
+                      return (
+                        <label key={field.path} className="switch">
+                          <span>{field.label}</span>
+                          <span className="switch-row">
+                            <input
+                              type="checkbox"
+                              role="switch"
+                              aria-checked={on}
+                              checked={on}
+                              onChange={(event) =>
+                                setDraft((values) => ({
+                                  ...values,
+                                  [field.path]: String(event.target.checked),
+                                }))
+                              }
+                            />
+                            <b>{on ? "On" : "Off"}</b>
+                          </span>
+                          <small>{field.detail}</small>
+                          <code>{(field.paths ?? [field.path]).join(" + ")}</code>
+                        </label>
+                      );
+                    }
                     const current = readPath(config.data ?? {}, field.path);
                     if (current === undefined || current === null) return null;
                     const issue = changed.find((item) => item.field.path === field.path)?.error;

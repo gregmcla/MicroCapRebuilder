@@ -547,12 +547,15 @@ def _run_ai_driven_analysis(
                 # A floor on a factor that has stopped predicting is a bet
                 # against the desk. Let the gates see the measured verdicts;
                 # a missing report leaves every gate armed (fail-open to ARMED).
+                # Efficacy is learned from the desk's own graded trades, so the
+                # desk Memory switch withholds it too: gates apply as configured.
                 _eff = None
-                try:
-                    from factor_efficacy import load_efficacy
-                    _eff = load_efficacy(state.portfolio_id)
-                except Exception as e:
-                    logging.warning("factor_efficacy load failed (gates stay armed): %s", e)
+                if config.get("memory_enabled", True):
+                    try:
+                        from factor_efficacy import load_efficacy
+                        _eff = load_efficacy(state.portfolio_id)
+                    except Exception as e:
+                        logging.warning("factor_efficacy load failed (gates stay armed): %s", e)
                 scored_candidates, _gate_note, _gate_outcomes = evaluate_candidate_gates(
                     scored_candidates, config, efficacy=_eff
                 )

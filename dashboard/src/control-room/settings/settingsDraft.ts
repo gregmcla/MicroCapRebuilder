@@ -1,4 +1,4 @@
-type FieldKind = "text" | "textarea" | "number";
+type FieldKind = "text" | "textarea" | "number" | "switch";
 
 export interface FieldDef {
   path: string;
@@ -8,6 +8,8 @@ export interface FieldDef {
   step?: number;
   min?: number;
   max?: number;
+  // A switch can own several config keys; it writes the same value to each.
+  paths?: string[];
 }
 
 export function readPath(root: Record<string, unknown>, path: string): unknown {
@@ -15,6 +17,16 @@ export function readPath(root: Record<string, unknown>, path: string): unknown {
     if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
     return (value as Record<string, unknown>)[key];
   }, root);
+}
+
+function fieldPaths(field: FieldDef): string[] {
+  return field.paths ?? [field.path];
+}
+
+// A switch reads on unless any of its keys is explicitly false: the server
+// treats a missing memory_enabled / journal_enabled as enabled.
+export function switchValue(config: Record<string, unknown>, field: FieldDef): boolean {
+  return fieldPaths(field).every((path) => readPath(config, path) !== false);
 }
 
 // Only explicit edits to rendered fields can participate in review or save.
@@ -26,6 +38,12 @@ export function settingsChanges(
 ) {
   if (!config) return [];
   return fields.flatMap((field) => {
+    if (field.kind === "switch") {
+      if (!Object.hasOwn(draft, field.path)) return [];
+      const before = switchValue(config, field);
+      const after = draft[field.path] === "true";
+      return before === after ? [] : [{ field, before, after, error: null as string | null }];
+    }
     const before = readPath(config, field.path);
     if (before == null || !Object.hasOwn(draft, field.path)) return [];
     const raw = draft[field.path];
@@ -46,4 +64,27 @@ export function settingsChanges(
     }
     return Object.is(before, after) && !error ? [] : [{ field, before, after, error }];
   });
+}
+
+export function writePath(root: Record<string, unknown>, path: string, value: unknown) {
+  const keys = path.split(".");
+  let node = root;
+  keys.forEach((key, index) => {
+    if (index === keys.length - 1) {
+      node[key] = value;
+      return;
+    }
+    const current = node[key];
+    if (!current || typeof current !== "object" || Array.isArray(current)) {
+      node[key] = {};
+    }
+    node = node[key] as Record<string, unknown>;
+  });
+}
+
+// The PUT body for reviewed edits: every key a field owns gets its new value.
+export function changesToSave(changed: ReturnType<typeof settingsChanges>): Record<string, unknown> {
+  const changes: Record<string, unknown> = {};
+  changed.forEach((item) => fieldPaths(item.field).forEach((path) => writePath(changes, path, item.after)));
+  return changes;
 }
