@@ -418,26 +418,24 @@ export default function PortfolioSettings({
                         ? draft[field.path] === "true"
                         : switchValue(config.data ?? {}, field);
                       return (
-                        <label key={field.path} className="switch">
+                        <div key={field.path} className="settings-switch">
                           <span>{field.label}</span>
-                          <span className="switch-row">
-                            <input
-                              type="checkbox"
+                          <div className="settings-switch-row">
+                            <button
+                              type="button"
+                              className={"switch" + (on ? " on" : "")}
                               role="switch"
                               aria-checked={on}
-                              checked={on}
-                              onChange={(event) =>
-                                setDraft((values) => ({
-                                  ...values,
-                                  [field.path]: String(event.target.checked),
-                                }))
+                              aria-label={field.label}
+                              onClick={() =>
+                                setDraft((values) => ({ ...values, [field.path]: String(!on) }))
                               }
                             />
-                            <b>{on ? "On" : "Off"}</b>
-                          </span>
+                            <b className={on ? "on" : ""}>{on ? "On" : "Off"}</b>
+                          </div>
                           <small>{field.detail}</small>
                           <code>{(field.paths ?? [field.path]).join(" + ")}</code>
-                        </label>
+                        </div>
                       );
                     }
                     const current = readPath(config.data ?? {}, field.path);
