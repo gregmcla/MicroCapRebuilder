@@ -386,12 +386,12 @@ Current operational edges:
 
 ## Private hosting and development (verified 2026-10-23)
 
-The private OVH VPS is authoritative on the approved immutable v16 release
-`v16-a5ae7210ecf6` (code-only, deployed 2026-10-23 18:06 UTC from main `29742af0e`,
-no overlays; artifact `a5ae7210...`, manifest `622eab39...`; receipts in
-`/var/lib/mcr-deploy-v16-r1/`; materials in
-`~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v16-20261023/`, timer scripts in
-`release-v12-20261022/`). v15 (`v15-aea2d02b5489`) is the rollback release. All job timers
+The private OVH VPS is authoritative on the approved immutable v17 release
+`v17-34e8ce4eeb35` (code + rebuilt dashboard, deployed 2026-10-24 22:05 UTC from main
+`b733ec188`, no overlays; artifact `34e8ce4e...`, manifest `a4f2ba9c...`; receipts in
+`/var/lib/mcr-deploy-v17-r1/`; materials in
+`~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v17-20261024/`, timer scripts in
+`release-v12-20261022/`). v16 (`v16-a5ae7210ecf6`) is the rollback release. All job timers
 are live; only the Telegram bot stays masked. The email alert latch (03:00 backup abort
 and a manual-backup/health overlap) was acknowledged 2026-10-23 10:22 ET after a manual
 backup on v14 and a green health check. Release lineage: v7 -> v8 (2026-10-09,
@@ -411,7 +411,13 @@ unchanged stale-price trackers are not rewritten). With v16, MAX's config was al
 its "no constraints" DNA through the config endpoint (old copy in
 `/var/lib/mcr-manual-20261023/`): PM `claude-sonnet-5-5` on Anthropic (journal stays on
 OpenAI), max_loss_at_stop_pct 2.75 explicit so the 55% position cap is reachable, no
-market-cap or share-price ceilings. The
+market-cap or share-price ceilings -> v17 (2026-10-24: per-desk Memory switch in desk
+Settings writes `memory_enabled` + `journal_enabled`; off, Analyze reads and writes no
+journal, lessons, trade history, re-entry history, vetoes, performance notes or learned
+factor efficacy; the briefing states the real off-session policy; the off-session
+decision-price refresh fetches parallel batches of 50). MAX's holds since 2026-10-05
+trace to a rule it wrote into its own journal (a catalyst under 48 hours old required
+before any entry), which no prompt could satisfy. The
 first v14 attempt (r2) rolled back cleanly: an open dashboard rewrote
 `stale_prices.json` (same bytes, new mtime) as the API came up and tripped the
 post-activation state-parity check. Close every dashboard tab before a deploy. A
