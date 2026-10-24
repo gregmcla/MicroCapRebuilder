@@ -96,7 +96,7 @@ def test_closed_session_decides_on_the_print_execution_will_fill_at():
          patch("unified_analysis.fetch_last_observed_prices",
                return_value=observed) as last_observed:
         out = _refresh_ai_candidate_prices(candidates)
-    last_observed.assert_called_once_with(["JAKK"])
+    last_observed.assert_called_once_with(["JAKK"], threads=True)
     assert out[0]["current_price"] == 30.30
     assert out[0]["scan_price"] == 29.05
     assert out[0]["decision_price_source"] == "yfinance_last_observed_1m"
@@ -123,6 +123,45 @@ def test_off_session_keeps_unprinted_candidates_at_their_last_regular_bar(status
     assert all(c["decision_price_fresh"] is False for c in out)
     extended_quotes.assert_not_called()
     daily_quotes.assert_not_called()
+
+
+def test_off_session_prints_are_fetched_in_parallel_batches_of_fifty():
+    """2026-10-24: one 497-ticker request hit the 20 s download bound, so no
+    candidate got a print, and the stuck transport suppressed the macro
+    downloads that followed. Batches mirror the scan's proven prewarm."""
+    candidates = [_candidate(f"T{i:03d}", 10.0 + i) for i in range(120)]
+    seen = []
+
+    def fetch(tickers, **kwargs):
+        seen.append((len(tickers), kwargs.get("threads")))
+        return ({t: 1.0 for t in tickers}, [], {t: "2026-10-23T15:59:00-04:00" for t in tickers})
+
+    with patch("data_freshness.market_status", return_value="WEEKEND"), \
+         patch("unified_analysis.fetch_last_observed_prices", side_effect=fetch):
+        out = _refresh_ai_candidate_prices(candidates)
+    assert seen == [(50, True), (50, True), (20, True)]
+    assert all(c["decision_price_source"] == "yfinance_last_observed_1m" for c in out)
+
+
+def test_an_empty_print_batch_stops_further_requests():
+    """An empty batch is a throttle or a stuck transport: stop rather than
+    amplify it; already-fetched prints stand, the rest keep their last bar."""
+    candidates = [_candidate(f"T{i:03d}", 10.0 + i) for i in range(120)]
+    calls = []
+
+    def fetch(tickers, **kwargs):
+        calls.append(len(tickers))
+        if len(calls) == 2:
+            return ({}, list(tickers), {})
+        return ({t: 1.0 for t in tickers}, [], {t: "2026-10-23T15:59:00-04:00" for t in tickers})
+
+    with patch("data_freshness.market_status", return_value="CLOSED"), \
+         patch("unified_analysis.fetch_last_observed_prices", side_effect=fetch):
+        out = _refresh_ai_candidate_prices(candidates)
+    assert calls == [50, 50]
+    sources = [c["decision_price_source"] for c in out]
+    assert sources[:50] == ["yfinance_last_observed_1m"] * 50
+    assert sources[50:] == ["last_regular_bar"] * 70
 
 
 def test_off_session_print_fetch_failure_keeps_the_board_at_last_regular_bar():

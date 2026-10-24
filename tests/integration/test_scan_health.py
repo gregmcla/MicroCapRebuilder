@@ -123,3 +123,19 @@ def test_degraded_scan_is_never_in_the_pm_briefing(seed_portfolio):
     }))
     ctx = build_freshness_context(sp.portfolio_id)
     assert ctx["warnings"] == []
+
+
+def test_off_session_briefing_states_the_real_execution_policy(seed_portfolio, monkeypatch):
+    """2026-10-24: the briefing said a closed market "requires a fresh
+    extended-hours quote; a prior regular-session close is not a valid fill".
+    Off-session commits fill at the latest actual one-minute print, so MAX's
+    PM held cash on a false premise. The briefing now quotes the same policy
+    execution enforces (data_freshness.execution_window)."""
+    import data_freshness
+    sp = seed_portfolio(starting_capital=50_000.0, watchlist=[])
+    _write_healthy_watchlist(sp)
+    monkeypatch.setattr(data_freshness, "market_status", lambda *a, **k: "WEEKEND")
+    warnings = " | ".join(build_freshness_context(sp.portfolio_id)["warnings"])
+    assert "not a valid fill" not in warnings
+    assert "requires a fresh extended-hours quote" not in warnings
+    assert data_freshness.execution_window(status="WEEKEND")["message"] in warnings

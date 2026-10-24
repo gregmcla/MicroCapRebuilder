@@ -775,6 +775,7 @@ def fetch_last_observed_prices(
     *,
     now: Optional[datetime] = None,
     max_age_seconds: int = LAST_OBSERVED_MAX_AGE_SECONDS,
+    threads: bool = False,
 ) -> tuple[dict, list, dict]:
     """Fetch the latest actual one-minute market print for closed execution.
 
@@ -798,7 +799,9 @@ def fetch_last_observed_prices(
         prepost=True,
         progress=False,
         auto_adjust=True,
-        threads=False,
+        # Execution prices a handful of names serially; Analyze's board-wide
+        # decision-price refresh opts into parallel batches like the scan.
+        threads=threads,
     )
     if df.empty or "Close" not in df:
         return {}, requested, {}

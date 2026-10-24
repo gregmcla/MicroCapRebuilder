@@ -268,6 +268,9 @@ def _store_scoring_bars(tickers: list) -> dict:
     return frames
 
 
+_DECISION_PRINT_BATCH = 50
+
+
 def _refresh_ai_candidate_prices(scored_candidates: list) -> list:
     """Put a session-appropriate decision price in every AI candidate.
 
@@ -295,14 +298,31 @@ def _refresh_ai_candidate_prices(scored_candidates: list) -> list:
         # 2026-10-22 JAKK: deciding at the $29.05 regular close while the
         # commit priced the $30.30 after-hours print made the drift guard drop
         # a trade whose price never moved between analyze and commit.
-        try:
-            observed, _, observed_at = fetch_last_observed_prices(tickers)
-        except Exception as exc:
-            _diag.warning(
-                "decision-price refresh (%s): observed-print fetch failed; "
-                "keeping last regular bars: %s", status, exc,
-            )
-            observed, observed_at = {}, {}
+        # Parallel batches of 50, like the scan's prewarm. One 497-ticker
+        # request (2026-10-24) hit the 20 s download bound: no candidate got a
+        # print, and the stuck transport suppressed the macro downloads after
+        # it. An empty batch is a throttle or a stuck transport, so stop rather
+        # than amplify it; the rest keep their last regular bar.
+        observed, observed_at = {}, {}
+        for start in range(0, len(tickers), _DECISION_PRINT_BATCH):
+            batch = tickers[start:start + _DECISION_PRINT_BATCH]
+            try:
+                got, _, got_at = fetch_last_observed_prices(batch, threads=True)
+            except Exception as exc:
+                _diag.warning(
+                    "decision-price refresh (%s): observed-print fetch failed; "
+                    "keeping last regular bars: %s", status, exc,
+                )
+                break
+            if not got:
+                _diag.warning(
+                    "decision-price refresh (%s): batch %d returned no prints; "
+                    "stopping, %d candidate(s) keep their last regular bar",
+                    status, start // _DECISION_PRINT_BATCH + 1, len(tickers) - start,
+                )
+                break
+            observed.update(got)
+            observed_at.update(got_at)
         repriced = 0
         for candidate in scored_candidates:
             ticker = str(candidate.get("ticker") or "").upper()

@@ -198,8 +198,11 @@ def build_freshness_context(portfolio_id: str) -> dict:
     # complete 150/150 board "does not represent the full universe" after the
     # desk's real $900M cap lowered its scored ratio.
     if status != "OPEN":
+        # The same policy execution enforces. The old line ("execution requires
+        # a fresh extended-hours quote; a prior regular-session close is not a
+        # valid fill") was false for off-session commits, which fill at the
+        # latest actual one-minute print, and MAX held cash on it (2026-10-24).
         ctx["warnings"].append(
-            f"market is {status} — execution requires a fresh extended-hours quote; "
-            "a prior regular-session close is not a valid fill"
+            f"market is {status} — {execution_window(status=status)['message']}"
         )
     return ctx
