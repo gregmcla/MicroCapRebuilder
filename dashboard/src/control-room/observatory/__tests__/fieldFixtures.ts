@@ -89,6 +89,41 @@ export const fixtureTrace: DecisionTraceDoc = {
   final_summary: { total_proposed: 2 },
   steps: [
     {
+      step_name: "ai_allocator_call",
+      started_at: "2026-09-06T12:00:47",
+      duration_ms: 38000,
+      model: "fixture-provider",
+      finish_reason: "end_turn",
+      response_char_count: 960,
+      raw_response: JSON.stringify({
+        allocation_plan: [
+          {
+            ticker: "ALFA",
+            shares: 80,
+            price: 100,
+            reasoning: "Sample catalyst rationale for ALFA.",
+          },
+          {
+            ticker: "BRVO",
+            shares: 900,
+            price: 100,
+            reasoning: "Sample model rationale, not the validator reason.",
+          },
+        ],
+        sells: [],
+        portfolio_thesis:
+          "Sample thesis: add ALFA on its dated catalyst and keep the current book.",
+        decision_notes: [
+          {
+            subject: "Sample concentration note",
+            hypothesis: "ALFA and HOLD-A share one sample driver.",
+            watch_condition: "Sample watch condition.",
+            invalidation: "Sample invalidation.",
+          },
+        ],
+      }),
+    },
+    {
       step_name: "ai_allocator_parse",
       parsed_buys: [
         {

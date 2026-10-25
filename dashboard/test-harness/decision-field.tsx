@@ -116,6 +116,77 @@ export default function Harness() {
       })),
     };
   }
+  if (scenario === "seven") {
+    // Synthetic density check shaped like a full-deployment run: seven buys,
+    // long reasons, several notes, a short provider summary.
+    const names = ["ALFA", "BRVO", "CRWN", "DLTA", "ECHO", "FLNT", "GOLF"];
+    const reason = (t: string) =>
+      `${t} sample reasoning: the dated catalyst is inside the holding window, the stop sits below the last higher low, and the size keeps the loss at the stop under the configured risk budget. Principal risk is a sector-wide reversal; invalidated by a close below the stop.`;
+    const buys = names.map((t, i) => ({
+      _proposal_id: `fx-${t}`,
+      ticker: t,
+      shares: 100 + i * 20,
+      price: 90 - i * 6,
+      reasoning: reason(t),
+    }));
+    props.progress = {
+      ...props.progress,
+      thinking:
+        "Short provider summary: ALFA and BRVO lead the board; CRWN adds a second driver. Sizing to conviction.",
+    };
+    props.trace = {
+      ...fixtureTrace,
+      final_summary: { total_proposed: 7 },
+      steps: [
+        {
+          step_name: "ai_allocator_call",
+          raw_response: JSON.stringify({
+            portfolio_thesis:
+              "Sample thesis: deploy most of the cash across seven names with dated catalysts, led by ALFA and BRVO. Every stop keeps the loss under the risk budget, and the three energy names together stay under half the book.",
+            decision_notes: [1, 2, 3, 4].map((n) => ({
+              subject: `Sample note ${n}`,
+              hypothesis: "Sample hypothesis about a shared driver across the energy names.",
+              watch_condition: "Sample watch condition.",
+              invalidation: "Sample invalidation.",
+            })),
+          }),
+          finish_reason: "end_turn",
+          duration_ms: 212000,
+        },
+        { step_name: "ai_allocator_parse", parsed_buys: buys },
+        {
+          step_name: "ai_allocator_validate",
+          validations: buys.map((b, i) => ({
+            proposal_id: b._proposal_id,
+            ticker: b.ticker,
+            action_type: "BUY",
+            shares: b.shares,
+            price: b.price,
+            accepted: i !== 6,
+            ...(i === 6 ? { rejection_reason: "Sample cap breach." } : {}),
+          })),
+        },
+      ],
+    };
+    props.packet = {
+      ...props.packet!,
+      summary: { total_proposed: 7, approved: 6, modified: 0, vetoed: 1, can_execute: true },
+      approved: buys.slice(0, 6).map((b) => ({
+        original: {
+          proposal_id: b._proposal_id,
+          ticker: b.ticker,
+          action_type: "BUY",
+          shares: b.shares,
+          price: b.price,
+          stop_loss: null,
+          take_profit: null,
+        },
+        decision: "APPROVE",
+        ai_reasoning: "Sample.",
+        confidence: 80,
+      })),
+    };
+  }
   if (scenario === "sealing") {
     props.running = false;
     props.sealing = true;
@@ -171,6 +242,7 @@ export default function Harness() {
             }}
           >
             <option value="standard">Standard</option>
+            <option value="seven">Seven trades</option>
             <option value="quiet">Quiet PM</option>
             <option value="mentions">Streaming mentions</option>
             <option value="hold">Hold</option>

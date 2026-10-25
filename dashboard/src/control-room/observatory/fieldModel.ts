@@ -30,6 +30,16 @@ export interface FieldProposal {
   validation: string;
   inPacket: boolean;
 }
+export interface DecisionNote {
+  subject: string;
+  hypothesis: string;
+  watch: string;
+  invalidation: string;
+}
+export interface PmDecision {
+  thesis: string;
+  notes: DecisionNote[];
+}
 export interface FieldBookRow {
   ticker: string;
   current: number;
@@ -308,6 +318,46 @@ export function fieldProposals(
     }
   }
   return [...result.values()];
+}
+
+/** The PM's written decision. The provider's thinking summary is short for
+ * Anthropic (a few hundred words at most) and is not the decision; the stored
+ * response is. Per-trade reasoning comes from fieldProposals. */
+export function pmDecision(
+  trace: DecisionTraceDoc | undefined,
+  slot: PendingSlot | undefined,
+  events: FieldEvent[],
+): PmDecision {
+  let response: Record<string, unknown> = {};
+  const raw = string(traceStep(trace, "ai_allocator_call")?.raw_response)
+    .trim()
+    .replace(/^```(?:json)?\s*|\s*```$/g, "");
+  if (raw.startsWith("{")) {
+    try {
+      response = record(JSON.parse(raw));
+    } catch {
+      // A malformed response still has its parsed proposals and summary.
+      response = {};
+    }
+  }
+  const decided = [...events]
+    .reverse()
+    .find((e) => e.id.startsWith("pm_decided:"));
+  return {
+    thesis: (
+      string(response.portfolio_thesis) ||
+      string(slot?.portfolio_thesis) ||
+      string(decided?.payload.thesis)
+    ).trim(),
+    notes: records(response.decision_notes)
+      .map((n) => ({
+        subject: string(n.subject).trim(),
+        hypothesis: string(n.hypothesis).trim(),
+        watch: string(n.watch_condition).trim(),
+        invalidation: string(n.invalidation).trim(),
+      }))
+      .filter((n) => n.subject || n.hypothesis),
+  };
 }
 
 /** Exact token boundaries avoid AB lighting for ABC or BRK.B lighting for BRK.

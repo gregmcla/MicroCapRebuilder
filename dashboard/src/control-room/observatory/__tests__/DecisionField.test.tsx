@@ -115,4 +115,67 @@ describe("Decision Field read-only presentation", () => {
     expect(html).toContain("Current holdings are reference only");
     expect(html).not.toContain("Compare current and proposed allocation");
   });
+  it("features the PM's written decision in a permanent column, not a drawer", () => {
+    const html = renderToStaticMarkup(<DecisionField {...fixtureProps(7)} />);
+    expect(html).toContain("The PM’s decision");
+    expect(html).toContain(
+      "Sample thesis: add ALFA on its dated catalyst and keep the current book.",
+    );
+    expect(html).toContain("Sample catalyst rationale for ALFA.");
+    expect(html).toContain("Sample concentration note");
+    expect(html).toContain("Review and commit 1 trade");
+    expect(html).toContain("How it got there");
+    expect(html).not.toContain("df-inspector");
+    expect(html).not.toContain("Inspect evidence");
+    expect(html).not.toContain("Event log");
+    expect(html).not.toContain("Explore securities");
+  });
+  it("shows the decision even when the provider's thinking summary is short (MAX, 2026-10-24)", () => {
+    const props = fixtureProps(7);
+    props.progress = { ...props.progress!, thinking: "Short provider summary." };
+    const html = renderToStaticMarkup(<DecisionField {...props} />);
+    const thesis = html.indexOf("Sample thesis: add ALFA");
+    const how = html.indexOf("How it got there");
+    expect(thesis).toBeGreaterThan(-1);
+    expect(how).toBeGreaterThan(thesis);
+    expect(html.indexOf("Short provider summary.")).toBeGreaterThan(how);
+  });
+  it("streams the PM's thinking in the column while it works", () => {
+    const html = renderToStaticMarkup(<DecisionField {...fixtureProps(5)} />);
+    expect(html).toContain("The PM is thinking");
+    expect(html).toContain("before proposing an allocation.");
+    // Tickers in the PM's text open their card.
+    expect(html).toContain('class="pm-ticker">ALFA</button> with ');
+    expect(html).toContain("Analysis in progress");
+    expect(html).not.toContain("Review and commit");
+  });
+  it("names the proposals under validation before results exist", () => {
+    const html = renderToStaticMarkup(<DecisionField {...fixtureProps(6)} />);
+    expect(html).toContain("validating 2 proposal");
+    expect(html).toContain("BUY ALFA");
+    expect(html).not.toContain("Validated</span>");
+  });
+  it("shows what the PM will receive before it starts", () => {
+    const html = renderToStaticMarkup(<DecisionField {...fixtureProps(4)} />);
+    expect(html).toContain("What the PM will receive");
+    expect(html).toContain("names sent forward for the PM");
+    expect(html).toContain(">ALFA</b>");
+  });
+  it("reads a zero-action run as the PM holding", () => {
+    const props = fixtureProps(7);
+    props.packet = undefined;
+    props.trace = {
+      ...fixtureTrace,
+      final_summary: { total_proposed: 0 },
+      steps: [{ step_name: "ai_allocator_validate", validations: [] }],
+    };
+    props.progress = {
+      status: "complete",
+      stages: [{ name: "done", at_ms: 10, payload: { proposed: 0 } }],
+    };
+    const html = renderToStaticMarkup(<DecisionField {...props} />);
+    expect(html).toContain("The PM held");
+    expect(html).toContain("No trades proposed.");
+  });
 });
+

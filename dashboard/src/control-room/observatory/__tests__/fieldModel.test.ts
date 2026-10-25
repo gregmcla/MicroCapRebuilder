@@ -8,6 +8,7 @@ import {
   fieldProposals,
   mentionedTickers,
   mentionExcerpt,
+  pmDecision,
   progressMatchesTrace,
   projectBook,
   stageNumber,
@@ -261,5 +262,43 @@ describe("Indicative pending-book projection", () => {
     const p = projectBook(book, [], true);
     expect(p.available).toBe(true);
     expect(p.rows.every((r) => r.current === r.proposed)).toBe(true);
+  });
+});
+
+describe("pmDecision", () => {
+  const call = (raw_response: string): DecisionTraceDoc => ({
+    trace_id: "t",
+    portfolio_id: "desk",
+    steps: [{ step_name: "ai_allocator_call", raw_response }],
+  });
+  it("reads the thesis and notes the PM wrote, not the provider summary", () => {
+    const d = pmDecision(
+      call(
+        "```json\n" +
+          JSON.stringify({
+            portfolio_thesis: "  Deploy cash into two tankers.  ",
+            decision_notes: [
+              { subject: "Concentration", hypothesis: "Both ride crude.", watch_condition: "Crude", invalidation: "Crude below $80" },
+              { subject: "", hypothesis: "" },
+            ],
+          }) +
+          "\n```",
+      ),
+      undefined,
+      [],
+    );
+    expect(d.thesis).toBe("Deploy cash into two tankers.");
+    expect(d.notes).toEqual([
+      { subject: "Concentration", hypothesis: "Both ride crude.", watch: "Crude", invalidation: "Crude below $80" },
+    ]);
+  });
+  it("falls back to the packet thesis, then the pm_decided preview", () => {
+    const decided = fieldEvents({
+      status: "running",
+      stages: [{ name: "pm_decided", at_ms: 1, payload: { thesis: "Preview thesis." } }],
+    } as AnalyzeProgressDoc);
+    expect(pmDecision(call("not json"), { portfolio_thesis: "Packet thesis." } as PendingSlot, decided).thesis).toBe("Packet thesis.");
+    expect(pmDecision(undefined, undefined, decided)).toEqual({ thesis: "Preview thesis.", notes: [] });
+    expect(pmDecision(call("{broken"), undefined, [])).toEqual({ thesis: "", notes: [] });
   });
 });

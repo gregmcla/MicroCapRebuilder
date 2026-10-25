@@ -9,14 +9,14 @@ import type { AnalyzeProgressDoc } from "../../lib/api";
 import type { PortfolioState, WatchlistData } from "../../lib/types";
 import type { DecisionTraceDoc, PendingSlot } from "../lib/types";
 import { play, type SoundCue } from "../../lib/sounds";
-import { mss, num, usd } from "../lib/format";
+import { mss, num } from "../lib/format";
 import { to, type AnalysisMode } from "../router";
 import {
   candidatesAt,
   fieldEvents,
   fieldProposals,
   finite,
-  mentionExcerpt,
+  pmDecision,
   projectBook,
   stageNumber,
   string,
@@ -25,6 +25,7 @@ import {
   type FieldPhase,
 } from "./fieldModel";
 import FieldScene from "./FieldScene";
+import PmColumn, { type PmView } from "./PmColumn";
 import { useAttentionDirector } from "./useAttentionDirector";
 import AnalysisFallbackNotice from "./AnalysisFallbackNotice";
 import "./decision-field.css";
@@ -63,9 +64,9 @@ const cues: Record<string, SoundCue> = {
 };
 const steps: [FieldPhase, string][] = [
   ["book", "Book"],
-  ["discovery", "Discovery"],
-  ["pm", "PM output"],
-  ["validation", "Validation"],
+  ["discovery", "Board"],
+  ["pm", "PM"],
+  ["validation", "Validate"],
   ["review", "Decision"],
 ];
 
@@ -86,45 +87,102 @@ function useRunClock(
     : (elapsedMs ?? 0);
 }
 
-function EventRail({
+/** Backend titles arrive in capitals ("PM DELIBERATING"); show sentence case. */
+function eventTitle(title: string | undefined) {
+  return title
+    ?.toLowerCase()
+    .replace(/^./, (letter) => letter.toUpperCase())
+    .replace(/\bpm\b/gi, "PM");
+}
+
+/** One timeline: the five stages (click to jump), single-event stepping, and
+ * replay. It replaces the stage tabs, the narrative bar and the event log. */
+function StageTimeline({
   events,
   index,
-  onSelect,
+  phase,
+  atFrontier,
+  running,
+  replaying,
+  onStep,
+  onReplay,
+  onLatest,
 }: {
   events: FieldEvent[];
   index: number;
-  onSelect: (i: number) => void;
+  phase: FieldPhase;
+  atFrontier: boolean;
+  running: boolean;
+  replaying: boolean;
+  onStep: (i: number) => void;
+  onReplay: () => void;
+  onLatest: () => void;
 }) {
-  const rail = useRef<HTMLDivElement>(null);
-  const selected = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    const container = rail.current,
-      button = selected.current;
-    if (!container || !button) return;
-    const a = container.getBoundingClientRect(),
-      b = button.getBoundingClientRect();
-    if (b.left < a.left) container.scrollLeft += b.left - a.left;
-    else if (b.right > a.right) container.scrollLeft += b.right - a.right;
-  }, [index]);
+  const at = steps.findIndex(([id]) => id === phase);
+  const current = events[index];
   return (
-    <div className="df-event-rail" aria-label="Observed run events" ref={rail}>
-      {events.map((e, i) => (
+    <footer className="df-timeline">
+      <ol className="df-stages" aria-label="Analysis stages">
+        {steps.map(([id, label], i) => {
+          const target = events.findIndex((e) => e.phase === id);
+          const reached = target >= 0 ? events[target].atMs : null;
+          return (
+            <li key={id}>
+              <button
+                type="button"
+                disabled={target < 0}
+                aria-current={phase === id ? "step" : undefined}
+                className={target >= 0 && at > i ? "is-past" : ""}
+                onClick={() => onStep(target)}
+              >
+                <b>{label}</b>
+                <time>{reached === null ? "" : mss(reached / 1000)}</time>
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+      <div className="df-timeline-actions">
         <button
-          ref={i === index ? selected : undefined}
-          key={e.id}
           type="button"
-          onClick={() => onSelect(i)}
-          aria-pressed={i === index}
-          className={i === index ? "active" : i < index ? "seen" : ""}
+          aria-label="Previous event"
+          disabled={index <= 0}
+          onClick={() => onStep(index - 1)}
         >
-          <span>
-            {String(i + 1).padStart(2, "0")}
-            <time>{e.atMs === null ? "—" : mss(e.atMs / 1000)}</time>
-          </span>
-          <b>{e.title}</b>
+          ‹
         </button>
-      ))}
-    </div>
+        <span className="df-event-now" aria-live="polite">
+          {events.length ? (
+            <>
+              <b>
+                {Math.max(0, index + 1)} / {events.length}
+              </b>{" "}
+              {eventTitle(current?.title)}
+            </>
+          ) : (
+            "No events yet"
+          )}
+        </span>
+        <button
+          type="button"
+          aria-label="Next event"
+          disabled={atFrontier}
+          onClick={() => onStep(index + 1)}
+        >
+          ›
+        </button>
+        {!running && events.length > 1 && (
+          <button type="button" onClick={onReplay}>
+            {replaying ? "Pause replay" : "Replay events"}
+          </button>
+        )}
+        {!atFrontier && (
+          <button type="button" className="df-return" onClick={onLatest}>
+            {running ? "Return to live" : "Latest event"}
+          </button>
+        )}
+      </div>
+    </footer>
   );
 }
 
@@ -153,13 +211,9 @@ export default function DecisionField({
   const [selected, setSelected] = useState<string | null>(null);
   const [scrub, setScrub] = useState(100);
   const [replaying, setReplaying] = useState(false);
-  const [tab, setTab] = useState<"evidence" | "output" | "book">("evidence");
-  const [search, setSearch] = useState("");
-  const [expanded, setExpanded] = useState(true);
-  const [eventLogOpen, setEventLogOpen] = useState(false);
+  const [browsing, setBrowsing] = useState(false);
   const [immersive, setImmersive] = useState(false);
-  const evidenceToggle = useRef<HTMLButtonElement>(null);
-  const inspector = useRef<HTMLElement>(null);
+  const column = useRef<HTMLElement>(null);
   const field = useRef<HTMLElement>(null);
   useEffect(() => {
     if (!immersive) return;
@@ -174,30 +228,25 @@ export default function DecisionField({
       chrome.forEach((element, i) => { element.inert = previous[i]; });
     };
   }, [immersive]);
+  // Stacked (phone) layout: bring the column to a ticker that was tapped in the
+  // field. Desktop never moves focus or scrolls; the column is always on screen.
   useEffect(() => {
-    if (expanded) return;
-    const frame = requestAnimationFrame(() => {
-      inspector.current
-        ?.querySelector<HTMLButtonElement>('[aria-selected="true"]')
-        ?.focus();
-      if (window.matchMedia("(max-width: 900px)").matches)
-        inspector.current?.scrollIntoView({ block: "nearest" });
-    });
+    if (!selected || !window.matchMedia("(max-width: 900px)").matches) return;
+    const frame = requestAnimationFrame(() =>
+      column.current?.scrollIntoView({ block: "start", behavior: "smooth" }),
+    );
     return () => cancelAnimationFrame(frame);
-  }, [expanded]);
+  }, [selected]);
   useEffect(() => {
     const escape = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
-      if (!expanded) {
-        setExpanded(true);
-        evidenceToggle.current?.focus();
-      } else setImmersive(false);
+      if (selected) setSelected(null);
+      else if (browsing) setBrowsing(false);
+      else setImmersive(false);
     };
     window.addEventListener("keydown", escape);
     return () => window.removeEventListener("keydown", escape);
-  }, [expanded]);
-  const [followOutput, setFollowOutput] = useState(true);
-  const inspectorBody = useRef<HTMLDivElement>(null);
+  }, [selected, browsing]);
   const [receipt, setReceipt] = useState({ signature: "", at: 0, pulse: 0 });
   const index =
     cursor === null ? events.length - 1 : Math.min(cursor, events.length - 1);
@@ -238,26 +287,30 @@ export default function DecisionField({
   const rawResponse = string(
     traceStep(trace, "ai_allocator_call")?.raw_response,
   );
+  const decision = useMemo(
+    () => pmDecision(trace, packet, events),
+    [trace, packet, events],
+  );
+  // Playback walks the provider summary when one was kept, else the PM's own
+  // written decision (thesis, then each trade's reasoning); the raw response
+  // only when neither exists.
+  const decisionProse = [
+    decision.thesis,
+    ...proposals.filter((p) => p.rationale).map((p) => `${p.ticker}: ${p.rationale}`),
+  ]
+    .filter(Boolean)
+    .join("\n\n");
   const output = outputVisible
-    ? retainedSummary || recordedDraft || rawResponse
+    ? retainedSummary || decisionProse || recordedDraft || rawResponse
     : "";
-  const outputLabel = retainedSummary
+  const recordedText = retainedSummary || recordedDraft;
+  const recordedLabel = retainedSummary
     ? running
-      ? "Provider summary · live window"
-      : "Provider summary · retained final window"
+      ? "Provider summary of its reasoning · live window"
+      : "Provider summary of its reasoning · final window kept after the run"
     : recordedDraft
-      ? "PM decision context · unverified intent"
-      : rawResponse
-        ? "Provider response · recorded output"
-        : "Provider output";
-  useEffect(() => {
-    if (!running || tab !== "output" || !followOutput) return;
-    const frame = requestAnimationFrame(() => {
-      const body = inspectorBody.current;
-      if (body) body.scrollTop = body.scrollHeight;
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [output, running, tab, followOutput]);
+      ? "Journal draft written with this decision · unverified intent"
+      : "The PM’s written decision";
   const known = [
     ...new Set([
       ...(watchlist?.candidates ?? []).map((c) => c.ticker),
@@ -278,9 +331,11 @@ export default function DecisionField({
       ),
     ]),
   ];
+  const knownKey = known.join("|");
+  const knownSet = useMemo(() => new Set(knownKey.split("|")), [knownKey]);
   const attention = useAttentionDirector({
     text: output,
-    knownKey: known.join("|"),
+    knownKey,
     run: progress?.started_at ?? trace?.trace_id ?? "pending",
     storageKey: `mcr-attention:${pid}:${mode}`,
     live: running && atFrontier && outputVisible,
@@ -335,13 +390,6 @@ export default function DecisionField({
           proposals[0]?.ticker ??
           candidates[0]?.ticker ??
           null);
-  const focusedProposals = proposals.filter((p) => p.ticker === focused);
-  const focusedCandidate = candidates.find((c) => c.ticker === focused);
-  const focusedWatchlist = watchlist?.candidates.find(
-    (c) => c.ticker === focused,
-  );
-  const focusedHolding = book?.positions.find((p) => p.ticker === focused);
-  const excerpt = focused && output ? mentionExcerpt(output, focused) : null;
   const universe =
     stageNumber(observed, "universe") ?? stageNumber(observed, "tickers");
   const displayUniverse = universe ?? scanUniverse ?? null;
@@ -439,18 +487,20 @@ export default function DecisionField({
     attention.stop();
     setCursor(i);
   };
-  const selectName = (ticker: string) => {
+  const selectName = (ticker: string) =>
     setSelected((s) => (s === ticker ? null : ticker));
-    setTab("evidence");
-    setExpanded(false);
+  const stepTo = (i: number) => {
+    if (i >= events.length - 1) {
+      setReplaying(false);
+      attention.stop();
+      setCursor(null);
+    } else selectEvent(Math.max(0, i));
   };
   const failure = string(
     [...events].reverse().find((e) => e.id.startsWith("failed:"))?.payload
       .error,
   );
-  const eventHeading = current?.title.toLowerCase()
-    .replace(/^./, (letter) => letter.toUpperCase())
-    .replace(/\bpm\b/g, "PM");
+  const eventHeading = eventTitle(current?.title);
   const heading = waiting
     ? "Starting analysis"
     : loading
@@ -492,22 +542,33 @@ export default function DecisionField({
     : trace?.execute_step
       ? "Recorded analysis · execution details are in the trace"
       : "Recorded analysis · no execution is implied";
-  const choices = [
-    ...new Set([
-      ...(watchlist?.candidates ?? []).map((c) => c.ticker),
-      ...allCandidates.map((c) => c.ticker),
-      ...held,
-      ...allProposals.map((p) => p.ticker),
-    ]),
-  ];
-  const list = choices.filter(
-    (t) => known.includes(t) && t.toLowerCase().includes(search.toLowerCase()),
-  );
+  const pendingTickers = proposedMentions;
+  const pmView: PmView =
+    waiting || loading || (!current && !failed)
+      ? "pending"
+      : failed && atFrontier
+        ? "failed"
+        : attention.viewing
+          ? "thinking"
+          : visualPhase === "book" || visualPhase === "discovery"
+            ? "before"
+            : visualPhase === "pm"
+              ? "thinking"
+              : visualPhase === "validation"
+                ? canShowValidation && !running
+                  ? "decision"
+                  : "thinking"
+                : sealing
+                  ? "pending"
+                  : "decision";
+  const fallbackReason =
+    string(traceStep(trace, "ai_allocator_fallback")?.reason) ||
+    string(traceStep(trace, "ai_allocator_fallback")?.error);
 
   return (
     <main
       ref={field}
-      className={`decision-field ${immersive ? "field-immersive" : ""} ${expanded ? "field-expanded" : ""} ${running ? "is-live" : ""} ${failed ? "is-failed" : ""}`}
+      className={`decision-field ${immersive ? "field-immersive" : ""} ${running ? "is-live" : ""} ${failed ? "is-failed" : ""}`}
       aria-label={`${name} Analyze decision field`}
     >
       <header className="df-header">
@@ -537,24 +598,6 @@ export default function DecisionField({
           <button type="button" className="df-focus-toggle" aria-pressed={immersive} onClick={() => setImmersive(!immersive)}>
             {immersive ? "↙ Exit focus" : "⤢ Focus view"}
           </button>
-          <button
-            ref={evidenceToggle}
-            type="button"
-            className="df-view-toggle"
-            aria-expanded={!expanded}
-            aria-controls={`df-inspector-${pid}`}
-            onClick={() => setExpanded(!expanded)}
-          >
-            {expanded ? "Inspect evidence ↗" : "Close evidence ×"}
-          </button>
-          {packet && isComplete && (
-            <a
-              className="df-header-review"
-              href={to.review(pid, undefined, mode)}
-            >
-              {readyCount ? `Review ${readyCount} proposal${readyCount === 1 ? "" : "s"}` : "Open Trade Review"} →
-            </a>
-          )}
           {progress?.started_at || trace?.started_at ? (
             <time>
               {new Date(
@@ -643,10 +686,7 @@ export default function DecisionField({
           </div>
           {isComplete && fallback && (
             <AnalysisFallbackNotice
-              reason={
-                string(traceStep(trace, "ai_allocator_fallback")?.reason) ||
-                string(traceStep(trace, "ai_allocator_fallback")?.error)
-              }
+              reason={fallbackReason}
               hasProposals={(parsedCount ?? 0) > 0}
             />
           )}
@@ -684,17 +724,6 @@ export default function DecisionField({
             attention={attention.beat}
             recentAttention={attention.recent}
             attentionLabel={attention.label}
-            narrativePlaying={attention.playing}
-            narrativeViewing={attention.viewing}
-            narrativeAvailable={
-              !running && attention.available && outputVisible
-            }
-            narrativeProgress={attention.progress}
-            onNarrativeToggle={attention.toggle}
-            onNarrativeStop={() => {
-              attention.stop();
-              setReplaying(false);
-            }}
             proposedMentions={attention.viewing ? [] : proposedMentions}
             mentions={outputVisible ? mentions : []}
             selected={focused}
@@ -710,7 +739,6 @@ export default function DecisionField({
             active={
               !failed && !loading && (running || replaying || attention.playing)
             }
-            output={output}
             name={name}
             survivors={survivorCount}
             pulse={receipt.pulse}
@@ -749,401 +777,85 @@ export default function DecisionField({
             {showProposed && <p>{projection.reason}</p>}
           </div>
         </section>
-        <aside
-          className="df-inspector"
-          ref={inspector}
-          id={`df-inspector-${pid}`}
-          aria-label="Decision evidence inspector"
-        >
-          <div className="df-tabs" role="tablist" aria-label="Inspect the run">
-            {(
-              [
-                ["evidence", "Evidence"],
-                ["output", "PM output"],
-                ["book", "Book"],
-              ] as const
-            ).map(([id, label]) => (
-              <button
-                key={id}
-                id={`df-tab-${pid}-${id}`}
-                type="button"
-                role="tab"
-                aria-selected={tab === id}
-                aria-controls={`df-pane-${pid}-${id}`}
-                onClick={() => setTab(id)}
-              >
-                {label}
-                {id === "output" && running && retainedSummary ? (
-                  <i className="df-output-dot" />
-                ) : null}
-              </button>
-            ))}
-            <button type="button" className="df-inspector-close" aria-label="Close evidence" onClick={() => { setExpanded(true); evidenceToggle.current?.focus(); }}>×</button>
-          </div>
-          <div
-            className="df-inspector-body"
-            ref={inspectorBody}
-            onScroll={(e) => {
-              if (tab === "output" && running)
-                setFollowOutput(
-                  e.currentTarget.scrollHeight -
-                    e.currentTarget.scrollTop -
-                    e.currentTarget.clientHeight <
-                    60,
-                );
-            }}
-            role="tabpanel"
-            id={`df-pane-${pid}-${tab}`}
-            aria-labelledby={`df-tab-${pid}-${tab}`}
-          >
-            {tab === "evidence" && (
-              <>
-                <div className="df-evidence-title">
-                  <span className="df-eyebrow">
-                    {selected ? "Pinned security" : "In focus"}
-                  </span>
-                  {selected && (
-                    <button type="button" onClick={() => setSelected(null)}>
-                      Unpin
-                    </button>
-                  )}
-                </div>
-                <h2>{focused ?? (isHold ? "Hold" : "Run evidence")}</h2>
-                {focused && (
-                  <div className="df-security-facts">
-                    {focusedWatchlist && (
-                      <span>
-                        Current watchlist ·{" "}
-                        <b>{focusedWatchlist.score.toFixed(1)}</b>
-                      </span>
-                    )}
-                    {focusedCandidate?.score != null && (
-                      <span>
-                        Score <b>{focusedCandidate.score.toFixed(1)}</b>
-                      </span>
-                    )}
-                    {focusedHolding && (
-                      <span>
-                        Held{" "}
-                        <b>
-                          {usd(focusedHolding.market_value, { compact: true })}
-                        </b>
-                      </span>
-                    )}
-                    {focusedWatchlist && !focusedCandidate && (
-                      <span>{focusedWatchlist.sector}</span>
-                    )}
-                    {focusedCandidate?.sector && (
-                      <span>{focusedCandidate.sector}</span>
-                    )}
-                  </div>
-                )}
-                {excerpt ? (
-                  <div className="df-excerpt" key={focused}>
-                    <span className="df-eyebrow">
-                      Mention in{" "}
-                      {retainedSummary ? "provider summary" : "recorded output"}
-                    </span>
-                    <blockquote>{excerpt}</blockquote>
-                    <small>
-                      A text mention, not a structured recommendation.
-                    </small>
-                  </div>
-                ) : (
-                  <p className="df-quiet">
-                    {focused
-                      ? "No mention of this security in the available output window."
-                      : running
-                        ? "Candidate names and provider output appear as they arrive."
-                        : isHold
-                          ? "The recorded run proposed no actions."
-                          : "Select a named security to inspect its evidence."}
-                  </p>
-                )}
-                {focusedProposals.map((p) => (
-                  <article
-                    className={`df-proposal ${p.status}`}
-                    key={`${pid}:${p.id}`}
-                  >
-                    <div>
-                      <b>
-                        {p.action} {p.ticker}
-                      </b>
-                      <span>
-                        {p.status === "passed"
-                          ? "VALIDATED"
-                          : p.status.toUpperCase()}
-                      </span>
-                    </div>
-                    <p className="df-terms">
-                      {p.shares === null ? "—" : num(p.shares)} shares
-                      {p.price === null
-                        ? ""
-                        : ` · ${usd(p.price, { cents: true })} proposal price`}
-                    </p>
-                    <h3>Validator record</h3>
-                    <p>{p.validation}</p>
-                    {p.rationale && (
-                      <>
-                        <h3>PM rationale</h3>
-                        <p>{p.rationale}</p>
-                      </>
-                    )}
-                    <code>{p.id}</code>
-                    {packet && !p.inPacket && (
-                      <small>
-                        Recorded result · not in the current review packet
-                      </small>
-                    )}
-                  </article>
-                ))}
-                {!focusedProposals.length && canShowValidation && focused && (
-                  <p className="df-quiet">
-                    No proposal for this name in the available records.
-                  </p>
-                )}
-                <div className="df-name-picker">
-                  <label htmlFor={`df-find-${pid}`}>
-                    Inspect a security <span>{known.length}</span>
-                  </label>
-                  {known.length > 12 && (
-                    <input
-                      id={`df-find-${pid}`}
-                      type="search"
-                      placeholder="Find ticker"
-                      value={search}
-                      onChange={(e) => setSearch(e.target.value)}
-                    />
-                  )}
-                  <div>
-                    {list.map((t) => (
-                      <button
-                        type="button"
-                        key={`${pid}:${t}:pick`}
-                        aria-pressed={focused === t}
-                        onClick={() => selectName(t)}
-                      >
-                        {t}
-                        {proposals.some(
-                          (p) => p.ticker === t && p.status === "rejected",
-                        )
-                          ? " ×"
-                          : ""}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </>
-            )}
-            {tab === "output" && (
-              <>
-                <span className="df-eyebrow">{outputLabel}</span>
-                <p className="df-output-note">
-                  {running
-                    ? "The backend retains a rolling summary window of up to 6,000 characters. Quiet intervals mean no new output has arrived."
-                    : "This is the available final text, not a reconstruction of token-by-token deliberation."}
-                </p>
-                {providerAttempts.map((attempt, index) => {
-                  const usage = attempt.usage as Record<string, unknown> | undefined;
-                  const measured = (value: unknown) => typeof value === "number" ? num(value) : "unavailable";
-                  return (
-                    <p className="df-output-note" key={`usage-${index}`}>
-                      Attempt {index + 1} · {String(attempt.finish_reason || "unknown")}<br />
-                      Input {measured(usage?.input_tokens)} · Cache read {measured(usage?.cache_read_input_tokens)} · Cache write {measured(usage?.cache_creation_input_tokens)}<br />
-                      Total output {measured(attempt.response_token_count)} / {measured(attempt.max_tokens)} tokens · Visible {measured(attempt.response_char_count)} characters<br />
-                      Thinking-token split unavailable · {String(attempt.effort || "effort not recorded")}
-                    </p>
-                  );
-                })}
-                {output ? (
-                  <pre className="df-output-text">{output}</pre>
-                ) : (
-                  <p className="df-quiet">
-                    {outputVisible
-                      ? running
-                        ? progress?.output_chars
-                          ? "Response characters are arriving; no summary text has been provided."
-                          : "Waiting for the provider’s first available output."
-                        : "No provider transcript or journal draft was stored for this run."
-                      : "PM output is not available at this event."}
-                  </p>
-                )}
-              </>
-            )}
-            {tab === "book" && (
-              <>
-                <span className="df-eyebrow">
-                  {showProposed
-                    ? "Current → proposed"
-                    : "Current book · reference"}
-                </span>
-                <h2>{usd(projection.equity, { compact: true })}</h2>
-                <p className="df-output-note">{projection.reason}</p>
-                <div className="df-allocation-list">
-                  {projection.rows
-                    .filter(
-                      (r) =>
-                        showProposed || r.current > 0 || r.ticker === "CASH",
-                    )
-                    .map((r) => (
-                      <button
-                        key={`${pid}:${r.ticker}:book`}
-                        type="button"
-                        onClick={() =>
-                          r.ticker !== "CASH" && selectName(r.ticker)
-                        }
-                        disabled={r.ticker === "CASH"}
-                      >
-                        <span>{r.ticker}</span>
-                        <b>
-                          {projection.equity > 0
-                            ? `${((100 * r.current) / projection.equity).toFixed(1)}%`
-                            : "—"}
-                        </b>
-                        {showProposed && (
-                          <strong
-                            className={
-                              Math.abs(r.proposed - r.current) > 0.01
-                                ? "changed"
-                                : ""
-                            }
-                          >
-                            →{" "}
-                            {projection.equity > 0
-                              ? `${((100 * r.proposed) / projection.equity).toFixed(1)}%`
-                              : "—"}
-                          </strong>
-                        )}
-                      </button>
-                    ))}
-                </div>
-              </>
-            )}
-          </div>
-          <div className="df-inspector-foot">
-            {tab === "output" && running && !followOutput && (
-              <button
-                className="df-follow-output"
-                type="button"
-                onClick={() => setFollowOutput(true)}
-              >
-                Follow output ↓
-              </button>
-            )}
-            <span>
-              {running
-                ? "Analysis in progress · no approval available"
-                : waiting
-                  ? "Waiting for a new run"
-                  : isComplete
-                    ? packetStatus
-                    : failed
-                      ? "Run stopped · inspect the retained evidence"
-                      : "Run data pending"}
-            </span>
-            {packet && !running && !failed ? (
-              <a
-                className="df-review-link"
-                href={to.review(pid, undefined, mode)}
-              >
-                {readyCount
-                  ? `Review ${readyCount} proposal${readyCount === 1 ? "" : "s"}`
-                  : "Open Trade Review"}{" "}
-                <b>→</b>
-              </a>
-            ) : !running && !waiting ? (
-              <a className="df-secondary-link" href={to.commands(pid)}>
-                Portfolio commands →
-              </a>
-            ) : null}
-          </div>
-        </aside>
+        <PmColumn
+          pid={pid}
+          mode={mode}
+          view={pmView}
+          running={running}
+          waiting={waiting}
+          loading={loading}
+          sealing={sealing}
+          isComplete={isComplete}
+          isHold={isHold}
+          fallback={!!fallback}
+          fallbackReason={fallbackReason}
+          failure={failure}
+          thinking={retainedSummary}
+          recordedText={recordedText}
+          recordedLabel={recordedLabel}
+          narrativeText={output}
+          outputChars={progress?.output_chars ?? null}
+          typicalCall={progress?.typical_call_ms}
+          decision={decision}
+          proposals={proposals}
+          pendingTickers={pendingTickers}
+          projection={projection}
+          showProposed={showProposed}
+          packet={packet}
+          packetStatus={packetStatus}
+          readyCount={readyCount}
+          attempts={providerAttempts}
+          traceId={trace?.trace_id}
+          book={book}
+          candidates={allCandidates}
+          candidateCount={candidateCount}
+          watchlist={watchlist}
+          known={knownSet}
+          held={held}
+          mentions={mentions}
+          beat={attention.viewing || running ? attention.beat : null}
+          narrative={{
+            available: !running && attention.available && outputVisible,
+            playing: attention.playing,
+            viewing: attention.viewing,
+            progress: attention.progress,
+            toggle: attention.toggle,
+            stop: () => {
+              attention.stop();
+              setReplaying(false);
+            },
+          }}
+          selected={selected}
+          browsing={browsing}
+          onSelect={selectName}
+          onCloseCard={() => setSelected(null)}
+          onBrowse={setBrowsing}
+          columnRef={column}
+        />
       </div>
-      <footer className={`df-timeline ${eventLogOpen ? "log-open" : ""}`}>
-        <div className="df-timeline-toolbar">
-          <div className="df-phase-track" aria-label="Analysis stages">
-            {steps.map(([id, label], i) => {
-              const target = events.findIndex((e) => e.phase === id);
-              return (
-                <button
-                  type="button"
-                  key={id}
-                  disabled={target < 0}
-                  aria-pressed={visualPhase === id}
-                  className={target >= 0 && steps.findIndex(([phase]) => phase === visualPhase) > i ? "is-past" : ""}
-                  onClick={() => selectEvent(target)}
-                >
-                  <span>{String(i + 1).padStart(2, "0")}</span>
-                  {label}
-                </button>
-              );
-            })}
-          </div>
-          <div className="df-timeline-actions">
-            <button type="button" aria-expanded={eventLogOpen} aria-controls={`df-events-${pid}`} onClick={() => setEventLogOpen(!eventLogOpen)}>
-              {eventLogOpen ? "Close log −" : "Event log +"}
-            </button>
-            {!running && events.length > 1 && (
-              <button
-                type="button"
-                onClick={() => {
-                  if (replaying) {
-                    setReplaying(false);
-                    attention.stop();
-                  } else {
-                    setCursor(0);
-                    setReplaying(true);
-                  }
-                }}
-              >
-                {replaying ? "Pause replay" : "Replay events"}
-              </button>
-            )}
-            {!atFrontier && (
-              <button
-                type="button"
-                className="df-return"
-                onClick={() => {
-                  setCursor(null);
-                  setReplaying(false);
-                  attention.stop();
-                }}
-              >
-                {running ? "Return to live" : "Latest event"} →
-              </button>
-            )}
-            <span className="df-event-count">
-              {Math.max(0, index + 1)} / {events.length} events
-            </span>
-          </div>
-        </div>
-        <div id={`df-events-${pid}`} hidden={!eventLogOpen}>
-          {eventLogOpen && (
-            events.length ? (
-              <EventRail events={events} index={index} onSelect={selectEvent} />
-            ) : (
-              <div className="df-no-events">
-                {waiting ? "Awaiting first event" : "No events available"}
-              </div>
-            )
-          )}
-          <div className="df-timeline-caption">
-            <span>
-              {progress?.stages?.length
-                ? "Backend stage timestamps"
-                : "Recorded trace step completion times"}
-              {replaying ? " · paced replay" : ""}
-            </span>
-            <span>
-              {running && progress?.elapsed_ms !== undefined
-                ? `Last backend update at ${mss(progress.elapsed_ms / 1000)}`
-                : trace?.trace_id
-                  ? `Trace ${trace.trace_id}`
-                  : ""}
-            </span>
-          </div>
-        </div>
-      </footer>
+      <StageTimeline
+        events={events}
+        index={index}
+        phase={visualPhase}
+        atFrontier={atFrontier}
+        running={running}
+        replaying={replaying}
+        onStep={stepTo}
+        onReplay={() => {
+          if (replaying) {
+            setReplaying(false);
+            attention.stop();
+          } else {
+            setCursor(0);
+            setReplaying(true);
+          }
+        }}
+        onLatest={() => {
+          setCursor(null);
+          setReplaying(false);
+          attention.stop();
+        }}
+      />
       <span
         className="df-motion-token"
         style={{ "--receipt-pulse": receipt.pulse } as CSSProperties}
