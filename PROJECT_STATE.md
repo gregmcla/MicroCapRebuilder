@@ -386,12 +386,12 @@ Current operational edges:
 
 ## Private hosting and development (verified 2026-10-23)
 
-The private OVH VPS is authoritative on the approved immutable v17 release
-`v17-34e8ce4eeb35` (code + rebuilt dashboard, deployed 2026-10-24 22:05 UTC from main
-`b733ec188`, no overlays; artifact `34e8ce4e...`, manifest `a4f2ba9c...`; receipts in
-`/var/lib/mcr-deploy-v17-r1/`; materials in
-`~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v17-20261024/`, timer scripts in
-`release-v12-20261022/`). v16 (`v16-a5ae7210ecf6`) is the rollback release. All job timers
+The private OVH VPS is authoritative on the approved immutable v18 release
+`v18-ca39245ae7aa` (dashboard-only, deployed 2026-10-25 01:21 UTC from main
+`331d512f9`, no overlays; artifact `ca39245a...`, manifest `68c35501...`; receipts in
+`/var/lib/mcr-deploy-v18-r1/`; materials in
+`~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v18-20261024/`, timer scripts in
+`release-v12-20261022/`). v17 (`v17-34e8ce4eeb35`) is the rollback release. All job timers
 are live; only the Telegram bot stays masked. The email alert latch (03:00 backup abort
 and a manual-backup/health overlap) was acknowledged 2026-10-23 10:22 ET after a manual
 backup on v14 and a green health check. Release lineage: v7 -> v8 (2026-10-09,
@@ -417,7 +417,16 @@ journal, lessons, trade history, re-entry history, vetoes, performance notes or 
 factor efficacy; the briefing states the real off-session policy; the off-session
 decision-price refresh fetches parallel batches of 50). MAX's holds since 2026-10-05
 trace to a rule it wrote into its own journal (a catalyst under 48 hours old required
-before any entry), which no prompt could satisfy. The
+before any entry), which no prompt could satisfy -> v18 (2026-10-24: the Analyze
+screen gives the PM a permanent column showing its written decision, parsed from the
+trace's stored response, instead of the provider's short thinking summary; one stage
+timeline replaces the stage tabs, narrative bar, securities strip and event log; the
+Memory switch renders as the console pill). nginx serves the SPA shell
+(`location = /index.html`) with `Cache-Control: no-store`, `etag off` and
+`if_modified_since off`, applied live with its recovery copy and recorded hash
+(backups in `/var/lib/mcr-manual-20261024/`); release files carry mtime 0, so the old
+size-only ETag let browsers keep a stale shell. A browser holding a shell cached before
+that rule needs one normal reload. The
 first v14 attempt (r2) rolled back cleanly: an open dashboard rewrote
 `stale_prices.json` (same bytes, new mtime) as the API came up and tripped the
 post-activation state-parity check. Close every dashboard tab before a deploy. A
