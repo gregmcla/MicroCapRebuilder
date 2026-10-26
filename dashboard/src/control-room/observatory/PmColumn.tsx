@@ -6,9 +6,9 @@ import type { PortfolioState, WatchlistData } from "../../lib/types";
 import type { DecisionTraceDoc, PendingSlot } from "../lib/types";
 import { mss, num, usd } from "../lib/format";
 import { to, type AnalysisMode } from "../router";
+import { useTickerInfo } from "../lib/hooks";
 import type { AttentionBeat } from "./attentionModel";
 import {
-  mentionExcerpt,
   type FieldCandidate,
   type FieldProjection,
   type FieldProposal,
@@ -266,36 +266,84 @@ function Usage({ attempts }: { attempts: TraceStep[] }) {
   );
 }
 
+function CompanyFacts({ pid, ticker }: { pid: string; ticker: string }) {
+  const info = useTickerInfo(pid, ticker);
+  if (info.isLoading) return <p className="pm-quiet">Loading company details…</p>;
+  if (info.isError || !info.data)
+    return (
+      <p className="pm-quiet">
+        Company details are unavailable right now.{" "}
+        <button type="button" className="pm-link" onClick={() => info.refetch()}>
+          Retry
+        </button>
+      </p>
+    );
+  const d = info.data;
+  const money = (v: number | null, cents = false) => (v == null ? "—" : usd(v, cents ? { cents: true } : { compact: true }));
+  const facts: [string, string][] = [
+    ["Sector", d.sector || "—"],
+    ["Industry", d.industry || "—"],
+    ["Market cap", d.market_cap == null ? "—" : d.market_cap >= 1e9 ? `$${(d.market_cap / 1e9).toFixed(1)}B` : money(d.market_cap)],
+    ["Forward P/E", d.forward_pe == null ? "—" : d.forward_pe.toFixed(1)],
+    ["52-week range", d.week_52_low == null || d.week_52_high == null ? "—" : `${money(d.week_52_low, true)} – ${money(d.week_52_high, true)}`],
+    [
+      "Analysts",
+      [
+        d.analyst_rating && d.analyst_rating !== "none" ? d.analyst_rating.replace(/_/g, " ") : "",
+        d.analyst_target != null ? `target ${money(d.analyst_target, true)}` : "",
+      ]
+        .filter(Boolean)
+        .join(" · ") || "—",
+    ],
+  ];
+  return (
+    <section className="pm-company" aria-label={`About ${d.name || ticker}`}>
+      {d.description ? <p className="pm-company-about">{d.description}</p> : <p className="pm-quiet">No company description available.</p>}
+      <dl className="pm-company-facts">
+        {facts.map(([label, value]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+      </dl>
+      {d.website && (
+        <a className="pm-link" href={d.website} target="_blank" rel="noreferrer">
+          Company website ↗
+        </a>
+      )}
+    </section>
+  );
+}
+
 function TickerCard({
+  pid,
   ticker,
   proposals,
   candidates,
   watchlist,
   book,
   equity,
-  texts,
   packet,
 }: {
+  pid: string;
   ticker: string;
   proposals: FieldProposal[];
   candidates: FieldCandidate[];
   watchlist?: WatchlistData;
   book?: PortfolioState;
   equity: number;
-  texts: [string, string][];
   packet?: PendingSlot;
 }) {
   const own = proposals.filter((p) => p.ticker === ticker);
   const candidate = candidates.find((c) => c.ticker === ticker);
   const watched = watchlist?.candidates.find((c) => c.ticker === ticker);
   const holding = book?.positions.find((p) => p.ticker === ticker);
-  const excerpts = texts.flatMap(([label, text]) => {
-    const excerpt = text ? mentionExcerpt(text, ticker) : null;
-    return excerpt ? [[label, excerpt] as const] : [];
-  });
+  const info = useTickerInfo(pid, ticker);
   return (
     <section className="pm-card" aria-label={`${ticker} details`}>
       <h2 className="pm-card-title">{ticker}</h2>
+      {info.data?.name && info.data.name !== ticker && <p className="pm-card-name">{info.data.name}</p>}
       <div className="pm-facts">
         {holding && (
           <span>
@@ -330,23 +378,7 @@ function TickerCard({
           <ProposalDetail p={p} packet={packet} />
         </article>
       ))}
-      {excerpts.map(([label, excerpt]) => (
-        <figure className="pm-excerpt" key={label}>
-          <figcaption>{label}</figcaption>
-          <blockquote>{excerpt}</blockquote>
-        </figure>
-      ))}
-      {!own.length && !excerpts.length && (
-        <p className="pm-quiet">
-          The PM has not mentioned {ticker} in this run and proposed no trade
-          in it.
-        </p>
-      )}
-      {excerpts.length > 0 && (
-        <small className="pm-quiet">
-          A mention in the PM’s text, not a recommendation.
-        </small>
-      )}
+      <CompanyFacts pid={pid} ticker={ticker} />
     </section>
   );
 }
@@ -555,25 +587,17 @@ export default function PmColumn(props: Props) {
                 : isHold
                   ? "The PM held"
                   : "The PM’s decision";
-  const texts: [string, string][] = [
-    ["In the PM’s decision", decision.thesis],
-    [
-      thinking ? "In the PM’s thinking" : recordedLabel,
-      thinking || recordedText,
-    ],
-  ];
-
   let content;
   if (selected)
     content = (
       <TickerCard
+        pid={pid}
         ticker={selected}
         proposals={proposals}
         candidates={candidates}
         watchlist={watchlist}
         book={book}
         equity={equity}
-        texts={texts}
         packet={packet}
       />
     );

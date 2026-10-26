@@ -1664,3 +1664,11 @@
   .cr-root .pm-trade summary { grid-template-columns: 30px minmax(0, 1fr) auto 60px; }
   .cr-root .pm-trade-detail, .cr-root .pm-trade details > .pm-link { padding-left: 0; margin-left: 0; }
 }
+
+/* Ticker card: who the company is, then any trade the PM proposed in it. */
+.cr-root .pm-card-name { margin-top: 2px; color: var(--ink-2); font: 13px var(--sans); }
+.cr-root .pm-company { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+.cr-root .pm-company-about { color: var(--ink-2); font: 12.5px/1.6 var(--sans); }
+.cr-root .pm-company-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; margin: 14px 0 12px; }
+.cr-root .pm-company-facts dt { color: var(--ink-3); font: 10.5px var(--sans); }
+.cr-root .pm-company-facts dd { margin-top: 2px; color: var(--ink); font: 12px var(--mono); text-transform: capitalize; }
