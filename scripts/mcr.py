@@ -357,6 +357,86 @@ def cmd_trade(args) -> int:
     return 1
 
 
+def cmd_correct(args) -> int:
+    """Record a sale the operator approved but that never executed (for
+    example, a commit cut off by a deploy) at a stated past time and price.
+
+    This is a bookkeeping correction, not an order: no quote is fetched and no
+    validation gate runs. It sells the whole position through the same locked
+    ledger path as a manual sale, and the ledger row says it is a correction
+    and why, so history never passes it off as a normal fill.
+    """
+    from portfolio_lock import portfolio_lock
+    from portfolio_state import (
+        load_portfolio_state, remove_position, save_positions, save_transactions_batch,
+    )
+    from post_mortem import PostMortemAnalyzer, save_post_mortem
+
+    pid, ticker = args.portfolio, args.ticker.upper()
+    try:
+        when = datetime.fromisoformat(args.at)
+    except ValueError:
+        print(f"✗ --at must be an ISO time like 2026-10-24T18:38:28 (got {args.at!r})")
+        return 2
+    if when > datetime.now():
+        print("✗ a correction records the past; --at is in the future")
+        return 2
+    if not args.price or args.price <= 0:
+        print("✗ --price must be positive")
+        return 2
+    if not args.note.strip():
+        print("✗ --note must say why the sale is being recorded")
+        return 2
+
+    with portfolio_lock(pid):
+        state = load_portfolio_state(fetch_prices=False, portfolio_id=pid)
+        rows = state.positions[state.positions["ticker"] == ticker] if not state.positions.empty else state.positions
+        if rows.empty:
+            print(f"✗ {ticker} is not held in {pid}")
+            return 1
+        pos = rows.iloc[0]
+        shares = int(pos["shares"])
+        avg_cost = float(pos["avg_cost_basis"])
+        buys = state.transactions[(state.transactions["ticker"] == ticker) & (state.transactions["action"] == "BUY")]
+        if not buys.empty and str(buys.iloc[-1]["date"])[:19] > when.isoformat(timespec="seconds"):
+            print(f"✗ --at {when} is before the last {ticker} buy ({buys.iloc[-1]['date']})")
+            return 2
+        value = shares * args.price
+        print(f"\nCORRECTION  SELL {ticker}  {shares} sh @ ${args.price:.2f} = ${value:,.2f}  [{pid}]")
+        print(f"            dated {when.isoformat(timespec='seconds')} · realized "
+              f"{'+' if args.price >= avg_cost else '−'}${abs(shares * (args.price - avg_cost)):,.2f} "
+              f"vs cost ${avg_cost:.2f}")
+        print(f"            note: {args.note}")
+        if not _confirm("Record this correction in the ledger?", args.yes):
+            print("Aborted.")
+            return 1
+        transaction = {
+            "transaction_id": uuid.uuid4().hex[:12],
+            "date": when.isoformat(timespec="seconds"),
+            "ticker": ticker,
+            "action": "SELL",
+            "shares": shares,
+            "price": round(args.price, 2),
+            "total_value": round(value, 2),
+            "stop_loss": 0.0,
+            "take_profit": 0.0,
+            "reason": f"CORRECTION: {args.note.strip()}",
+            "factor_scores": "{}",
+            "regime_at_entry": "",
+        }
+        state = save_transactions_batch(state, [transaction])
+        state = remove_position(state, ticker)
+        save_positions(state)
+        try:
+            if not buys.empty:
+                pm = PostMortemAnalyzer().analyze_trade(transaction, buys.iloc[-1].to_dict(), "UNKNOWN", avg_cost=avg_cost)
+                save_post_mortem(pm, portfolio_id=pid)
+        except Exception as e:  # the ledger is already correct; the write-up is optional
+            print(f"  (post-mortem not written: {e})")
+    print(f"✓ recorded {transaction['transaction_id']} · cash now ${state.cash:,.2f}")
+    return 0
+
+
 # ── journal ───────────────────────────────────────────────────────────────────
 
 
@@ -732,6 +812,16 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("--target", type=float, help="override default target price")
     t.add_argument("--yes", action="store_true", help="skip confirmation prompt")
     t.set_defaults(fn=cmd_trade)
+
+    co = sub.add_parser("correct", help="record an approved sale that never executed, at a past time and price")
+    co.add_argument("side", choices=["sell"])
+    co.add_argument("ticker")
+    co.add_argument("--portfolio", required=True)
+    co.add_argument("--price", type=float, required=True, help="the price the sale should have filled at")
+    co.add_argument("--at", required=True, help="when it should have filled, ISO time (ET), e.g. 2026-10-24T18:38:28")
+    co.add_argument("--note", required=True, help="why it is being recorded now")
+    co.add_argument("--yes", action="store_true", help="skip confirmation prompt")
+    co.set_defaults(fn=cmd_correct)
 
     s = sub.add_parser("status", help="books, freshness, pending proposals, backup age")
     s.add_argument("--portfolio")
