@@ -11,6 +11,39 @@ import { Statusline } from "../fleet/DeskTile";
 import { heldDays, quoteIntegrity } from "../portfolio/position-inspector/derive";
 import { to } from "../router";
 import { ViewSwitcher, type CollectionView } from "../chrome/ViewSwitcher";
+import { GlowCurve } from "../lib/glass";
+import { glassPointer } from "../lib/glassPointer";
+import type { CSSProperties } from "react";
+
+/** Stop on the left, target on the right, a tick at the entry price and a dot
+ * at today's price; the stretch from stop to price burns red when it is short
+ * and the position is losing. */
+function StopRange({ position, hot }: { position: Position; hot: boolean }) {
+  const stop = position.effective_stop || position.stop_loss;
+  const price = position.current_price;
+  const entry = position.avg_cost_basis;
+  if (!stop || !price) return <span className="hc-range none" />;
+  const lo = Math.min(stop, price, entry);
+  const hi = Math.max(position.take_profit || Math.max(price, entry) * 1.12, price, entry);
+  const at = (v: number) => `${(((v - lo) / (hi - lo || 1)) * 100).toFixed(2)}%`;
+  return (
+    <span
+      className={`hc-range${hot ? " near" : ""}`}
+      title={`Stop ${usd(stop, { cents: true })} · Entry ${usd(entry, { cents: true })} · Now ${usd(price, { cents: true })}${position.take_profit ? ` · Target ${usd(position.take_profit, { cents: true })}` : ""}`}
+      aria-hidden="true"
+    >
+      <i className="track" />
+      <i
+        className="fuse"
+        style={{ left: at(Math.min(stop, price)), width: `calc(${at(Math.max(stop, price))} - ${at(Math.min(stop, price))})` }}
+      />
+      <i className="stop" style={{ left: at(stop) }} />
+      {position.take_profit ? <i className="target" style={{ left: at(position.take_profit) }} /> : null}
+      <i className="entry" style={{ left: at(entry) }} />
+      <i className={`now ${sgn(position.unrealized_pnl)}`} style={{ left: at(price) }} />
+    </span>
+  );
+}
 
 function HoldingCard({
   portfolioId,
@@ -39,6 +72,7 @@ function HoldingCard({
 
   return (
     <a
+      {...glassPointer(5)}
       className={[
         "holding-card",
         hot ? "hot" : "",
@@ -50,33 +84,29 @@ function HoldingCard({
     >
       <header>
         <strong>{position.ticker}</strong>
-        <span className={hot ? "warning" : "current"}>{hot ? "NEAR STOP" : quote.state === "current" ? "CURRENT" : quoteValue}</span>
+        <em className={`hc-return mono ${sgn(position.unrealized_pnl)}`}>{pct(position.unrealized_pnl_pct, { dp: 1 })}</em>
+        <b className="mono">{usd(position.market_value, { compact: true })}</b>
       </header>
-      <div className="holding-card-primary">
-        <span><small>Market value</small><b className="mono">{usd(position.market_value)}</b></span>
-        <span><small>Last</small><b className="mono">{usd(position.current_price)}</b></span>
-      </div>
-      <div className="holding-card-pnl">
+      <div className="hc-line">
         <span className={sgn(position.unrealized_pnl)}>
-          <small>Open P&amp;L</small>
-          <b className="mono">{usd(position.unrealized_pnl, { sign: true })}</b>
-          <em className="mono">{pct(position.unrealized_pnl_pct, { dp: 1 })}</em>
+          <b className="mono">{usd(position.unrealized_pnl, { sign: true, compact: true })}</b>
+          <small>open</small>
         </span>
         <span
           className={quote.state === "current" && position.day_change_pct != null ? sgn(position.day_change_pct) : "quote-label"}
           title={quote.state === "current" ? undefined : quote.label}
         >
-          <small>Today / quote</small>
           <b className="mono">{quoteValue}</b>
+          <small>today</small>
         </span>
       </div>
-      <dl className="holding-card-facts">
-        <div><dt>Shares</dt><dd className="mono">{position.shares.toLocaleString()}</dd></div>
-        <div><dt>Avg cost</dt><dd className="mono">{usd(position.avg_cost_basis)}</dd></div>
-        <div><dt>Stop</dt><dd className={`mono${hot ? " warning" : ""}`}>{stop == null ? "—" : `−${stop.toFixed(1)}%`}</dd></div>
-        <div><dt>Held</dt><dd className="mono">{held == null ? "—" : `${held}d`}</dd></div>
-      </dl>
-      <footer>Open position →</footer>
+      <StopRange position={position} hot={hot} />
+      <div className="hc-foot">
+        <span className={hot ? "warning" : ""} title="Distance above the stop">
+          {stop == null ? "No stop" : stop < 0 ? `${Math.abs(stop).toFixed(1)}% below stop` : `${stop.toFixed(1)}% to stop`}
+        </span>
+        <span title="Days held">{held == null ? "" : `${held}d`}</span>
+      </div>
     </a>
   );
 }
@@ -90,11 +120,13 @@ export default function FocusTile({
   lastCycle,
   totalTrades,
   selectedTicker,
+  hue,
 }: {
   summary: PortfolioSummary;
   state: PortfolioState;
   status: DeskStatus | undefined;
   code: string;
+  hue: string;
   efficacy: FactorEfficacyDoc | undefined;
   lastCycle: DecisionTraceSummaryLite | undefined;
   totalTrades: number | null;
@@ -131,20 +163,34 @@ export default function FocusTile({
     status?.led === "warn" ? "attn" : "",
     summary.status === "incubating" ? "incub" : "",
     "focus",
+    "glass-focus",
   ]
     .filter(Boolean)
     .join(" ");
 
+  // Cards fill the book area: up to 4 across one row, 5-8 across two rows,
+  // more than 8 at 4 across. The stylesheet drops a column when space is short.
+  const cardColumns = rows.length <= 4 ? Math.max(1, rows.length) : rows.length <= 8 ? Math.ceil(rows.length / 2) : 4;
   const stopRows = rows
     .filter((p) => stopDistance(p) != null)
     .sort((a, b) => stopDistance(a)! - stopDistance(b)!)
     .slice(0, 5);
 
   return (
-    <div className={cls}>
+    <div className={cls} style={{ "--hue": hue } as CSSProperties} {...glassPointer()}>
+      <GlowCurve
+        className="focus-backdrop"
+        values={calc.eqs}
+        bench={calc.bench}
+        hue={hue}
+        id={`focus-${id}`}
+      />
       <div className="thead">
         <span className="code">{code}</span>
-        <span className="tname">{summary.name} — Focus</span>
+        <span className="tname">
+          <i className="hue-dot" aria-hidden="true" />
+          {summary.name}
+        </span>
         <span
           style={{
             fontSize: 11,
@@ -280,7 +326,7 @@ export default function FocusTile({
               </tbody>
             </table>
           </div> : (
-            <div className="holding-card-grid">
+            <div className="holding-card-grid" data-cols={cardColumns}>
               {rows.map((position) => (
                 <HoldingCard
                   key={position.ticker}

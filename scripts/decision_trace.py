@@ -406,6 +406,53 @@ def list_recent(portfolio_id: str, limit: int = 20) -> list[dict]:
     return list(reversed(out))
 
 
+def latest_call(portfolio_id: str) -> dict:
+    """The desk's latest full Analyze in a few hundred bytes: when it ran, the
+    thesis the PM wrote, and how many buys and sells passed validation. Home
+    shows one per desk; loading whole traces (~100 KB each) for a sentence was
+    the alternative. Read-only: never creates the decisions directory."""
+    out: dict = {"trace_id": None}
+    decisions = _DATA_DIR / portfolio_id / "decisions"
+    index_path = decisions / ".index.jsonl"
+    if not index_path.exists():
+        return out
+    lines = [l for l in index_path.read_text().strip().split("\n") if l]
+    for line in reversed(lines):
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if (row.get("mode") or "full") != "full":
+            continue
+        out = {"trace_id": row.get("trace_id"), "timestamp": row.get("timestamp"),
+               "thesis": "", "buys": 0, "sells": 0}
+        try:
+            data = json.loads((decisions / f"{row['trace_id']}.json").read_text())
+        except (OSError, ValueError, KeyError):
+            return out
+        for step in data.get("steps", []):
+            name = step.get("step_name") or step.get("name")
+            if name == "ai_allocator_call" and step.get("raw_response"):
+                raw = str(step["raw_response"]).strip()
+                if raw.startswith("```"):
+                    raw = raw.strip("`").removeprefix("json").strip()
+                try:
+                    out["thesis"] = str(json.loads(raw).get("portfolio_thesis") or "").strip()
+                except (ValueError, AttributeError):
+                    pass
+            elif name == "ai_allocator_validate":
+                for v in step.get("validations") or []:
+                    if v.get("accepted") is not True:
+                        continue
+                    kind = str(v.get("action_type") or "").upper()
+                    if kind == "BUY":
+                        out["buys"] += 1
+                    elif kind == "SELL":
+                        out["sells"] += 1
+        return out
+    return out
+
+
 def find_trace_id_by_proposal(portfolio_id: str, proposal_id: str) -> Optional[str]:
     """Return the trace_id of the trace whose proposals include `proposal_id`.
     Index scan: O(N) on lines but skips full trace file loads."""

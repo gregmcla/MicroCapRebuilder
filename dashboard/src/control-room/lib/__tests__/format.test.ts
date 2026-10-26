@@ -3,6 +3,11 @@ import { age, mss, num, pct, sgn, usd } from "../format";
 
 /** Golden values matched against the prototype PROTO helpers (shared/proto.js). */
 describe("usd", () => {
+  it("picks the compact unit on the rounded value", () => {
+    expect(usd(999825, { compact: true })).toBe("$1.00M");
+    expect(usd(999499, { compact: true })).toBe("$999K");
+    expect(usd(-999.6, { compact: true })).toBe("−$1.0K");
+  });
   it("formats whole dollars with U+2212 minus", () => {
     expect(usd(5411241.13)).toBe("$5,411,241");
     expect(usd(-4385.39, { sign: true })).toBe("−$4,385");

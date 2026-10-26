@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from api.deps import serialize, validate_portfolio_id
 
 from decision_trace import (
+    latest_call,
     list_recent,
     list_by_ticker,
     find_trace_id_by_proposal,
@@ -30,6 +31,12 @@ def get_recent_decisions(
 ):
     """List recent trace summaries — newest first. Backed by .index.jsonl tail."""
     return {"traces": list_recent(portfolio_id, limit=limit)}
+
+
+@router.get("/latest-call")
+def get_latest_call(portfolio_id: str = Depends(validate_portfolio_id)):
+    """The latest full Analyze in brief: time, PM thesis, buys and sells."""
+    return latest_call(portfolio_id)
 
 
 @router.get("/by_ticker/{ticker}")

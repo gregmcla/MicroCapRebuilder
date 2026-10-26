@@ -6,7 +6,6 @@ import { useMemo } from "react";
 import { crApi } from "../lib/api";
 import { useOverview, useStatusVector } from "../lib/hooks";
 import { deskCodes } from "../lib/derive";
-import DockQueue from "../dock/DockQueue";
 import type { PortfolioState } from "../../lib/types";
 import { to, type FleetBriefingSection, type FleetPanel } from "../router";
 import FleetHomeSummary from "./FleetHomeSummary";
@@ -48,8 +47,6 @@ export default function FleetView({
     return m;
   }, [desks, stateResults]);
 
-  const primaryBatchPid =
-    (vector?.desks ?? []).find((d) => d.pulse)?.portfolio_id ?? null;
   return (
     <section className="fleet-workspace">
       <nav className="workspace-nav fleet-tools" aria-label="Fleet tools">
@@ -86,7 +83,6 @@ export default function FleetView({
           stateById={stateById}
           section={section}
         />
-        <DockQueue selectedPid={primaryBatchPid} defaultCollapsed />
       </div>
     </section>
   );

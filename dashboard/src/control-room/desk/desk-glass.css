@@ -1,0 +1,184 @@
+/* The in-portfolio view in Home's language: lit glass in the desk's own color,
+   a light rim that follows the cursor, the desk's curve glowing behind its
+   header, and colored light beneath a lifted card. Layout and content are the
+   existing ones; only surfaces change. */
+.cr-root .deskfield.grid-focus { gap: 14px; padding: 14px; }
+
+/* Shared glass: dark body, a faint top-lit rim, and a cursor-lit rim in the
+   card's hue that appears on hover. */
+.cr-root .deskfield.grid-focus .tile.glass-focus,
+.cr-root .deskfield.grid-focus .holding-card,
+.cr-root .deskfield.grid-focus .fleetrail .minitile {
+  --mx: 50%; --my: 0%; --rx: 0deg; --ry: 0deg; --lift: 0px; --rim: 0%;
+  isolation: isolate; overflow: hidden;
+  border: 1px solid transparent;
+  background:
+    linear-gradient(175deg, #111623, #0b0f18 60%) padding-box,
+    radial-gradient(360px circle at var(--mx) var(--my), color-mix(in srgb, var(--hue, var(--signal)) var(--rim), transparent), transparent 70%) border-box,
+    linear-gradient(160deg, rgba(255, 255, 255, .13), rgba(255, 255, 255, .03) 38%, rgba(255, 255, 255, .02) 70%, rgba(255, 255, 255, .06)) border-box;
+}
+
+/* The focus panel: one large glass surface, the curve glowing behind the
+   header on the right so the figures on the left stay clear. */
+.cr-root .deskfield.grid-focus .tile.glass-focus {
+  --mx: 72%; --my: -10%; --rim: 38%;
+  border-radius: 18px; padding: 18px 20px;
+  box-shadow: 0 36px 70px -48px color-mix(in srgb, var(--hue) 70%, transparent), 0 24px 48px -36px rgba(0, 0, 0, .95);
+}
+.cr-root .deskfield.grid-focus .tile.glass-focus > * { position: relative; z-index: 1; }
+.cr-root .deskfield.grid-focus .tile.glass-focus > .focus-backdrop {
+  position: absolute; z-index: 0; top: 8px; right: 0; width: 60%; height: 118px; pointer-events: none; opacity: .62;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 50%), linear-gradient(180deg, #000 45%, transparent 100%);
+  -webkit-mask-composite: source-in;
+  mask-image: linear-gradient(90deg, transparent 0, #000 50%), linear-gradient(180deg, #000 45%, transparent 100%);
+  mask-composite: intersect;
+}
+.cr-root .glow-line { fill: none; stroke-width: 1.7; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.cr-root .glow-bench { fill: none; stroke: var(--ink-3); stroke-width: 1; stroke-dasharray: 2 4; opacity: .5; vector-effect: non-scaling-stroke; }
+.cr-root .deskfield.grid-focus .tile.glass-focus .thead .code { opacity: .55; }
+.cr-root .hue-dot {
+  display: inline-block; width: 8px; height: 8px; margin-right: 9px; border-radius: 50%; vertical-align: 1px;
+  background: var(--hue); box-shadow: 0 0 12px var(--hue);
+}
+.cr-root .deskfield.grid-focus .tile.glass-focus .eq { text-shadow: 0 0 34px color-mix(in srgb, var(--hue) 28%, transparent); }
+.cr-root .deskfield.grid-focus .tile.glass-focus.attn {
+  --rim: 55%;
+  box-shadow: 0 36px 70px -48px color-mix(in srgb, var(--amber) 80%, transparent), 0 24px 48px -36px rgba(0, 0, 0, .95);
+}
+/* The right column becomes a recessed glass well. */
+.cr-root .deskfield.grid-focus .tile.glass-focus .sidepanel {
+  padding: 14px 14px 10px; border-radius: 14px;
+  background: rgba(255, 255, 255, .022); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .055);
+}
+.cr-root .deskfield.grid-focus .tile.glass-focus .eqbox { padding-top: 6px; }
+.cr-root .deskfield.grid-focus .tile.glass-focus .eqbox .you { stroke: var(--hue); filter: drop-shadow(0 0 4px color-mix(in srgb, var(--hue) 60%, transparent)); }
+
+/* Holding cards: glass that catches the light. Near a stop, the rim burns red
+   instead of a side bar. The corner bracket is replaced by a cursor sheen. */
+.cr-root .deskfield.grid-focus .holding-card {
+  border-radius: 14px; color: var(--ink-2);
+  box-shadow: 0 16px 30px -24px rgba(0, 0, 0, .95);
+  transform: perspective(800px) rotateX(var(--rx)) rotateY(var(--ry)) translateY(var(--lift));
+  transition: transform 380ms cubic-bezier(.2, .8, .2, 1), box-shadow 380ms ease;
+}
+.cr-root .deskfield.grid-focus .holding-card::after {
+  inset: 0; width: auto; height: auto; border: 0; opacity: 0; filter: none; z-index: 0; pointer-events: none;
+  background: radial-gradient(220px circle at var(--mx) var(--my), rgba(255, 255, 255, .06), transparent 65%);
+  transition: opacity 260ms ease;
+}
+.cr-root .deskfield.grid-focus .holding-card > * { position: relative; z-index: 1; }
+.cr-root .deskfield.grid-focus .holding-card:hover,
+.cr-root .deskfield.grid-focus .holding-card:focus-visible {
+  --lift: -4px; --rim: 80%;
+  background-color: transparent;
+  box-shadow: 0 24px 38px -24px color-mix(in srgb, var(--hue) 75%, transparent), 0 16px 30px -24px rgba(0, 0, 0, .95);
+  transition: transform 110ms ease-out, box-shadow 280ms ease;
+}
+.cr-root .deskfield.grid-focus .holding-card:hover::after,
+.cr-root .deskfield.grid-focus .holding-card:focus-visible::after { width: auto; height: auto; opacity: 1; filter: none; }
+.cr-root .deskfield.grid-focus .holding-card.hot {
+  --hue: var(--red); --rim: 55%; --mx: 0%; --my: 50%;
+  box-shadow: 0 0 22px -8px color-mix(in srgb, var(--red) 70%, transparent), 0 16px 30px -24px rgba(0, 0, 0, .95);
+}
+.cr-root .deskfield.grid-focus .holding-card > header span.warning { color: var(--red); }
+.cr-root .deskfield.grid-focus .holding-card.selected { --rim: 70%; }
+.cr-root .deskfield.grid-focus .holding-card-facts > div + div { border-left-color: rgba(255, 255, 255, .08); }
+
+/* The rail of other desks: small glass cards with their own sparkline glowing
+   along the bottom, lifting toward the cursor. */
+.cr-root .deskfield.grid-focus .fleetrail { gap: 12px; perspective: 900px; }
+.cr-root .deskfield.grid-focus .fleetrail .minitile {
+  position: relative; border-radius: 14px; padding: 12px 14px; gap: 4px;
+  box-shadow: 0 16px 30px -24px rgba(0, 0, 0, .95);
+  transform: rotateX(var(--rx)) rotateY(var(--ry)) translateY(var(--lift));
+  transition: transform 380ms cubic-bezier(.2, .8, .2, 1), box-shadow 380ms ease;
+}
+.cr-root .deskfield.grid-focus .fleetrail .minitile > * { position: relative; z-index: 1; }
+.cr-root .deskfield.grid-focus .fleetrail .minitile > .mini-backdrop {
+  position: absolute; z-index: 0; left: 0; right: 0; bottom: 0; width: 100%; height: 34%; pointer-events: none; opacity: .7;
+  -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 45%);
+  mask-image: linear-gradient(180deg, transparent 0, #000 45%);
+}
+.cr-root .deskfield.grid-focus .fleetrail .minitile:hover,
+.cr-root .deskfield.grid-focus .fleetrail .minitile:focus-visible {
+  --lift: -4px; --rim: 85%;
+  box-shadow: 0 26px 42px -26px color-mix(in srgb, var(--hue) 80%, transparent), 0 16px 30px -24px rgba(0, 0, 0, .95);
+  transition: transform 110ms ease-out, box-shadow 280ms ease;
+}
+.cr-root .deskfield.grid-focus .fleetrail .minitile.attn { --rim: 45%; --mx: 0%; --my: 50%; box-shadow: 0 0 20px -8px color-mix(in srgb, var(--amber) 60%, transparent); }
+.cr-root .deskfield.grid-focus .fleetrail .minitile .tname { display: flex; align-items: center; font-size: 12px; }
+.cr-root .deskfield.grid-focus .fleetrail .minitile .hue-dot { width: 6px; height: 6px; margin-right: 7px; }
+.cr-root .deskfield.grid-focus .fleetrail .minitile .meq { font-size: 15px; }
+.cr-root .deskfield.grid-focus .fleetrail .minitile { justify-content: flex-start; padding-bottom: 40px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .cr-root .deskfield.grid-focus .holding-card,
+  .cr-root .deskfield.grid-focus .fleetrail .minitile { --rx: 0deg !important; --ry: 0deg !important; transition: box-shadow 200ms ease; }
+}
+
+/* Fit without scrolling: compact three-line holding cards (ticker and value,
+   P&L and today, a stop-to-target range), so a full book sits in two or three
+   rows. Shares and cost basis live in the position inspector the card opens. */
+/* Cards fill the space they have: rows stretch to share the height, and the
+   type scales with each card's width (container units), so a short book gets
+   big cards and a full book gets smaller ones. */
+.cr-root .deskfield.grid-focus .position-book { container: book / inline-size; }
+.cr-root .deskfield.grid-focus .holding-card-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-auto-rows: minmax(86px, 1fr); align-content: stretch;
+  gap: 10px; padding: 8px 4px 8px 2px;
+}
+.cr-root .deskfield.grid-focus .holding-card-grid[data-cols="1"] { grid-template-columns: minmax(0, 1fr); }
+.cr-root .deskfield.grid-focus .holding-card-grid[data-cols="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.cr-root .deskfield.grid-focus .holding-card-grid[data-cols="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@container book (max-width: 640px) {
+  .cr-root .deskfield.grid-focus .holding-card-grid[data-cols="4"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@container book (max-width: 430px) {
+  .cr-root .deskfield.grid-focus .holding-card-grid:is([data-cols="3"], [data-cols="4"]) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.cr-root .deskfield.grid-focus .holding-card {
+  container-type: size; min-height: 0;
+  padding: clamp(8px, min(6cqi, 9cqh), 18px) clamp(11px, 7cqi, 20px); gap: 0; justify-content: space-between;
+}
+.cr-root .deskfield.grid-focus .holding-card > header { display: flex; align-items: baseline; gap: 8px; }
+.cr-root .deskfield.grid-focus .holding-card > header strong { color: #f6f8fa; font-size: clamp(15px, min(11cqi, 21cqh), 27px); font-weight: 600; letter-spacing: .02em; }
+.cr-root .hc-return { font-size: clamp(10px, min(6cqi, 12cqh), 15px); font-style: normal; font-weight: 500; }
+.cr-root .hc-return.pos { color: var(--green); }
+.cr-root .hc-return.neg { color: var(--red); }
+.cr-root .deskfield.grid-focus .holding-card > header b { margin-left: auto; font-size: clamp(11px, min(6.6cqi, 13cqh), 16px); font-weight: 500; color: var(--ink-2); }
+.cr-root .hc-line { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.cr-root .hc-line > span { display: flex; align-items: baseline; gap: 4px; white-space: nowrap; min-width: 0; }
+.cr-root .hc-line b { font-size: clamp(10.5px, min(6.4cqi, 12.5cqh), 15px); font-weight: 500; }
+.cr-root .hc-line small { color: var(--ink-3); font-size: clamp(9px, min(5cqi, 10cqh), 12px); }
+.cr-root .hc-line .pos { color: var(--green); }
+.cr-root .hc-line .neg { color: var(--red); }
+.cr-root .hc-line .quote-label { color: var(--amber); }
+.cr-root .hc-range { position: relative; display: block; height: 12px; margin: 2px 0; }
+.cr-root .hc-range i { position: absolute; top: 5px; display: block; }
+.cr-root .hc-range .track { left: 0; right: 0; height: 2px; border-radius: 2px; background: rgba(255, 255, 255, .09); }
+.cr-root .hc-range .fuse { height: 2px; background: color-mix(in srgb, var(--hue) 55%, transparent); }
+.cr-root .hc-range.near .fuse { background: var(--red); box-shadow: 0 0 8px color-mix(in srgb, var(--red) 60%, transparent); }
+.cr-root .hc-range .stop { top: 2px; width: 2px; height: 8px; margin-left: -1px; background: var(--red-dim); }
+.cr-root .hc-range.near .stop { background: var(--red); }
+.cr-root .hc-range .target { top: 2px; width: 2px; height: 8px; margin-left: -1px; background: var(--green-dim); }
+.cr-root .hc-range .entry { top: 3px; width: 1px; height: 6px; background: var(--ink-3); }
+.cr-root .hc-range .now { top: 2px; width: 8px; height: 8px; margin-left: -4px; border-radius: 50%; background: var(--ink-2); box-shadow: 0 0 0 2px #0e131d; }
+.cr-root .hc-range .now.pos { background: var(--green); }
+.cr-root .hc-range .now.neg { background: var(--red); }
+.cr-root .hc-foot { display: flex; justify-content: space-between; gap: 6px; white-space: nowrap; color: var(--ink-3); font-family: var(--mono); font-size: clamp(9.5px, min(5.4cqi, 10.5cqh), 12.5px); }
+.cr-root .hc-foot .warning { color: var(--red); }
+.cr-root .deskfield.grid-focus .focusgrid { margin-top: 10px; gap: 16px; }
+.cr-root .deskfield.grid-focus .sideblock { padding-bottom: 8px; }
+.cr-root .deskfield.grid-focus .sideblock + .sideblock { padding-top: 8px; }
+.cr-root .deskfield.grid-focus .sideblock > .microlabel { margin-bottom: 5px; }
+.cr-root .deskfield.grid-focus .stoprows .sr { padding: 2px 0; }
+.cr-root .deskfield.grid-focus .thesisline { font-size: 12px; line-height: 1.45; }
+.cr-root .deskfield.grid-focus .journalbtn { padding: 7px; border-radius: 8px; background: rgba(255, 255, 255, .03); }
+/* The card's four lines never collapse into each other when a card is short. */
+.cr-root .deskfield.grid-focus .holding-card > * { flex-shrink: 0; line-height: 1.25; }
+/* On narrow cards the second line is just two figures, P&L left and today's
+   move right; their labels return when there is room. */
+@container (max-width: 210px) {
+  .cr-root .hc-line small { display: none; }
+}

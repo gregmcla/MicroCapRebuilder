@@ -11,8 +11,9 @@ export function usd(n: number, opts: UsdOpts = {}): string {
   const abs = Math.abs(n);
   let s: string;
   if (opts.compact) {
-    if (abs >= 1e6) s = "$" + (abs / 1e6).toFixed(abs >= 1e7 ? 1 : 2) + "M";
-    else if (abs >= 1e3) s = "$" + (abs / 1e3).toFixed(abs >= 1e5 ? 0 : 1) + "K";
+    // Pick the unit on the rounded value: $999,825 reads $1.00M, not $1000K.
+    if (abs >= 999_500) s = "$" + (abs / 1e6).toFixed(abs >= 1e7 ? 1 : 2) + "M";
+    else if (abs >= 999.5) s = "$" + (abs / 1e3).toFixed(abs >= 1e5 ? 0 : 1) + "K";
     else s = "$" + abs.toFixed(0);
   } else {
     s = "$" + abs.toLocaleString("en-US", {

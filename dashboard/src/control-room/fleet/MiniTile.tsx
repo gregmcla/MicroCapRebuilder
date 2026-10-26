@@ -4,15 +4,20 @@ import type { PortfolioSummary } from "../../lib/types";
 import type { DeskStatus } from "../lib/types";
 import { pct, sgn, usd } from "../lib/format";
 import { to } from "../router";
+import { GlowCurve } from "../lib/glass";
+import { glassPointer } from "../lib/glassPointer";
+import type { CSSProperties } from "react";
 
 export default function MiniTile({
   summary,
   status,
   selected,
+  hue,
 }: {
   summary: PortfolioSummary;
   status: DeskStatus | undefined;
   selected?: boolean;
+  hue?: string;
 }) {
   const equity = summary.equity;
   const dayPnl = summary.day_pnl;
@@ -25,9 +30,17 @@ export default function MiniTile({
       }
       href={to.desk(summary.id)}
       aria-label={`Focus ${summary.name}`}
+      style={hue ? ({ "--hue": hue } as CSSProperties) : undefined}
+      {...(hue ? glassPointer(6) : {})}
     >
+      {hue && summary.sparkline && (
+        <GlowCurve className="mini-backdrop" values={summary.sparkline} hue={hue} id={`mini-${summary.id}`} />
+      )}
       <div className="mrow">
-        <span className="tname">{summary.name}</span>
+        <span className="tname">
+          {hue && <i className="hue-dot" aria-hidden="true" />}
+          {summary.name}
+        </span>
         <span className={"led " + (status?.led ?? "off")} aria-hidden="true"></span>
       </div>
       <div className="mrow">

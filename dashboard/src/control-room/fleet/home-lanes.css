@@ -1,0 +1,183 @@
+/* Home as one instrument. One loud element (the fleet line and its figure);
+   everything else is quiet and aligned. Desk hues mark identity only; green
+   and red mean profit and loss; violet means the fleet and action. */
+.cr-root .home-v4 { overflow-y: auto; }
+.cr-root .home-v4 .home-head { border-bottom: 0; padding: 10px 28px 0; justify-content: flex-end; }
+.cr-root .lanes .pos { color: var(--green); }
+.cr-root .lanes .neg { color: var(--red); }
+
+.cr-root .lanes-hero { position: relative; padding: 0 28px 0; }
+.cr-root .lanes-hero-top {
+  position: relative; display: grid; grid-template-columns: minmax(300px, 0.8fr) minmax(0, 1.7fr); gap: 40px; align-items: stretch;
+  padding-bottom: 22px; border-bottom: 1px solid var(--line);
+}
+.cr-root .lanes-total { display: flex; flex-direction: column; justify-content: center; padding-top: 6px; }
+.cr-root .lanes-kicker { display: block; color: var(--ink-3); font: 400 11px var(--sans); }
+.cr-root .lanes-total strong {
+  display: block; margin-top: 4px; color: var(--ink);
+  font: 500 clamp(36px, 3.4vw, 52px)/1 var(--mono); letter-spacing: -.055em;
+  text-shadow: 0 0 42px color-mix(in srgb, var(--signal) 22%, transparent);
+}
+.cr-root .lanes-total p { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 24px; margin-top: 10px; color: var(--ink-3); font: 12px var(--sans); }
+.cr-root .lanes-total .fact { display: inline-flex; align-items: baseline; gap: 7px; }
+.cr-root .lanes-total .fact b { color: var(--ink-2); font: 500 12.5px var(--mono); }
+.cr-root .lanes-total .fact b.pos { color: var(--green); }
+.cr-root .lanes-total .fact b.neg { color: var(--red); }
+
+.cr-root .lanes-next {
+  display: flex; align-items: center; gap: 10px; align-self: flex-start; max-width: 100%; margin-top: 18px;
+  padding: 7px 8px 7px 14px; border: 1px solid var(--line); border-radius: 999px;
+  background: color-mix(in srgb, var(--panel) 70%, transparent); color: var(--ink-2); font: 12px var(--sans);
+}
+.cr-root .lanes-next > i { flex: 0 0 auto; width: 8px; height: 8px; border-radius: 50%; background: var(--green); }
+.cr-root .lanes-next b { color: var(--ink); font-weight: 500; }
+.cr-root .lanes-next em {
+  flex: 0 0 auto; margin-left: 4px; padding: 5px 11px; border-radius: 999px; font: 500 11.5px var(--sans); font-style: normal;
+  background: color-mix(in srgb, var(--ink) 8%, transparent); color: var(--ink);
+}
+.cr-root a.lanes-next:hover { border-color: var(--line-2); }
+.cr-root .lanes-next.risk > i { background: var(--red); box-shadow: 0 0 0 4px color-mix(in srgb, var(--red) 18%, transparent); }
+.cr-root .lanes-next.running > i { background: var(--signal); animation: lanes-breathe 1.8s ease-in-out infinite; }
+.cr-root .lanes-next.review { border-color: var(--signal-dim); background: color-mix(in srgb, var(--signal) 12%, var(--panel)); }
+.cr-root .lanes-next.review > i { background: var(--signal); box-shadow: 0 0 0 4px color-mix(in srgb, var(--signal) 22%, transparent); }
+.cr-root .lanes-next.review em { background: var(--signal); color: var(--signal-ink); }
+@keyframes lanes-breathe { 50% { opacity: .35; } }
+
+.cr-root .lanes-chart { position: relative; height: clamp(170px, 25vh, 250px); margin-top: 6px; padding-bottom: 24px; }
+.cr-root .lanes-chart svg { bottom: 24px; height: auto; }
+.cr-root .lanes-chart svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.cr-root .lanes-chart path, .cr-root .lanes-chart line { vector-effect: non-scaling-stroke; fill: none; }
+.cr-root .lanes-chart .area { fill: url(#lanes-fill); stroke: none; }
+.cr-root .lanes-chart .book { stroke: var(--signal-strong); stroke-width: 2.2; stroke-linejoin: round; filter: drop-shadow(0 0 6px color-mix(in srgb, var(--signal) 60%, transparent)); }
+.cr-root .lanes-chart .spy { stroke: var(--ink-3); stroke-width: 1.2; stroke-dasharray: 3 5; opacity: .8; }
+.cr-root .lanes-chart .base { stroke: var(--line); stroke-width: 1; }
+.cr-root .lanes-chart .close { stroke: color-mix(in srgb, var(--ink-3) 35%, transparent); stroke-width: 1; stroke-dasharray: 2 4; }
+.cr-root .lanes-dot {
+  position: absolute; width: 11px; height: 11px; margin: -5.5px 0 0 -5.5px; border-radius: 50%;
+  background: var(--signal-strong); box-shadow: 0 0 0 4px color-mix(in srgb, var(--signal) 25%, transparent), 0 0 22px var(--signal);
+}
+.cr-root .lanes-legend {
+  position: absolute; left: 0; right: 0; bottom: -2px; display: flex; align-items: baseline; gap: 22px;
+  color: var(--ink-3); font: 11px var(--sans); pointer-events: none;
+}
+.cr-root .lanes-legend > span { display: flex; align-items: center; gap: 7px; }
+.cr-root .lanes-legend b { color: var(--ink-2); font: 500 11.5px var(--mono); }
+.cr-root .lanes-legend i { width: 16px; height: 2px; }
+.cr-root .lanes-legend .book i { background: var(--signal-strong); }
+.cr-root .lanes-legend .spy i { background: repeating-linear-gradient(90deg, var(--ink-3) 0 3px, transparent 3px 7px); }
+.cr-root .lanes-note { color: var(--ink-3); opacity: .75; }
+.cr-root .lanes-ranges { margin-left: auto; pointer-events: auto; }
+.cr-root.cr-root .lanes-ranges button {
+  padding: 3px 8px; border-radius: 999px; color: var(--ink-3); font: 400 11px var(--sans); letter-spacing: normal;
+}
+.cr-root .lanes-ranges button:hover { color: var(--ink); }
+.cr-root .lanes-ranges button[aria-pressed="true"] { color: var(--ink); background: color-mix(in srgb, var(--ink) 9%, transparent); }
+.cr-root .lanes-quiet { padding: 60px 0; color: var(--ink-3); font-size: 13px; }
+
+.cr-root .lanes-desks {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px;
+  margin: 18px 28px 26px; perspective: 1100px;
+}
+/* Each desk card is lit glass over its own curve. The rim is a light edge
+   that brightens where the cursor is; under the pointer the card lifts, tilts
+   toward the cursor and throws its desk color onto the surface beneath. */
+.cr-root .lane-desk {
+  --rx: 0deg; --ry: 0deg; --lift: 0px; --mx: 30%; --my: -20%; --rim: 0%;
+  position: relative; display: flex; flex-direction: column; gap: 6px; min-width: 0; min-height: 300px;
+  padding: 16px 18px 15px; border-radius: 16px; overflow: hidden; isolation: isolate;
+  border: 1px solid transparent;
+  background:
+    linear-gradient(175deg, #111623, #0b0f18 62%) padding-box,
+    radial-gradient(380px circle at var(--mx) var(--my), color-mix(in srgb, var(--hue) var(--rim), transparent), transparent 70%) border-box,
+    linear-gradient(160deg, rgba(255, 255, 255, .14), rgba(255, 255, 255, .03) 38%, rgba(255, 255, 255, .02) 70%, rgba(255, 255, 255, .07)) border-box;
+  box-shadow: 0 18px 36px -26px rgba(0, 0, 0, .9);
+  transform: rotateX(var(--rx)) rotateY(var(--ry)) translateY(var(--lift));
+  transition: transform 420ms cubic-bezier(.2, .8, .2, 1), box-shadow 420ms ease;
+}
+.cr-root .lane-desk > * { position: relative; z-index: 1; }
+.cr-root .lane-desk > .lane-backdrop {
+  position: absolute; z-index: 0; left: 0; right: 0; top: 84px; width: 100%; height: 86px; pointer-events: none;
+  -webkit-mask-image: linear-gradient(180deg, #000 0, #000 72%, transparent 100%);
+  mask-image: linear-gradient(180deg, #000 0, #000 72%, transparent 100%);
+}
+.cr-root .lane-backdrop polyline { fill: none; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.cr-root .lane-backdrop .desk { stroke: var(--hue); stroke-width: 1.6; opacity: .9; }
+.cr-root .lane-backdrop .bench { stroke: var(--ink-3); stroke-width: 1; stroke-dasharray: 2 4; opacity: .55; }
+.cr-root .lane-desk::after {
+  content: ""; position: absolute; inset: 0; z-index: 0; pointer-events: none;
+  background: radial-gradient(260px circle at var(--mx) var(--my), rgba(255, 255, 255, .055), transparent 65%);
+  opacity: 0; transition: opacity 300ms ease;
+}
+.cr-root .lane-desk:hover, .cr-root .lane-desk:focus-within {
+  --lift: -6px; --rim: 85%;
+  box-shadow: 0 30px 50px -28px color-mix(in srgb, var(--hue) 70%, transparent), 0 18px 36px -24px rgba(0, 0, 0, .95);
+  transition: transform 120ms ease-out, box-shadow 300ms ease;
+}
+.cr-root .lane-desk:hover::after, .cr-root .lane-desk:focus-within::after { opacity: 1; }
+.cr-root .lane-desk.asks { --rim: 70%; --mx: 50%; --my: 0%; box-shadow: 0 24px 48px -26px color-mix(in srgb, var(--signal) 80%, transparent); }
+.cr-root .lane-name i { width: 7px; height: 7px; border-radius: 50%; background: var(--hue); box-shadow: 0 0 10px var(--hue); flex: 0 0 auto; }
+.cr-root .lane-pill { padding: 3px 8px; border-radius: 999px; font: 500 11.5px var(--mono); background: color-mix(in srgb, currentColor 12%, transparent); }
+.cr-root .lane-vs { color: var(--ink-3); font: 11px var(--sans); }
+.cr-root .lane-vs b { font: 500 11.5px var(--mono); }
+.cr-root .lane-gap { flex: 0 0 66px; }
+.cr-root .lane-desk header { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.cr-root .lane-name { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--ink); font: 500 13px var(--sans); letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cr-root .lane-name:hover { color: var(--hue); }
+.cr-root .lane-equity { margin-top: 4px; color: var(--ink); font: 500 21px var(--mono); letter-spacing: -.045em; text-shadow: 0 2px 14px rgba(0, 0, 0, .7); }
+
+.cr-root .lane-book { display: flex; gap: 2px; height: 20px; margin-top: 2px; filter: drop-shadow(0 6px 10px rgba(0, 0, 0, .55)); }
+.cr-root .lane-book .seg {
+  position: relative; min-width: 3px; display: flex; align-items: center; justify-content: center; overflow: hidden;
+  border-radius: 3px; color: var(--ink); font: 500 9px var(--mono); white-space: nowrap;
+}
+.cr-root .lane-book .seg.up { background: color-mix(in srgb, var(--green) calc(var(--a) * 70%), #11161f); }
+.cr-root .lane-book .seg.down { background: color-mix(in srgb, var(--red) calc(var(--a) * 70%), #11161f); }
+.cr-root .lane-book .seg.hot { box-shadow: inset 0 0 0 1.5px var(--red), 0 0 12px color-mix(in srgb, var(--red) 50%, transparent); }
+.cr-root .lane-book .seg.cash {
+  color: var(--ink-3); background: repeating-linear-gradient(135deg, transparent 0 4px, color-mix(in srgb, var(--ink-3) 18%, transparent) 4px 5px);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.cr-root .lane-book-note { color: var(--ink-3); font: 10.5px var(--sans); }
+.cr-root .lane-ask {
+  align-self: flex-start; padding: 6px 12px; border-radius: 999px; background: var(--signal); color: var(--signal-ink); font: 600 11px var(--sans);
+}
+.cr-root .lane-ask:hover { background: var(--signal-strong); }
+.cr-root .lane-signal { display: flex; align-items: center; gap: 7px; font: 11px var(--sans); }
+.cr-root .lane-signal i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.cr-root .lane-signal.risk, .cr-root .lane-signal.problem { color: var(--red); }
+.cr-root .lane-signal.running { color: var(--signal-strong); }
+.cr-root .lane-calls { display: flex; align-items: center; gap: 10px; margin-top: auto; padding-top: 10px; border-top: 1px solid var(--line); }
+.cr-root .lane-calls-track { position: relative; flex: 1; height: 12px; }
+.cr-root .lane-calls-track::before {
+  content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 1px;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--hue) 30%, transparent) 40%);
+}
+.cr-root .lane-calls-track i { position: absolute; top: 50%; transform: translate(-50%, -50%); border-radius: 50%; }
+.cr-root .lane-calls-track i.acted { z-index: 1; width: 7px; height: 7px; background: var(--hue); box-shadow: 0 0 0 1.5px #0b0e16, 0 0 8px color-mix(in srgb, var(--hue) 50%, transparent); }
+.cr-root .lane-calls-track i.held { width: 5px; height: 5px; border: 1px solid color-mix(in srgb, var(--hue) 70%, transparent); background: #0b0e16; }
+.cr-root .lane-calls small { flex: 0 0 auto; color: var(--ink-3); font: 10.5px var(--sans); }
+.cr-root .lane-call { display: block; }
+.cr-root .lane-call span { display: block; color: var(--ink-3); font: 10.5px var(--sans); }
+.cr-root .lane-call q {
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  margin-top: 5px; color: var(--ink-2); font: 12px/1.5 var(--sans); quotes: none;
+}
+.cr-root .lane-call:hover q { color: var(--ink); }
+
+@media (max-width: 1200px) {
+  .cr-root .lanes-desks { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cr-root .lanes-note { display: none; }
+}
+@media (max-width: 900px) {
+  .cr-root .lanes-legend { flex-wrap: wrap; }
+}
+@media (max-width: 700px) {
+  .cr-root .lanes-hero, .cr-root .home-v4 .home-head { padding-inline: 16px; }
+  .cr-root .lanes-desks { grid-template-columns: minmax(0, 1fr); margin-inline: 16px; }
+  .cr-root .lane-desk:hover { --rx: 0deg; --ry: 0deg; }
+  .cr-root .lanes-chart { margin-top: 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cr-root .lane-desk, .cr-root .lane-desk:hover { --rx: 0deg; --ry: 0deg; transition: box-shadow 200ms ease, border-color 200ms ease; }
+  .cr-root .lanes-next.running > i { animation: none; }
+}

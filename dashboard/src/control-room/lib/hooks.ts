@@ -146,6 +146,16 @@ export function useJournal(pid: string | null) {
   });
 }
 
+export function useLatestCall(pid: string | null) {
+  return useQuery({
+    queryKey: ["cr", "latest-call", pid],
+    queryFn: () => crApi.latestCall(pid!),
+    enabled: !!pid,
+    staleTime: 60000,
+    meta: { silentError: true },
+  });
+}
+
 export function useDecisionsRecent(pid: string | null) {
   return useQuery({
     queryKey: ["cr", "decisions-recent", pid],
