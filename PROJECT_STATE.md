@@ -386,12 +386,20 @@ Current operational edges:
 
 ## Private hosting and development (verified 2026-10-23)
 
-The private OVH VPS is authoritative on the approved immutable v18 release
-`v18-ca39245ae7aa` (dashboard-only, deployed 2026-10-25 01:21 UTC from main
-`331d512f9`, no overlays; artifact `ca39245a...`, manifest `68c35501...`; receipts in
-`/var/lib/mcr-deploy-v18-r1/`; materials in
-`~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v18-20261024/`, timer scripts in
-`release-v12-20261022/`). v17 (`v17-34e8ce4eeb35`) is the rollback release. All job timers
+The private OVH VPS is authoritative on the approved immutable v19 release
+`v19-bcbc15b72a9a` (deployed 2026-10-26 15:15-15:20 ET from main `ab4349374`, no
+overlays; artifact `bcbc15b7...`, manifest `5c95c34b...`; receipts in
+`/var/lib/mcr-deploy-v19-r1/`; materials in
+`~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v19-20261026/`, timer scripts in
+`release-v12-20261022/`). v19 ships the Home lanes, the lit-glass desk view, the Analyze
+company card, `/decisions/latest-call` and `mcr correct`. v18 (`v18-ca39245ae7aa`) is the
+rollback release. Before v19: a commit-time book backup (agenteconomy, 2026-10-25 11:44 ET)
+raced its own writes and left `books/.incomplete-bc4604dd...`, which failed health/catch-up
+from 11:45 ET Sunday and the 03:00 backup; it was moved (preserved) to
+`/var/lib/mcr-manual-20261026/` and a manual backup cleared it. The broker still keeps a
+failed stage in the store by design, so this can recur (open follow-up). After v19,
+`mcr correct` recorded MAX2's approved-but-unexecuted PBR-A exit (txn `0577af09ffb9`,
+54,885 @ $23.50 dated 2026-10-24T18:38:28; `mcr verify` reconciles). All job timers
 are live; only the Telegram bot stays masked. The email alert latch (03:00 backup abort
 and a manual-backup/health overlap) was acknowledged 2026-10-23 10:22 ET after a manual
 backup on v14 and a green health check. Release lineage: v7 -> v8 (2026-10-09,
