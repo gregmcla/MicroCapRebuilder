@@ -1,11 +1,14 @@
 /** Lit-glass surfaces: a light that follows the cursor across a card and an
  * optional tilt toward it. Pointer position is written straight to CSS
- * variables (--mx, --my, --rx, --ry), so the motion never re-renders React. */
-import type { MouseEvent } from "react";
+ * variables (--mx, --my, --rx, --ry), so the motion never re-renders React.
+ * Only a mouse drives it: touch and pen leave the card at rest, so a tap or a
+ * scroll on a phone never tilts a card. */
+import type { PointerEvent } from "react";
 
 export function glassPointer(tilt = 0) {
   return {
-    onMouseMove(event: MouseEvent<HTMLElement>) {
+    onPointerMove(event: PointerEvent<HTMLElement>) {
+      if (event.pointerType !== "mouse") return;
       const card = event.currentTarget;
       const box = card.getBoundingClientRect();
       const px = (event.clientX - box.left) / box.width,
@@ -17,7 +20,8 @@ export function glassPointer(tilt = 0) {
         card.style.setProperty("--rx", `${((0.5 - py) * tilt * 0.85).toFixed(2)}deg`);
       }
     },
-    onMouseLeave(event: MouseEvent<HTMLElement>) {
+    onPointerLeave(event: PointerEvent<HTMLElement>) {
+      if (event.pointerType !== "mouse") return;
       event.currentTarget.style.setProperty("--rx", "0deg");
       event.currentTarget.style.setProperty("--ry", "0deg");
     },

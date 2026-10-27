@@ -1,13 +1,14 @@
 /** Home as one instrument: the fleet's history drawn large with every PM
  * decision marked beneath it, then each desk as a compact instrument whose
  * whole book is one bar. The next move is stated in one line, top right. */
-import { useMemo, useState, type CSSProperties, type MouseEvent } from "react";
+import { useMemo, useState, type CSSProperties } from "react";
 import type { OverviewData, PortfolioState, PortfolioSummary } from "../../lib/types";
 import { isHot, stopDistance } from "../lib/derive";
 import { pct, sgn, usd } from "../lib/format";
 import { useDecisionsRecent, useDigest } from "../lib/hooks";
 import type { DecisionTraceSummaryLite, Obligation } from "../lib/types";
 import { to } from "../router";
+import { glassPointer } from "../lib/glassPointer";
 import {
   BENCH,
   DESK_HUES,
@@ -308,30 +309,11 @@ function DeskInstrument({
   const benchName = BENCH[bench] ?? bench;
   const invested = summary.deployed_pct ?? 0;
 
-  // Tilt toward the cursor (a few degrees at most) and move the light with it.
-  // Written straight to CSS variables so the motion never re-renders React.
-  const tilt = (event: MouseEvent<HTMLElement>) => {
-    const card = event.currentTarget;
-    const box = card.getBoundingClientRect();
-    const px = (event.clientX - box.left) / box.width,
-      py = (event.clientY - box.top) / box.height;
-    card.style.setProperty("--ry", `${((px - 0.5) * 7).toFixed(2)}deg`);
-    card.style.setProperty("--rx", `${((0.5 - py) * 6).toFixed(2)}deg`);
-    card.style.setProperty("--mx", `${(px * 100).toFixed(1)}%`);
-    card.style.setProperty("--my", `${(py * 100).toFixed(1)}%`);
-  };
-  const settle = (event: MouseEvent<HTMLElement>) => {
-    const card = event.currentTarget;
-    card.style.setProperty("--rx", "0deg");
-    card.style.setProperty("--ry", "0deg");
-  };
-
   return (
     <article
       className={`lane-desk${review ? " asks" : ""}`}
       style={{ "--hue": hue } as CSSProperties}
-      onMouseMove={tilt}
-      onMouseLeave={settle}
+      {...glassPointer(7) /* tilts toward a mouse cursor; inert on touch */}
     >
       {curve && (
         <svg className="lane-backdrop" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true">
