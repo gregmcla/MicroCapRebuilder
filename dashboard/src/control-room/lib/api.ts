@@ -17,7 +17,6 @@ import type {
   FleetHealthDoc,
   DecisionTraceDoc,
   DecisionTraceSummaryLite,
-  LatestCall,
 } from "./types";
 
 export type { AnalyzeProgressDoc };
@@ -45,7 +44,6 @@ export const crApi = {
     >(`/${pid}/decisions/recent`);
     return Array.isArray(doc) ? doc : (doc.traces ?? []);
   },
-  latestCall: (pid: string) => apiGet<LatestCall>(`/${pid}/decisions/latest-call`),
   decisionTrace: (pid: string, traceId: string) =>
     apiGet<DecisionTraceDoc>(`/${pid}/decisions/${traceId}`),
   tickerInfo: (pid: string, ticker: string) => api.getTickerInfo(pid, ticker),

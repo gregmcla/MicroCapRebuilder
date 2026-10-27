@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { PortfolioState, Position, Snapshot } from "../../../lib/types";
 import type { DeskStatus, Obligation } from "../../lib/types";
-import { describeCall, deskSignal, lastSession, sessionDates, sessionLabel, snapshotSeries } from "../homeModel";
+import { deskSignal, lastSession, sessionDates, sessionLabel, snapshotSeries } from "../homeModel";
 
 const snap = (date: string, total_equity: number, benchmark_value: number | null, day_pnl = 0): Snapshot => ({
   date, total_equity, benchmark_value, day_pnl, cash: 0, positions_value: total_equity, day_pnl_pct: 0,
@@ -45,16 +45,6 @@ describe("deskSignal", () => {
   });
   it("says nothing for a calm desk", () => {
     expect(deskSignal("calm", [], { analyzing: false } as DeskStatus, { positions: [] } as unknown as PortfolioState)).toBeNull();
-  });
-});
-
-describe("describeCall", () => {
-  it("summarizes the latest full Analyze in one line", () => {
-    const out = describeCall({ trace_id: "t", timestamp: "2026-10-24T18:14:00", thesis: "Rotate.", buys: 3, sells: 1 });
-    expect(out.thesis).toBe("Rotate.");
-    expect(out.line).toMatch(/3 buys, 1 sell$/);
-    expect(describeCall({ trace_id: "t", buys: 0, sells: 0 }).line).toBe("held");
-    expect(describeCall(undefined)).toEqual({ thesis: "", line: "" });
   });
 });
 

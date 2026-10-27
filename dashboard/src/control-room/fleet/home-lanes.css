@@ -75,7 +75,7 @@
 .cr-root .lanes-quiet { padding: 60px 0; color: var(--ink-3); font-size: 13px; }
 
 .cr-root .lanes-desks {
-  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px;
+  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px;
   margin: 18px 28px 26px; perspective: 1100px;
 }
 /* Each desk card is lit glass over its own curve. The rim is a light edge
@@ -102,7 +102,6 @@
 }
 .cr-root .lane-backdrop polyline { fill: none; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
 .cr-root .lane-backdrop .desk { stroke: var(--hue); stroke-width: 1.6; opacity: .9; }
-.cr-root .lane-backdrop .bench { stroke: var(--ink-3); stroke-width: 1; stroke-dasharray: 2 4; opacity: .55; }
 .cr-root .lane-desk::after {
   content: ""; position: absolute; inset: 0; z-index: 0; pointer-events: none;
   background: radial-gradient(260px circle at var(--mx) var(--my), rgba(255, 255, 255, .055), transparent 65%);
@@ -117,27 +116,46 @@
 .cr-root .lane-desk.asks { --rim: 70%; --mx: 50%; --my: 0%; box-shadow: 0 24px 48px -26px color-mix(in srgb, var(--signal) 80%, transparent); }
 .cr-root .lane-name i { width: 7px; height: 7px; border-radius: 50%; background: var(--hue); box-shadow: 0 0 10px var(--hue); flex: 0 0 auto; }
 .cr-root .lane-pill { padding: 3px 8px; border-radius: 999px; font: 500 11.5px var(--mono); background: color-mix(in srgb, currentColor 12%, transparent); }
-.cr-root .lane-vs { color: var(--ink-3); font: 11px var(--sans); }
-.cr-root .lane-vs b { font: 500 11.5px var(--mono); }
 .cr-root .lane-gap { flex: 0 0 66px; }
 .cr-root .lane-desk header { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
 .cr-root .lane-name { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--ink); font: 500 13px var(--sans); letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cr-root .lane-name:hover { color: var(--hue); }
-.cr-root .lane-equity { margin-top: 4px; color: var(--ink); font: 500 21px var(--mono); letter-spacing: -.045em; text-shadow: 0 2px 14px rgba(0, 0, 0, .7); }
+.cr-root .lane-desk { cursor: pointer; }
+.cr-root .lane-figures { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-top: 4px; }
+.cr-root .lane-day { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; color: var(--ink-3); font: 10.5px var(--sans); white-space: nowrap; }
+.cr-root .lane-day b { font: 500 12.5px var(--mono); letter-spacing: -.02em; }
+.cr-root .lane-equity { margin-top: 0; color: var(--ink); font: 500 21px var(--mono); letter-spacing: -.045em; text-shadow: 0 2px 14px rgba(0, 0, 0, .7); }
 
-.cr-root .lane-book { display: flex; gap: 2px; height: 20px; margin-top: 2px; filter: drop-shadow(0 6px 10px rgba(0, 0, 0, .55)); }
-.cr-root .lane-book .seg {
-  position: relative; min-width: 3px; display: flex; align-items: center; justify-content: center; overflow: hidden;
-  border-radius: 3px; color: var(--ink); font: 500 9px var(--mono); white-space: nowrap;
+/* The book as a grid of equal tiles, three across. */
+.cr-root .lane-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; margin-top: 4px; }
+.cr-root .lane-grid.empty {
+  display: grid; place-items: center; min-height: 64px; border-radius: 8px; border: 1px dashed var(--line);
+  color: var(--ink-3); font: 11px var(--sans);
 }
-.cr-root .lane-book .seg.up { background: color-mix(in srgb, var(--green) calc(var(--a) * 70%), #11161f); }
-.cr-root .lane-book .seg.down { background: color-mix(in srgb, var(--red) calc(var(--a) * 70%), #11161f); }
-.cr-root .lane-book .seg.hot { box-shadow: inset 0 0 0 1.5px var(--red), 0 0 12px color-mix(in srgb, var(--red) 50%, transparent); }
-.cr-root .lane-book .seg.cash {
-  color: var(--ink-3); background: repeating-linear-gradient(135deg, transparent 0 4px, color-mix(in srgb, var(--ink-3) 18%, transparent) 4px 5px);
-  box-shadow: inset 0 0 0 1px var(--line);
+.cr-root .lane-grid .tile {
+  position: relative; display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow: hidden;
+  padding: 7px 8px 9px; border-radius: 7px; color: var(--ink); line-height: 1.15;
+  box-shadow: 0 6px 12px -8px rgba(0, 0, 0, .7);
 }
-.cr-root .lane-book-note { color: var(--ink-3); font: 10.5px var(--sans); }
+.cr-root .lane-grid .tile::after {
+  content: ""; position: absolute; left: 0; bottom: 0; height: 2px; width: var(--w);
+  background: color-mix(in srgb, var(--ink) 55%, transparent);
+}
+.cr-root .lane-grid .tile.up { background: color-mix(in srgb, var(--green) calc(var(--a) * 48%), #121823); }
+.cr-root .lane-grid .tile.down { background: color-mix(in srgb, var(--red) calc(var(--a) * 48%), #121823); }
+.cr-root .lane-grid .tile.hot { box-shadow: inset 0 0 0 1.5px var(--red), 0 0 12px color-mix(in srgb, var(--red) 40%, transparent); }
+.cr-root .lane-grid .tile.more {
+  justify-content: center; align-items: center; color: var(--ink-3); font: 11px var(--sans);
+  background: none; box-shadow: inset 0 0 0 1px var(--line);
+}
+.cr-root .lane-grid .t-head { display: flex; justify-content: space-between; align-items: baseline; gap: 4px; }
+.cr-root .lane-grid .t-name { font: 600 11px var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cr-root .lane-grid .t-head small { color: color-mix(in srgb, var(--ink) 60%, transparent); font: 10px var(--mono); }
+.cr-root .lane-grid .t-total { margin-top: 3px; font: 600 16px var(--mono); letter-spacing: -.03em; white-space: nowrap; }
+.cr-root .lane-grid .t-day { font: 500 10.5px var(--mono); color: var(--ink-3); white-space: nowrap; }
+.cr-root .lane-grid .t-day.pos { color: color-mix(in srgb, var(--green) 60%, var(--ink)); }
+.cr-root .lane-grid .t-day.neg { color: color-mix(in srgb, var(--red) 60%, var(--ink)); }
+.cr-root .lane-book-note { display: flex; justify-content: space-between; gap: 10px; margin-top: auto; padding-top: 4px; color: var(--ink-3); font: 10.5px var(--sans); }
 .cr-root .lane-ask {
   align-self: flex-start; padding: 6px 12px; border-radius: 999px; background: var(--signal); color: var(--signal-ink); font: 600 11px var(--sans);
 }
@@ -146,24 +164,10 @@
 .cr-root .lane-signal i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .cr-root .lane-signal.risk, .cr-root .lane-signal.problem { color: var(--red); }
 .cr-root .lane-signal.running { color: var(--signal-strong); }
-.cr-root .lane-calls { display: flex; align-items: center; gap: 10px; margin-top: auto; padding-top: 10px; border-top: 1px solid var(--line); }
-.cr-root .lane-calls-track { position: relative; flex: 1; height: 12px; }
-.cr-root .lane-calls-track::before {
-  content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 1px;
-  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--hue) 30%, transparent) 40%);
-}
-.cr-root .lane-calls-track i { position: absolute; top: 50%; transform: translate(-50%, -50%); border-radius: 50%; }
-.cr-root .lane-calls-track i.acted { z-index: 1; width: 7px; height: 7px; background: var(--hue); box-shadow: 0 0 0 1.5px #0b0e16, 0 0 8px color-mix(in srgb, var(--hue) 50%, transparent); }
-.cr-root .lane-calls-track i.held { width: 5px; height: 5px; border: 1px solid color-mix(in srgb, var(--hue) 70%, transparent); background: #0b0e16; }
-.cr-root .lane-calls small { flex: 0 0 auto; color: var(--ink-3); font: 10.5px var(--sans); }
-.cr-root .lane-call { display: block; }
-.cr-root .lane-call span { display: block; color: var(--ink-3); font: 10.5px var(--sans); }
-.cr-root .lane-call q {
-  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
-  margin-top: 5px; color: var(--ink-2); font: 12px/1.5 var(--sans); quotes: none;
-}
-.cr-root .lane-call:hover q { color: var(--ink); }
 
+@media (max-width: 1360px) {
+  .cr-root .lanes-desks { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
 @media (max-width: 1200px) {
   .cr-root .lanes-desks { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .cr-root .lanes-note { display: none; }

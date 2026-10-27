@@ -1,23 +1,20 @@
 /** Home as one instrument: the fleet's history drawn large with every PM
  * decision marked beneath it, then each desk as a compact instrument whose
  * whole book is one bar. The next move is stated in one line, top right. */
-import { useMemo, useState, type CSSProperties } from "react";
+import { useMemo, useState, type CSSProperties, type MouseEvent } from "react";
 import type { OverviewData, PortfolioState, PortfolioSummary } from "../../lib/types";
 import { isHot, stopDistance } from "../lib/derive";
 import { pct, sgn, usd } from "../lib/format";
-import { useDecisionsRecent, useDigest } from "../lib/hooks";
-import type { DecisionTraceSummaryLite, Obligation } from "../lib/types";
+import { useDigest } from "../lib/hooks";
+import type { Obligation } from "../lib/types";
 import { to } from "../router";
 import { glassPointer } from "../lib/glassPointer";
 import {
-  BENCH,
   DESK_HUES,
   lastSession,
-  leadSentence,
   sessionDates,
   sessionLabel,
   snapshotSeries,
-  useLatestDecision,
   type DeskSignal,
 } from "./homeModel";
 
@@ -84,9 +81,6 @@ function NextMove({
     </span>
   );
 }
-
-const CALL_WINDOW_DAYS = 35;
-const DAY = 86_400_000;
 
 function FleetHero({
   overview,
@@ -203,70 +197,48 @@ function FleetHero({
   );
 }
 
-/** The whole book as one bar: a segment per position, sized by dollars and
- * tinted by profit or loss; cash is the hollow remainder. */
-function BookBar({ state, equity }: { state: PortfolioState | undefined; equity: number }) {
+/** The book as a grid of equal tiles, largest holding first: ticker and share
+ * of the desk, overall return large, today's move small, and a weight bar
+ * along the bottom. Tinted by overall return; a holding near its stop gets a
+ * red edge. Nine tiles at most; the last says how many more there are. */
+const GRID_MAX = 9;
+
+function BookGrid({ state, equity }: { state: PortfolioState | undefined; equity: number }) {
   const positions = [...(state?.positions ?? [])].sort((a, b) => b.market_value - a.market_value);
-  const cash = Math.max(0, state?.cash ?? 0);
+  if (!positions.length) return <div className="lane-grid empty">No positions</div>;
+  const shown = positions.length > GRID_MAX ? positions.slice(0, GRID_MAX - 1) : positions;
+  const rest = positions.length - shown.length;
   return (
-    <div className="lane-book" aria-label="Book">
-      {positions.map((p) => {
+    <div className="lane-grid" aria-label="Book">
+      {shown.map((p) => {
         const share = equity ? (p.market_value / equity) * 100 : 0;
         const gap = stopDistance(p);
+        const day = p.day_change_pct;
         const strength = Math.min(0.9, 0.3 + Math.abs(p.unrealized_pnl_pct) / 9);
         return (
           <span
             key={p.ticker}
-            className={`seg ${p.unrealized_pnl >= 0 ? "up" : "down"}${isHot(p) ? " hot" : ""}`}
-            style={{ width: `${share}%`, "--a": strength } as CSSProperties}
-            title={`${p.ticker} · ${usd(p.market_value, { compact: true })} · ${pct(p.unrealized_pnl_pct, { dp: 1 })}${gap !== null ? ` · ${gap.toFixed(1)}% above stop` : ""}`}
+            className={`tile ${p.unrealized_pnl >= 0 ? "up" : "down"}${isHot(p) ? " hot" : ""}`}
+            style={{ "--a": strength, "--w": `${Math.min(100, share)}%` } as CSSProperties}
+            title={[
+              `${p.ticker} · ${usd(p.market_value, { compact: true })} (${share.toFixed(1)}% of desk)`,
+              `overall ${pct(p.unrealized_pnl_pct, { dp: 1 })}`,
+              day != null ? `today ${pct(day, { dp: 1 })}` : null,
+              gap !== null ? (gap >= 0 ? `${gap.toFixed(1)}% above stop` : `${Math.abs(gap).toFixed(1)}% below stop`) : null,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
           >
-            {share >= 8 ? p.ticker : ""}
+            <span className="t-head">
+              <span className="t-name">{p.ticker}</span>
+              <small>{share.toFixed(0)}%</small>
+            </span>
+            <b className="t-total">{pct(p.unrealized_pnl_pct, { dp: 1 })}</b>
+            <small className={`t-day ${day != null ? sgn(day) : ""}`}>{day != null ? pct(day, { dp: 1 }) : "—"}</small>
           </span>
         );
       })}
-      {equity > 0 && cash / equity > 0.005 && (
-        <span className="seg cash" style={{ width: `${(cash / equity) * 100}%` }} title={`Cash · ${usd(cash, { compact: true })}`}>
-          {cash / equity >= 0.11 ? "cash" : ""}
-        </span>
-      )}
-    </div>
-  );
-}
-
-/** Five weeks of the desk's PM calls on one quiet line: a dot for a call
- * with trades, a ring for a hold. */
-function CallStrip({ pid }: { pid: string }) {
-  const recent = useDecisionsRecent(pid);
-  const [now] = useState(() => Date.now());
-  const start = now - CALL_WINDOW_DAYS * DAY;
-  const calls = ((recent.data ?? []) as DecisionTraceSummaryLite[])
-    .map((t) => ({
-      id: t.trace_id,
-      t: new Date(t.timestamp ?? t.started_at ?? "").getTime(),
-      trades: (t.approved ?? 0) + (t.modified ?? 0),
-    }))
-    .filter((c) => Number.isFinite(c.t) && c.t >= start)
-    .sort((a, b) => Number(!!a.trades) - Number(!!b.trades));
-  const trades = calls.reduce((sum, c) => sum + c.trades, 0);
-  const holds = calls.filter((c) => !c.trades).length;
-  return (
-    <div className="lane-calls" aria-label="PM calls, last five weeks">
-      <span className="lane-calls-track">
-        {calls.map((c) => (
-          <i
-            key={c.id}
-            className={c.trades ? "acted" : "held"}
-            style={{ left: `${((c.t - start) / (now - start)) * 100}%` }}
-            title={`${new Date(c.t).toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })} · ${c.trades ? `${c.trades} trade${c.trades === 1 ? "" : "s"}` : "held"}`}
-          />
-        ))}
-      </span>
-      <small>
-        {calls.length
-          ? `${trades} trade${trades === 1 ? "" : "s"}${holds ? ` · ${holds} hold${holds === 1 ? "" : "s"}` : ""} in 5 weeks`
-          : "No calls in 5 weeks"}
-      </small>
+      {rest > 0 && <span className="tile more">+{rest} more</span>}
     </div>
   );
 }
@@ -277,24 +249,23 @@ function DeskInstrument({
   hue,
   signal,
   review,
-  bench,
+  marketOpen,
 }: {
   summary: PortfolioSummary;
   state: PortfolioState | undefined;
   hue: string;
   signal: DeskSignal | null;
   review: Obligation | undefined;
-  bench: string;
+  marketOpen: boolean;
 }) {
-  const latest = useLatestDecision(summary.id);
   const series = snapshotSeries(state?.snapshots);
   // The card's backdrop is its own curve: drawn large behind the numbers, so
   // every card looks like its data. The upper third stays clear for the text.
   const W = 300,
     H = 86;
-  let curve: { desk: string; area: string; bench: string } | null = null;
+  let curve: { desk: string; area: string } | null = null;
   if (series) {
-    const values = [...series.desk, ...series.bench.filter((v): v is number => v !== null)];
+    const values = series.desk;
     const lo = Math.min(...values),
       hi = Math.max(...values);
     const y = (v: number) => H - 10 - ((v - lo) / (hi - lo || 1)) * (H - 20);
@@ -302,17 +273,32 @@ function DeskInstrument({
     const pts = (s: (number | null)[]) =>
       s.map((v, i) => (v === null ? null : `${x(i).toFixed(1)},${y(v).toFixed(1)}`)).filter(Boolean).join(" ");
     const desk = pts(series.desk);
-    curve = { desk, area: `M0,${H} L${desk.split(" ").join(" L")} L${W},${H} Z`, bench: pts(series.bench) };
+    curve = { desk, area: `M0,${H} L${desk.split(" ").join(" L")} L${W},${H} Z` };
   }
   const gradientId = `lane-fill-${summary.id.replace(/[^a-z0-9]/gi, "")}`;
-  const vs = series && series.benchEnd !== null ? series.deskEnd - series.benchEnd : null;
-  const benchName = BENCH[bench] ?? bench;
   const invested = summary.deployed_pct ?? 0;
+  // Today while the market is open; otherwise the last weekday session, the
+  // same rule the fleet figure above uses.
+  const session = lastSession(state?.snapshots);
+  const opened = summary.equity - summary.day_pnl;
+  const day = marketOpen
+    ? { pnl: summary.day_pnl, pct: opened > 0 ? (summary.day_pnl / opened) * 100 : 0, label: "today" }
+    : session
+      ? { pnl: session.day_pnl, pct: session.day_pnl_pct, label: `${sessionLabel(session.date)} session` }
+      : null;
+  const href = to.desk(summary.id);
+  const open = (e: MouseEvent<HTMLElement>) => {
+    // The whole card opens the desk; links inside it keep their own target,
+    // and a drag that selected text is not a click.
+    if ((e.target as HTMLElement).closest("a, button") || window.getSelection()?.toString()) return;
+    window.location.hash = href;
+  };
 
   return (
     <article
       className={`lane-desk${review ? " asks" : ""}`}
       style={{ "--hue": hue } as CSSProperties}
+      onClick={open}
       {...glassPointer(7) /* tilts toward a mouse cursor; inert on touch */}
     >
       {curve && (
@@ -324,12 +310,11 @@ function DeskInstrument({
             </linearGradient>
           </defs>
           <path d={curve.area} fill={`url(#${gradientId})`} />
-          {curve.bench && <polyline points={curve.bench} className="bench" />}
           <polyline points={curve.desk} className="desk" />
         </svg>
       )}
       <header>
-        <a className="lane-name" href={to.desk(summary.id)}>
+        <a className="lane-name" href={href}>
           <i aria-hidden="true" />
           {summary.name}
         </a>
@@ -337,26 +322,18 @@ function DeskInstrument({
           {pct(summary.total_return_pct)}
         </span>
       </header>
-      <strong className="lane-equity">{usd(summary.equity)}</strong>
-      <p className="lane-vs">
-        {vs !== null ? (
-          <>
-            <b className={sgn(vs)}>
-              {vs >= 0 ? "+" : "−"}
-              {Math.abs(vs).toFixed(1)} pts
-            </b>{" "}
-            vs {benchName}, since {series?.since}
-          </>
-        ) : (
-          "Building history"
+      <div className="lane-figures">
+        <strong className="lane-equity">{usd(summary.equity)}</strong>
+        {day && (
+          <span className="lane-day">
+            <b className={sgn(day.pnl)}>
+              {usd(day.pnl, { sign: true, compact: true })} {pct(day.pct, { dp: 2 })}
+            </b>
+            {day.label}
+          </span>
         )}
-      </p>
+      </div>
       <div className="lane-gap" aria-hidden="true" />
-      <BookBar state={state} equity={summary.equity} />
-      <p className="lane-book-note">
-        {summary.num_positions} position{summary.num_positions === 1 ? "" : "s"} · {invested.toFixed(0)}% invested
-      </p>
-
       {review ? (
         <a className="lane-ask" href={to.review(summary.id)}>
           Review {review.batch?.total ?? ""} trades
@@ -367,12 +344,13 @@ function DeskInstrument({
           {signal.text}
         </p>
       ) : null}
-
-      <CallStrip pid={summary.id} />
-      <a className="lane-call" href={to.observatory(summary.id)}>
-        <span>{latest.line || (latest.ready ? "No PM decision yet" : "Loading the PM’s last call…")}</span>
-        {latest.thesis && <q>{leadSentence(latest.thesis)}</q>}
-      </a>
+      <BookGrid state={state} equity={summary.equity} />
+      <p className="lane-book-note">
+        <span>
+          {summary.num_positions} position{summary.num_positions === 1 ? "" : "s"} · {invested.toFixed(0)}% invested
+        </span>
+        <span>overall · today</span>
+      </p>
     </article>
   );
 }
@@ -383,7 +361,6 @@ export function HomeLanes({
   stateById,
   obligations,
   signals,
-  benchOf,
   marketOpen,
 }: {
   overview: OverviewData | undefined;
@@ -391,7 +368,6 @@ export function HomeLanes({
   stateById: Map<string, PortfolioState>;
   obligations: Obligation[];
   signals: Map<string, DeskSignal | null>;
-  benchOf: (id: string) => string;
   marketOpen: boolean;
 }) {
   const hueOf = (id: string) => DESK_HUES[Math.max(0, desks.findIndex((d) => d.id === id)) % DESK_HUES.length];
@@ -413,7 +389,7 @@ export function HomeLanes({
             hue={hueOf(summary.id)}
             signal={signals.get(summary.id) ?? null}
             review={obligations.find((o) => o.kind === "pending_batch" && o.portfolio_id === summary.id)}
-            bench={benchOf(summary.id)}
+            marketOpen={marketOpen}
           />
         ))}
       </section>

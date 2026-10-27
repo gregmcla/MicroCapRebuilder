@@ -3,15 +3,9 @@
 import { useMemo } from "react";
 import type { PortfolioState, PortfolioSummary, Snapshot } from "../../lib/types";
 import { isHot, stopDistance } from "../lib/derive";
-import { useLatestCall, useObligations } from "../lib/hooks";
-import type { DeskStatus, LatestCall, Obligation } from "../lib/types";
+import { useObligations } from "../lib/hooks";
+import type { DeskStatus, Obligation } from "../lib/types";
 
-export const BENCH: Record<string, string> = {
-  "^GSPC": "S&P 500",
-  "^RUT": "Russell 2000",
-  "^NDX": "Nasdaq 100",
-  "^IXIC": "Nasdaq",
-};
 const WEEKDAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 /** The last full trading session in a desk's daily snapshots (weekend
@@ -81,20 +75,6 @@ export function deskSignal(
   return null;
 }
 
-export function leadSentence(text: string): string {
-  return (text.match(/^.+?[.!?](?=\s+[A-Z"“(]|\s*$)/)?.[0] ?? text).trim();
-}
-export function decidedAt(value: string | undefined): string {
-  const date = new Date(value ?? "");
-  if (Number.isNaN(date.getTime())) return "";
-  const days = (Date.now() - date.getTime()) / 86_400_000;
-  return date.toLocaleString("en-US", {
-    ...(days > 6 ? { month: "short", day: "numeric" } : { weekday: "short" }),
-    hour: "numeric",
-    minute: "2-digit",
-  });
-}
-
 export function useHomeSignals(
   desks: PortfolioSummary[],
   statusById: Map<string, DeskStatus>,
@@ -110,25 +90,6 @@ export function useHomeSignals(
     [desks, obligations, statusById, stateById],
   );
   return { obligations, signals };
-}
-
-/** One line for the latest full Analyze: when it ran and what came of it. */
-export function describeCall(call: LatestCall | undefined): { thesis: string; line: string } {
-  if (!call?.trace_id) return { thesis: "", line: "" };
-  const buys = call.buys ?? 0,
-    sells = call.sells ?? 0;
-  const trades = buys + sells
-    ? [buys && `${buys} buy${buys === 1 ? "" : "s"}`, sells && `${sells} sell${sells === 1 ? "" : "s"}`]
-        .filter(Boolean)
-        .join(", ")
-    : "held";
-  return { thesis: call.thesis ?? "", line: [decidedAt(call.timestamp), trades].filter(Boolean).join(" · ") };
-}
-
-/** The desk's latest full Analyze in brief, from one small server summary. */
-export function useLatestDecision(pid: string) {
-  const call = useLatestCall(pid);
-  return { ready: !call.isPending, ...describeCall(call.data) };
 }
 
 /** Identity hues, one per desk slot, used only for desk identity (never for

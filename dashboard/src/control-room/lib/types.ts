@@ -249,15 +249,6 @@ export interface QuoteProvenance {
 }
 
 /* ---------- decision traces (existing /api/{pid}/decisions/*) ---------- */
-/** GET /api/{pid}/decisions/latest-call: the latest full Analyze in brief. */
-export interface LatestCall {
-  trace_id: string | null;
-  timestamp?: string;
-  thesis?: string;
-  buys?: number;
-  sells?: number;
-}
-
 export interface DecisionTraceSummaryLite {
   trace_id: string;
   started_at?: string;

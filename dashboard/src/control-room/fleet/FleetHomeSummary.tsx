@@ -2,7 +2,6 @@
  * the S&P), then each desk as a lit-glass card. The deeper briefing sections
  * keep their own tabs. */
 import type { OverviewData, PortfolioState, PortfolioSummary } from "../../lib/types";
-import { useDigest } from "../lib/hooks";
 import type { DeskStatus } from "../lib/types";
 import { to, type FleetBriefingSection } from "../router";
 import { FleetBriefingBody } from "./briefing/FleetBriefing";
@@ -27,7 +26,6 @@ export default function FleetHomeSummary({
 }) {
   const marketOpen = overview?.session_status === "regular_hours";
   const { obligations, signals } = useHomeSignals(desks, statusById, stateById);
-  const digest = useDigest("3M");
   const tabs: [FleetBriefingSection, string, string][] = [
     ["summary", "Overview", to.fleet],
     ["performance", "Performance", to.fleetBriefing("performance")],
@@ -53,7 +51,6 @@ export default function FleetHomeSummary({
           stateById={stateById}
           obligations={obligations}
           signals={signals}
-          benchOf={(id) => digest.data?.portfolios.find((p) => p.id === id)?.bench_symbol ?? "^GSPC"}
           marketOpen={marketOpen}
         />
       ) : (
