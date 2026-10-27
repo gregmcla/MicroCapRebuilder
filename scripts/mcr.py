@@ -357,20 +357,96 @@ def cmd_trade(args) -> int:
     return 1
 
 
+def _closes_by_day(ticker: str, since) -> list:
+    """(date, close) for ``ticker`` from the bar store, oldest first, starting a
+    week before ``since`` so a weekend snapshot finds the prior session."""
+    import market_store
+    from datetime import timedelta
+    bars = market_store.read_bars([ticker], start=since - timedelta(days=10), columns=["date", "close"])
+    if bars.empty:
+        return []
+    bars = bars.sort_values("date")
+    return [(str(d)[:10], float(c)) for d, c in zip(bars["date"], bars["close"])]
+
+
+def correct_history(snapshots, shares: int, price: float, when: datetime, closes: list,
+                    old_date: str | None = None, old_total: float | None = None):
+    """Restate saved daily snapshots as if ``shares`` had been sold at ``price``
+    on ``when``. Pure: returns (new_snapshots, changes) and writes nothing.
+
+    A row dated from the sale date up to the day the sale was actually booked
+    (``old_date``; never, for a sale that was never booked) still counted the
+    position at that day's close: it gives the position's value back as cash.
+    A row from the booked day on already holds the booked proceeds: it gets
+    only the difference in proceeds. Rows before the sale are untouched, and
+    day P&L moves by exactly the change in the two rows it spans.
+    """
+    proceeds = round(shares * price, 2)
+    sale_day = when.date().isoformat()
+    out = snapshots.copy()
+    deltas = []
+    for i, row in out.iterrows():
+        day = str(row["date"])[:10]
+        if day < sale_day:
+            deltas.append((0.0, 0.0, 0.0))
+        elif old_date is not None and day >= old_date:
+            diff = round(proceeds - old_total, 2)
+            deltas.append((diff, 0.0, diff))
+        else:
+            prior = [c for d, c in closes if d <= day]
+            if not prior:
+                raise ValueError(f"no close on or before {day} to restate that day's snapshot")
+            held = round(shares * prior[-1], 2)
+            deltas.append((proceeds, -held, round(proceeds - held, 2)))
+    changes = []
+    prev_delta, prev_equity = 0.0, None
+    for (i, row), (d_cash, d_pos, d_eq) in zip(out.iterrows(), deltas):
+        new_equity = round(float(row["total_equity"]) + d_eq, 2)
+        if d_eq or d_cash or prev_delta:
+            out.at[i, "cash"] = round(float(row["cash"]) + d_cash, 2)
+            out.at[i, "positions_value"] = round(float(row["positions_value"]) + d_pos, 2)
+            out.at[i, "total_equity"] = new_equity
+            day_pnl = round(float(row["day_pnl"]) + d_eq - prev_delta, 2)
+            out.at[i, "day_pnl"] = day_pnl
+            if prev_equity:
+                out.at[i, "day_pnl_pct"] = round(day_pnl / prev_equity * 100, 2)
+            changes.append((str(row["date"])[:10], float(row["total_equity"]), new_equity, day_pnl))
+        prev_delta, prev_equity = d_eq, new_equity
+    return out, changes
+
+
+def _write_atomic_csv(df, path: Path) -> None:
+    tmp = path.with_name(path.name + ".tmp")
+    try:
+        df.to_csv(tmp, index=False)
+        tmp.replace(path)
+    except Exception:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
 def cmd_correct(args) -> int:
-    """Record a sale the operator approved but that never executed (for
-    example, a commit cut off by a deploy) at a stated past time and price.
+    """Book a sale the operator approved that never executed, or move a booked
+    sale to when it should have happened, at a stated past time and price.
 
     This is a bookkeeping correction, not an order: no quote is fetched and no
-    validation gate runs. It sells the whole position through the same locked
-    ledger path as a manual sale, and the ledger row says it is a correction
-    and why, so history never passes it off as a normal fill.
+    validation gate runs. Without --replaces it sells the whole position
+    through the same locked ledger path as a manual sale. With --replaces it
+    restates that existing full sale in place (same transaction id). Either
+    way the ledger row says it is a correction and why, so history never
+    passes it off as a normal fill, and the saved daily snapshots from the
+    sale date on are restated to match, so the equity curve agrees with the
+    ledger instead of jumping on the day the correction is booked.
     """
+    import shutil
+    import pandas as pd
+    from data_files import get_daily_snapshots_file, get_transactions_file
     from portfolio_lock import portfolio_lock
     from portfolio_state import (
         load_portfolio_state, remove_position, save_positions, save_transactions_batch,
     )
     from post_mortem import PostMortemAnalyzer, save_post_mortem
+    from verify_ledger import verify_portfolio
 
     pid, ticker = args.portfolio, args.ticker.upper()
     try:
@@ -387,54 +463,139 @@ def cmd_correct(args) -> int:
     if not args.note.strip():
         print("✗ --note must say why the sale is being recorded")
         return 2
+    at = when.isoformat(timespec="seconds")
+    # The ledger keeps cents; round once so price × shares is exactly the
+    # booked total and the restated history (e.g. a $79.155 close).
+    price = round(args.price, 2)
 
     with portfolio_lock(pid):
         state = load_portfolio_state(fetch_prices=False, portfolio_id=pid)
-        rows = state.positions[state.positions["ticker"] == ticker] if not state.positions.empty else state.positions
-        if rows.empty:
-            print(f"✗ {ticker} is not held in {pid}")
-            return 1
-        pos = rows.iloc[0]
-        shares = int(pos["shares"])
-        avg_cost = float(pos["avg_cost_basis"])
-        buys = state.transactions[(state.transactions["ticker"] == ticker) & (state.transactions["action"] == "BUY")]
-        if not buys.empty and str(buys.iloc[-1]["date"])[:19] > when.isoformat(timespec="seconds"):
+        txns = state.transactions
+        mine = txns[txns["ticker"] == ticker]
+        buys = mine[mine["action"] == "BUY"]
+        old = None
+        if args.replaces:
+            hit = txns.index[txns["transaction_id"].astype(str) == args.replaces]
+            if len(hit) != 1:
+                print(f"✗ no single transaction {args.replaces} in {pid}")
+                return 1
+            old = txns.loc[hit[0]]
+            if old["ticker"] != ticker or old["action"] != "SELL":
+                print(f"✗ {args.replaces} is a {old['action']} of {old['ticker']}, not a {ticker} sale")
+                return 1
+            if mine.index[-1] != hit[0]:
+                print(f"✗ {ticker} traded after {args.replaces}; only the last sale can be moved")
+                return 1
+            if not state.positions.empty and (state.positions["ticker"] == ticker).any():
+                print(f"✗ {ticker} is still held; --replaces moves a sale that closed the position")
+                return 1
+            buys = buys[buys.index < hit[0]]
+            if at > str(old["date"])[:19]:
+                print(f"✗ --at {at} is after the sale it replaces ({old['date']}); a correction moves it earlier")
+                return 2
+            shares = int(old["shares"])
+            bought = buys["shares"].astype(int).sum() - mine[(mine.index < hit[0]) & (mine["action"] == "SELL")]["shares"].astype(int).sum()
+            if shares != bought:
+                print(f"✗ {args.replaces} sold {shares} of {bought} shares; only a full exit can be moved")
+                return 1
+            avg_cost = float((buys["total_value"].astype(float).sum()) / buys["shares"].astype(int).sum())
+        else:
+            rows = state.positions[state.positions["ticker"] == ticker] if not state.positions.empty else state.positions
+            if rows.empty:
+                print(f"✗ {ticker} is not held in {pid} (use --replaces to move a booked sale)")
+                return 1
+            shares = int(rows.iloc[0]["shares"])
+            avg_cost = float(rows.iloc[0]["avg_cost_basis"])
+        if not buys.empty and str(buys.iloc[-1]["date"])[:19] > at:
             print(f"✗ --at {when} is before the last {ticker} buy ({buys.iloc[-1]['date']})")
             return 2
-        value = shares * args.price
-        print(f"\nCORRECTION  SELL {ticker}  {shares} sh @ ${args.price:.2f} = ${value:,.2f}  [{pid}]")
-        print(f"            dated {when.isoformat(timespec='seconds')} · realized "
-              f"{'+' if args.price >= avg_cost else '−'}${abs(shares * (args.price - avg_cost)):,.2f} "
+
+        value = round(shares * price, 2)
+        try:
+            history, changes = correct_history(
+                state.snapshots, shares, price, when, _closes_by_day(ticker, when.date()),
+                old_date=str(old["date"])[:10] if old is not None else None,
+                old_total=float(old["total_value"]) if old is not None else None)
+        except ValueError as e:
+            print(f"✗ cannot restate the equity history: {e}")
+            return 1
+
+        verb = f"MOVE {args.replaces}" if old is not None else "SELL"
+        print(f"\nCORRECTION  {verb} {ticker}  {shares} sh @ ${price:.2f} = ${value:,.2f}  [{pid}]")
+        if old is not None:
+            print(f"            was {str(old['date'])[:19]} @ ${float(old['price']):.2f} = ${float(old['total_value']):,.2f} "
+                  f"({'+' if value >= float(old['total_value']) else '−'}${abs(value - float(old['total_value'])):,.2f})")
+        print(f"            dated {at} · realized "
+              f"{'+' if price >= avg_cost else '−'}${abs(shares * (price - avg_cost)):,.2f} "
               f"vs cost ${avg_cost:.2f}")
         print(f"            note: {args.note}")
-        if not _confirm("Record this correction in the ledger?", args.yes):
+        print(f"\n  equity history restated ({len(changes)} saved days):")
+        for day, before, after, day_pnl in changes:
+            print(f"    {day}  ${before:>14,.2f} → ${after:>14,.2f}  ({after - before:+,.2f})  day P&L {day_pnl:+,.2f}")
+        if not _confirm("\nRecord this correction?", args.yes):
             print("Aborted.")
             return 1
-        transaction = {
-            "transaction_id": uuid.uuid4().hex[:12],
-            "date": when.isoformat(timespec="seconds"),
-            "ticker": ticker,
-            "action": "SELL",
-            "shares": shares,
-            "price": round(args.price, 2),
-            "total_value": round(value, 2),
-            "stop_loss": 0.0,
-            "take_profit": 0.0,
-            "reason": f"CORRECTION: {args.note.strip()}",
-            "factor_scores": "{}",
-            "regime_at_entry": "",
-        }
-        state = save_transactions_batch(state, [transaction])
-        state = remove_position(state, ticker)
-        save_positions(state)
+
+        stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        tx_file, snap_file = get_transactions_file(pid), get_daily_snapshots_file(pid)
+        for f in (tx_file, snap_file):
+            if f.exists():
+                shutil.copy2(f, f.with_name(f"{f.stem}.{stamp}.precorrection.csv"))
+
+        reason = f"CORRECTION: {args.note.strip()}"
+        if old is not None:
+            ledger = pd.read_csv(tx_file)
+            [row] = ledger.index[ledger["transaction_id"].astype(str) == args.replaces]
+            reason = f"CORRECTION (was {str(old['date'])[:19]} @ {float(old['price']):.2f}): {args.note.strip()}"
+            ledger.loc[row, ["date", "price", "total_value", "reason"]] = [at, round(price, 2), value, reason]
+            _write_atomic_csv(ledger, tx_file)
+            transaction = ledger.loc[row].to_dict()
+            cash = calculate_cash_for(pid)
+        else:
+            transaction = {
+                "transaction_id": uuid.uuid4().hex[:12],
+                "date": at,
+                "ticker": ticker,
+                "action": "SELL",
+                "shares": shares,
+                "price": round(price, 2),
+                "total_value": value,
+                "stop_loss": 0.0,
+                "take_profit": 0.0,
+                "reason": reason,
+                "factor_scores": "{}",
+                "regime_at_entry": "",
+            }
+            state = save_transactions_batch(state, [transaction])
+            state = remove_position(state, ticker)
+            save_positions(state)
+            cash = state.cash
+        _write_atomic_csv(history, snap_file)
+
         try:
             if not buys.empty:
+                from data_files import get_post_mortems_file
+                pm_file = get_post_mortems_file(pid)
+                if old is not None and pm_file.exists():
+                    pms = pd.read_csv(pm_file)
+                    _write_atomic_csv(pms[pms["transaction_id"].astype(str) != args.replaces], pm_file)
                 pm = PostMortemAnalyzer().analyze_trade(transaction, buys.iloc[-1].to_dict(), "UNKNOWN", avg_cost=avg_cost)
                 save_post_mortem(pm, portfolio_id=pid)
         except Exception as e:  # the ledger is already correct; the write-up is optional
             print(f"  (post-mortem not written: {e})")
-    print(f"✓ recorded {transaction['transaction_id']} · cash now ${state.cash:,.2f}")
+        problems = verify_portfolio(pid)
+
+    print(f"✓ recorded {transaction['transaction_id']} · cash now ${cash:,.2f} · backups *.{stamp}.precorrection.csv")
+    if problems:
+        print("✗ verify found problems after the correction:\n  " + "\n  ".join(problems))
+        return 1
+    print(f"✓ {pid} reconciles")
     return 0
+
+
+def calculate_cash_for(pid: str) -> float:
+    from portfolio_state import load_portfolio_state
+    return load_portfolio_state(fetch_prices=False, portfolio_id=pid).cash
 
 
 # ── journal ───────────────────────────────────────────────────────────────────
@@ -813,13 +974,14 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("--yes", action="store_true", help="skip confirmation prompt")
     t.set_defaults(fn=cmd_trade)
 
-    co = sub.add_parser("correct", help="record an approved sale that never executed, at a past time and price")
+    co = sub.add_parser("correct", help="book an approved sale that never executed, or move a booked sale, at a past time and price")
     co.add_argument("side", choices=["sell"])
     co.add_argument("ticker")
     co.add_argument("--portfolio", required=True)
     co.add_argument("--price", type=float, required=True, help="the price the sale should have filled at")
     co.add_argument("--at", required=True, help="when it should have filled, ISO time (ET), e.g. 2026-10-24T18:38:28")
     co.add_argument("--note", required=True, help="why it is being recorded now")
+    co.add_argument("--replaces", help="transaction id of a booked full sale to move to --at/--price instead")
     co.add_argument("--yes", action="store_true", help="skip confirmation prompt")
     co.set_defaults(fn=cmd_correct)
 
