@@ -386,7 +386,15 @@ Current operational edges:
 
 ## Private hosting and development (verified 2026-10-23)
 
-The private OVH VPS is authoritative on the approved immutable v21 release
+The private OVH VPS is authoritative on the approved immutable v22 release
+`v22-54a90b8d1dc7` (dashboard-only, deployed 2026-10-27 16:30-16:36 ET from main `c85b30781`;
+materials in `~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v22-20261027/`): Home desk
+cards show positions as equal tiles (overall return large, today small, weight bar, red edge
+near stop), the day P&L under equity, open the desk from anywhere, drop the benchmark line,
+and fit five across. v21 (`v21-e0d93ad6e8db`) is the rollback release. Known, deferred by Greg:
+the Home Book chart's start label is synthesized from weekday counts (reads Apr 3; data starts
+Mar 10), YTD shows the same series as All, and the chained time-weighted line (+19.8%) reads
+far better than the dollar result (+10.6%); 3M is behind the S&P. Prior release: v21
 `v21-e0d93ad6e8db` (deployed 2026-10-27 15:48-15:54 ET from main `807367d76`; only
 `scripts/mcr.py` changed: `mcr correct --replaces` and equity-history restatement;
 materials in `~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v21-20261027/`).
