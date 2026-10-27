@@ -386,9 +386,18 @@ Current operational edges:
 
 ## Private hosting and development (verified 2026-10-23)
 
-The private OVH VPS is authoritative on the approved immutable v20 release
-`v20-b85d207f1a4d` (deployed 2026-10-27 15:31-15:36 ET from main `13d37bc0b`, no
-overlays; receipts in `/var/lib/mcr-deploy-v20-r1/`; materials in
+The private OVH VPS is authoritative on the approved immutable v21 release
+`v21-e0d93ad6e8db` (deployed 2026-10-27 15:48-15:54 ET from main `807367d76`; only
+`scripts/mcr.py` changed: `mcr correct --replaces` and equity-history restatement;
+materials in `~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v21-20261027/`).
+v20 (`v20-b85d207f1a4d`) is the rollback release. After v21, MAX2's PENG sale (txn
+`94cbbefb`, booked 2026-10-22 @ $52.90 after an offline commit failure) was moved to the
+approved Oct 12 close at $79.16 (realized +$81,418.19; +$386,625.98 equity from Oct 22 on;
+7 saved days restated; backups `*.20261027_155510.precorrection.csv`; `mcr verify`
+reconciles). The journal, decision traces and the evaluation ledger keep the Oct 22 sale
+as history by design. Prior release: v20 `v20-b85d207f1a4d` (deployed 2026-10-27
+15:31-15:36 ET from main `13d37bc0b`, no overlays; receipts in
+`/var/lib/mcr-deploy-v20-r1/`; materials in
 `~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v20-20261027/`). v20 ships the
 phone layout and the failed-book-capture fix (a broker's own failed stage moves to
 `failed/`, outside `books/`). v19 (`v19-bcbc15b72a9a`) is the rollback release. The
