@@ -386,7 +386,14 @@ Current operational edges:
 
 ## Private hosting and development (verified 2026-10-23)
 
-The private OVH VPS is authoritative on the approved immutable v19 release
+The private OVH VPS is authoritative on the approved immutable v20 release
+`v20-b85d207f1a4d` (deployed 2026-10-27 15:31-15:36 ET from main `13d37bc0b`, no
+overlays; receipts in `/var/lib/mcr-deploy-v20-r1/`; materials in
+`~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v20-20261027/`). v20 ships the
+phone layout and the failed-book-capture fix (a broker's own failed stage moves to
+`failed/`, outside `books/`). v19 (`v19-bcbc15b72a9a`) is the rollback release. The
+Linux release harness runs in a 256 MB tmpfs with `/run/mcr` denied: tests must not
+depend on host free disk or the real control dir. Prior release: v19
 `v19-bcbc15b72a9a` (deployed 2026-10-26 15:15-15:20 ET from main `ab4349374`, no
 overlays; artifact `bcbc15b7...`, manifest `5c95c34b...`; receipts in
 `/var/lib/mcr-deploy-v19-r1/`; materials in
