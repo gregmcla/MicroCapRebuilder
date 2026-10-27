@@ -100,7 +100,7 @@ export default function BottomStrip({
             href={to.desk(focusPid)}
             title={`Open ${focusName}`}
           >
-            Portfolio: {focusName}
+            <span className="focusprefix">Portfolio: </span>{focusName}
           </a>
         ) : null}
         <a className={view === "fleet" ? "on" : ""} href={to.fleet} title="All portfolios">
@@ -123,6 +123,11 @@ export default function BottomStrip({
           href={authTarget ? to.review(authTarget, undefined, authMode) : to.fleet}
         >
           Trade Review
+          {openDecisions ? (
+            <span className="navcount" aria-label={`${openDecisions} pending`}>
+              {openDecisions}
+            </span>
+          ) : null}
         </a>
       </div>
     </footer>

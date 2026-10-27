@@ -1358,6 +1358,11 @@
 .cr-root .tile.focus { flex: 1; padding: 16px 18px; box-shadow: none; }
 .cr-root .tile.focus.attn { box-shadow: inset 3px 0 0 var(--amber); }
 .cr-root .tile.focus .tname { font-size: 16px; }
+.cr-root .tile.focus .focus-mandate {
+  margin-left: 8px; overflow: hidden; color: var(--ink-3); font-size: 11px; font-style: italic;
+  white-space: nowrap; text-overflow: ellipsis;
+}
+.cr-root .tile.focus .focus-readouts { display: flex; flex-wrap: wrap; gap: 22px; }
 .cr-root .tile.focus .eq { font-size: 30px; }
 .cr-root .tile.focus .day { font-size: 13.5px; }
 .cr-root .fleetrail { flex: 0 0 218px; display: flex; flex-direction: column; gap: 7px; min-height: 0; }

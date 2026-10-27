@@ -99,7 +99,10 @@ export default function Topbar() {
         <span>Supervisory Console</span>
       </div>
       <span className={"marketstate" + (open ? "" : " closed")}>
-        {open ? `● MARKET OPEN · ${etShort()}` : `✕ MARKET CLOSED · ${etShort()}`}
+        {open ? "● " : "✕ "}
+        <span className="ms-word">MARKET </span>
+        {open ? "OPEN" : "CLOSED"}
+        <span className="ms-time"> · {etShort()}</span>
       </span>
       {indices && (
         <>

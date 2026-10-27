@@ -191,17 +191,7 @@ export default function FocusTile({
           <i className="hue-dot" aria-hidden="true" />
           {summary.name}
         </span>
-        <span
-          style={{
-            fontSize: 11,
-            color: "var(--ink-3)",
-            marginLeft: 8,
-            fontStyle: "italic",
-            whiteSpace: "nowrap",
-            overflow: "hidden",
-            textOverflow: "ellipsis",
-          }}
-        >
+        <span className="focus-mandate">
           {mandateHint(state.config)} · {prettyModel(aiModel)}
           {totalTrades != null ? ` · ${totalTrades} trades` : ""}
         </span>
@@ -214,7 +204,7 @@ export default function FocusTile({
             {usd(displayDayPnl, { sign: true })} · {pct(displayDayPct)} today
           </div>
         </div>
-        <div style={{ display: "flex", gap: 22, flexWrap: "wrap" }}>
+        <div className="focus-readouts">
           <div className="readout">
             <span className="microlabel">All-time</span>
             <span className={"val " + sgn(calc.allTime)}>{pct(calc.allTime)}</span>
