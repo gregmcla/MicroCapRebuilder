@@ -1362,26 +1362,6 @@
   .cr-root .field-immersive .df-spatial { height: clamp(340px, 52dvh, 640px); }
 }
 .cr-root .field-immersive .df-overview { display: none; }
-@media (max-width: 700px) {
-  .cr-root.cr-obs .topbar {
-    display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
-    gap: 4px 10px; height: 64px; flex-basis: 64px; padding: 8px 14px;
-  }
-  .cr-root.cr-obs .topbar .id b { font-size: 11px; }
-  .cr-root.cr-obs .topbar .marketstate { font-size: 8px; letter-spacing: 0; padding: 4px 6px; justify-self: end; }
-  .cr-root.cr-obs .topbar .readout { display: none; }
-  .cr-root.cr-obs .topbar .sound-control { min-width: 52px; padding-inline: 5px; }
-  .cr-root.cr-obs .topbar .sound-control b { font-size: 8px; }
-  .cr-root.cr-obs .topbar .integrity { grid-column: 1 / -1; margin: 0; justify-content: flex-end; }
-  .cr-root.cr-obs .topbar .sound-control { grid-column: 3; grid-row: 1; }
-  .cr-root.cr-obs .topbar .integrity .ic { font-size: 7px; gap: 4px; }
-  .cr-root.cr-obs .topbar .integrity .led { width: 4px; height: 4px; }
-  .cr-root.cr-obs .bottomstrip { height: auto; min-height: 40px; flex-basis: auto; padding: 5px 10px; }
-  .cr-root.cr-obs .bottomstrip .bstat { display: none; }
-  .cr-root.cr-obs .bottomstrip .viewnav { margin: 0; width: 100%; justify-content: space-between; flex-wrap: wrap; }
-  .cr-root.cr-obs .bottomstrip .viewnav a { font-size: 8px; padding: 6px; letter-spacing: .02em; }
-  .cr-root.cr-obs .bottomstrip .focuslabel { max-width: 100px; white-space: normal; overflow-wrap: anywhere; }
-}
 .cr-root .is-failed .df-core-title strong { color: var(--red); }
 
 /* The instrument's signature: a quiet eclipse, fine orbital graduations, and

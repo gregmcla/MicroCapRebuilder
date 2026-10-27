@@ -1,0 +1,513 @@
+/* Phone layout. Desktop is the primary design; everything here is scoped to
+   narrow screens (or to touch input) so wider layouts are untouched. One
+   column, a 16px side gutter, nothing that scrolls sideways, and every control
+   at least 44px tall. Imported last so it wins over component sheets. */
+
+/* Elements that exist only for the phone layout. */
+.cr-root .viewnav .navcount { display: none; }
+
+/* Touch has no hover: the lit-glass cards stay at rest instead of sticking in
+   a lifted, tilted state after a tap. */
+@media (hover: none) {
+  .cr-root.cr-root :is(.lane-desk, .holding-card, .fleetrail .minitile) {
+    --rx: 0deg !important; --ry: 0deg !important; --lift: 0px !important;
+  }
+}
+
+@media (max-width: 760px) {
+  .cr-root {
+    --gutter: 16px;
+    --tap: 44px;
+    height: 100dvh; min-height: 0;
+    font-size: 14px;
+  }
+  .cr-root::after { display: none; }
+
+  /* ---------- controls: 44px targets; 16px text so iOS never zooms a field ---------- */
+  .cr-root.cr-root :is(button, select, summary, input:not([type="checkbox"], [type="radio"], [type="range"])) {
+    min-height: var(--tap);
+  }
+  .cr-root.cr-root :is(input, select, textarea) { font-size: var(--field-font, 16px); }
+  .cr-root details.quiet > summary { display: flex; align-items: center; }
+  .cr-root.cr-root button { min-width: var(--tap); }
+  .cr-root.cr-root .view-switcher button { min-width: 64px; }
+
+  /* ---------- top bar: identity, market state, sound; warnings only ---------- */
+  .cr-root .topbar {
+    height: 52px; flex-basis: 52px; gap: 10px; padding: 0 var(--gutter);
+  }
+  .cr-root .topbar .id span,
+  .cr-root .topbar > .readout,
+  .cr-root .clock { display: none; }
+  .cr-root.cr-root .topbar .id b { font-size: 14px; letter-spacing: .05em; }
+  .cr-root .topbar .brand-home { display: inline-flex; align-items: center; min-height: 44px; }
+  .cr-root .topbar .id .brand-home::after { bottom: 8px; }
+  .cr-root .marketstate { padding: 3px 8px; font-size: 10px; letter-spacing: .04em; }
+  .cr-root .marketstate :is(.ms-word, .ms-time) { display: none; }
+  .cr-root .integrity { gap: 8px; }
+  .cr-root .integrity .ic { font-size: 10px; }
+  .cr-root .integrity .ic:nth-child(n) { display: flex; }
+  .cr-root .integrity .ic:nth-child(n):has(.led.ok) { display: none; }
+  .cr-root .sound-control { min-width: 44px; height: 44px; padding: 0 8px; flex: 0 0 auto; }
+  .cr-root .sound-control :is(.sound-label, b) { display: none; }
+
+  /* ---------- bottom strip becomes the app's tab bar ---------- */
+  .cr-root .bottomstrip {
+    flex: 0 0 auto; display: block; padding: 0 0 env(safe-area-inset-bottom); gap: 0;
+  }
+  .cr-root .bottomstrip .bstat { display: none; }
+  .cr-root .bottomstrip .viewnav {
+    margin: 0; display: flex; flex-wrap: wrap; gap: 0;
+  }
+  .cr-root.cr-root .viewnav :is(a, button) {
+    flex: 1 1 0; min-width: 0; min-height: 52px; padding: 6px 4px;
+    display: flex; align-items: center; justify-content: center; gap: 5px;
+    border: 0; border-radius: 0; border-top: 2px solid transparent;
+    font-size: 12px; line-height: 1.15; text-align: center; white-space: normal; overflow: hidden; overflow-wrap: anywhere;
+  }
+  .cr-root.cr-root .viewnav :is(a, button).on {
+    background: var(--panel-2); border: 0; border-top: 2px solid var(--signal); color: var(--ink);
+  }
+  .cr-root .viewnav .focuslabel { display: block; line-height: 40px; color: var(--ink-2); }
+  .cr-root .viewnav .focusprefix { display: none; }
+  .cr-root .viewnav .navcount {
+    display: inline-block; flex: none; min-width: 18px; padding: 1px 5px; border-radius: 9px;
+    background: var(--signal); color: var(--signal-ink); font: 600 10.5px/16px var(--mono);
+  }
+  .cr-root.cr-root .viewnav .bulkbeacon {
+    flex: 1 0 100%; min-height: 44px; border-top: 0; border-bottom: 1px solid var(--line);
+  }
+
+  /* ---------- workspace navs: equal segments that wrap, never scroll ---------- */
+  .cr-root .workspace-nav {
+    flex: 0 0 auto; min-height: 0; height: auto; display: grid; grid-template-columns: 1fr; gap: 0; padding: 0;
+  }
+  .cr-root .workspace-nav .workspace-label { display: none; }
+  .cr-root .workspace-links,
+  .cr-root .workspace-tools { display: flex; height: auto; margin: 0; }
+  .cr-root .workspace-tools { border-top: 1px solid var(--line); }
+  .cr-root.cr-root .workspace-nav a {
+    flex: 1 1 0; min-width: 0; min-height: 44px; justify-content: center; padding: 0 4px;
+    font-size: 12px; letter-spacing: 0; text-align: center; white-space: normal; line-height: 1.15;
+  }
+  .cr-root .workspace-nav a::after { left: 10px; right: 10px; }
+  /* Fleet tools: Fleet and its three tools fit one row. */
+  .cr-root .workspace-nav.fleet-tools { grid-template-columns: auto 1fr; }
+  .cr-root .workspace-nav.fleet-tools .workspace-tools { border-top: 0; }
+  .cr-root .workspace-nav.fleet-tools .workspace-links a { padding-inline: 14px; }
+
+  /* ---------- Home ---------- */
+  .cr-root .home-head,
+  .cr-root .home-v4 .home-head { padding: 0 var(--gutter); }
+  .cr-root .home-tabs { flex: 1; gap: 0; }
+  .cr-root.cr-root .home-tabs a {
+    flex: 1 1 0; min-height: 44px; display: flex; align-items: center; justify-content: center;
+    padding: 0; font-size: 12.5px;
+  }
+  .cr-root .lanes-hero { padding: 0 var(--gutter); }
+  .cr-root .lanes-hero-top { grid-template-columns: minmax(0, 1fr); gap: 16px; padding-bottom: 16px; }
+  .cr-root .lanes-total strong { font-size: clamp(30px, 10vw, 40px); }
+  .cr-root .lanes-next { align-self: stretch; min-height: 52px; border-radius: 16px; }
+  .cr-root .lanes-next em { margin-left: auto; padding: 10px 14px; }
+  /* The legend and range buttons sit under the curve instead of over it. */
+  .cr-root .lanes-chart { height: 150px; margin: 0 0 112px; padding-bottom: 0; }
+  .cr-root .lanes-legend { top: calc(100% + 12px); bottom: auto; flex-wrap: wrap; gap: 6px 16px; }
+  .cr-root .lanes-ranges { flex: 1 0 100%; display: flex; margin-left: 0; }
+  .cr-root.cr-root .lanes-ranges button { flex: 1 1 0; min-height: 44px; text-align: center; font-size: 12.5px; border-radius: 10px; }
+  .cr-root .lanes-desks { margin: 16px var(--gutter) 24px; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+  .cr-root .lane-desk { min-height: 0; padding: 16px; }
+  .cr-root .lane-name { min-height: 44px; margin: -12px 0 -12px; font-size: 14px; }
+  .cr-root .lane-ask { min-height: 44px; display: inline-flex; align-items: center; padding: 0 18px; font-size: 12.5px; }
+  .cr-root .lane-call { padding: 6px 0 2px; min-height: 44px; }
+  .cr-root .lane-book .seg { font-size: 10px; }
+
+  /* ---------- Portfolio (desk) view ---------- */
+  .cr-root .frame { min-width: 0; }
+  /* Decision Dock: the collapsed rail becomes a floating button; opened, the
+     dock is a full-screen sheet with its own Collapse control. */
+  .cr-root .frame > .dock.collapsed {
+    position: absolute; z-index: 21; right: var(--gutter); bottom: 14px;
+    width: auto; height: 44px; flex: none; overflow: visible;
+    border: 1px solid var(--signal-dim); border-radius: 22px; background: var(--panel-2);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, .55);
+  }
+  .cr-root .frame > .dock.collapsed::before { display: none; }
+  .cr-root .frame > .dock.collapsed .dock-collapsed-control {
+    flex-direction: row; align-items: center; gap: 8px; padding: 0 14px; border-left: 0; border-radius: 22px;
+  }
+  .cr-root .frame > .dock.collapsed .dock-collapsed-control span { writing-mode: horizontal-tb; font-size: 11px; }
+  .cr-root .frame > .dock:not(.collapsed),
+  .cr-root .frame > .dock.reading {
+    position: absolute; z-index: 25; inset: 0; width: 100%; flex-basis: auto; box-shadow: none;
+  }
+  .cr-root .dock-toggle { min-height: 44px; padding: 0 4px; font-size: 11px; }
+  .cr-root .dockhead { padding: 4px var(--gutter); }
+  .cr-root .dockitem { min-height: 52px; padding-inline: var(--gutter); }
+  .cr-root .deskfield.grid-focus,
+  .cr-root .deskfield.grid-focus:is(*) {
+    display: block; padding: 12px var(--gutter) 76px; overflow-y: auto; overflow-x: hidden;
+  }
+  .cr-root .deskfield.grid-focus .tile.glass-focus { padding: 16px; border-radius: 16px; overflow: visible; }
+  .cr-root .deskfield.grid-focus .tile.glass-focus > .focus-backdrop { width: 100%; opacity: .4; }
+  .cr-root .tile.focus .eq { font-size: 30px; }
+  .cr-root .tile.focus .thead { flex-wrap: wrap; align-items: center; row-gap: 4px; }
+  .cr-root .tile.focus .tname { display: flex; align-items: center; }
+  .cr-root .tile.focus .thead .led { margin-top: 0; }
+  .cr-root .tile.focus .focus-mandate { order: 3; flex: 1 0 100%; margin-left: 0; white-space: normal; }
+  .cr-root .tile.focus .focus-readouts {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; width: 100%;
+  }
+  .cr-root .tile.focus .focus-readouts .readout { flex-direction: column; gap: 2px; white-space: normal; }
+  .cr-root .focusgrid { display: flex; flex-direction: column; gap: 16px; min-height: 0; }
+  .cr-root .focus .eqbox { display: block; }
+  .cr-root .deskfield.grid-focus .fleetrail {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 14px;
+  }
+  .cr-root .sidepanel { overflow: visible; padding-right: 0; }
+  .cr-root .deskfield.grid-focus .holding-card-grid,
+  .cr-root .deskfield.grid-focus .holding-card-grid[data-cols] {
+    grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 118px; padding: 8px 0;
+  }
+  .cr-root .journalbtn { min-height: 44px; display: flex; align-items: center; justify-content: center; }
+  .cr-root .deskfield.grid-focus .stoprows .sr { min-height: 44px; align-items: center; }
+  .cr-root .microtable { max-height: none; overflow: visible; }
+  .cr-root .microtable td { height: 44px; }
+  .cr-root .deskfield.grid-focus .fleetrail .minitile :is(.tname, .msub) { white-space: normal; }
+}
+
+@media (max-width: 760px) {
+  /* ---------- Watchlist and History: one column, each row a card ---------- */
+  .cr-root :is(.watchlist-surface, .history-surface) { padding: 18px var(--gutter) 84px; overflow-x: hidden; }
+  .cr-root :is(.watchlist-head, .history-head) { flex-direction: column; align-items: stretch; gap: 14px; }
+  .cr-root :is(.watchlist-head, .history-head) p { font-size: 13px; }
+  .cr-root .watchlist-status { min-width: 0; margin-left: 0; }
+  .cr-root .watchlist-status b { font-size: 11.5px; }
+  .cr-root .watchlist-status span:last-child { font-size: 11px; }
+  .cr-root :is(.watchlist-source-error, .history-source-error) { flex-wrap: wrap; font-size: 12px; }
+  .cr-root :is(.watchlist-source-error, .history-source-error) b { font-size: 12px; }
+  .cr-root.cr-root .watchlist-facts,
+  .cr-root.cr-root .history-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cr-root.cr-root :is(.watchlist-facts, .history-facts) > div {
+    padding: 10px 10px 10px 0; border-left: 0; border-top: 1px solid var(--line);
+  }
+  .cr-root.cr-root :is(.watchlist-facts, .history-facts) > div:nth-child(even) { padding-left: 12px; border-left: 1px solid var(--line); }
+  .cr-root.cr-root :is(.watchlist-facts, .history-facts) > div:nth-child(-n + 2) { border-top: 0; }
+  .cr-root :is(.watchlist-facts, .history-facts) span { font-size: 10.5px; }
+  .cr-root :is(.watchlist-facts, .history-facts) b { font-size: 14px; white-space: normal; }
+  .cr-root .history-facts small { font-size: 10px; }
+
+  .cr-root .watchlist-controls { font-size: 11px; }
+  .cr-root .watchlist-controls button { min-width: 56px; font-size: 11px; }
+  .cr-root .watchlist-table-wrap { max-height: none; overflow: visible; border-bottom: 0; }
+  .cr-root .watchlist-table,
+  .cr-root .watchlist-table :is(tbody, tr, td) { display: block; }
+  .cr-root .watchlist-table thead { display: none; }
+  .cr-root .watchlist-table tr {
+    display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 2px 10px; align-items: baseline;
+    padding: 4px 0 10px; border-bottom: 1px solid var(--line);
+  }
+  .cr-root.cr-root .watchlist-table td {
+    max-width: none; padding: 0; border: 0; font-size: 11.5px; white-space: normal;
+  }
+  .cr-root .watchlist-table td:nth-child(1) { grid-column: 1; font-size: 11px; }
+  .cr-root .watchlist-table td:nth-child(2) { grid-column: 2; font-size: 15px; }
+  .cr-root .watchlist-table td:nth-child(2) a { display: inline-flex; align-items: center; min-height: 44px; min-width: 64px; }
+  .cr-root .watchlist-table td:nth-child(3) { grid-column: 3; font-size: 15px; }
+  .cr-root .watchlist-table td:nth-child(4) { grid-column: 3; grid-row: 2; }
+  .cr-root .watchlist-table td:nth-child(5) { grid-column: 1 / 3; grid-row: 2; }
+  .cr-root .watchlist-table td:is(:nth-child(6), :nth-child(7), :nth-child(8)) { color: var(--ink-3); font-size: 11px; }
+  .cr-root .watchlist-table td:nth-child(6) { grid-column: 1 / 3; }
+  .cr-root .watchlist-table td:nth-child(7) { grid-column: 3; text-align: right; }
+  .cr-root .watchlist-table td:nth-child(8) { grid-column: 1 / -1; }
+  .cr-root .watchlist-table td:nth-child(6)::before { content: "Source · "; }
+  .cr-root .watchlist-table td:nth-child(8)::before { content: "Heat · "; }
+  .cr-root .watchlist-table td:nth-child(9) { grid-column: 1 / -1; margin-top: 4px; font-size: 12px; color: var(--ink-2); }
+
+  .cr-root .history-ranges { display: flex; }
+  .cr-root .history-ranges button { flex: 1 1 0; font-size: 12px; }
+  .cr-root .history-section-title { flex-wrap: wrap; gap: 4px 12px; }
+  .cr-root .history-section-title > span:last-child { font-size: 11px; }
+  .cr-root .history-curve figcaption { flex-wrap: wrap; gap: 6px 14px; font-size: 11px; }
+  .cr-root .history-curve figcaption b { margin-left: 0; }
+  .cr-root .history-attribution { font-size: 13px; }
+  .cr-root .history-trade-main {
+    grid-template-columns: auto auto minmax(0, 1fr); gap: 4px 12px; min-height: 56px; padding: 8px 0; font-size: 11.5px;
+  }
+  .cr-root .history-trade-main .ticker { font-size: 14px; }
+  .cr-root .history-trade-main b { grid-column: 3; grid-row: 1; justify-self: end; font-size: 13px; }
+  .cr-root .history-trade-main > span:nth-child(2) { grid-column: 2; grid-row: 1; }
+  .cr-root .history-trade-main > span:nth-child(3) { grid-column: 1 / 3; grid-row: 2; }
+  .cr-root .history-trade-main > span:last-child { grid-column: 3; grid-row: 2; justify-self: end; text-align: right; }
+  .cr-root .history-trade-list details { padding: 0 0 10px; }
+  .cr-root .history-trade-list summary { font-size: 11px; }
+  .cr-root .history-trade-list details p { font-size: 12.5px; }
+  .cr-root .history-trade-list details a { display: inline-flex; align-items: center; min-height: 44px; font-size: 12px; }
+  /* Snapshots: date and equity on one line, the other figures beneath. */
+  .cr-root .history-snapshot-table { max-height: 420px; overflow-x: hidden; }
+  .cr-root .history-snapshot-table > .head { display: none; }
+  .cr-root .history-snapshot-table > div {
+    grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 10px; padding: 8px 0; font-size: 11.5px;
+  }
+  .cr-root .history-snapshot-table > div span:nth-child(3)::before { content: "Cash "; color: var(--ink-3); }
+  .cr-root .history-snapshot-table > div span:nth-child(4)::before { content: "Positions "; color: var(--ink-3); }
+  .cr-root .history-snapshot-table > div span:nth-child(3) { text-align: left; }
+  .cr-root .history-snapshot-table > div span:nth-child(5) { text-align: left; }
+}
+
+@media (max-width: 760px) {
+  /* ---------- Context drawers become full-width sheets ---------- */
+  .cr-root.cr-root .contextdrawer {
+    left: 0; right: 0; width: 100%; max-width: none; border-left: 0; box-shadow: none; z-index: 35;
+  }
+  .cr-root .contextdrawer-head { gap: 10px; min-height: 60px; padding: 8px 8px 8px var(--gutter); }
+  .cr-root .contextdrawer-head h2 { font-size: 17px; }
+  .cr-root .contextdrawer-meta { display: none; }
+  .cr-root .contextdrawer-close {
+    display: inline-flex; align-items: center; justify-content: center; min-width: 64px; min-height: 44px; margin-left: auto;
+    font-size: 12px;
+  }
+  .cr-root.cr-root .contextdrawer-body { padding-inline: var(--gutter); overflow-x: hidden; }
+  .cr-root.cr-root :is(.command-intro, .manual-origin) { margin-inline: calc(-1 * var(--gutter)); padding-inline: var(--gutter); }
+  /* The command, trade, settings, emergency, operations and lifecycle sheets
+     are set in desktop-scale type (7-11px). On a phone the whole sheet body
+     scales up together, so hierarchy holds and nothing drops below ~10px;
+     the tap minimum and side gutter are divided back so they still render
+     at 44px and 16px. */
+  .cr-root :is(.portfolio-command-drawer, .manual-trade-drawer, .portfolio-settings-drawer,
+    .emergency-actions-drawer, .operations-drawer, .portfolio-management-drawer) .contextdrawer-body {
+    zoom: 1.3; --tap: 34px; --field-font: 12.5px; --gutter: 12.5px;
+  }
+  .cr-root .position-inspector-drawer .contextdrawer-body { zoom: 1.25; --tap: 35.2px; --field-font: 13px; --gutter: 12.8px; }
+  .cr-root .intelligence-drawer .contextdrawer-body { zoom: 1.15; --tap: 38.3px; --field-font: 14px; --gutter: 14px; }
+}
+
+@media (max-width: 760px) {
+  /* Text links that act as controls get a full-height tap area. */
+  .cr-root :is(.command-emergency-gate a, .settings-group.lifecycle a, .emergency-result > a, .journal-legend a, .journal-trace) {
+    display: inline-flex; align-items: center; min-height: var(--tap);
+  }
+}
+
+@media (max-width: 760px) {
+  /* Full-bleed bands inside drawer bodies follow the phone gutter. */
+  .cr-root.cr-root :is(.manual-advance, .settings-footer, .emergency-advance, .settings-intro, .emergency-header,
+    .drawer-tabs, .position-inspector-mast, .position-inspector-tabs, .intelligence-source-note) {
+    margin-inline: calc(-1 * var(--gutter)); padding-inline: var(--gutter);
+  }
+  .cr-root.cr-root :is(.manual-advance, .settings-footer, .emergency-advance) { flex-wrap: wrap; gap: 8px 12px; }
+  .cr-root .settings-intro { grid-template-columns: 1fr; gap: 8px; }
+}
+
+@media (max-width: 760px) {
+  /* Intelligence hero: one figure per row, its note beside it. */
+  .cr-root.cr-root .intel-hero { grid-template-columns: minmax(0, 1fr); }
+  .cr-root.cr-root .intel-hero > div { min-height: 0; border-left: 0; border-top: 1px solid var(--line); }
+  .cr-root.cr-root .intel-hero > div:first-child { border-top: 0; }
+  .cr-root .intel-hero b { font-size: 12px; }
+  .cr-root .intelligence-tabs a { min-height: var(--tap); }
+
+  /* Position inspector: its seven tabs wrap into two rows instead of scrolling. */
+  .cr-root.cr-root .position-inspector-tabs {
+    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); overflow: visible; padding-inline: 0;
+  }
+  .cr-root.cr-root .position-inspector-tabs button { min-width: 0; padding: 0 4px; font-size: 10px; letter-spacing: .02em; text-align: center; }
+  .cr-root .position-chart-ranges { flex-wrap: wrap; }
+  .cr-root .position-chart-ranges button { flex: 1 1 0; }
+  .cr-root .position-chart-ranges > span { flex: 1 0 100%; }
+  .cr-root .position-inspector-mast { flex-wrap: wrap; }
+}
+
+@media (max-width: 760px) {
+  .cr-root .inspector-section-head { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+}
+
+@media (max-width: 760px) {
+  /* ---------- Operations ledger: stream filters wrap; each record is a card ---------- */
+  .cr-root .ops-commandbar a { display: inline-flex; align-items: center; min-height: var(--tap); }
+  .cr-root .ops-streams { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); overflow: visible; }
+  .cr-root .ops-streams button { border-top: 1px solid var(--line); text-align: center; }
+  .cr-root .ops-streams button + button { border-left: 0; }
+  .cr-root .ops-streams button:not(:nth-child(3n + 1)) { border-left: 1px solid var(--line); }
+  .cr-root .ops-streams button:nth-child(-n + 3) { border-top: 0; }
+  .cr-root.cr-root .ops-health { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cr-root .ops-health small { white-space: normal; }
+  .cr-root .ops-row-head { display: none; }
+  .cr-root .ops-rows { max-height: none; overflow: visible; }
+  .cr-root .ops-rows summary {
+    grid-template-columns: minmax(0, 1fr) auto; gap: 3px 8px; padding: 8px 0;
+  }
+  .cr-root .ops-rows summary > time { grid-column: 1; grid-row: 1; }
+  .cr-root .ops-rows summary > .ops-kind { grid-column: 2; grid-row: 1; }
+  .cr-root .ops-rows summary > b { grid-column: 1 / -1; grid-row: 2; white-space: normal; }
+  .cr-root .ops-rows summary > span:not(.ops-kind) { grid-column: 1; grid-row: 3; }
+  .cr-root .ops-rows summary > small { grid-column: 2; grid-row: 3; text-align: right; }
+  .cr-root .ops-rows details > div { padding: 8px 0 12px; }
+  .cr-root .ops-rows details a { display: inline-flex; align-items: center; min-height: var(--tap); overflow-wrap: anywhere; }
+  .cr-root .ops-rows pre { overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+  /* ---------- Portfolio Management ---------- */
+  .cr-root.cr-root .management-local-nav { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; padding: 0; overflow: visible; }
+  .cr-root .management-local-nav button { white-space: normal; text-align: center; line-height: 1.2; }
+  .cr-root.cr-root :is(.management-surface, .hire-flow, .registry-management) { padding-inline: 0; }
+  .cr-root .management-command { grid-template-columns: 24px minmax(0, 1fr); padding: 10px 0; }
+  .cr-root .management-command > button { grid-column: 2; justify-self: start; }
+}
+
+@media (max-width: 760px) {
+  /* ---------- Analyze (observatory) ---------- */
+  /* The PM column flows with the page instead of scrolling inside it. */
+  .cr-root .df-pm-body { max-height: none; overflow: visible; }
+  .cr-root .pm-trade summary { min-height: 52px; }
+  .cr-root .df-timeline-actions button { min-width: 44px; }
+}
+
+@media (max-width: 760px) {
+  .cr-root .df-header { padding: 4px var(--gutter); }
+  .cr-root .df-identity { font-size: 11px; }
+  .cr-root .df-identity a { display: inline-flex; align-items: center; min-height: 44px; padding-right: 6px; }
+}
+
+@media (max-width: 760px) {
+  .cr-root .df-identity a { min-width: 44px; }
+  /* The allocation scrubber keeps its thin track but gets a full-height touch band. */
+  .cr-root .df-scrub input[type="range"] { height: 44px; background: transparent; }
+}
+
+@media (max-width: 760px) {
+  /* ---------- Trade Review: context, proposals and a sticky commit bar in one
+     scrolling column. The other desks' tiles move below the review. ---------- */
+  .cr-root .frame:has(> .ctxcol) { flex-direction: column; overflow-x: hidden; overflow-y: auto; }
+  .cr-root .frame:has(> .ctxcol) > .ctxcol { display: contents; }
+  .cr-root .frame:has(> .ctxcol) .ctxpanel { order: 1; margin: 12px var(--gutter) 0; padding: 14px; }
+  .cr-root.cr-root .frame:has(> .ctxcol) > .dock {
+    order: 2; position: static; flex: none; width: auto; min-height: 0;
+    margin-top: 12px; border-left: 0; border-top: 1px solid var(--line-2); box-shadow: none;
+  }
+  .cr-root .frame:has(> .ctxcol) > .dock::before { display: none; }
+  .cr-root .frame:has(> .ctxcol) .minigrid {
+    order: 3; flex: none; overflow: visible; margin: 16px var(--gutter) 24px; grid-auto-rows: minmax(64px, auto);
+  }
+  .cr-root .frame:has(> .ctxcol) .dockbody { flex: none; overflow: visible; padding: 12px var(--gutter); }
+  .cr-root .frame:has(> .ctxcol) .dockfoot {
+    position: sticky; z-index: 6; bottom: 0; padding: 10px var(--gutter) 12px;
+    box-shadow: 0 -14px 28px rgba(3, 5, 8, .5);
+  }
+  .cr-root .ctxpanel .eqspark svg { width: 100%; }
+  .cr-root .ctxgrid { gap: 10px 18px; }
+  .cr-root .statechips a, .cr-root .statechips button { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
+
+  .cr-root .reviewtools { flex-wrap: wrap; }
+  .cr-root .review-batch-actions { margin-left: 0; width: 100%; }
+  .cr-root .review-batch-actions > * { flex: 1 1 0; }
+  .cr-root .acceptall { font-size: 11px; }
+  .cr-root .proprow .prtop { grid-template-columns: 40px minmax(0, 1fr) auto; padding: 10px 8px; }
+  .cr-root .proprow .pd { white-space: normal; }
+  .cr-root .proprow .prtop > span:last-child { grid-column: 1 / -1; width: 100%; }
+  .cr-root .proprow .tri { flex: 1; }
+  .cr-root .proprow .tri button { flex: 1 1 0; min-width: 44px; font-size: 12px; }
+  .cr-root .whybtn { min-width: 64px; font-size: 12px; }
+  .cr-root .reasonrow { padding: 0 8px 12px; }
+  .cr-root .reasonrow .rchip { min-height: 40px; }
+
+  .cr-root .decidebar { flex-wrap: wrap; }
+  .cr-root .decidebar .track { flex: 1 0 100%; order: -1; }
+  .cr-root .decidebar .lbl { white-space: normal; }
+  .cr-root .decidebar .lbl[style] { margin-left: 0 !important; }
+  .cr-root .armrow { flex-wrap: wrap; }
+  .cr-root .armswitch { min-height: 44px; }
+  .cr-root.cr-root .armswitch .switch { width: 52px; height: 28px; min-height: 0; }
+  .cr-root .armswitch .switch::before { content: ""; position: absolute; inset: -9px -6px; }
+  .cr-root .armswitch .switch::after { width: 20px; height: 20px; top: 3px; left: 3px; }
+  .cr-root .armswitch .switch.on::after { transform: translateX(24px); }
+  .cr-root .commitbtn { flex: 1 1 100%; min-height: 52px; }
+  .cr-root .blocker .fixbtns > * { flex: 1 1 auto; }
+}
+
+@media (max-width: 760px) {
+  /* ---------- Briefing tabs: Performance, Exposure, Learning ---------- */
+  .cr-root .fleet-inline-briefing { border-inline: 0; }
+  .cr-root.cr-root .brief-range { position: static; flex-wrap: wrap; padding: 0 var(--gutter); }
+  .cr-root .brief-range .microlabel { flex: 1 0 100%; margin: 8px 0 0; }
+  .cr-root.cr-root :is(.brief-range, .brief-sort) button { flex: 1 1 0; min-width: 44px; text-align: center; }
+  .cr-root.cr-root .fleet-inline-briefing .brief-section,
+  .cr-root .brief-recap { padding: 20px var(--gutter) 22px; }
+  .cr-root .brief-movers { grid-template-columns: minmax(0, 1fr); gap: 18px; padding: 18px var(--gutter) 24px; }
+  .cr-root .brief-section-head { flex-wrap: wrap; align-items: flex-start; gap: 6px 14px; }
+  .cr-root .brief-section-head .brief-sort,
+  .cr-root .brief-section-head .brief-source-tag { margin-left: 0; }
+  .cr-root .brief-sort { display: flex; width: 100%; }
+  .cr-root .brief-curve-legend { flex-wrap: wrap; gap: 4px 14px; padding: 8px 12px; }
+  .cr-root .brief-curve-legend .range { flex: 1 0 100%; margin-left: 0; }
+  .cr-root .brief-curve-y-axis { display: none; }
+  .cr-root .brief-recap-grid { grid-template-columns: minmax(0, 1fr); }
+  .cr-root.cr-root .brief-recap-grid > div { padding: 10px 0; border-right: 0; border-top: 1px solid var(--line); }
+  .cr-root .brief-model-grid { grid-template-columns: minmax(0, 1fr); }
+  .cr-root.cr-root .brief-model-column + .brief-model-column { padding-left: 0; border-left: 0; border-top: 1px solid var(--line); }
+  .cr-root .brief-dna-plot { height: 260px; }
+  /* Waveform segments are sized by position value, so a small holding stays
+     narrow; it gets full height here and is also reachable from its desk. */
+  .cr-root .brief-exposure-lane .segments > * { min-height: 44px; }
+  .cr-root :is(.brief-paths > a, .brief-compare-row, .brief-mover) { min-height: 48px; }
+  .cr-root :is(.brief-compare-row .name, .brief-paths, .brief-mover) small { font-size: 10.5px; }
+  .cr-root :is(.brief-compare-row .name b, .brief-paths b, .brief-exposure-lane .label b) { font-size: 12px; }
+}
+
+@media (max-width: 760px) {
+  /* Portfolio comparison: name and equity on top, the three returns labelled beneath. */
+  .cr-root .brief-compare-head { display: none; }
+  .cr-root .brief-compare-row {
+    grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 10px; padding: 10px 0;
+  }
+  .cr-root .brief-compare-row .name { grid-column: 1 / 3; }
+  .cr-root .brief-compare-row > span:nth-child(2) { grid-column: 3; text-align: right; }
+  .cr-root .brief-compare-row > span:nth-child(n + 3) { font-size: 12px; }
+  .cr-root .brief-compare-row > span:nth-child(3)::before { content: "Today "; color: var(--ink-3); font-family: var(--sans); }
+  .cr-root .brief-compare-row > span:nth-child(4)::before { content: "Total "; color: var(--ink-3); font-family: var(--sans); }
+  .cr-root .brief-compare-row > span:nth-child(5)::before { content: "Vs bench "; color: var(--ink-3); font-family: var(--sans); }
+}
+
+@media (max-width: 760px) {
+  /* ---------- Journal reading pane ---------- */
+  .cr-root .rdhead { padding: 12px var(--gutter); }
+  .cr-root .rdbody { padding: 16px var(--gutter) 24px; }
+  .cr-root .rdhead .close { display: inline-flex; align-items: center; min-height: 44px; }
+  .cr-root .journal-legend { flex-wrap: wrap; gap: 6px 14px; padding: 6px var(--gutter); font-size: 11px; }
+  .cr-root .rdscrub { flex-wrap: wrap; gap: 8px; padding: 8px var(--gutter) 10px; }
+  .cr-root .rdscrub .navbtn { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 64px; }
+  /* The session ticks are a position indicator here; Older / Newer / Latest step through versions. */
+  .cr-root .rdscrub .sessions { order: -1; flex: 1 0 100%; min-height: 12px; }
+}
+
+@media (max-width: 760px) {
+  /* ---------- Intelligence: lineage ticker list becomes a wrapping chip row ---------- */
+  .cr-root .lineage-layout { grid-template-columns: minmax(0, 1fr); min-height: 0; }
+  .cr-root .lineage-layout > nav {
+    display: flex; flex-wrap: wrap; gap: 0; padding: 6px 0; overflow: visible; border-right: 0; border-bottom: 1px solid var(--line);
+  }
+  .cr-root .lineage-layout > nav > span { flex: 1 0 100%; }
+  .cr-root .lineage-layout > nav :is(a, b) {
+    display: inline-flex; align-items: center; min-height: var(--tap); min-width: 64px; font-size: 11px;
+  }
+  .cr-root .lineage-events { max-height: none; overflow: visible; padding-inline: 0; }
+  .cr-root .lineage-events article { grid-template-columns: 12px minmax(0, 1fr); }
+  .cr-root .lineage-events article > :first-child { grid-column: 1 / -1; }
+  .cr-root :is(.intel-inline-link, .lineage-events a, .record-traces a) {
+    display: inline-flex; align-items: center; min-height: var(--tap); overflow-wrap: anywhere;
+  }
+}
+
+@media (max-width: 760px) {
+  /* Factor table: factor and verdict on top, the four figures labelled beneath. */
+  .cr-root .factor-head { display: none; }
+  .cr-root .factor-rows > div {
+    grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px 8px; padding: 8px 0;
+  }
+  .cr-root .factor-rows > div > b { grid-column: 1 / 3; }
+  .cr-root .factor-rows > div > .verdict { grid-column: 3 / -1; justify-self: end; }
+  .cr-root .factor-rows > div > :nth-child(n + 3) { text-align: left; white-space: nowrap; }
+  .cr-root .factor-rows > div > :nth-child(3)::before { content: "IC "; }
+  .cr-root .factor-rows > div > :nth-child(4)::before { content: "n "; }
+  .cr-root .factor-rows > div > :nth-child(5)::before { content: "Win "; }
+  .cr-root .factor-rows > div > :nth-child(6)::before { content: "P&L "; }
+  .cr-root .factor-rows > div > :nth-child(n + 3)::before { color: var(--ink-3); font-family: var(--sans); }
+}

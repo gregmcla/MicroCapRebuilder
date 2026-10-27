@@ -17,6 +17,8 @@ import ParityHarness from "./parity/ParityHarness";
 import PortfolioManagement from "./fleet/management/PortfolioManagement";
 import { BulkOperationsProvider } from "./fleet/management/BulkOperationsContext";
 import OperationsLedger from "./operations/OperationsLedger";
+// Last, so the phone layout overrides every component sheet imported above.
+import "./phone.css";
 
 // Local dev sandbox (dev/run_sandbox.sh): real fleet view plus a fixed badge.
 const SANDBOX = import.meta.env.VITE_MCR_SANDBOX === "1";
