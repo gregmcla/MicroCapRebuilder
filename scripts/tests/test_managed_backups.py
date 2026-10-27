@@ -232,11 +232,129 @@ def test_privileged_copy_refuses_interleaved_changes_without_reading_link_target
     with store.lock(),pytest.raises((OSError,ValueError)):
         broker.create_book(store,data,('positions.csv','transactions.csv'),(), 'desk')
     assert not list((store.root/'books').glob('*/receipt.json'))
-    for copied in (store.root/'books').rglob('*'):
+    assert not list((store.root/'books').glob('.incomplete-*'))
+    for copied in store.root.rglob('*'):  # books/ and the preserved failed stage
         if copied.is_file():
             assert 'MUST NEVER COPY SECRET' not in copied.read_text()
             assert copied.stat().st_mode & 0o777 == 0o600
 
+
+
+def _runtime_desk(tmp_path):
+    data=tmp_path/'runtime'; desk=data/'portfolios/desk'; desk.mkdir(parents=True)
+    (data/'portfolios.json').write_text('{"portfolios":{"desk":{}}}')
+    (desk/'positions.csv').write_text('initial positions')
+    (desk/'transactions.csv').write_text('initial transactions')
+    return data, desk
+
+
+def _commit_races_copy(monkeypatch, desk):
+    """The 2026-10-25 shape: a book write lands between manifest and copy."""
+    import book_backup_broker as broker
+    original=broker.copy_file
+    calls=[]
+    def racing(root_fd, source, target, expected):
+        calls.append(source)
+        if len(calls)==2:
+            (desk/'transactions.csv').write_text('commit write raced the copy')
+        original(root_fd, source, target, expected)
+    monkeypatch.setattr(broker,'copy_file',racing)
+    return original
+
+
+def _hostctl(monkeypatch):
+    import importlib.util
+    deploy=Path(__file__).resolve().parents[2]/'deploy/private-hosted'
+    monkeypatch.syspath_prepend(str(deploy))
+    path=deploy/'hostctl.py'
+    spec=importlib.util.spec_from_file_location('failed_capture_hostctl', path)
+    module=importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
+    return module
+
+
+def test_failed_capture_leaves_no_stage_and_records_and_health_stay_green(store, tmp_path, monkeypatch):
+    import stat
+    from types import SimpleNamespace
+    import book_backup_broker as broker
+    data, desk = _runtime_desk(tmp_path)
+    native = fresh(store)
+    original = _commit_races_copy(monkeypatch, desk)
+    with store.lock(), pytest.raises(ValueError, match='changed before copy'):
+        broker.create_book(store, data, ('positions.csv','transactions.csv'), (), 'desk')
+
+    assert not list((store.root/'books').glob('.incomplete-*'))
+    with store.lock():
+        assert [row['path'] for row in store.records()] == [str(native)]
+        store.preflight()
+
+    # The broker's OWN stage is preserved, never deleted, in a root-only area
+    # outside the classified books/ namespace, with a sealed failure record.
+    failed = store.root/'failed'
+    assert stat.S_IMODE(failed.stat().st_mode) == 0o700
+    [preserved] = [p for p in failed.iterdir() if p.is_dir()]
+    assert (preserved/'desk/positions.csv').read_text() == 'initial positions'
+    record = managed.unseal(json.loads((failed/(preserved.name + '.json')).read_text()), store.key)
+    assert record['error'] == 'book source changed before copy'
+    assert record['desks'] == ['desk'] and record['kind'] == 'books'
+    assert (record['enrollment'], record['instance']) == (store.policy['enrollment'], store.policy['instance'])
+    assert set(record['inventory']['files']) == {'desk/positions.csv'}
+
+    m = _hostctl(monkeypatch)
+    monkeypatch.setattr(managed, 'configured_store', lambda: store)
+    monkeypatch.setattr(m.shutil, 'disk_usage', lambda _: SimpleNamespace(free=64*1024**3))
+    monkeypatch.setattr(m, 'usage_bytes', lambda _: 1024**2)
+    monkeypatch.setenv('MCR_BACKUP_BUDGET_BYTES', '0')
+    monkeypatch.setenv('MCR_BACKUP_MAX_AGE_HOURS', '24')
+    report = m.status(tmp_path/'backups')
+    assert report['invalid_snapshots'] == []
+    assert not (report['backup_overdue'] or report['disk_warning'] or report['budget_warning'] or report['count_cap_reached'])
+    assert report['failed_book_captures'] == [preserved.name]
+
+    # Once the writes settle, the next capture seals normally.
+    monkeypatch.setattr(broker, 'copy_file', original)
+    with store.lock():
+        sealed = broker.create_book(store, data, ('positions.csv','transactions.csv'), (), 'desk')
+        assert {row['path'] for row in store.records()} == {str(native), str(sealed)}
+
+
+def test_failed_capture_area_cap_stops_before_staging(store, tmp_path, monkeypatch):
+    import book_backup_broker as broker
+    data, desk = _runtime_desk(tmp_path)
+    for _ in range(broker.FAILED_CAPTURE_CAP):
+        (desk/'transactions.csv').write_text('initial transactions')
+        _commit_races_copy(monkeypatch, desk)
+        with store.lock(), pytest.raises(ValueError, match='changed before copy'):
+            broker.create_book(store, data, ('positions.csv','transactions.csv'), (), 'desk')
+    preserved = sorted((store.root/'failed').iterdir())
+    with store.lock(), pytest.raises(ValueError, match='operator review'):
+        broker.create_book(store, data, ('positions.csv','transactions.csv'), (), 'desk')
+    assert sorted((store.root/'failed').iterdir()) == preserved
+    assert not list((store.root/'books').iterdir())
+    with store.lock():
+        assert store.records() == []
+
+
+def test_unpreservable_failed_stage_stays_in_store_and_fails_closed(store, tmp_path, monkeypatch):
+    import book_backup_broker as broker
+    data, desk = _runtime_desk(tmp_path)
+    _commit_races_copy(monkeypatch, desk)
+    def refuse(store):
+        raise PermissionError('failed-capture area not root-only')
+    monkeypatch.setattr(broker, 'failed_area', refuse)
+    with store.lock(), pytest.raises(ValueError, match='changed before copy.*left in store'):
+        broker.create_book(store, data, ('positions.csv','transactions.csv'), (), 'desk')
+    [stage] = (store.root/'books').glob('.incomplete-*')
+    assert (stage/'desk/positions.csv').read_text() == 'initial positions'
+    with store.lock(), pytest.raises(ValueError, match='unclassified/incomplete'):
+        store.records()
+
+
+def test_unknown_books_entry_still_fails_records_closed(store):
+    unknown = store.root/'books'/'.incomplete-not-ours'
+    unknown.mkdir(); (unknown/'evidence').write_text('preserve')
+    with store.lock(), pytest.raises(ValueError, match='unclassified/incomplete'):
+        store.records()
+    assert (unknown/'evidence').read_text() == 'preserve'
 
 def test_preflight_preserves_unknown_managed_and_quarantine_content(store):
     unknown=store.root/'quarantine/unclassified'; unknown.mkdir(); (unknown/'unique').write_text('preserve')

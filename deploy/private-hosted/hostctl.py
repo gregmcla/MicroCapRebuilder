@@ -279,6 +279,7 @@ def status(backup_root):
     invalid.extend(folder.name for folder in root.glob('.incomplete-*'))
     from managed_backups import configured_store
     store = configured_store()
+    failed_captures = []
     if store:
         # Status verifies creator receipts/content; unknown/corrupt managed entries alert.
         try:
@@ -291,6 +292,10 @@ def status(backup_root):
             invalid.append('managed rotation requires recovery')
         native_count = len(list((store.root / 'native').iterdir()))
         book_count = len(list((store.root / 'books').iterdir()))
+        # The broker's own failed stages, preserved outside books/. Reported for
+        # operator review, not health-gating: gating them recreates the outage.
+        from book_backup_broker import failed_captures as broker_failed_captures
+        failed_captures = broker_failed_captures(store)
     else:
         native_count = len(list(root.glob('native-*')))
         book_count = len(list((root / 'books').glob('*')))
@@ -310,7 +315,7 @@ def status(backup_root):
             'backup_age_hours': (time.time() - newest)/3600 if newest else None,
             'backup_overdue': not newest or time.time()-newest > max_age_hours*3600,
             'backup_max_age_hours': max_age_hours,
-            'invalid_snapshots': invalid, 'count_cap_reached': native_cap or book_cap, 'storage_bytes': storage_bytes,
+            'invalid_snapshots': invalid, 'failed_book_captures': failed_captures, 'count_cap_reached': native_cap or book_cap, 'storage_bytes': storage_bytes,
             'provisional_budget_bytes': 20*1024**3, 'budget_warning': storage_bytes > warning_budget,
             'budget_warning_threshold_bytes': warning_budget, 'budget_enforced_bytes': budget,
             'free_bytes': disk.free, 'disk_warning': disk.free < 10*1024**3,

@@ -14,11 +14,15 @@ import re
 import stat
 import hashlib
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from managed_backups import Store, usage, safe_path
+from managed_backups import Store, usage, safe_path, sync_dir, write_json, sealed, inventory
 from hosted_runtime import writer_lease
+
+# Each preserved failure can be a full-fleet copy (381 MB on 2026-10-25).
+FAILED_CAPTURE_CAP = 3
 
 
 @contextmanager
@@ -123,6 +127,53 @@ def idle_retired_without_ledger(snapshot, pid, registry, manifest):
         else: os.environ['MCR_DATA_DIR'] = old_env
 
 
+def failed_area(store):
+    """Root-only area beside books/ for this broker's own failed stages.
+
+    records() classifies native/ and books/ and fails closed on anything it
+    cannot seal-verify. A stage this broker created and then abandoned is not
+    unknown: moving it here keeps that evidence without stopping retention.
+    """
+    area = safe_path(store.root / 'failed')
+    if not area.exists():
+        area.mkdir(mode=0o700)
+    metadata = area.lstat()
+    if (not stat.S_ISDIR(metadata.st_mode) or metadata.st_uid != store.policy['owner_uid']
+            or stat.S_IMODE(metadata.st_mode) & 0o077):
+        raise PermissionError('failed-capture area not root-only')
+    return area
+
+
+def failed_captures(store):
+    area = store.root / 'failed'
+    return sorted(p.name for p in area.iterdir() if p.is_dir()) if area.is_dir() else []
+
+
+def preserve_failed_stage(store, stage, desks, error):
+    """Move exactly the stage this capture created; never delete or adopt."""
+    if stage.parent != store.root / 'books' or not stage.name.startswith('.incomplete-'):
+        raise ValueError('not a broker stage')
+    area = failed_area(store)
+    target = area / ('book-' + stage.name.removeprefix('.incomplete-'))
+    if target.exists() or (area / (target.name + '.json')).exists():
+        raise ValueError('ambiguous failed-capture identity')
+    stage.rename(target)
+    sync_dir(stage.parent)
+    sync_dir(area)
+    now = datetime.now(timezone.utc)
+    try:
+        contents = inventory(target)
+    except (OSError, ValueError) as inventory_error:
+        contents = {'error': str(inventory_error)}
+    record = {'version': 1, 'kind': 'books', 'uuid': target.name, 'enrollment': store.policy['enrollment'],
+              'instance': store.policy['instance'], 'created_at': now.isoformat(),
+              'desks': sorted(set(desks)), 'error': str(error), 'inventory': contents}
+    write_json(area / (target.name + '.json'), sealed(record, store.key))
+    print(json.dumps({'event': 'book_capture_failed', 'preserved': str(target),
+                      'desks': len(record['desks']), 'error': str(error)}), file=sys.stderr, flush=True)
+    return target
+
+
 def create_book(store, data_root, book_files, shared_files, portfolio_id=None):
     data = safe_path(data_root)
     if store.root.is_relative_to(data) or data.is_relative_to(store.root):
@@ -153,6 +204,8 @@ def create_book(store, data_root, book_files, shared_files, portfolio_id=None):
             if len(list((store.root / 'books').iterdir())) >= store.policy['book_cap']:
                 raise ValueError('book count ceiling; fresh native capture needed')
             estimate = sum(row['size'] for row in before['files'].values())
+            if len(failed_captures(store)) >= FAILED_CAPTURE_CAP:
+                raise ValueError('failed book captures await operator review; capture stopped')
             if shutil.disk_usage(store.root).free < max(10 * 1024**3, estimate * 3):
                 raise ValueError('insufficient book/capture headroom')
             budget = int(os.getenv('MCR_BACKUP_BUDGET_BYTES', str(store.policy['budget_bytes'])))
@@ -160,27 +213,36 @@ def create_book(store, data_root, book_files, shared_files, portfolio_id=None):
                 raise ValueError('measured aggregate backup budget exceeded')
             stage = store.root / 'books' / ('.incomplete-' + uuid.uuid4().hex)
             stage.mkdir(mode=0o750)
-            # Resolve each output back to its fixed selection; no caller supplies paths.
-            for output, row in before['files'].items():
-                for prefix, destination in selections:
-                    if output == destination or output.startswith(destination + '/'):
-                        source = prefix + output[len(destination):]
-                        break
-                target = stage / output
-                target.parent.mkdir(parents=True, exist_ok=True, mode=0o750)
-                copy_file(root_fd, source, target, row)
-            # The exception is decided on root-private, fingerprinted copies.
-            # Reading mutable absolute source paths could validate a substituted
-            # empty book while sealing different pinned source bytes.
-            for pid in missing_ledgers:
-                if not idle_retired_without_ledger(stage, pid, registry, before):
-                    raise ValueError('canonical book missing')
-            # All sources must match the original common copy interval before sealing.
-            if source_manifest(root_fd, selections) != before:
-                raise ValueError('book source set changed; incomplete copy protected')
-            with open_at(root_fd, 'portfolios.json') as registry_fd:
-                if file_row(registry_fd) != registry_fingerprint:
-                    raise ValueError('registry changed during book copy')
+            try:
+                # Resolve each output back to its fixed selection; no caller supplies paths.
+                for output, row in before['files'].items():
+                    for prefix, destination in selections:
+                        if output == destination or output.startswith(destination + '/'):
+                            source = prefix + output[len(destination):]
+                            break
+                    target = stage / output
+                    target.parent.mkdir(parents=True, exist_ok=True, mode=0o750)
+                    copy_file(root_fd, source, target, row)
+                # The exception is decided on root-private, fingerprinted copies.
+                # Reading mutable absolute source paths could validate a substituted
+                # empty book while sealing different pinned source bytes.
+                for pid in missing_ledgers:
+                    if not idle_retired_without_ledger(stage, pid, registry, before):
+                        raise ValueError('canonical book missing')
+                # All sources must match the original common copy interval before sealing.
+                if source_manifest(root_fd, selections) != before:
+                    raise ValueError('book source set changed; incomplete copy protected')
+                with open_at(root_fd, 'portfolios.json') as registry_fd:
+                    if file_row(registry_fd) != registry_fingerprint:
+                        raise ValueError('registry changed during book copy')
+            except Exception as error:
+                # A capture racing the books it copies (2026-10-25) must not
+                # strand its stage where records() fails closed for everyone.
+                try:
+                    preserve_failed_stage(store, stage, ids, error)
+                except Exception as preserve_error:
+                    raise ValueError(f'{error}; failed stage left in store: {preserve_error}') from error
+                raise
             return store.complete(stage, 'books', ids)
     finally:
         os.close(anchor)

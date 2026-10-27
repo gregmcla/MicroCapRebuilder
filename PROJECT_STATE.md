@@ -396,8 +396,12 @@ company card, `/decisions/latest-call` and `mcr correct`. v18 (`v18-ca39245ae7aa
 rollback release. Before v19: a commit-time book backup (agenteconomy, 2026-10-25 11:44 ET)
 raced its own writes and left `books/.incomplete-bc4604dd...`, which failed health/catch-up
 from 11:45 ET Sunday and the 03:00 backup; it was moved (preserved) to
-`/var/lib/mcr-manual-20261026/` and a manual backup cleared it. The broker still keeps a
-failed stage in the store by design, so this can recur (open follow-up). After v19,
+`/var/lib/mcr-manual-20261026/` and a manual backup cleared it. Fixed on branch
+`claude/loving-kapitsa-8b3993` (not released): a failed broker capture moves its own stage
+to root-only `<store>/failed/` with a sealed failure record, and status lists it as
+`failed_book_captures` without gating health. After 3 preserved failures, book capture stops for
+operator review. The all-desk capture came from `ensure_daily_backup()`: it captures every desk
+when any one desk's newest backup is >24h old, and holds no per-desk locks. After v19,
 `mcr correct` recorded MAX2's approved-but-unexecuted PBR-A exit (txn `0577af09ffb9`,
 54,885 @ $23.50 dated 2026-10-24T18:38:28; `mcr verify` reconciles). All job timers
 are live; only the Telegram bot stays masked. The email alert latch (03:00 backup abort
