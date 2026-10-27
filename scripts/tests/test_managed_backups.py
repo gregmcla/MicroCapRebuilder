@@ -312,6 +312,9 @@ def test_failed_capture_leaves_no_stage_and_records_and_health_stay_green(store,
     assert set(record['inventory']['files']) == {'desk/positions.csv'}
 
     m = _hostctl(monkeypatch)
+    # status() reports the host's arm/fence state from /run/mcr; keep the
+    # test off the real control dir (the release harness denies it).
+    monkeypatch.setattr(m, 'control_dir', lambda: tmp_path/'run')
     monkeypatch.setattr(managed, 'configured_store', lambda: store)
     monkeypatch.setattr(m.shutil, 'disk_usage', lambda _: SimpleNamespace(free=64*1024**3))
     monkeypatch.setattr(m, 'usage_bytes', lambda _: 1024**2)
