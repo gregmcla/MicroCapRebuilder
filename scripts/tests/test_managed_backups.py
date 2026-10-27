@@ -18,6 +18,16 @@ def store(tmp_path):
     return managed.Store(tmp_path / 'authority/policy.json')
 
 
+@pytest.fixture
+def roomy_disk(monkeypatch):
+    # The broker refuses a capture with under 10 GiB free. Sandboxed tmp
+    # filesystems (the Linux release harness) have less, so tests that are
+    # not about disk pressure must not depend on the host's free space.
+    import shutil
+    from types import SimpleNamespace
+    monkeypatch.setattr(shutil, 'disk_usage', lambda _: SimpleNamespace(free=64 * 1024**3))
+
+
 def produce(store, kind='books', desks=('desk',), created=None, capture=None):
     stage = store.root / kind / ('.new-' + uuid.uuid4().hex)
     stage.mkdir()
@@ -167,6 +177,7 @@ def test_retention_lock_serializes_producers(store):
     assert second.is_set()
 
 
+@pytest.mark.usefixtures('roomy_disk')
 def test_book_producer_only_copies_current_fixed_books_and_seals(store, tmp_path):
     data=tmp_path/'runtime'; desk=data/'portfolios/desk'; desk.mkdir(parents=True)
     (data/'portfolios.json').write_text('{"portfolios":{"desk":{}}}')
@@ -272,6 +283,7 @@ def _hostctl(monkeypatch):
     return module
 
 
+@pytest.mark.usefixtures('roomy_disk')
 def test_failed_capture_leaves_no_stage_and_records_and_health_stay_green(store, tmp_path, monkeypatch):
     import stat
     from types import SimpleNamespace
@@ -317,6 +329,7 @@ def test_failed_capture_leaves_no_stage_and_records_and_health_stay_green(store,
         assert {row['path'] for row in store.records()} == {str(native), str(sealed)}
 
 
+@pytest.mark.usefixtures('roomy_disk')
 def test_failed_capture_area_cap_stops_before_staging(store, tmp_path, monkeypatch):
     import book_backup_broker as broker
     data, desk = _runtime_desk(tmp_path)
@@ -334,6 +347,7 @@ def test_failed_capture_area_cap_stops_before_staging(store, tmp_path, monkeypat
         assert store.records() == []
 
 
+@pytest.mark.usefixtures('roomy_disk')
 def test_unpreservable_failed_stage_stays_in_store_and_fails_closed(store, tmp_path, monkeypatch):
     import book_backup_broker as broker
     data, desk = _runtime_desk(tmp_path)
