@@ -401,9 +401,10 @@ land on Home); Manage, Operations, Trade Review and the desk drawers restyled
 Journal pane no longer overflows the window. Greg judged the drawer restyle poor (coloured
 accent edges, fat/split pills, tracked tags) and deferred it; the desk Positions header and
 holding cards still have the old layout. v22 (`v22-54a90b8d1dc7`) is the rollback release.
-Pre-existing date-bound test failures (unrelated, fail identically on v22's commit):
-`test_dna_genome` (3, fixtures dated 2026-05-01 have aged out of the window),
-`test_position_lineage` (8), `test_flag_off_equivalence` (1), `test_resolution_audit` (1).
+Pre-existing local test failures (unrelated; all 13 fail identically on v22's commit, and
+the release harness subset passes): `test_dna_genome` (3, date-bound: fixtures dated
+2026-05-01 have aged out of the measurement window), plus `test_position_lineage` (8),
+`test_flag_off_equivalence` (1) and `test_resolution_audit` (1), causes not yet examined.
 Prior release: v22 `v22-54a90b8d1dc7` (dashboard-only, deployed 2026-10-27 16:30-16:36 ET
 from main `c85b30781`; materials in
 `~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v22-20261027/`): Home desk
