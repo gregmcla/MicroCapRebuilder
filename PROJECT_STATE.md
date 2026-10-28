@@ -386,7 +386,15 @@ Current operational edges:
 
 ## Private hosting and development (verified 2026-10-23)
 
-The private OVH VPS is authoritative on the approved immutable v23 release
+The private OVH VPS is authoritative on the approved immutable v24 release
+`v24-1b0e094a88a0` (dashboard-only, deployed 2026-10-28 08:31-08:37 ET from main `3a70600b2`;
+materials in `~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v24-20261027/`; harness
+498 passed, health green). v24 brightens Home to the desk pages' full-strength greens/reds
+and livelier desk hues, drops the hero's labels, and shows the headline pill as "YTD" (in
+MCR's first year the all-time return; from Jan 1 of a later year, day P&L since Jan 1 over
+the equity the year started with). Its commit message also mentions the tile layout; that
+shipped in v23. A midnight attempt stopped itself on dashboard polling (an open tab), as
+designed. v23 (`v23-9a0210893d4f`) is the rollback release. Prior release: v23
 `v23-9a0210893d4f` (deployed 2026-10-27 20:15-20:21 ET from main `7fe881ece`; materials in
 `~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v23-20261027/`; Linux harness 498
 passed, health green). v23 redesigns Home and the chrome: net P&L leads the hero (session
