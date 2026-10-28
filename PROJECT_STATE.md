@@ -386,8 +386,17 @@ Current operational edges:
 
 ## Private hosting and development (verified 2026-10-23)
 
-The private OVH VPS is authoritative on the approved immutable v24 release
-`v24-1b0e094a88a0` (dashboard-only, deployed 2026-10-28 08:31-08:37 ET from main `3a70600b2`;
+The private OVH VPS is authoritative on the approved immutable v25 release
+`v25-b0f0a7fa8e59` (dashboard-only, deployed 2026-10-28 09:15-09:21 ET from main `57fd28e07`;
+materials in `~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v25-20261028/`; harness
+498 passed, health green). v25 restores each desk's controls (inside a desk the top bar's
+Manage opens that desk's command panel; the desk row links Settings directly), shows the desk
+row's second line on phones again (a v23 desktop rule had clipped it), and puts every screen
+outside Analyze on one control language: soft-filled pills without outlines or tracks, no
+coloured left edges or edge washes anywhere, no letter-spaced labels. v24 (`v24-1b0e094a88a0`)
+is the rollback release. The local preview harness (`dashboard/test-harness/home-preview.*`,
+snapshot gitignored) is now kept in the repo. Prior release: v24 `v24-1b0e094a88a0`
+(dashboard-only, deployed 2026-10-28 08:31-08:37 ET from main `3a70600b2`;
 materials in `~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v24-20261027/`; harness
 498 passed, health green). v24 brightens Home to the desk pages' full-strength greens/reds
 and livelier desk hues, drops the hero's labels, and shows the headline pill as "YTD" (in
