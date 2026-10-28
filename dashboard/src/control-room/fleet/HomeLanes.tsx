@@ -1,7 +1,7 @@
 /** Home as one instrument: the fleet's history drawn large beside its equity
  * and the one thing that needs you, then every desk as a short instrument in a
  * single row that slides when they don't all fit. */
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 import type { OverviewData, PortfolioState, PortfolioSummary } from "../../lib/types";
 import { isHot, stopDistance } from "../lib/derive";
@@ -18,6 +18,7 @@ import {
   allTimeCurve,
   sessionLabel,
   shortDate,
+  ytdReturn,
   type DeskSignal,
 } from "./homeModel";
 
@@ -122,6 +123,17 @@ function FleetHero({
   const startLabel = dates[0]?.toLocaleDateString("en-US", { month: "short", day: "numeric" });
   // Today while the market is open, else the last full session; the percent
   // is against the equity the day started with.
+  // Year to date: the same histories the desk cards draw (shared cache).
+  const histories = useQueries({
+    queries: desks.map((d) => ({
+      queryKey: ["cr", "equity-curve", d.id],
+      queryFn: () => crApi.equityCurve(d.id),
+      staleTime: 300_000,
+      refetchInterval: 300_000,
+    })),
+  });
+  const yearET = Number(new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", year: "numeric" }).format(new Date()));
+  const ytd = overview ? ytdReturn(histories.map((h) => h.data?.points), yearET, overview.total_return_pct) : null;
   const session = overview
     ? marketOpen
       ? { label: "Today", pnl: overview.total_day_pnl }
@@ -139,20 +151,21 @@ function FleetHero({
           {/* The fleet in three readings, all-time first and largest. */}
           {overview && (
             <div className="lanes-stats">
-              <div className="stat lead">
-                <span>Net P&amp;L</span>
+              <div className="stat lead" aria-label="Net P&L, all time">
                 <b className={sgn(overview.total_all_time_pnl)}>{usd(overview.total_all_time_pnl, { sign: true })}</b>
-                <em className={sgn(overview.total_return_pct)}>{pct(overview.total_return_pct)}</em>
+                {ytd !== null && (
+                  <em className={sgn(ytd)} title="Since Jan 1, or since MCR began in its first year">
+                    {pct(ytd)} YTD
+                  </em>
+                )}
               </div>
               {session && (
-                <div className="stat">
-                  <span>{session.label}</span>
+                <div className="stat" aria-label={session.label}>
                   <b className={sgn(session.pnl)}>{usd(session.pnl, { sign: true, compact: true })}</b>
                   <em className={sgn(session.pnl)}>{pct(sessionPct)}</em>
                 </div>
               )}
-              <div className="stat">
-                <span>Cash</span>
+              <div className="stat" aria-label="Cash">
                 <b>{usd(overview.total_cash, { compact: true })}</b>
                 <em>{overview.total_equity > 0 ? `${((overview.total_cash / overview.total_equity) * 100).toFixed(0)}% of book` : ""}</em>
               </div>
@@ -169,7 +182,7 @@ function FleetHero({
             <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true">
               <defs>
                 <linearGradient id="lanes-fill" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0" stopColor="var(--signal)" stopOpacity=".14" />
+                  <stop offset="0" stopColor="var(--signal)" stopOpacity=".18" />
                   <stop offset="1" stopColor="var(--signal)" stopOpacity="0" />
                 </linearGradient>
               </defs>
@@ -347,7 +360,7 @@ function DeskInstrument({
           <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none">
             <defs>
               <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0" stopColor={hue} stopOpacity=".1" />
+                <stop offset="0" stopColor={hue} stopOpacity=".13" />
                 <stop offset="1" stopColor={hue} stopOpacity="0" />
               </linearGradient>
             </defs>

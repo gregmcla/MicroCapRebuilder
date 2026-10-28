@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { PortfolioState, Position, Snapshot } from "../../../lib/types";
 import type { DeskStatus, Obligation } from "../../lib/types";
-import { allTimeCurve, deskSignal, lastSession, sessionDates, sessionLabel } from "../homeModel";
+import { allTimeCurve, deskSignal, lastSession, sessionDates, sessionLabel, ytdReturn } from "../homeModel";
 
 const snap = (date: string, total_equity: number, benchmark_value: number | null, day_pnl = 0): Snapshot => ({
   date, total_equity, benchmark_value, day_pnl, cash: 0, positions_value: total_equity, day_pnl_pct: 0,
@@ -29,6 +29,23 @@ describe("allTimeCurve", () => {
   });
   it("needs three sessions before it draws anything", () => {
     expect(allTimeCurve([pt("2026-10-27", 100, 0)])).toBeNull();
+  });
+});
+
+describe("ytdReturn", () => {
+  const pt = (date: string, total_equity: number, day_pnl: number | null) => ({ date, total_equity, day_pnl });
+  it("is the all-time return in the year MCR began", () => {
+    expect(ytdReturn([[pt("2026-03-10", 100, null), pt("2026-10-27", 110, 1)]], 2026, 10.6)).toBe(10.6);
+  });
+  it("runs from Jan 1 once a new year starts, ignoring deposits", () => {
+    // Desk A ends 2026 at 200 and earns 10 + 10; desk B is born in 2027 at 100 (then a
+    // 50 deposit, no P&L that day) and earns 5. YTD = 25 / (200 + 100).
+    const a = [pt("2026-12-31", 200, 2), pt("2027-01-02", 210, 10), pt("2027-01-03", 220, 10)];
+    const b = [pt("2027-01-05", 100, 0), pt("2027-01-06", 155, 5)];
+    expect(ytdReturn([a, b], 2027, 99)).toBeCloseTo((25 / 300) * 100);
+  });
+  it("waits for every desk's history", () => {
+    expect(ytdReturn([[pt("2026-03-10", 100, null)], undefined], 2026, 10.6)).toBeNull();
   });
 });
 

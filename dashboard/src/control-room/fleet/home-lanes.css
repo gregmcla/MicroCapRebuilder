@@ -12,9 +12,11 @@
    identifiers, muted and of one family. */
 .cr-root:has(.home-v4) {
   --risk: #E2A956; --risk-dim: #6B5432;
+  /* Home runs a step brighter than the rest of the console. */
+  --ink-2: #C5CDDA; --ink-3: #98A3B6; --line: #2C3545; --line-2: #45516A;
   /* Secondary text (small figures, legends, notes): a step brighter than
      --ink-3 so it reads, still well below the primary figures. */
-  --ink-soft: color-mix(in srgb, var(--ink-3) 55%, var(--ink-2));
+  --ink-soft: var(--ink-2);
 }
 .cr-root .lanes .pos { color: var(--green); }
 .cr-root .lanes .neg { color: var(--red); }
@@ -26,26 +28,23 @@
 }
 .cr-root .lanes-total { display: flex; flex-direction: column; justify-content: center; padding-top: 6px; }
 /* The fleet's three readings: all-time large, session and cash beside each
-   other beneath it. Labels above values; each value carries its percent. */
+   other beneath it, unlabelled; each value carries its percent. */
 .cr-root .lanes-stats { display: grid; grid-template-columns: repeat(2, max-content); gap: 16px 36px; }
 .cr-root .lanes-stats .stat { display: grid; grid-template-columns: auto auto; justify-content: start; align-items: baseline; column-gap: 10px; row-gap: 4px; }
 .cr-root .lanes-stats .stat.lead { grid-column: 1 / -1; row-gap: 1px; }
-.cr-root.cr-root .lanes-stats .stat.lead > span { color: var(--ink-3); font: 500 12px var(--sans); }
-.cr-root .lanes-stats .stat > span { grid-column: 1 / -1; color: var(--ink-soft); font: 500 13px var(--sans); }
 .cr-root .lanes-stats .stat > b { color: var(--ink); font: 500 24px/1.05 var(--mono); letter-spacing: -.04em; white-space: nowrap; }
-/* The headline needs no label; its green is softened so it leads without shouting. */
+/* The headline: the fleet's net P&L in full green, with no label. */
 .cr-root .lanes-stats .stat.lead > b {
   font-size: clamp(34px, 3.1vw, 46px); letter-spacing: -.05em;
-  text-shadow: 0 0 30px color-mix(in srgb, currentColor 18%, transparent);
+  text-shadow: 0 0 36px color-mix(in srgb, currentColor 28%, transparent);
 }
-.cr-root .lanes-stats .stat.lead > b.pos { color: color-mix(in srgb, var(--green) 72%, var(--ink-2)); }
-.cr-root .lanes-stats .stat.lead > b.neg { color: color-mix(in srgb, var(--red) 72%, var(--ink-2)); }
+
 /* Session and cash: the percent is a small line under the value. */
 .cr-root .lanes-stats .stat:not(.lead) { grid-template-columns: auto; }
 .cr-root .lanes-stats .stat > em { color: var(--ink-soft); font: 500 12px var(--mono); font-style: normal; white-space: nowrap; }
-/* All time: the percent is a tinted tag beside the value. */
+/* The year-to-date percent: a tinted tag set high beside the value. */
 .cr-root .lanes-stats .stat.lead > em {
-  justify-self: start; padding: 2px 9px; border-radius: 999px; font-size: 14px;
+  justify-self: start; align-self: start; margin-top: 3px; padding: 2px 9px; border-radius: 999px; font-size: 14px;
   background: color-mix(in srgb, currentColor 12%, transparent);
 }
 .cr-root .lanes-stats :is(b, em).pos { color: var(--green); }
@@ -147,7 +146,7 @@
   padding: 16px 14px 15px; border-radius: 16px; overflow: hidden; isolation: isolate;
   border: 1px solid transparent;
   background:
-    linear-gradient(175deg, #141a27, #0e131c 62%) padding-box,
+    linear-gradient(175deg, #18202f, #121825 62%) padding-box,
     radial-gradient(380px circle at var(--mx) var(--my), color-mix(in srgb, var(--hue) var(--rim), transparent), transparent 70%) border-box,
     linear-gradient(160deg, rgba(255, 255, 255, .13), rgba(255, 255, 255, .07) 40%, rgba(255, 255, 255, .06) 70%, rgba(255, 255, 255, .09)) border-box;
   box-shadow: 0 18px 36px -26px rgba(0, 0, 0, .9);
@@ -197,11 +196,11 @@
 }
 /* Tiles: a light tint of the result (about 40% softer than before); the
    colour lives in the numbers. Near a stop is risk, so it is amber. */
-.cr-root .lane-grid .tile.up { background: color-mix(in srgb, var(--green) calc(var(--a) * 28%), #121823); }
-.cr-root .lane-grid .tile.down { background: color-mix(in srgb, var(--red) calc(var(--a) * 28%), #121823); }
-.cr-root .lane-grid .tile.up .t-total { color: color-mix(in srgb, var(--green) 85%, var(--ink)); }
-.cr-root .lane-grid .tile.down .t-total { color: color-mix(in srgb, var(--red) 85%, var(--ink)); }
-.cr-root .lane-grid .tile.flat { background: #151b26; }
+.cr-root .lane-grid .tile.up { background: color-mix(in srgb, var(--green) calc(var(--a) * 32%), #182030); }
+.cr-root .lane-grid .tile.down { background: color-mix(in srgb, var(--red) calc(var(--a) * 32%), #182030); }
+.cr-root .lane-grid .tile.up .t-total { color: var(--green); }
+.cr-root .lane-grid .tile.down .t-total { color: var(--red); }
+.cr-root .lane-grid .tile.flat { background: #1b2433; }
 .cr-root .lane-grid .tile.hot { box-shadow: inset 0 0 0 1.5px var(--risk), 0 0 12px color-mix(in srgb, var(--risk) 30%, transparent); }
 .cr-root .lane-grid .tile.more {
   justify-content: center; align-items: center; color: var(--ink-3); font: 11px var(--sans);
@@ -211,8 +210,8 @@
 .cr-root .lane-grid .t-name { font: 600 11.5px var(--mono); letter-spacing: .02em; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cr-root .lane-grid .t-total { margin-top: 4px; font: 600 16px var(--mono); letter-spacing: -.03em; white-space: nowrap; }
 .cr-root .lane-grid .t-day { flex: 0 0 auto; font: 500 11px var(--mono); color: var(--ink-soft); white-space: nowrap; }
-.cr-root .lane-grid .t-day.pos { color: color-mix(in srgb, var(--green) 70%, var(--ink)); }
-.cr-root .lane-grid .t-day.neg { color: color-mix(in srgb, var(--red) 70%, var(--ink)); }
+.cr-root .lane-grid .t-day.pos { color: var(--green); }
+.cr-root .lane-grid .t-day.neg { color: var(--red); }
 .cr-root .lane-book-note { padding-top: 6px; color: var(--ink-soft); font: 11px var(--sans); }
 .cr-root .lane-ask {
   align-self: flex-start; padding: 6px 12px; border-radius: 999px; background: var(--signal); color: var(--signal-ink); font: 600 11px var(--sans);
@@ -250,3 +249,7 @@
 .cr-root:has(.home-v4) .bottomstrip .readout .val { color: var(--ink-2); }
 .cr-root:has(.home-v4) .bottomstrip .readout .val small { opacity: .8; }
 .cr-root .lanes-hero-top { border-bottom-color: color-mix(in srgb, var(--line) 60%, transparent); }
+
+/* Home's page and bars sit a shade lighter than the rest of the console. */
+.cr-root .fleet-command-home.home-v4 { background-color: #0d121c; }
+.cr-root:has(.home-v4) :is(.topbar, .bottomstrip) { background: #0d121c; }

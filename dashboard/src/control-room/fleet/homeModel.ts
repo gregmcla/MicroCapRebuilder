@@ -40,6 +40,34 @@ export function allTimeCurve(points: EquityCurveDoc["points"] | undefined): numb
   return values;
 }
 
+/** The fleet's year-to-date return, in percent, or null while any desk's
+ * history is still loading. In the year MCR began, the year starts with MCR,
+ * so it is the all-time return. From the next year on it runs from Jan 1:
+ * P&L booked since then over the equity the year started with (each desk's
+ * last session of the prior year, or its first opening equity if it was born
+ * this year). Day P&L is used so a deposit is not counted as return. */
+export function ytdReturn(
+  curves: (EquityCurveDoc["points"] | undefined)[],
+  year: number,
+  allTimePct: number,
+): number | null {
+  if (!curves.length || curves.some((c) => !c)) return null;
+  const all = curves as EquityCurveDoc["points"][];
+  const firstYears = all.filter((c) => c.length).map((c) => Number(c[0].date.slice(0, 4)));
+  if (!firstYears.length || Math.min(...firstYears) >= year) return allTimePct;
+  const jan1 = `${year}-01-01`;
+  let pnl = 0,
+    base = 0;
+  for (const rows of all) {
+    const before = rows.filter((r) => r.date < jan1);
+    const during = rows.filter((r) => r.date >= jan1);
+    if (!during.length) continue;
+    pnl += during.reduce((sum, r) => sum + (r.day_pnl ?? 0), 0);
+    base += before.length ? before[before.length - 1].total_equity : during[0].total_equity - (during[0].day_pnl ?? 0);
+  }
+  return base > 0 ? (pnl / base) * 100 : null;
+}
+
 export function shortDate(date: string): string {
   return new Date(`${date.slice(0, 10)}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
@@ -101,9 +129,9 @@ export function useHomeSignals(
 
 /** Identity hues, one per desk slot, used only for desk identity (never for
  * profit, loss or action). One family: the same saturation and lightness
- * (HSL 42%, 70%) at different hues, so the desks read as related and muted.
+ * (HSL 70%, 72%) at different hues, so the desks read as related.
  * Spatial order comes from the registry. */
-export const DESK_HUES = ["#92A1D3", "#D3BD92", "#92CCD3", "#C892D3", "#9BD392", "#D3A192"];
+export const DESK_HUES = ["#869DEA", "#EAC886", "#86E0EA", "#D986EA", "#93EA86", "#EA9D86"];
 
 /** Weekday session dates ending at the last session on or before today, one
  * per curve point. Holidays are not modeled, so placement can drift by a day. */
