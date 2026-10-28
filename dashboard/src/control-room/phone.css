@@ -321,11 +321,9 @@
 @media (max-width: 760px) {
   /* ---------- Operations ledger: stream filters wrap; each record is a card ---------- */
   .cr-root .ops-commandbar a { display: inline-flex; align-items: center; min-height: var(--tap); }
-  .cr-root .ops-streams { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); overflow: visible; }
-  .cr-root .ops-streams button { border-top: 1px solid var(--line); text-align: center; }
-  .cr-root .ops-streams button + button { border-left: 0; }
-  .cr-root .ops-streams button:not(:nth-child(3n + 1)) { border-left: 1px solid var(--line); }
-  .cr-root .ops-streams button:nth-child(-n + 3) { border-top: 0; }
+  /* Stream filters: a wrapping row of pills, no grid lines between them. */
+  .cr-root.cr-root .ops-streams { display: flex; flex-wrap: wrap; gap: 6px; overflow: visible; }
+  .cr-root.cr-root .ops-streams button { flex: 0 0 auto; text-align: center; border: 0; }
   .cr-root.cr-root .ops-health { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .cr-root .ops-health small { white-space: normal; }
   .cr-root .ops-row-head { display: none; }

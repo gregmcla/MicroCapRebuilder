@@ -143,14 +143,14 @@
 }
 .cr-root .deskfield.grid-focus .holding-card > header { display: flex; align-items: baseline; gap: 8px; }
 .cr-root .deskfield.grid-focus .holding-card > header strong { color: #f6f8fa; font-size: clamp(15px, min(11cqi, 21cqh), 27px); font-weight: 600; letter-spacing: .02em; }
-.cr-root .hc-return { font-size: clamp(10px, min(6cqi, 12cqh), 15px); font-style: normal; font-weight: 500; }
+.cr-root .hc-return { font-size: clamp(11px, min(6cqi, 12cqh), 15px); font-style: normal; font-weight: 500; }
 .cr-root .hc-return.pos { color: var(--green); }
 .cr-root .hc-return.neg { color: var(--red); }
 .cr-root .deskfield.grid-focus .holding-card > header b { margin-left: auto; font-size: clamp(11px, min(6.6cqi, 13cqh), 16px); font-weight: 500; color: var(--ink-2); }
 .cr-root .hc-line { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .cr-root .hc-line > span { display: flex; align-items: baseline; gap: 4px; white-space: nowrap; min-width: 0; }
-.cr-root .hc-line b { font-size: clamp(10.5px, min(6.4cqi, 12.5cqh), 15px); font-weight: 500; }
-.cr-root .hc-line small { color: var(--ink-3); font-size: clamp(9px, min(5cqi, 10cqh), 12px); }
+.cr-root .hc-line b { font-size: clamp(11px, min(6.4cqi, 12.5cqh), 15px); font-weight: 500; }
+.cr-root .hc-line small { color: var(--ink-3); font-size: clamp(11px, min(5cqi, 10cqh), 12px); }
 .cr-root .hc-line .pos { color: var(--green); }
 .cr-root .hc-line .neg { color: var(--red); }
 .cr-root .hc-line .quote-label { color: var(--amber); }
@@ -166,7 +166,7 @@
 .cr-root .hc-range .now { top: 2px; width: 8px; height: 8px; margin-left: -4px; border-radius: 50%; background: var(--ink-2); box-shadow: 0 0 0 2px #0e131d; }
 .cr-root .hc-range .now.pos { background: var(--green); }
 .cr-root .hc-range .now.neg { background: var(--red); }
-.cr-root .hc-foot { display: flex; justify-content: space-between; gap: 6px; white-space: nowrap; color: var(--ink-3); font-family: var(--mono); font-size: clamp(9.5px, min(5.4cqi, 10.5cqh), 12.5px); }
+.cr-root .hc-foot { display: flex; justify-content: space-between; gap: 6px; white-space: nowrap; color: var(--ink-3); font-family: var(--mono); font-size: clamp(11px, min(5.4cqi, 10.5cqh), 12.5px); }
 .cr-root .hc-foot .warning { color: var(--red); }
 .cr-root .deskfield.grid-focus .focusgrid { margin-top: 10px; gap: 16px; }
 .cr-root .deskfield.grid-focus .sideblock { padding-bottom: 8px; }

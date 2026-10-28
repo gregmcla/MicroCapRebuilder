@@ -85,3 +85,6 @@ ds-bundle/
 dashboard/dist/styles.css
 data/backups/
 .mcr-sandbox
+
+# Local dashboard preview: the API snapshot it serves stays on disk, never committed.
+dashboard/test-harness/*.local.json
