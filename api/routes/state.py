@@ -532,6 +532,37 @@ def get_state(portfolio_id: str = Depends(validate_portfolio_id)):
     return _serialize_state(state)
 
 
+@router.get("/equity-curve")
+def get_equity_curve(portfolio_id: str = Depends(validate_portfolio_id)):
+    """Every recorded session's equity and day P&L, oldest first. READ-ONLY.
+
+    /state carries only the last 30 snapshots; the Home cards draw each desk
+    from inception. Day P&L rides along so the client can chain daily returns
+    and keep deposits out of the curve, the way the fleet Book curve does.
+    """
+    from data_files import get_daily_snapshots_file
+
+    path = get_daily_snapshots_file(portfolio_id)
+    if not path.exists():
+        return {"points": []}
+    df = pd.read_csv(path, usecols=lambda c: c in {"date", "total_equity", "day_pnl"})
+    if df.empty or "total_equity" not in df.columns:
+        return {"points": []}
+    df["total_equity"] = pd.to_numeric(df["total_equity"], errors="coerce")
+    df = df[df["total_equity"] > 0]
+    day = pd.to_numeric(df["day_pnl"], errors="coerce") if "day_pnl" in df.columns else pd.Series(index=df.index, dtype=float)
+    return {
+        "points": [
+            {
+                "date": str(d)[:10],
+                "total_equity": round(float(eq), 2),
+                "day_pnl": None if pd.isna(pnl) else round(float(pnl), 2),
+            }
+            for d, eq, pnl in zip(df["date"], df["total_equity"], day)
+        ]
+    }
+
+
 @router.get("/state/refresh")
 def get_state_refresh(portfolio_id: str = Depends(validate_portfolio_id)):
     """Portfolio state with fresh prices (slower). READ-ONLY.
