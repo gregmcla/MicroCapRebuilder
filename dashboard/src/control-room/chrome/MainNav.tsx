@@ -1,7 +1,9 @@
 /** The four places: Fleet, Manage, Operations, Trade Review. One component so
  *  the desktop top bar and the phone tab bar never drift; targets come from
- *  the route (the desk in focus, its review mode). A running bulk job rides
- *  along as a beacon to Manage. */
+ *  the route (the desk in focus, its review mode). Manage follows the page:
+ *  on Home it is the fleet's bulk management; inside a desk it is that desk's
+ *  own controls (analyze, scan, update, manual trades, settings, emergency).
+ *  A running bulk job rides along as a beacon to fleet Manage. */
 import { useObligations, useOverview } from "../lib/hooks";
 import { to, useCrRoute, type AnalysisMode } from "../router";
 import { useBulkOperations } from "../fleet/management/useBulkOperations";
@@ -29,6 +31,10 @@ export default function MainNav({ className }: { className: string }) {
         ? pendingMode
         : "full";
   const managing = route.view === "fleet" && route.panel === "manage";
+  const deskId = route.view === "desk" ? route.deskId : null;
+  const deskName = deskId ? overview?.portfolios?.find((p) => p.id === deskId)?.name ?? deskId : null;
+  const deskControls =
+    route.view === "desk" && ["commands", "settings", "manual", "emergency"].includes(route.panel ?? "");
   const operating = route.view === "operations";
 
   return (
@@ -36,13 +42,23 @@ export default function MainNav({ className }: { className: string }) {
       <a className={route.view === "fleet" && !managing ? "on" : ""} href={to.fleet} title="All portfolios">
         Fleet
       </a>
-      <a
-        className={managing ? "on" : ""}
-        href={managing ? to.fleet : to.fleetManage}
-        title="Portfolio Management: hire, fork, pause and run desks in bulk"
-      >
-        Manage
-      </a>
+      {deskId ? (
+        <a
+          className={deskControls ? "on" : ""}
+          href={deskControls ? to.desk(deskId) : to.commands(deskId)}
+          title={`${deskName}: analyze, scan, update prices, manual trades, settings, emergency actions`}
+        >
+          Manage
+        </a>
+      ) : (
+        <a
+          className={managing ? "on" : ""}
+          href={managing ? to.fleet : to.fleetManage}
+          title="Portfolio Management: hire, fork, pause and run desks in bulk"
+        >
+          Manage
+        </a>
+      )}
       <a
         className={operating ? "on" : ""}
         href={operating ? to.fleet : to.operations()}

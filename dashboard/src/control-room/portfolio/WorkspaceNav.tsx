@@ -34,9 +34,17 @@ export default function WorkspaceNav({
         <a
           className={panel === "commands" ? "on" : ""}
           href={to.commands(portfolioId)}
+          title="Analyze, scan, update prices, manual trades, emergency actions"
           aria-current={panel === "commands" ? "page" : undefined}
         >
           Commands
+        </a>
+        <a
+          className={panel === "settings" ? "on" : ""}
+          href={to.settings(portfolioId)}
+          aria-current={panel === "settings" ? "page" : undefined}
+        >
+          Settings
         </a>
         <a
           className={panel === "journal" ? "on" : ""}
