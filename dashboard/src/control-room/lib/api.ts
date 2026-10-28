@@ -17,6 +17,7 @@ import type {
   FleetHealthDoc,
   DecisionTraceDoc,
   DecisionTraceSummaryLite,
+  EquityCurveDoc,
 } from "./types";
 
 export type { AnalyzeProgressDoc };
@@ -27,6 +28,8 @@ export const crApi = {
   portfolios: api.getPortfolios,
   allPortfolios: api.getAllPortfolios,
   state: api.getState,
+  /** Every recorded session, oldest first (/state carries only the last 30). */
+  equityCurve: (pid: string) => apiGet<EquityCurveDoc>(`/${encodeURIComponent(pid)}/equity-curve`),
   indices: () => apiGet<import("../../lib/types").MarketIndices>("/market/indices"),
   watchlist: (pid: string) => api.getWatchlist(pid),
   quote: (pid: string, ticker: string) => api.getQuote(pid, ticker),

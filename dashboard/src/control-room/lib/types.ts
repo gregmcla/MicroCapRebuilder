@@ -328,3 +328,8 @@ export interface JournalDoc {
   versions: Array<{ ts?: string; timestamp?: string; content?: string; [k: string]: unknown }>;
   total_versions: number;
 }
+
+/* ---------- GET /api/{id}/equity-curve: every recorded session ---------- */
+export interface EquityCurveDoc {
+  points: Array<{ date: string; total_equity: number; day_pnl: number | null }>;
+}

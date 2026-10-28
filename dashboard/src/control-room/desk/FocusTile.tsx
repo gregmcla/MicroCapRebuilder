@@ -233,7 +233,7 @@ export default function FocusTile({
       <div className="focusgrid">
         <div className="position-book">
           <header className="position-book-head">
-            <span><b>Holdings</b><small className="mono">{rows.length} POSITIONS</small></span>
+            <span><b>Holdings</b><small>{rows.length} position{rows.length === 1 ? "" : "s"}</small></span>
             <ViewSwitcher value={holdingsView} onChange={setHoldingsView} label="Holdings display" />
           </header>
           {holdingsView === "ledger" ? <div className="microtable">

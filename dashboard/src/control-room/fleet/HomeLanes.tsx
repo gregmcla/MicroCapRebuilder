@@ -1,10 +1,12 @@
-/** Home as one instrument: the fleet's history drawn large with every PM
- * decision marked beneath it, then each desk as a compact instrument whose
- * whole book is one bar. The next move is stated in one line, top right. */
-import { useMemo, useState, type CSSProperties, type MouseEvent } from "react";
+/** Home as one instrument: the fleet's history drawn large beside its equity
+ * and the one thing that needs you, then every desk as a short instrument in a
+ * single row that slides when they don't all fit. */
+import { useQuery } from "@tanstack/react-query";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 import type { OverviewData, PortfolioState, PortfolioSummary } from "../../lib/types";
 import { isHot, stopDistance } from "../lib/derive";
 import { pct, sgn, usd } from "../lib/format";
+import { crApi } from "../lib/api";
 import { useDigest } from "../lib/hooks";
 import type { Obligation } from "../lib/types";
 import { to } from "../router";
@@ -13,8 +15,9 @@ import {
   DESK_HUES,
   lastSession,
   sessionDates,
+  allTimeCurve,
   sessionLabel,
-  snapshotSeries,
+  shortDate,
   type DeskSignal,
 } from "./homeModel";
 
@@ -76,7 +79,7 @@ function NextMove({
     );
   return (
     <span className="lanes-next calm">
-      <i aria-hidden="true" />
+        <i aria-hidden="true" />
       <span>Nothing needs you</span>
     </span>
   );
@@ -117,35 +120,43 @@ function FleetHero({
   const lastDate = sessions.map((s) => s.date).sort().at(-1);
   const lastPnl = sessions.filter((s) => s.date === lastDate).reduce((sum, s) => sum + s.day_pnl, 0);
   const startLabel = dates[0]?.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  // Today while the market is open, else the last full session; the percent
+  // is against the equity the day started with.
+  const session = overview
+    ? marketOpen
+      ? { label: "Today", pnl: overview.total_day_pnl }
+      : lastDate
+        ? { label: `${sessionLabel(lastDate)} session`, pnl: lastPnl }
+        : null
+    : null;
+  const sessionBase = overview && session ? overview.total_equity - session.pnl : 0;
+  const sessionPct = sessionBase > 0 && session ? (session.pnl / sessionBase) * 100 : 0;
 
   return (
     <section className="lanes-hero" aria-label="Fleet">
       <div className="lanes-hero-top">
         <div className="lanes-total">
-          <span className="lanes-kicker">Fleet equity</span>
-          <strong>{overview ? usd(overview.total_equity) : "—"}</strong>
+          {/* The fleet in three readings, all-time first and largest. */}
           {overview && (
-            <p>
-              <span className="fact">
+            <div className="lanes-stats">
+              <div className="stat lead">
+                <span>Net P&amp;L</span>
                 <b className={sgn(overview.total_all_time_pnl)}>{usd(overview.total_all_time_pnl, { sign: true })}</b>
-                all time ({pct(overview.total_return_pct)})
-              </span>
-              {marketOpen ? (
-                <span className="fact">
-                  <b className={sgn(overview.total_day_pnl)}>{usd(overview.total_day_pnl, { sign: true })}</b>
-                  today
-                </span>
-              ) : lastDate ? (
-                <span className="fact">
-                  <b className={sgn(lastPnl)}>{usd(lastPnl, { sign: true })}</b>
-                  {sessionLabel(lastDate)} session
-                </span>
-              ) : null}
-              <span className="fact">
+                <em className={sgn(overview.total_return_pct)}>{pct(overview.total_return_pct)}</em>
+              </div>
+              {session && (
+                <div className="stat">
+                  <span>{session.label}</span>
+                  <b className={sgn(session.pnl)}>{usd(session.pnl, { sign: true, compact: true })}</b>
+                  <em className={sgn(session.pnl)}>{pct(sessionPct)}</em>
+                </div>
+              )}
+              <div className="stat">
+                <span>Cash</span>
                 <b>{usd(overview.total_cash, { compact: true })}</b>
-                cash
-              </span>
-            </p>
+                <em>{overview.total_equity > 0 ? `${((overview.total_cash / overview.total_equity) * 100).toFixed(0)}% of book` : ""}</em>
+              </div>
+            </div>
           )}
           <NextMove desks={desks} stateById={stateById} obligations={obligations} />
         </div>
@@ -153,10 +164,12 @@ function FleetHero({
       <div className="lanes-chart">
         {n > 2 ? (
           <>
+            {/* The plot stops above the legend, so no line runs through it. */}
+            <div className="lanes-plot">
             <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true">
               <defs>
                 <linearGradient id="lanes-fill" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0" stopColor="var(--signal)" stopOpacity=".26" />
+                  <stop offset="0" stopColor="var(--signal)" stopOpacity=".14" />
                   <stop offset="1" stopColor="var(--signal)" stopOpacity="0" />
                 </linearGradient>
               </defs>
@@ -171,6 +184,7 @@ function FleetHero({
               style={{ left: `${(xOf(n - 1) / W) * 100}%`, top: `${(yOf(bookEnd) / H) * 100}%` }}
               aria-hidden="true"
             />
+            </div>
             <div className="lanes-legend">
               <span className="book">
                 <i /> Book <b className={sgn(bookEnd - 100)}>{pct(bookEnd - 100, { dp: 1 })}</b>
@@ -198,10 +212,10 @@ function FleetHero({
 }
 
 /** The book as a grid of equal tiles, largest holding first: ticker and share
- * of the desk, overall return large, today's move small, and a weight bar
- * along the bottom. Tinted by overall return; a holding near its stop gets a
- * red edge. Nine tiles at most; the last says how many more there are. */
-const GRID_MAX = 9;
+ * and today's move in the corner, overall return large beneath (the share
+ * of the desk is in the tooltip). Tinted by overall
+ * return; a losing holding within 3% of its stop gets a red edge. Two rows of three at most, so the card stays short; the last says how many more there are. */
+const GRID_MAX = 6;
 
 function BookGrid({ state, equity }: { state: PortfolioState | undefined; equity: number }) {
   const positions = [...(state?.positions ?? [])].sort((a, b) => b.market_value - a.market_value);
@@ -215,11 +229,15 @@ function BookGrid({ state, equity }: { state: PortfolioState | undefined; equity
         const gap = stopDistance(p);
         const day = p.day_change_pct;
         const strength = Math.min(0.9, 0.3 + Math.abs(p.unrealized_pnl_pct) / 9);
+        // The tile's tint follows the number it shows (overall return, as
+        // rounded): +0.0% is neutral, never red. Today's move only colours its text.
+        const shown = Math.round(p.unrealized_pnl_pct * 10) / 10;
+        const tone = shown > 0 ? "up" : shown < 0 ? "down" : "flat";
         return (
           <span
             key={p.ticker}
-            className={`tile ${p.unrealized_pnl >= 0 ? "up" : "down"}${isHot(p) ? " hot" : ""}`}
-            style={{ "--a": strength, "--w": `${Math.min(100, share)}%` } as CSSProperties}
+            className={`tile ${tone}${isHot(p) ? " hot" : ""}`}
+            style={{ "--a": strength } as CSSProperties}
             title={[
               `${p.ticker} · ${usd(p.market_value, { compact: true })} (${share.toFixed(1)}% of desk)`,
               `overall ${pct(p.unrealized_pnl_pct, { dp: 1 })}`,
@@ -231,10 +249,11 @@ function BookGrid({ state, equity }: { state: PortfolioState | undefined; equity
           >
             <span className="t-head">
               <span className="t-name">{p.ticker}</span>
-              <small>{share.toFixed(0)}%</small>
+              <small className={`t-day ${day != null ? sgn(day) : ""}`} title="Today">
+                {day != null ? pct(day, { dp: 1 }) : "—"}
+              </small>
             </span>
             <b className="t-total">{pct(p.unrealized_pnl_pct, { dp: 1 })}</b>
-            <small className={`t-day ${day != null ? sgn(day) : ""}`}>{day != null ? pct(day, { dp: 1 }) : "—"}</small>
           </span>
         );
       })}
@@ -258,33 +277,37 @@ function DeskInstrument({
   review: Obligation | undefined;
   marketOpen: boolean;
 }) {
-  const series = snapshotSeries(state?.snapshots);
-  // The card's backdrop is its own curve: drawn large behind the numbers, so
-  // every card looks like its data. The upper third stays clear for the text.
+  // The card's curve is the desk's whole life, in its own band between the
+  // figures and the book; nothing is written over it.
+  const history = useQuery({
+    queryKey: ["cr", "equity-curve", summary.id],
+    queryFn: () => crApi.equityCurve(summary.id),
+    staleTime: 300_000,
+    refetchInterval: 300_000,
+  });
+  const values = allTimeCurve(history.data?.points);
   const W = 300,
     H = 86;
   let curve: { desk: string; area: string } | null = null;
-  if (series) {
-    const values = series.desk;
+  if (values) {
     const lo = Math.min(...values),
       hi = Math.max(...values);
-    const y = (v: number) => H - 10 - ((v - lo) / (hi - lo || 1)) * (H - 20);
-    const x = (i: number) => (i / (series.desk.length - 1)) * W;
-    const pts = (s: (number | null)[]) =>
-      s.map((v, i) => (v === null ? null : `${x(i).toFixed(1)},${y(v).toFixed(1)}`)).filter(Boolean).join(" ");
-    const desk = pts(series.desk);
+    const y = (v: number) => H - 6 - ((v - lo) / (hi - lo || 1)) * (H - 12);
+    const x = (i: number) => (i / (values.length - 1)) * W;
+    const desk = values.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
     curve = { desk, area: `M0,${H} L${desk.split(" ").join(" L")} L${W},${H} Z` };
   }
+  const firstDay = history.data?.points[0]?.date;
   const gradientId = `lane-fill-${summary.id.replace(/[^a-z0-9]/gi, "")}`;
   const invested = summary.deployed_pct ?? 0;
   // Today while the market is open; otherwise the last weekday session, the
-  // same rule the fleet figure above uses.
+  // same rule the fleet figure above uses (which names the session once).
   const session = lastSession(state?.snapshots);
   const opened = summary.equity - summary.day_pnl;
   const day = marketOpen
-    ? { pnl: summary.day_pnl, pct: opened > 0 ? (summary.day_pnl / opened) * 100 : 0, label: "today" }
+    ? { pnl: summary.day_pnl, pct: opened > 0 ? (summary.day_pnl / opened) * 100 : 0 }
     : session
-      ? { pnl: session.day_pnl, pct: session.day_pnl_pct, label: `${sessionLabel(session.date)} session` }
+      ? { pnl: session.day_pnl, pct: session.day_pnl_pct }
       : null;
   const href = to.desk(summary.id);
   const open = (e: MouseEvent<HTMLElement>) => {
@@ -301,21 +324,8 @@ function DeskInstrument({
       onClick={open}
       {...glassPointer(7) /* tilts toward a mouse cursor; inert on touch */}
     >
-      {curve && (
-        <svg className="lane-backdrop" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true">
-          <defs>
-            <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stopColor={hue} stopOpacity=".32" />
-              <stop offset="1" stopColor={hue} stopOpacity="0" />
-            </linearGradient>
-          </defs>
-          <path d={curve.area} fill={`url(#${gradientId})`} />
-          <polyline points={curve.desk} className="desk" />
-        </svg>
-      )}
       <header>
         <a className="lane-name" href={href}>
-          <i aria-hidden="true" />
           {summary.name}
         </a>
         <span className={`lane-pill ${sgn(summary.total_return_pct)}`} title="All-time return">
@@ -329,29 +339,81 @@ function DeskInstrument({
             <b className={sgn(day.pnl)}>
               {usd(day.pnl, { sign: true, compact: true })} {pct(day.pct, { dp: 2 })}
             </b>
-            {day.label}
           </span>
         )}
       </div>
-      <div className="lane-gap" aria-hidden="true" />
+      <div className="lane-curve" aria-hidden="true">
+        {curve ? (
+          <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none">
+            <defs>
+              <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stopColor={hue} stopOpacity=".1" />
+                <stop offset="1" stopColor={hue} stopOpacity="0" />
+              </linearGradient>
+            </defs>
+            <path d={curve.area} fill={`url(#${gradientId})`} />
+            <polyline points={curve.desk} className="desk" />
+          </svg>
+        ) : firstDay ? (
+          <span>Since {shortDate(firstDay)}</span>
+        ) : null}
+      </div>
       {review ? (
         <a className="lane-ask" href={to.review(summary.id)}>
           Review {review.batch?.total ?? ""} trades
         </a>
       ) : signal && signal.tone !== "review" ? (
         <p className={`lane-signal ${signal.tone}`}>
-          <i aria-hidden="true" />
           {signal.text}
         </p>
       ) : null}
       <BookGrid state={state} equity={summary.equity} />
       <p className="lane-book-note">
-        <span>
-          {summary.num_positions} position{summary.num_positions === 1 ? "" : "s"} · {invested.toFixed(0)}% invested
-        </span>
-        <span>overall · today</span>
+        {summary.num_positions} position{summary.num_positions === 1 ? "" : "s"} · {invested.toFixed(0)}% invested
       </p>
     </article>
+  );
+}
+
+/** Desks in one row. When they don't all fit, the row slides a page at a
+ * time (buttons, trackpad, or shift-wheel) and snaps to whole cards. */
+function DeskRail({ children, count }: { children: ReactNode; count: number }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [edge, setEdge] = useState({ prev: false, next: false });
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const update = () =>
+      setEdge({ prev: el.scrollLeft > 2, next: el.scrollLeft + el.clientWidth < el.scrollWidth - 2 });
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    el.addEventListener("scroll", update, { passive: true });
+    return () => {
+      observer.disconnect();
+      el.removeEventListener("scroll", update);
+    };
+  }, [count]);
+  const page = (dir: 1 | -1) => ref.current?.scrollBy({ left: dir * ref.current.clientWidth, behavior: "smooth" });
+  return (
+    <section
+      className={`lanes-desks-wrap${edge.prev ? " can-prev" : ""}${edge.next ? " can-next" : ""}`}
+      aria-label="Desks"
+    >
+      <div ref={ref} className="lanes-desks">
+        {children}
+      </div>
+      {edge.prev && (
+        <button type="button" className="rail-step prev" onClick={() => page(-1)} aria-label="Earlier desks">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5" /></svg>
+        </button>
+      )}
+      {edge.next && (
+        <button type="button" className="rail-step next" onClick={() => page(1)} aria-label="More desks">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5" /></svg>
+        </button>
+      )}
+    </section>
   );
 }
 
@@ -380,7 +442,7 @@ export function HomeLanes({
         obligations={obligations}
         marketOpen={marketOpen}
       />
-      <section className="lanes-desks" aria-label="Desks">
+      <DeskRail count={desks.length}>
         {desks.map((summary) => (
           <DeskInstrument
             key={summary.id}
@@ -392,7 +454,7 @@ export function HomeLanes({
             marketOpen={marketOpen}
           />
         ))}
-      </section>
+      </DeskRail>
     </div>
   );
 }

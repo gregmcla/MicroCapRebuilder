@@ -77,7 +77,7 @@ export default function JournalPane({
         <h2>
           {deskName} — Journal, session {sessionNo || "—"}
         </h2>
-        <span className="verify">CLAIMS VERIFIED AGAINST LEDGER ✓</span>
+        <span className="verify">Claims verified against the ledger ✓</span>
         <span className="mono">
           {source ? `source ${source}` : "source unavailable"}
           {timestamp ? ` · ${timestamp.replace("T", " ")}` : ""}
@@ -85,11 +85,11 @@ export default function JournalPane({
         </span>
         {traceId ? (
           <a className="journal-trace" href={to.intelligence(deskId, "record", { trace: traceId })}>
-            DECISION TRACE · {traceId}
+            Decision trace · {traceId}
           </a>
         ) : null}
         <a className="close" href={to.desk(deskId)}>
-          ESC · BACK TO DOCK
+          Back to dock (Esc)
         </a>
       </div>
       <div className="journal-legend" aria-label="Journal provenance legend">
@@ -97,7 +97,7 @@ export default function JournalPane({
         <span><i className="stamp" />Machine stamp</span>
         <span><i className="execution" />Execution record</span>
         <a href={selected ? to.journal(deskId, selected.id) : to.journal(deskId)}>
-          {selected ? "VERSION DEEP LINK" : "LATEST DEEP LINK"}
+          {selected ? "Version deep link" : "Latest deep link"}
         </a>
       </div>
       <div className="rdbody">
@@ -127,9 +127,9 @@ export default function JournalPane({
       </div>
       <div className="rdscrub">
         {olderIndex >= 0 ? (
-          <a className="navbtn" href={to.journal(deskId, versions[olderIndex].id)}>← OLDER</a>
+          <a className="navbtn" href={to.journal(deskId, versions[olderIndex].id)}>← Older</a>
         ) : (
-          <span className="navbtn disabled">← OLDER</span>
+          <span className="navbtn disabled">← Older</span>
         )}
         <span className="sessions" aria-label={`${totalSessions} sessions`}>
           {versions.slice(-60).map((version, index) => (
@@ -149,12 +149,12 @@ export default function JournalPane({
         </span>
         {selected ? (
           newerIndex < versions.length ? (
-            <a className="navbtn" href={to.journal(deskId, versions[newerIndex].id)}>NEWER →</a>
+            <a className="navbtn" href={to.journal(deskId, versions[newerIndex].id)}>Newer →</a>
           ) : (
-            <a className="navbtn" href={to.journal(deskId)}>LATEST</a>
+            <a className="navbtn" href={to.journal(deskId)}>Latest</a>
           )
         ) : (
-          <span className="navbtn disabled">LATEST</span>
+          <span className="navbtn disabled">Latest</span>
         )}
       </div>
     </aside>

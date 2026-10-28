@@ -11,11 +11,11 @@ import { to } from "../router";
 function compactException(exception: DeskException): string {
   if (exception.code === "FROZEN_QUOTES") {
     const count = exception.text.match(/^(\d+)/)?.[1];
-    return count ? `STALE PRICES · ${count}` : "STALE PRICES";
+    return count ? `Stale prices · ${count}` : "Stale prices";
   }
   if (exception.code === "OVER_CAP") {
     const cap = exception.text.match(/OVER CAP\s+(\d+)>(\d+)/i);
-    return cap ? `OVER CAP · ${cap[1]}/${cap[2]}` : "OVER CAP";
+    return cap ? `Over cap · ${cap[1]}/${cap[2]}` : "Over cap";
   }
   return exception.text;
 }
@@ -31,7 +31,7 @@ export function Statusline({
   if (!exceptions.length) {
     return (
       <span className="allok">
-        <span className="led" aria-hidden="true"></span>ALL NOMINAL ✓
+        <span className="led" aria-hidden="true"></span>All nominal ✓
       </span>
     );
   }

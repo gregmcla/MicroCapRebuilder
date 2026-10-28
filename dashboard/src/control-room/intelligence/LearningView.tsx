@@ -52,7 +52,7 @@ export default function LearningView({
             <span>
               {efficacy.data
                 ? `${efficacy.data.lookback_days ?? "—"}D · ${efficacy.data.benchmark ?? "benchmark unspecified"}`
-                : "SOURCE PENDING"}
+                : "Source pending"}
             </span>
           </header>
           {efficacy.isError && !brief.data?.factor_summary ? (
@@ -156,7 +156,7 @@ export default function LearningView({
       <section className="intel-panel lineage-panel">
         <header>
           <span className="microlabel">Position lineage</span>
-          <span>{selectedTicker ? `${selectedTicker} · ${lineage.data?.events.length ?? "—"} EVENTS` : "NO TICKER"}</span>
+          <span>{selectedTicker ? `${selectedTicker} · ${lineage.data?.events.length ?? "—"} events` : "No ticker"}</span>
         </header>
         <div className="lineage-layout">
           <nav aria-label="Choose position lineage">

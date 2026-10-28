@@ -4,7 +4,6 @@
    at least 44px tall. Imported last so it wins over component sheets. */
 
 /* Elements that exist only for the phone layout. */
-.cr-root .viewnav .navcount { display: none; }
 
 /* Touch has no hover: the lit-glass cards stay at rest instead of sticking in
    a lifted, tilted state after a tap. */
@@ -45,6 +44,14 @@
   .cr-root .marketstate { padding: 3px 8px; font-size: 10px; letter-spacing: .04em; }
   .cr-root .marketstate :is(.ms-word, .ms-time) { display: none; }
   .cr-root .integrity { gap: 8px; }
+  .cr-root .topbar > .integrity { display: flex; }
+  .cr-root .topbar > .sound-control { margin-left: 0; }
+  .cr-root.cr-root .bottomstrip .statusbtn,
+  .cr-root .bottomstrip .market,
+  .cr-root .topnav,
+  .cr-root .topbar .crumb { display: none; }
+  .cr-root .topbar > .mktstate { display: inline-flex; font-size: 11px; }
+  .cr-root .mcr-mark { width: 54px; height: 18px; }
   .cr-root .integrity .ic { font-size: 10px; }
   .cr-root .integrity .ic:nth-child(n) { display: flex; }
   .cr-root .integrity .ic:nth-child(n):has(.led.ok) { display: none; }
@@ -91,32 +98,23 @@
     font-size: 12px; letter-spacing: 0; text-align: center; white-space: normal; line-height: 1.15;
   }
   .cr-root .workspace-nav a::after { left: 10px; right: 10px; }
-  /* Fleet tools: Fleet and its three tools fit one row. */
-  .cr-root .workspace-nav.fleet-tools { grid-template-columns: auto 1fr; }
-  .cr-root .workspace-nav.fleet-tools .workspace-tools { border-top: 0; }
-  .cr-root .workspace-nav.fleet-tools .workspace-links a { padding-inline: 14px; }
 
-  /* ---------- Home ---------- */
-  .cr-root .home-head,
-  .cr-root .home-v4 .home-head { padding: 0 var(--gutter); }
-  .cr-root .home-tabs { flex: 1; gap: 0; }
-  .cr-root.cr-root .home-tabs a {
-    flex: 1 1 0; min-height: 44px; display: flex; align-items: center; justify-content: center;
-    padding: 0; font-size: 12.5px;
-  }
+  /* ---------- Home: the page scrolls; the desk row swipes, one card and a peek ---------- */
   .cr-root .lanes-hero { padding: 0 var(--gutter); }
   .cr-root .lanes-hero-top { grid-template-columns: minmax(0, 1fr); gap: 16px; padding-bottom: 16px; }
-  .cr-root .lanes-total strong { font-size: clamp(30px, 10vw, 40px); }
-  .cr-root .lanes-next { align-self: stretch; min-height: 52px; border-radius: 16px; }
-  .cr-root .lanes-next em { margin-left: auto; padding: 10px 14px; }
+  .cr-root .lanes-next { align-self: stretch; }
+  .cr-root .lanes-next em { margin-left: auto; padding: 8px 12px; }
   /* The legend and range buttons sit under the curve instead of over it. */
   .cr-root .lanes-chart { height: 150px; margin: 0 0 112px; padding-bottom: 0; }
+  .cr-root .lanes-plot { inset: 0; }
   .cr-root .lanes-legend { top: calc(100% + 12px); bottom: auto; flex-wrap: wrap; gap: 6px 16px; }
   .cr-root .lanes-ranges { flex: 1 0 100%; display: flex; margin-left: 0; }
   .cr-root.cr-root .lanes-ranges button { flex: 1 1 0; min-height: 44px; text-align: center; font-size: 12.5px; border-radius: 10px; }
-  .cr-root .lanes-desks { margin: 16px var(--gutter) 24px; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+  .cr-root .lanes-desks { grid-auto-columns: 86%; padding: 16px var(--gutter) 24px; scroll-padding-inline: var(--gutter); }
+  .cr-root.cr-root .lanes-desks-wrap .lanes-desks { -webkit-mask-image: none; mask-image: none; }
+  .cr-root.cr-root .rail-step { display: none; }
   .cr-root .lane-desk { min-height: 0; padding: 16px; }
-  .cr-root .lane-name { min-height: 44px; margin: -12px 0 -12px; font-size: 14px; }
+  .cr-root .lane-name { min-height: 44px; margin: -12px 0 -12px; font-size: 16px; }
   .cr-root .lane-ask { min-height: 44px; display: inline-flex; align-items: center; padding: 0 18px; font-size: 12.5px; }
 
   /* ---------- Portfolio (desk) view ---------- */
@@ -271,12 +269,13 @@
      scales up together, so hierarchy holds and nothing drops below ~10px;
      the tap minimum and side gutter are divided back so they still render
      at 44px and 16px. */
+  /* These sheets now start at 11px or more, so they need only a light lift. */
   .cr-root :is(.portfolio-command-drawer, .manual-trade-drawer, .portfolio-settings-drawer,
     .emergency-actions-drawer, .operations-drawer, .portfolio-management-drawer) .contextdrawer-body {
-    zoom: 1.3; --tap: 34px; --field-font: 12.5px; --gutter: 12.5px;
+    zoom: 1.12; --tap: 39.3px; --field-font: 14.3px; --gutter: 14.3px;
   }
-  .cr-root .position-inspector-drawer .contextdrawer-body { zoom: 1.25; --tap: 35.2px; --field-font: 13px; --gutter: 12.8px; }
-  .cr-root .intelligence-drawer .contextdrawer-body { zoom: 1.15; --tap: 38.3px; --field-font: 14px; --gutter: 14px; }
+  .cr-root .position-inspector-drawer .contextdrawer-body { zoom: 1.12; --tap: 39.3px; --field-font: 14.3px; --gutter: 14.3px; }
+  .cr-root .intelligence-drawer .contextdrawer-body { zoom: 1.08; --tap: 40.7px; --field-font: 14.8px; --gutter: 14.8px; }
 }
 
 @media (max-width: 760px) {
@@ -344,8 +343,9 @@
   .cr-root .ops-rows pre { overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; }
 
   /* ---------- Portfolio Management ---------- */
-  .cr-root.cr-root .management-local-nav { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; padding: 0; overflow: visible; }
-  .cr-root .management-local-nav button { white-space: normal; text-align: center; line-height: 1.2; }
+  /* Manage's tabs: one row of pills that scrolls sideways if it must. */
+  .cr-root.cr-root .management-local-nav { display: flex; flex-wrap: nowrap; gap: 4px; padding: 0 var(--gutter); overflow-x: auto; scrollbar-width: none; }
+  .cr-root.cr-root .management-local-nav button { flex: 0 0 auto; height: 36px; white-space: nowrap; }
   .cr-root.cr-root :is(.management-surface, .hire-flow, .registry-management) { padding-inline: 0; }
   .cr-root .management-command { grid-template-columns: 24px minmax(0, 1fr); padding: 10px 0; }
   .cr-root .management-command > button { grid-column: 2; justify-self: start; }
@@ -419,49 +419,6 @@
   .cr-root .armswitch .switch.on::after { transform: translateX(24px); }
   .cr-root .commitbtn { flex: 1 1 100%; min-height: 52px; }
   .cr-root .blocker .fixbtns > * { flex: 1 1 auto; }
-}
-
-@media (max-width: 760px) {
-  /* ---------- Briefing tabs: Performance, Exposure, Learning ---------- */
-  .cr-root .fleet-inline-briefing { border-inline: 0; }
-  .cr-root.cr-root .brief-range { position: static; flex-wrap: wrap; padding: 0 var(--gutter); }
-  .cr-root .brief-range .microlabel { flex: 1 0 100%; margin: 8px 0 0; }
-  .cr-root.cr-root :is(.brief-range, .brief-sort) button { flex: 1 1 0; min-width: 44px; text-align: center; }
-  .cr-root.cr-root .fleet-inline-briefing .brief-section,
-  .cr-root .brief-recap { padding: 20px var(--gutter) 22px; }
-  .cr-root .brief-movers { grid-template-columns: minmax(0, 1fr); gap: 18px; padding: 18px var(--gutter) 24px; }
-  .cr-root .brief-section-head { flex-wrap: wrap; align-items: flex-start; gap: 6px 14px; }
-  .cr-root .brief-section-head .brief-sort,
-  .cr-root .brief-section-head .brief-source-tag { margin-left: 0; }
-  .cr-root .brief-sort { display: flex; width: 100%; }
-  .cr-root .brief-curve-legend { flex-wrap: wrap; gap: 4px 14px; padding: 8px 12px; }
-  .cr-root .brief-curve-legend .range { flex: 1 0 100%; margin-left: 0; }
-  .cr-root .brief-curve-y-axis { display: none; }
-  .cr-root .brief-recap-grid { grid-template-columns: minmax(0, 1fr); }
-  .cr-root.cr-root .brief-recap-grid > div { padding: 10px 0; border-right: 0; border-top: 1px solid var(--line); }
-  .cr-root .brief-model-grid { grid-template-columns: minmax(0, 1fr); }
-  .cr-root.cr-root .brief-model-column + .brief-model-column { padding-left: 0; border-left: 0; border-top: 1px solid var(--line); }
-  .cr-root .brief-dna-plot { height: 260px; }
-  /* Waveform segments are sized by position value, so a small holding stays
-     narrow; it gets full height here and is also reachable from its desk. */
-  .cr-root .brief-exposure-lane .segments > * { min-height: 44px; }
-  .cr-root :is(.brief-paths > a, .brief-compare-row, .brief-mover) { min-height: 48px; }
-  .cr-root :is(.brief-compare-row .name, .brief-paths, .brief-mover) small { font-size: 10.5px; }
-  .cr-root :is(.brief-compare-row .name b, .brief-paths b, .brief-exposure-lane .label b) { font-size: 12px; }
-}
-
-@media (max-width: 760px) {
-  /* Portfolio comparison: name and equity on top, the three returns labelled beneath. */
-  .cr-root .brief-compare-head { display: none; }
-  .cr-root .brief-compare-row {
-    grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 10px; padding: 10px 0;
-  }
-  .cr-root .brief-compare-row .name { grid-column: 1 / 3; }
-  .cr-root .brief-compare-row > span:nth-child(2) { grid-column: 3; text-align: right; }
-  .cr-root .brief-compare-row > span:nth-child(n + 3) { font-size: 12px; }
-  .cr-root .brief-compare-row > span:nth-child(3)::before { content: "Today "; color: var(--ink-3); font-family: var(--sans); }
-  .cr-root .brief-compare-row > span:nth-child(4)::before { content: "Total "; color: var(--ink-3); font-family: var(--sans); }
-  .cr-root .brief-compare-row > span:nth-child(5)::before { content: "Vs bench "; color: var(--ink-3); font-family: var(--sans); }
 }
 
 @media (max-width: 760px) {

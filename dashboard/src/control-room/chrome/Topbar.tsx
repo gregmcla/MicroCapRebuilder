@@ -1,11 +1,10 @@
-/** Top bar — port of b-common.js topbar(). Every readout is real:
- *  indices from /market/indices, market state from the fleet's session status,
- *  integrity lights derived from the status vector + obligations. */
+/** Top bar: the MCR mark (Home), the desk in focus, the four places, then
+ *  sound and the clock. Market state, benchmarks and the integrity lights live
+ *  in the bottom strip; on a phone the top bar keeps the market state and any
+ *  integrity warnings, and the places move to the tab bar. */
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { useIndices, useObligations, useOverview, useStatusVector } from "../lib/hooks";
-import { pct } from "../lib/format";
-import type { Led } from "../lib/types";
+import { useOverview } from "../lib/hooks";
 import { to } from "../router";
 import {
   cycleSoundMode,
@@ -15,6 +14,11 @@ import {
   SOUND_MODE_LABEL,
   subscribeSoundMode,
 } from "../../lib/sounds";
+import MainNav from "./MainNav";
+import { useFocusPid } from "./useFocusPid";
+import MarketState from "./MarketState";
+import McrMark from "./McrMark";
+import { useIntegrity } from "./useIntegrity";
 
 function etClock(): string {
   return new Intl.DateTimeFormat("en-US", {
@@ -24,10 +28,6 @@ function etClock(): string {
     minute: "2-digit",
     second: "2-digit",
   }).format(new Date());
-}
-
-function etShort(): string {
-  return etClock().slice(0, 5) + " ET";
 }
 
 function Clock() {
@@ -74,84 +74,32 @@ function SoundControl() {
 
 export default function Topbar() {
   const { data: overview } = useOverview();
-  const { data: indices } = useIndices();
-  const { data: vector } = useStatusVector();
-  const { data: obligations } = useObligations();
-
-  const open = overview?.session_status === "regular_hours";
-
-  const desks = vector?.desks ?? [];
-  const scanWarn = desks.filter((d) =>
-    d.exceptions.some((e) => e.code === "SCAN_DEGRADED"),
-  ).length;
-  const scanOk = Math.max(0, desks.filter((d) => d.status === "active").length - scanWarn);
-  const frozen = (obligations?.items ?? []).filter((o) => o.kind === "frozen_quotes").length;
-  const anyFault: Led = desks.some((d) => d.led === "fault") ? "fault" : "ok";
-
-  const regime = overview?.portfolios?.find((p) => p.regime)?.regime ?? null;
+  const integrity = useIntegrity();
+  const focusPid = useFocusPid();
+  const focusName = focusPid ? overview?.portfolios?.find((p) => p.id === focusPid)?.name : undefined;
 
   return (
     <header className="topbar">
       <div className="id">
-        <a className="brand-home" href={to.fleet} aria-label="Go to Fleet home">
-          <b>GSCOTT</b>
+        <a className="brand-home" href={to.fleet} aria-label="MCR: go to Fleet home">
+          <McrMark />
         </a>
-        <span>Supervisory Console</span>
+        {focusName && focusPid ? (
+          <a className="crumb" href={to.desk(focusPid)} title={`Open ${focusName}`}>
+            {focusName}
+          </a>
+        ) : null}
       </div>
-      <span className={"marketstate" + (open ? "" : " closed")}>
-        {open ? "● " : "✕ "}
-        <span className="ms-word">MARKET </span>
-        {open ? "OPEN" : "CLOSED"}
-        <span className="ms-time"> · {etShort()}</span>
-      </span>
-      {indices && (
-        <>
-          <span className="readout">
-            <span className="microlabel">S&amp;P</span>
-            <span className="val">
-              {Math.round(indices.sp500.value).toLocaleString("en-US")}{" "}
-              <small className={indices.sp500.change_pct < 0 ? "neg" : "pos"}>
-                {pct(indices.sp500.change_pct)}
-              </small>
-            </span>
-          </span>
-          <span className="readout">
-            <span className="microlabel">RUT</span>
-            <span className="val">
-              {Math.round(indices.russell2000.value).toLocaleString("en-US")}{" "}
-              <small className={indices.russell2000.change_pct < 0 ? "neg" : "pos"}>
-                {pct(indices.russell2000.change_pct)}
-              </small>
-            </span>
-          </span>
-          <span className="readout">
-            <span className="microlabel">VIX</span>
-            <span className="val">{indices.vix.value.toFixed(2)}</span>
-          </span>
-        </>
-      )}
-      {regime && (
-        <span className="readout">
-          <span className="microlabel">Regime</span>
-          <span className="val">{regime.toUpperCase()}</span>
-        </span>
-      )}
+      <MainNav className="topnav" />
+      {/* Phone only: market state and the warnings among the integrity lights. */}
+      <MarketState className="phone-only" />
       <div className="integrity">
-        <span className="ic">
-          <span className={"led " + (frozen ? "warn" : "ok")} aria-hidden="true"></span>
-          {frozen ? "QUOTES ⚠" : "QUOTES ✓"}
-        </span>
-        <span className="ic">
-          <span className={"led " + (scanWarn ? "warn" : "ok")} aria-hidden="true"></span>
-          {scanWarn ? `SCAN ${scanOk}✓ ${scanWarn}⚠` : "SCAN ✓"}
-        </span>
-        <span className="ic">
-          <span className={"led " + anyFault} aria-hidden="true"></span>
-          {anyFault === "fault" ? "PORTFOLIOS ⚠" : "PORTFOLIOS ✓"}
-        </span>
-        <span className="ic">
-          <span className="led ok" aria-hidden="true"></span>LEDGERS ✓
-        </span>
+        {integrity.map((light) => (
+          <span key={light.key} className="ic">
+            <span className={"led " + light.led} aria-hidden="true"></span>
+            {light.label}
+          </span>
+        ))}
       </div>
       <SoundControl />
       <Clock />

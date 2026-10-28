@@ -1,51 +1,85 @@
 /* Home as one instrument. One loud element (the fleet line and its figure);
    everything else is quiet and aligned. Desk hues mark identity only; green
    and red mean profit and loss; violet means the fleet and action. */
-.cr-root .home-v4 { overflow-y: auto; }
-.cr-root .home-v4 .home-head { border-bottom: 0; padding: 10px 28px 0; justify-content: flex-end; }
+/* Home fills the window: the hero keeps a deep chart, the desk row takes the
+   rest, and each card's curve takes whatever height the card has spare. Only
+   a window too short for both scrolls. */
+.cr-root .home-v4 { display: flex; flex-direction: column; overflow-y: auto; }
+.cr-root .lanes { flex: 1 0 auto; display: flex; flex-direction: column; }
+/* Home's colour system: one signature hue (violet) for the fleet and for
+   action; neutral chrome that stays out of the way; green and red only for
+   performance; amber only for risk (a holding near its stop). Desk hues are
+   identifiers, muted and of one family. */
+.cr-root:has(.home-v4) {
+  --risk: #E2A956; --risk-dim: #6B5432;
+  /* Secondary text (small figures, legends, notes): a step brighter than
+     --ink-3 so it reads, still well below the primary figures. */
+  --ink-soft: color-mix(in srgb, var(--ink-3) 55%, var(--ink-2));
+}
 .cr-root .lanes .pos { color: var(--green); }
 .cr-root .lanes .neg { color: var(--red); }
 
 .cr-root .lanes-hero { position: relative; padding: 0 28px 0; }
 .cr-root .lanes-hero-top {
   position: relative; display: grid; grid-template-columns: minmax(300px, 0.8fr) minmax(0, 1.7fr); gap: 40px; align-items: stretch;
-  padding-bottom: 22px; border-bottom: 1px solid var(--line);
+  padding-bottom: 14px; border-bottom: 1px solid var(--line);
 }
 .cr-root .lanes-total { display: flex; flex-direction: column; justify-content: center; padding-top: 6px; }
-.cr-root .lanes-kicker { display: block; color: var(--ink-3); font: 400 11px var(--sans); }
-.cr-root .lanes-total strong {
-  display: block; margin-top: 4px; color: var(--ink);
-  font: 500 clamp(36px, 3.4vw, 52px)/1 var(--mono); letter-spacing: -.055em;
-  text-shadow: 0 0 42px color-mix(in srgb, var(--signal) 22%, transparent);
+/* The fleet's three readings: all-time large, session and cash beside each
+   other beneath it. Labels above values; each value carries its percent. */
+.cr-root .lanes-stats { display: grid; grid-template-columns: repeat(2, max-content); gap: 16px 36px; }
+.cr-root .lanes-stats .stat { display: grid; grid-template-columns: auto auto; justify-content: start; align-items: baseline; column-gap: 10px; row-gap: 4px; }
+.cr-root .lanes-stats .stat.lead { grid-column: 1 / -1; row-gap: 1px; }
+.cr-root.cr-root .lanes-stats .stat.lead > span { color: var(--ink-3); font: 500 12px var(--sans); }
+.cr-root .lanes-stats .stat > span { grid-column: 1 / -1; color: var(--ink-soft); font: 500 13px var(--sans); }
+.cr-root .lanes-stats .stat > b { color: var(--ink); font: 500 24px/1.05 var(--mono); letter-spacing: -.04em; white-space: nowrap; }
+/* The headline needs no label; its green is softened so it leads without shouting. */
+.cr-root .lanes-stats .stat.lead > b {
+  font-size: clamp(34px, 3.1vw, 46px); letter-spacing: -.05em;
+  text-shadow: 0 0 30px color-mix(in srgb, currentColor 18%, transparent);
 }
-.cr-root .lanes-total p { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 24px; margin-top: 10px; color: var(--ink-3); font: 12px var(--sans); }
-.cr-root .lanes-total .fact { display: inline-flex; align-items: baseline; gap: 7px; }
-.cr-root .lanes-total .fact b { color: var(--ink-2); font: 500 12.5px var(--mono); }
-.cr-root .lanes-total .fact b.pos { color: var(--green); }
-.cr-root .lanes-total .fact b.neg { color: var(--red); }
+.cr-root .lanes-stats .stat.lead > b.pos { color: color-mix(in srgb, var(--green) 72%, var(--ink-2)); }
+.cr-root .lanes-stats .stat.lead > b.neg { color: color-mix(in srgb, var(--red) 72%, var(--ink-2)); }
+/* Session and cash: the percent is a small line under the value. */
+.cr-root .lanes-stats .stat:not(.lead) { grid-template-columns: auto; }
+.cr-root .lanes-stats .stat > em { color: var(--ink-soft); font: 500 12px var(--mono); font-style: normal; white-space: nowrap; }
+/* All time: the percent is a tinted tag beside the value. */
+.cr-root .lanes-stats .stat.lead > em {
+  justify-self: start; padding: 2px 9px; border-radius: 999px; font-size: 14px;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+.cr-root .lanes-stats :is(b, em).pos { color: var(--green); }
+.cr-root .lanes-stats :is(b, em).neg { color: var(--red); }
 
+/* The next move: a small pill under the figures, clearly below them in the
+   hierarchy. A blinking dot, the line, and a small button to act. */
 .cr-root .lanes-next {
-  display: flex; align-items: center; gap: 10px; align-self: flex-start; max-width: 100%; margin-top: 18px;
-  padding: 7px 8px 7px 14px; border: 1px solid var(--line); border-radius: 999px;
-  background: color-mix(in srgb, var(--panel) 70%, transparent); color: var(--ink-2); font: 12px var(--sans);
+  display: flex; align-items: center; gap: 8px; align-self: flex-start; max-width: 100%; margin-top: 14px;
+  padding: 4px 4px 4px 11px; border: 1px solid var(--line); border-radius: 999px;
+  background: color-mix(in srgb, var(--panel) 70%, transparent); color: var(--ink-2); font: 11.5px/1.35 var(--sans);
 }
-.cr-root .lanes-next > i { flex: 0 0 auto; width: 8px; height: 8px; border-radius: 50%; background: var(--green); }
 .cr-root .lanes-next b { color: var(--ink); font-weight: 500; }
 .cr-root .lanes-next em {
-  flex: 0 0 auto; margin-left: 4px; padding: 5px 11px; border-radius: 999px; font: 500 11.5px var(--sans); font-style: normal;
-  background: color-mix(in srgb, var(--ink) 8%, transparent); color: var(--ink);
+  flex: 0 0 auto; margin-left: 2px; padding: 3px 9px; border-radius: 999px; font: 500 11px var(--sans); font-style: normal;
+  white-space: nowrap; background: color-mix(in srgb, var(--ink) 8%, transparent); color: var(--ink);
 }
 .cr-root a.lanes-next:hover { border-color: var(--line-2); }
-.cr-root .lanes-next.risk > i { background: var(--red); box-shadow: 0 0 0 4px color-mix(in srgb, var(--red) 18%, transparent); }
-.cr-root .lanes-next.running > i { background: var(--signal); animation: lanes-breathe 1.8s ease-in-out infinite; }
 .cr-root .lanes-next.review { border-color: var(--signal-dim); background: color-mix(in srgb, var(--signal) 12%, var(--panel)); }
-.cr-root .lanes-next.review > i { background: var(--signal); box-shadow: 0 0 0 4px color-mix(in srgb, var(--signal) 22%, transparent); }
 .cr-root .lanes-next.review em { background: var(--signal); color: var(--signal-ink); }
-@keyframes lanes-breathe { 50% { opacity: .35; } }
+.cr-root .lanes-next.risk { border-color: var(--risk-dim); }
+/* The one dot on Home, and the one thing that moves: it blinks while
+   something needs you, and sits still when nothing does. */
+.cr-root .lanes-next > i { flex: 0 0 auto; width: 6px; height: 6px; border-radius: 50%; background: var(--green); }
+.cr-root .lanes-next:is(.risk, .running, .review) > i { animation: lanes-blink 1.1s ease-in-out infinite; }
+.cr-root .lanes-next.risk > i { background: var(--risk); box-shadow: 0 0 8px var(--risk); }
+.cr-root .lanes-next:is(.running, .review) > i { background: var(--signal); box-shadow: 0 0 8px var(--signal); }
+@keyframes lanes-blink { 0%, 100% { opacity: 1; } 50% { opacity: .15; } }
+.cr-root .lanes-next.review { border-color: var(--signal-dim); background: color-mix(in srgb, var(--signal) 12%, var(--panel)); }
+.cr-root .lanes-next.review em { background: var(--signal); color: var(--signal-ink); }
 
-.cr-root .lanes-chart { position: relative; height: clamp(170px, 25vh, 250px); margin-top: 6px; padding-bottom: 24px; }
-.cr-root .lanes-chart svg { bottom: 24px; height: auto; }
-.cr-root .lanes-chart svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.cr-root .lanes-chart { position: relative; height: clamp(160px, 29vh, 380px); margin-top: 6px; }
+.cr-root .lanes-plot { position: absolute; inset: 0 0 30px; }
+.cr-root .lanes-plot svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .cr-root .lanes-chart path, .cr-root .lanes-chart line { vector-effect: non-scaling-stroke; fill: none; }
 .cr-root .lanes-chart .area { fill: url(#lanes-fill); stroke: none; }
 .cr-root .lanes-chart .book { stroke: var(--signal-strong); stroke-width: 2.2; stroke-linejoin: round; filter: drop-shadow(0 0 6px color-mix(in srgb, var(--signal) 60%, transparent)); }
@@ -58,14 +92,14 @@
 }
 .cr-root .lanes-legend {
   position: absolute; left: 0; right: 0; bottom: -2px; display: flex; align-items: baseline; gap: 22px;
-  color: var(--ink-3); font: 11px var(--sans); pointer-events: none;
+  color: var(--ink-soft); font: 11px var(--sans); pointer-events: none;
 }
 .cr-root .lanes-legend > span { display: flex; align-items: center; gap: 7px; }
 .cr-root .lanes-legend b { color: var(--ink-2); font: 500 11.5px var(--mono); }
 .cr-root .lanes-legend i { width: 16px; height: 2px; }
 .cr-root .lanes-legend .book i { background: var(--signal-strong); }
 .cr-root .lanes-legend .spy i { background: repeating-linear-gradient(90deg, var(--ink-3) 0 3px, transparent 3px 7px); }
-.cr-root .lanes-note { color: var(--ink-3); opacity: .75; }
+.cr-root .lanes-note { color: var(--ink-soft); }
 .cr-root .lanes-ranges { margin-left: auto; pointer-events: auto; }
 .cr-root.cr-root .lanes-ranges button {
   padding: 3px 8px; border-radius: 999px; color: var(--ink-3); font: 400 11px var(--sans); letter-spacing: normal;
@@ -74,34 +108,59 @@
 .cr-root .lanes-ranges button[aria-pressed="true"] { color: var(--ink); background: color-mix(in srgb, var(--ink) 9%, transparent); }
 .cr-root .lanes-quiet { padding: 60px 0; color: var(--ink-3); font-size: 13px; }
 
+/* The desk row: as many whole cards as the width allows (five on a wide
+   screen), the rest one slide away. The padding is room for a lifted card's
+   glow, which a scrolling row would otherwise clip. */
+.cr-root .lanes-desks-wrap { --cols: 5; --gap: 12px; position: relative; flex: 1 1 auto; min-height: 0; display: flex; }
 .cr-root .lanes-desks {
-  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px;
-  margin: 18px 28px 26px; perspective: 1100px;
+  flex: 1; min-width: 0; display: grid; grid-auto-flow: column; align-items: stretch;
+  grid-auto-columns: calc((100% - (var(--cols) - 1) * var(--gap)) / var(--cols)); gap: var(--gap);
+  padding: 14px 28px 18px; scroll-padding-inline: 28px; overflow-x: auto; overflow-y: hidden;
+  scroll-snap-type: x mandatory; overscroll-behavior-x: contain; scrollbar-width: none; perspective: 1100px;
 }
+.cr-root .lanes-desks::-webkit-scrollbar { display: none; }
+.cr-root .lanes-desks > * { scroll-snap-align: start; }
+.cr-root .lanes-desks-wrap.can-prev .lanes-desks { -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 40px); mask-image: linear-gradient(90deg, transparent 0, #000 40px); }
+.cr-root .lanes-desks-wrap.can-next .lanes-desks { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent); }
+.cr-root .lanes-desks-wrap.can-prev.can-next .lanes-desks {
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 40px, #000 calc(100% - 40px), transparent);
+  mask-image: linear-gradient(90deg, transparent 0, #000 40px, #000 calc(100% - 40px), transparent);
+}
+.cr-root.cr-root .rail-step {
+  position: absolute; z-index: 3; top: 50%; width: 34px; height: 34px; margin-top: -17px;
+  display: grid; place-items: center; border-radius: 50%; border: 1px solid var(--line-2);
+  background: color-mix(in srgb, var(--panel) 88%, transparent); color: var(--ink-2);
+  box-shadow: 0 8px 22px -8px rgba(0, 0, 0, .9); backdrop-filter: blur(6px); cursor: pointer;
+  transition: color 140ms ease, border-color 140ms ease;
+}
+.cr-root .rail-step:hover { color: var(--ink); border-color: var(--signal-dim); }
+.cr-root .rail-step:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
+.cr-root .rail-step.prev { left: 4px; }
+.cr-root .rail-step.next { right: 4px; }
+.cr-root .rail-step svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 /* Each desk card is lit glass over its own curve. The rim is a light edge
    that brightens where the cursor is; under the pointer the card lifts, tilts
    toward the cursor and throws its desk color onto the surface beneath. */
 .cr-root .lane-desk {
   --rx: 0deg; --ry: 0deg; --lift: 0px; --mx: 30%; --my: -20%; --rim: 0%;
-  position: relative; display: flex; flex-direction: column; gap: 6px; min-width: 0; min-height: 300px;
-  padding: 16px 18px 15px; border-radius: 16px; overflow: hidden; isolation: isolate;
+  position: relative; display: flex; flex-direction: column; gap: 6px; min-width: 0; min-height: 0;
+  padding: 16px 14px 15px; border-radius: 16px; overflow: hidden; isolation: isolate;
   border: 1px solid transparent;
   background:
-    linear-gradient(175deg, #111623, #0b0f18 62%) padding-box,
+    linear-gradient(175deg, #141a27, #0e131c 62%) padding-box,
     radial-gradient(380px circle at var(--mx) var(--my), color-mix(in srgb, var(--hue) var(--rim), transparent), transparent 70%) border-box,
-    linear-gradient(160deg, rgba(255, 255, 255, .14), rgba(255, 255, 255, .03) 38%, rgba(255, 255, 255, .02) 70%, rgba(255, 255, 255, .07)) border-box;
+    linear-gradient(160deg, rgba(255, 255, 255, .13), rgba(255, 255, 255, .07) 40%, rgba(255, 255, 255, .06) 70%, rgba(255, 255, 255, .09)) border-box;
   box-shadow: 0 18px 36px -26px rgba(0, 0, 0, .9);
   transform: rotateX(var(--rx)) rotateY(var(--ry)) translateY(var(--lift));
   transition: transform 420ms cubic-bezier(.2, .8, .2, 1), box-shadow 420ms ease;
 }
 .cr-root .lane-desk > * { position: relative; z-index: 1; }
-.cr-root .lane-desk > .lane-backdrop {
-  position: absolute; z-index: 0; left: 0; right: 0; top: 84px; width: 100%; height: 86px; pointer-events: none;
-  -webkit-mask-image: linear-gradient(180deg, #000 0, #000 72%, transparent 100%);
-  mask-image: linear-gradient(180deg, #000 0, #000 72%, transparent 100%);
-}
-.cr-root .lane-backdrop polyline { fill: none; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
-.cr-root .lane-backdrop .desk { stroke: var(--hue); stroke-width: 1.6; opacity: .9; }
+/* The desk's all-time curve, bleeding to the card's edges in its own band. */
+.cr-root .lane-curve { position: relative; flex: 1 1 40px; min-height: 36px; margin: 2px -14px 0; }
+.cr-root .lane-curve svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.cr-root .lane-curve polyline { fill: none; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.cr-root .lane-curve .desk { stroke: var(--hue); stroke-width: 1.6; opacity: .9; }
+.cr-root .lane-curve > span { position: absolute; inset: 0; display: grid; place-items: center; color: var(--ink-3); font: 11px var(--sans); }
 .cr-root .lane-desk::after {
   content: ""; position: absolute; inset: 0; z-index: 0; pointer-events: none;
   background: radial-gradient(260px circle at var(--mx) var(--my), rgba(255, 255, 255, .055), transparent 65%);
@@ -114,74 +173,80 @@
 }
 .cr-root .lane-desk:hover::after, .cr-root .lane-desk:focus-within::after { opacity: 1; }
 .cr-root .lane-desk.asks { --rim: 70%; --mx: 50%; --my: 0%; box-shadow: 0 24px 48px -26px color-mix(in srgb, var(--signal) 80%, transparent); }
-.cr-root .lane-name i { width: 7px; height: 7px; border-radius: 50%; background: var(--hue); box-shadow: 0 0 10px var(--hue); flex: 0 0 auto; }
-.cr-root .lane-pill { padding: 3px 8px; border-radius: 999px; font: 500 11.5px var(--mono); background: color-mix(in srgb, currentColor 12%, transparent); }
-.cr-root .lane-gap { flex: 0 0 66px; }
-.cr-root .lane-desk header { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
-.cr-root .lane-name { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--ink); font: 500 13px var(--sans); letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cr-root .lane-pill { flex: 0 0 auto; padding: 3px 8px; border-radius: 999px; font: 500 11.5px var(--mono); background: color-mix(in srgb, currentColor 12%, transparent); }
+/* A long desk name wraps rather than truncates; the curve band below absorbs the line. */
+.cr-root .lane-desk header { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.cr-root .lane-name { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--ink); font: 600 15.5px/1.2 var(--sans); letter-spacing: -.015em; overflow-wrap: anywhere; }
 .cr-root .lane-name:hover { color: var(--hue); }
 .cr-root .lane-desk { cursor: pointer; }
-.cr-root .lane-figures { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-top: 4px; }
-.cr-root .lane-day { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; color: var(--ink-3); font: 10.5px var(--sans); white-space: nowrap; }
+.cr-root .lane-figures { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 10px; margin-top: 4px; }
+.cr-root .lane-day { display: flex; align-items: baseline; gap: 6px; white-space: nowrap; }
 .cr-root .lane-day b { font: 500 12.5px var(--mono); letter-spacing: -.02em; }
 .cr-root .lane-equity { margin-top: 0; color: var(--ink); font: 500 21px var(--mono); letter-spacing: -.045em; text-shadow: 0 2px 14px rgba(0, 0, 0, .7); }
 
 /* The book as a grid of equal tiles, three across. */
-.cr-root .lane-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; margin-top: 4px; }
+.cr-root .lane-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; margin-top: 4px; }
 .cr-root .lane-grid.empty {
   display: grid; place-items: center; min-height: 64px; border-radius: 8px; border: 1px dashed var(--line);
   color: var(--ink-3); font: 11px var(--sans);
 }
 .cr-root .lane-grid .tile {
   position: relative; display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow: hidden;
-  padding: 7px 8px 9px; border-radius: 7px; color: var(--ink); line-height: 1.15;
+  padding: 8px 6px 9px; border-radius: 8px; color: var(--ink); line-height: 1.15;
   box-shadow: 0 6px 12px -8px rgba(0, 0, 0, .7);
 }
-.cr-root .lane-grid .tile::after {
-  content: ""; position: absolute; left: 0; bottom: 0; height: 2px; width: var(--w);
-  background: color-mix(in srgb, var(--ink) 55%, transparent);
-}
-.cr-root .lane-grid .tile.up { background: color-mix(in srgb, var(--green) calc(var(--a) * 48%), #121823); }
-.cr-root .lane-grid .tile.down { background: color-mix(in srgb, var(--red) calc(var(--a) * 48%), #121823); }
-.cr-root .lane-grid .tile.hot { box-shadow: inset 0 0 0 1.5px var(--red), 0 0 12px color-mix(in srgb, var(--red) 40%, transparent); }
+/* Tiles: a light tint of the result (about 40% softer than before); the
+   colour lives in the numbers. Near a stop is risk, so it is amber. */
+.cr-root .lane-grid .tile.up { background: color-mix(in srgb, var(--green) calc(var(--a) * 28%), #121823); }
+.cr-root .lane-grid .tile.down { background: color-mix(in srgb, var(--red) calc(var(--a) * 28%), #121823); }
+.cr-root .lane-grid .tile.up .t-total { color: color-mix(in srgb, var(--green) 85%, var(--ink)); }
+.cr-root .lane-grid .tile.down .t-total { color: color-mix(in srgb, var(--red) 85%, var(--ink)); }
+.cr-root .lane-grid .tile.flat { background: #151b26; }
+.cr-root .lane-grid .tile.hot { box-shadow: inset 0 0 0 1.5px var(--risk), 0 0 12px color-mix(in srgb, var(--risk) 30%, transparent); }
 .cr-root .lane-grid .tile.more {
   justify-content: center; align-items: center; color: var(--ink-3); font: 11px var(--sans);
   background: none; box-shadow: inset 0 0 0 1px var(--line);
 }
-.cr-root .lane-grid .t-head { display: flex; justify-content: space-between; align-items: baseline; gap: 4px; }
-.cr-root .lane-grid .t-name { font: 600 11px var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cr-root .lane-grid .t-head small { color: color-mix(in srgb, var(--ink) 60%, transparent); font: 10px var(--mono); }
-.cr-root .lane-grid .t-total { margin-top: 3px; font: 600 16px var(--mono); letter-spacing: -.03em; white-space: nowrap; }
-.cr-root .lane-grid .t-day { font: 500 10.5px var(--mono); color: var(--ink-3); white-space: nowrap; }
-.cr-root .lane-grid .t-day.pos { color: color-mix(in srgb, var(--green) 60%, var(--ink)); }
-.cr-root .lane-grid .t-day.neg { color: color-mix(in srgb, var(--red) 60%, var(--ink)); }
-.cr-root .lane-book-note { display: flex; justify-content: space-between; gap: 10px; margin-top: auto; padding-top: 4px; color: var(--ink-3); font: 10.5px var(--sans); }
+.cr-root .lane-grid .t-head { display: flex; justify-content: space-between; align-items: baseline; gap: 4px; min-width: 0; }
+.cr-root .lane-grid .t-name { font: 600 11.5px var(--mono); letter-spacing: .02em; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cr-root .lane-grid .t-total { margin-top: 4px; font: 600 16px var(--mono); letter-spacing: -.03em; white-space: nowrap; }
+.cr-root .lane-grid .t-day { flex: 0 0 auto; font: 500 11px var(--mono); color: var(--ink-soft); white-space: nowrap; }
+.cr-root .lane-grid .t-day.pos { color: color-mix(in srgb, var(--green) 70%, var(--ink)); }
+.cr-root .lane-grid .t-day.neg { color: color-mix(in srgb, var(--red) 70%, var(--ink)); }
+.cr-root .lane-book-note { padding-top: 6px; color: var(--ink-soft); font: 11px var(--sans); }
 .cr-root .lane-ask {
   align-self: flex-start; padding: 6px 12px; border-radius: 999px; background: var(--signal); color: var(--signal-ink); font: 600 11px var(--sans);
 }
 .cr-root .lane-ask:hover { background: var(--signal-strong); }
-.cr-root .lane-signal { display: flex; align-items: center; gap: 7px; font: 11px var(--sans); }
-.cr-root .lane-signal i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-.cr-root .lane-signal.risk, .cr-root .lane-signal.problem { color: var(--red); }
+.cr-root .lane-signal { font: 11px var(--sans); }
+.cr-root .lane-signal.risk { color: var(--risk); }
+.cr-root .lane-signal.problem { color: var(--red); }
 .cr-root .lane-signal.running { color: var(--signal-strong); }
 
-@media (max-width: 1360px) {
-  .cr-root .lanes-desks { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+/* Cards stay at least ~280px wide so a tile fits its ticker and today's move on one line. */
+@media (max-width: 1503px) { .cr-root .lanes-desks-wrap { --cols: 4; } }
+@media (max-width: 1211px) {
+  .cr-root .lanes-desks-wrap { --cols: 3; }
+  .cr-root .lanes-legend > .lanes-note { display: none; }
 }
-@media (max-width: 1200px) {
-  .cr-root .lanes-desks { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .cr-root .lanes-note { display: none; }
-}
-@media (max-width: 900px) {
-  .cr-root .lanes-legend { flex-wrap: wrap; }
-}
-@media (max-width: 700px) {
-  .cr-root .lanes-hero, .cr-root .home-v4 .home-head { padding-inline: 16px; }
-  .cr-root .lanes-desks { grid-template-columns: minmax(0, 1fr); margin-inline: 16px; }
-  .cr-root .lane-desk:hover { --rx: 0deg; --ry: 0deg; }
-  .cr-root .lanes-chart { margin-top: 12px; }
+@media (max-width: 919px) {
+  .cr-root .lanes-desks-wrap { --cols: 2; }
 }
 @media (prefers-reduced-motion: reduce) {
+  .cr-root .lanes-desks { scroll-behavior: auto; }
+  .cr-root .lanes-next > i { animation: none; }
   .cr-root .lane-desk, .cr-root .lane-desk:hover { --rx: 0deg; --ry: 0deg; transition: box-shadow 200ms ease, border-color 200ms ease; }
-  .cr-root .lanes-next.running > i { animation: none; }
 }
+
+/* Inactive chrome on Home recedes: healthy lights, market state, sound and
+   supporting labels go neutral; colour returns only when something needs you. */
+.cr-root:has(.home-v4) .mktstate i,
+.cr-root:has(.home-v4) .statusbtn .led.ok { background: var(--ink-3); box-shadow: none; }
+.cr-root:has(.home-v4) .mktstate.open i { background: color-mix(in srgb, var(--green) 70%, var(--ink-3)); }
+.cr-root:has(.home-v4) .statusbtn .led.warn { background: var(--risk); box-shadow: none; }
+.cr-root.cr-root:has(.home-v4) .bottomstrip .statusbtn { color: var(--ink-3); border-color: color-mix(in srgb, var(--line) 70%, transparent); }
+.cr-root.cr-root:has(.home-v4) .sound-control { color: var(--ink-3); border-color: color-mix(in srgb, var(--line) 70%, transparent); }
+.cr-root.cr-root:has(.home-v4) .sound-control :is(.sound-glyph, b) { color: var(--ink-3); }
+.cr-root:has(.home-v4) .bottomstrip .readout .val { color: var(--ink-2); }
+.cr-root:has(.home-v4) .bottomstrip .readout .val small { opacity: .8; }
+.cr-root .lanes-hero-top { border-bottom-color: color-mix(in srgb, var(--line) 60%, transparent); }

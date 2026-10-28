@@ -66,7 +66,7 @@ export default function OperationsLedger({ pid }: { pid: string | null }) {
     <ContextDrawer
       eyebrow={pid ? "Portfolio operations" : "Fleet operations"}
       title="Operations Ledger"
-      meta={pid ? `SCOPE · ${pid.toUpperCase()}` : "SCOPE · FLEET"}
+      meta={pid ? `Scope · ${pid}` : "Scope · fleet"}
       backHref={pid ? to.desk(pid) : to.fleet}
       wide
       className="operations-drawer"

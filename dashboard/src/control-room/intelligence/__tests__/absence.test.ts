@@ -29,7 +29,6 @@ describe("Control Room intelligence exclusions", () => {
     expect(parseHash("#/portfolio/max2/intelligence/gscott")).toEqual({
       view: "fleet",
       panel: null,
-      section: null,
     });
   });
 });

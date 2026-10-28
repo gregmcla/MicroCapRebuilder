@@ -80,11 +80,11 @@ export default function PortfolioManagement() {
   const meta =
     section === "bulk"
       ? busy
-        ? `LIVE JOB · ${counts.done}/${counts.total}`
-        : "PROTECTED COMMAND SURFACE"
+        ? `Live job · ${counts.done}/${counts.total}`
+        : "Protected command surface"
       : section === "hire"
-        ? "MANDATE → REVIEW → BIRTH"
-        : "FULL REGISTRY · PROTECTED MUTATIONS";
+        ? "Mandate → review → birth"
+        : "Full registry · protected mutations";
 
   return (
     <ContextDrawer

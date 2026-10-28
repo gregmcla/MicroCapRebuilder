@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { PortfolioState, Position, Snapshot } from "../../../lib/types";
 import type { DeskStatus, Obligation } from "../../lib/types";
-import { deskSignal, lastSession, sessionDates, sessionLabel, snapshotSeries } from "../homeModel";
+import { allTimeCurve, deskSignal, lastSession, sessionDates, sessionLabel } from "../homeModel";
 
 const snap = (date: string, total_equity: number, benchmark_value: number | null, day_pnl = 0): Snapshot => ({
   date, total_equity, benchmark_value, day_pnl, cash: 0, positions_value: total_equity, day_pnl_pct: 0,
@@ -18,22 +18,24 @@ describe("lastSession", () => {
   });
 });
 
-describe("snapshotSeries", () => {
-  it("puts the desk and its own benchmark on one normalized scale", () => {
-    const s = snapshotSeries([snap("2026-09-02", 100, 50), snap("2026-09-03", 110, 55), snap("2026-09-04", 105, 51)])!;
-    expect(s.deskEnd).toBeCloseTo(5);
-    expect(s.benchEnd).toBeCloseTo(2);
-    expect(s.since).toBe("Sep 2");
+describe("allTimeCurve", () => {
+  const pt = (date: string, total_equity: number, day_pnl: number | null) => ({ date, total_equity, day_pnl });
+  it("chains daily P&L so a deposit is not a gain", () => {
+    // +10 on 100, then +5 on 155 after a 45 deposit: 1.10 × (160/155) − 1.
+    const curve = allTimeCurve([pt("2026-03-10", 100, null), pt("2026-03-11", 110, 10), pt("2026-03-12", 160, 5)])!;
+    expect(curve[0]).toBe(0);
+    expect(curve[1]).toBeCloseTo(10);
+    expect(curve[2]).toBeCloseTo((1.1 * (160 / 155) - 1) * 100);
   });
   it("needs three sessions before it draws anything", () => {
-    expect(snapshotSeries([snap("2026-10-25", 100, 1)])).toBeNull();
+    expect(allTimeCurve([pt("2026-10-27", 100, 0)])).toBeNull();
   });
 });
 
 describe("deskSignal", () => {
-  const state = { positions: [pos("APPN", 100, 96, -11375), pos("TRMD", 100, 97, 2000)] } as PortfolioState;
+  const state = { positions: [pos("APPN", 100, 98, -11375), pos("TRMD", 100, 99, 2000)] } as PortfolioState;
   it("names the losing position closest to its stop, never a winner", () => {
-    expect(deskSignal("max2", [], undefined, state)).toEqual({ tone: "risk", text: "APPN 4.0% from stop" });
+    expect(deskSignal("max2", [], undefined, state)).toEqual({ tone: "risk", text: "APPN 2.0% from stop" });
   });
   it("reads a price under its stop as below it", () => {
     const breached = { positions: [pos("PBR-A", 20, 23.5, -128000)] } as PortfolioState;

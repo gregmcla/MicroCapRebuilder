@@ -40,8 +40,9 @@ describe("stopDistance / isHot", () => {
     expect(stopDistance(pos({ stop_loss: 0, effective_stop: null }))).toBeNull();
   });
   it("hot = close to stop AND losing (prototype ⚠ rule)", () => {
-    expect(isHot(pos({ current_price: 100, stop_loss: 95, unrealized_pnl: -50 }))).toBe(true);
-    expect(isHot(pos({ current_price: 100, stop_loss: 95, unrealized_pnl: 50 }))).toBe(false);
+    expect(isHot(pos({ current_price: 100, stop_loss: 98, unrealized_pnl: -50 }))).toBe(true);
+    expect(isHot(pos({ current_price: 100, stop_loss: 98, unrealized_pnl: 50 }))).toBe(false);
+    expect(isHot(pos({ current_price: 100, stop_loss: 95, unrealized_pnl: -50 }))).toBe(false); // 5% away is not near
     expect(isHot(pos({ current_price: 100, stop_loss: 80, unrealized_pnl: -50 }))).toBe(false);
   });
 });

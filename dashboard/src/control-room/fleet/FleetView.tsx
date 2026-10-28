@@ -1,22 +1,14 @@
-/** Fleet Control Room — 8 desk instruments in fixed positions + Decision Dock.
- *  Desk order comes from the registry (spatial memory by position). */
+/** Fleet home: every active desk, in registry order (spatial memory by
+ *  position). Navigation to Manage and Operations lives in the top bar. */
 
 import { useQueries } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { crApi } from "../lib/api";
 import { useOverview, useStatusVector } from "../lib/hooks";
-import { deskCodes } from "../lib/derive";
 import type { PortfolioState } from "../../lib/types";
-import { to, type FleetBriefingSection, type FleetPanel } from "../router";
 import FleetHomeSummary from "./FleetHomeSummary";
 
-export default function FleetView({
-  activePanel = null,
-  section = "summary",
-}: {
-  activePanel?: FleetPanel | null;
-  section?: FleetBriefingSection;
-}) {
+export default function FleetView() {
   const { data: overview } = useOverview();
   const { data: vector } = useStatusVector();
 
@@ -24,7 +16,6 @@ export default function FleetView({
     () => (overview?.portfolios ?? []).filter((p) => p.status !== "retired" && p.status !== "paused"),
     [overview],
   );
-  const codes = useMemo(() => deskCodes(desks.map((d) => d.id)), [desks]);
   const statusById = useMemo(() => {
     const m = new Map((vector?.desks ?? []).map((d) => [d.portfolio_id, d]));
     return m;
@@ -49,40 +40,8 @@ export default function FleetView({
 
   return (
     <section className="fleet-workspace">
-      <nav className="workspace-nav fleet-tools" aria-label="Fleet tools">
-        <span className="microlabel workspace-label">All portfolios</span>
-        <div className="workspace-links">
-          <a className={!activePanel ? "on" : ""} href={to.fleet} aria-current={!activePanel ? "page" : undefined}>
-            Fleet
-          </a>
-        </div>
-        <div className="workspace-tools">
-          <a
-            className={activePanel === "briefing" ? "on" : ""}
-            href={to.fleetBriefing()}
-            aria-current={activePanel === "briefing" ? "page" : undefined}
-          >
-            Briefing
-          </a>
-          <a
-            className={activePanel === "manage" ? "on" : ""}
-            href={to.fleetManage}
-            aria-current={activePanel === "manage" ? "page" : undefined}
-          >
-            Portfolio Management
-          </a>
-          <a href={to.operations()}>Operations</a>
-        </div>
-      </nav>
       <div className="frame fleet-home-frame">
-        <FleetHomeSummary
-          overview={overview}
-          desks={desks}
-          codes={codes}
-          statusById={statusById}
-          stateById={stateById}
-          section={section}
-        />
+        <FleetHomeSummary overview={overview} desks={desks} statusById={statusById} stateById={stateById} />
       </div>
     </section>
   );

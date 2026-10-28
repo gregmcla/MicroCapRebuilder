@@ -69,9 +69,9 @@ function rowsOf(slot: PendingSlot | undefined): ReviewedAction[] {
 }
 
 const MODE_LABEL: Record<AnalysisMode, string> = {
-  full: "FULL ANALYZE",
-  buys_only: "BUYS ONLY",
-  sells_only: "SELLS ONLY",
+  full: "Full analyze",
+  buys_only: "Buys only",
+  sells_only: "Sells only",
 };
 
 export default function ReviewView({
@@ -993,7 +993,7 @@ function FillList({
             {dr.action_type ?? ""} {dr.shares ? num(dr.shares) : ""} {dr.ticker}
           </span>
           <span className="st">
-            {dr.retryable ? "RETRYABLE" : "DROPPED"} · {dr.dropped_at ?? "validation"}
+            {dr.retryable ? "Retryable" : "Dropped"} · {dr.dropped_at ?? "validation"}
             {dr.reason ? ` — ${dr.reason}` : ""}
           </span>
         </div>

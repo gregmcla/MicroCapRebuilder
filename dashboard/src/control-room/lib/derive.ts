@@ -12,10 +12,13 @@ export function stopDistance(pos: Position): number | null {
   return ((pos.current_price - stop) / pos.current_price) * 100;
 }
 
-/** A position is "hot" when close to a stop AND losing (the prototype's ⚠ rule). */
+/** A position is "hot" when within 3% of its stop AND losing (the prototype's
+ * ⚠ rule). It was 6.5% until 2026-10-27: with 12% stops that lit half the
+ * book, and a warning on half the book warns of nothing. */
+export const HOT_STOP_PCT = 3;
 export function isHot(pos: Position): boolean {
   const sd = stopDistance(pos);
-  return sd != null && sd < 6.5 && pos.unrealized_pnl < 0;
+  return sd != null && sd < HOT_STOP_PCT && pos.unrealized_pnl < 0;
 }
 
 export interface DeskCalc {

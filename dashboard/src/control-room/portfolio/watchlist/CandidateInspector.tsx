@@ -48,7 +48,7 @@ export default function CandidateInspector({ pid, ticker: tickerProp }: { pid: s
     <ContextDrawer
       eyebrow="Candidate inspector"
       title={ticker}
-      meta="STAGE 4.4 · NOT A PM PROPOSAL"
+      meta="Stage 4.4 · not a PM proposal"
       backHref={to.watchlist(pid)}
       className="position-inspector-drawer candidate-inspector-drawer"
     >

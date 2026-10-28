@@ -8,8 +8,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 
-export type FleetPanel = "briefing" | "manage";
-export type FleetBriefingSection = "summary" | "performance" | "exposure" | "learning";
+export type FleetPanel = "manage";
 export type PortfolioWorkspace = "positions" | "watchlist" | "history";
 export type PortfolioPanel =
   | "journal"
@@ -26,7 +25,6 @@ export type CrRoute =
   | {
       view: "fleet";
       panel: FleetPanel | null;
-      section: FleetBriefingSection | null;
     }
   | {
       view: "desk";
@@ -52,13 +50,7 @@ export type CrRoute =
   | { view: "review"; pid: string; state: string | null; mode: AnalysisMode }
   | { view: "parity" };
 
-const FLEET: CrRoute = { view: "fleet", panel: null, section: null };
-const FLEET_SECTIONS = new Set<FleetBriefingSection>([
-  "summary",
-  "performance",
-  "exposure",
-  "learning",
-]);
+const FLEET: CrRoute = { view: "fleet", panel: null };
 const INTELLIGENCE_SECTIONS = new Set<IntelligenceSection>([
   "snapshot",
   "learning",
@@ -121,18 +113,9 @@ export function parseHash(hash: string): CrRoute {
   if (seg[0] === "fleet") {
     if (!seg[1]) return FLEET;
     if (seg[1] === "manage" && !seg[2]) {
-      return { view: "fleet", panel: "manage", section: null };
+      return { view: "fleet", panel: "manage" };
     }
-    if (seg[1] === "briefing") {
-      const rawSection = seg[2] ?? "summary";
-      if (FLEET_SECTIONS.has(rawSection as FleetBriefingSection) && !seg[3]) {
-        return {
-          view: "fleet",
-          panel: "briefing",
-          section: rawSection as FleetBriefingSection,
-        };
-      }
-    }
+    // Old Briefing links (#/fleet/briefing/...) land on Home.
     return FLEET;
   }
 
@@ -227,8 +210,6 @@ const enc = (value: string) => encodeURIComponent(value);
 
 export const to = {
   fleet: "#/fleet",
-  fleetBriefing: (section: FleetBriefingSection = "summary") =>
-    section === "summary" ? "#/fleet/briefing" : `#/fleet/briefing/${section}`,
   fleetManage: "#/fleet/manage",
   desk: (id: string) => `#/portfolio/${enc(id)}`,
   workspace: (id: string, workspace: PortfolioWorkspace) =>

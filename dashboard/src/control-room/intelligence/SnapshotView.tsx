@@ -76,7 +76,7 @@ export default function SnapshotView({ pid }: { pid: string }) {
         <article className="intel-panel health-panel">
           <header>
             <span className="microlabel">Health assessment</span>
-            <span>{health?.pivot_recommended ? "PIVOT FLAGGED" : "NO PIVOT FLAG"}</span>
+            <span>{health?.pivot_recommended ? "Pivot flagged" : "No pivot flag"}</span>
           </header>
           <p className="intel-lede">{health?.diagnosis ?? "No health diagnosis supplied."}</p>
           <div className="health-components">

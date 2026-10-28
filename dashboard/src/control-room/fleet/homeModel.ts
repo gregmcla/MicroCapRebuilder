@@ -2,6 +2,7 @@
  * full session. Kept apart from the components for fast refresh. */
 import { useMemo } from "react";
 import type { PortfolioState, PortfolioSummary, Snapshot } from "../../lib/types";
+import type { EquityCurveDoc } from "../lib/types";
 import { isHot, stopDistance } from "../lib/derive";
 import { useObligations } from "../lib/hooks";
 import type { DeskStatus, Obligation } from "../lib/types";
@@ -22,19 +23,25 @@ export function sessionLabel(date: string): string {
   return WEEKDAY[new Date(`${date}T12:00:00`).getDay()] ?? date;
 }
 
-/** A desk against its own benchmark, both from its daily snapshots and
- * normalized to the first one, so the header and the chart agree. */
-export function snapshotSeries(snapshots: Snapshot[] | undefined) {
-  const rows = (snapshots ?? []).filter((s) => Number.isFinite(s.total_equity) && s.total_equity > 0);
-  const first = rows[0];
-  if (!first || rows.length < 3) return null;
-  const base = rows.find((s) => s.benchmark_value)?.benchmark_value ?? null;
-  const desk = rows.map((s) => (s.total_equity / first.total_equity - 1) * 100);
-  const bench = base ? rows.map((s) => (s.benchmark_value ? (s.benchmark_value / base - 1) * 100 : null)) : [];
-  const deskEnd = desk.at(-1) ?? 0;
-  const benchEnd = bench.filter((v): v is number => v !== null).at(-1) ?? null;
-  const since = new Date(`${first.date}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" });
-  return { desk, bench, deskEnd, benchEnd, since, sessions: rows.length };
+/** A desk's all-time return, session by session (percent, starting at 0).
+ * Each day's P&L is chained against the equity it was earned on, so a deposit
+ * is not a gain, the same rule as the fleet Book curve. Needs three sessions. */
+export function allTimeCurve(points: EquityCurveDoc["points"] | undefined): number[] | null {
+  const rows = (points ?? []).filter((p) => Number.isFinite(p.total_equity) && p.total_equity > 0);
+  if (rows.length < 3) return null;
+  let index = 1;
+  const values = [0];
+  for (const row of rows.slice(1)) {
+    const pnl = row.day_pnl ?? 0;
+    const prior = row.total_equity - pnl;
+    if (prior > 0) index *= 1 + pnl / prior;
+    values.push((index - 1) * 100);
+  }
+  return values;
+}
+
+export function shortDate(date: string): string {
+  return new Date(`${date.slice(0, 10)}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
 
 /** A price under its stop reads "below", never "-17.6% from stop". */
@@ -93,8 +100,10 @@ export function useHomeSignals(
 }
 
 /** Identity hues, one per desk slot, used only for desk identity (never for
- * profit, loss or action). Spatial order comes from the registry. */
-export const DESK_HUES = ["#8EA8FF", "#D9B26F", "#6FD0E0", "#D08BE8", "#9FD38A", "#E89C7A"];
+ * profit, loss or action). One family: the same saturation and lightness
+ * (HSL 42%, 70%) at different hues, so the desks read as related and muted.
+ * Spatial order comes from the registry. */
+export const DESK_HUES = ["#92A1D3", "#D3BD92", "#92CCD3", "#C892D3", "#9BD392", "#D3A192"];
 
 /** Weekday session dates ending at the last session on or before today, one
  * per curve point. Holidays are not modeled, so placement can drift by a day. */

@@ -1,0 +1,437 @@
+/* Manage, Operations and Trade Review in Home's language: the page's own dark,
+   soft glass panels, pills instead of boxes, sentence case instead of tracked
+   capitals, and nothing smaller than 11px. Loaded after the component sheets
+   and before phone.css, so it restyles without rewriting their structure. */
+
+.cr-root {
+  --hair: color-mix(in srgb, var(--line) 80%, transparent);
+  --glass: linear-gradient(175deg, #111623, #0b0f18 62%);
+  --glass-rim: rgba(255, 255, 255, .07);
+}
+
+/* Literal capitals in the markup ("TRADES", "SCAN", "FULL ANALYZE") read as
+   sentence case. Inline-block so ::first-letter applies. */
+.cr-root :is(.ops-streams button, .ops-kind, .ops-commandbar a, .dockhead .count, .dockhead .when,
+  .statechips a, .prtop .act) {
+  display: inline-block; text-transform: lowercase;
+}
+.cr-root :is(.ops-streams button, .ops-kind, .ops-commandbar a, .dockhead .count, .dockhead .when,
+  .statechips a, .prtop .act, .contextdrawer-meta)::first-letter { text-transform: uppercase; }
+/* The drawer subtitle shows only on wide screens (hidden below 1241px). */
+@media (min-width: 1241px) {
+  .cr-root .contextdrawer-meta { display: inline-block; text-transform: lowercase; }
+  .cr-root.cr-root .contextdrawer-meta ~ .contextdrawer-close { margin-left: 0; }
+}
+
+/* ---------- drawer shell (Manage, Operations, and the desk drawers) ---------- */
+.cr-root .contextdrawer {
+  background: #0b0f17; border-left: 1px solid var(--hair);
+  box-shadow: -40px 0 80px -30px rgba(0, 0, 0, .85);
+}
+/* Home has no tool row above it any more, so its drawers start under the top bar. */
+.cr-root .fleet-workspace ~ .contextdrawer { top: 0; }
+.cr-root .contextdrawer-head { min-height: 64px; padding: 14px 20px 12px 24px; background: transparent; border-bottom: 1px solid var(--hair); }
+.cr-root.cr-root .contextdrawer-head h2 { margin-top: 2px; font: 600 20px/1.2 var(--sans); letter-spacing: -.02em; }
+.cr-root.cr-root .contextdrawer-head .microlabel { font: 12px var(--sans); letter-spacing: 0; color: var(--ink-3); }
+.cr-root.cr-root .contextdrawer-meta { font: 12px var(--sans); letter-spacing: 0; color: var(--ink-3); }
+.cr-root.cr-root .contextdrawer-close {
+  margin-left: auto; display: inline-flex; align-items: center; height: 30px; padding: 0 12px;
+  border: 1px solid var(--line); border-radius: 999px; color: var(--ink-2);
+  font: 500 12px var(--sans); letter-spacing: 0; text-transform: none;
+}
+.cr-root .contextdrawer-close:hover { color: var(--ink); border-color: var(--line-2); background: color-mix(in srgb, var(--ink) 5%, transparent); }
+
+/* Tabs inside a drawer are pills, like the top bar's. */
+.cr-root .management-local-nav,
+.cr-root .drawer-tabs {
+  align-items: center; gap: 4px; min-height: 52px; background: color-mix(in srgb, #0b0f17 94%, transparent);
+  border-bottom: 1px solid var(--hair);
+}
+.cr-root.cr-root :is(.management-local-nav button, .drawer-tabs a) {
+  height: 30px; padding: 0 13px; border: 0; border-radius: 999px; color: var(--ink-3);
+  font: 500 13px var(--sans); letter-spacing: 0; text-transform: none;
+}
+.cr-root :is(.management-local-nav button, .drawer-tabs a):hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 5%, transparent); }
+.cr-root.cr-root :is(.management-local-nav button.on, .management-local-nav button[aria-selected="true"], .drawer-tabs a.on) {
+  color: var(--ink); background: color-mix(in srgb, var(--ink) 9%, transparent); border: 0; box-shadow: none;
+}
+.cr-root :is(.management-local-nav button, .drawer-tabs a)::after { display: none; }
+
+/* ---------- shared controls in the three surfaces ---------- */
+/* Secondary actions: quiet pills. */
+.cr-root.cr-root :is(
+  .management-command > button, .management-next-actions button, .management-next-actions a,
+  .hire-actions > button, .registry-actions > button, .registry-actions > a,
+  .ops-generate > button, .ops-source-error button, .blocker .fixbtns button,
+  .nextaction a, .nextaction button, .whybtn
+) {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 0 14px;
+  border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--ink-2);
+  font: 500 12px var(--sans); letter-spacing: 0; text-transform: none;
+}
+.cr-root :is(
+  .management-command > button, .management-next-actions button, .management-next-actions a,
+  .hire-actions > button, .registry-actions > button, .registry-actions > a,
+  .ops-generate > button, .ops-source-error button, .blocker .fixbtns button,
+  .nextaction a, .nextaction button, .whybtn
+):hover:not(:disabled) { color: var(--ink); border-color: var(--line-2); background: color-mix(in srgb, var(--ink) 5%, transparent); }
+.cr-root.cr-root .registry-actions > button.retire { color: var(--red); border-color: var(--red-dim); }
+.cr-root.cr-root .whybtn { min-height: 26px; padding: 0 10px; font-size: 11.5px; }
+.cr-root.cr-root .whybtn.open { color: var(--ink); border-color: var(--line-2); }
+
+/* Body copy and fine print. */
+.cr-root.cr-root :is(
+  .management-surface p, .management-idle, .management-next-actions p, .hire-flow-head > p,
+  .hire-validation, .hire-actions > span, .registry-head > p, .registry-status-copy,
+  .ops-generate p
+) { font: 13px/1.55 var(--sans); letter-spacing: 0; color: var(--ink-2); }
+.cr-root.cr-root :is(.hire-flow small, .registry-list small, .registry-detail dt, .wide > small) {
+  font: 12px/1.45 var(--sans); letter-spacing: 0; text-transform: none; color: var(--ink-3);
+}
+.cr-root.cr-root :is(.hire-flow span, .wide > span) { font-size: 12.5px; letter-spacing: 0; text-transform: none; }
+.cr-root.cr-root .hire-incubate b { font-size: 13px; }
+.cr-root.cr-root .hire-flow label > span { font: 500 13px var(--sans); letter-spacing: 0; text-transform: none; color: var(--ink-2); }
+.cr-root .hire-kind { border-radius: 14px; overflow: hidden; }
+.cr-root.cr-root :is(.management-surface .microlabel, .management-next-actions .microlabel) { font: 12px var(--sans); letter-spacing: 0; color: var(--ink-3); }
+
+/* Manage: bulk commands. */
+.cr-root .management-command .command-index { color: var(--ink-3); font: 12px var(--mono); }
+
+/* Manage: the registry list and its status words. */
+.cr-root.cr-root .registry-list b { font-size: 13px; }
+.cr-root.cr-root :is(.registry-list em, .registry-status) {
+  display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border: 0; border-radius: 999px;
+  font: 500 11px var(--sans); font-style: normal; letter-spacing: 0; text-transform: none;
+  background: color-mix(in srgb, currentColor 13%, transparent);
+}
+.cr-root.cr-root .registry-detail dd { font: 13px var(--mono); }
+.cr-root.cr-root .registry-detail code { font-size: 12px; }
+
+/* Text fields: soft and rounded. */
+.cr-root :is(.portfolio-management-drawer, .operations-drawer, .dock) :is(input:not([type="checkbox"], [type="radio"], [type="range"]), select, textarea) {
+  border-radius: 10px;
+}
+
+/* ---------- Operations ---------- */
+.cr-root .ops-commandbar { padding-bottom: 14px; border-bottom: 1px solid var(--hair); }
+.cr-root.cr-root .ops-commandbar a {
+  height: 26px; padding: 0 11px; border-radius: 999px; font: 500 12px/24px var(--sans); letter-spacing: 0;
+}
+.cr-root.cr-root .ops-commandbar a.on { color: var(--ink); border-color: var(--line-2); background: color-mix(in srgb, var(--ink) 8%, transparent); }
+.cr-root .ops-streams { gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: 999px; }
+.cr-root.cr-root .ops-streams button {
+  height: 26px; padding: 0 11px; border: 0; border-radius: 999px; color: var(--ink-3);
+  font: 500 12px/26px var(--sans); letter-spacing: 0; background: transparent;
+}
+.cr-root .ops-streams button + button { border-left: 0; }
+.cr-root .ops-streams button:hover { color: var(--ink); }
+.cr-root.cr-root .ops-streams button.on { color: var(--ink); background: color-mix(in srgb, var(--ink) 10%, transparent); }
+
+/* The four health readings become small glass cards. */
+.cr-root .ops-health { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; border: 0; margin: 18px 0; }
+.cr-root.cr-root .ops-health article {
+  min-height: 0; padding: 12px 14px; border: 1px solid var(--glass-rim); border-left: 1px solid var(--glass-rim);
+  border-radius: 14px; background: var(--glass);
+}
+.cr-root .ops-health article.ok { box-shadow: inset 3px 0 0 var(--green); }
+.cr-root .ops-health article.warn { box-shadow: inset 3px 0 0 var(--amber); }
+.cr-root.cr-root .ops-health .microlabel { font: 12px var(--sans); color: var(--ink-3); letter-spacing: 0; }
+.cr-root.cr-root .ops-health b { display: inline-block; font: 600 15px var(--sans); color: var(--ink); text-transform: lowercase; }
+.cr-root .ops-health b::first-letter { text-transform: uppercase; }
+.cr-root.cr-root .ops-health small { font: 12px var(--sans); }
+
+/* Panels: glass, rounded, a quiet header. */
+.cr-root .operations-drawer .intel-panel {
+  border: 1px solid var(--glass-rim); border-radius: 16px; background: var(--glass); overflow: hidden;
+}
+.cr-root.cr-root .operations-drawer .intel-panel > header { background: transparent; border-bottom: 1px solid var(--hair); }
+.cr-root.cr-root .operations-drawer .intel-panel > header :is(span, small, a) { font: 12px var(--sans); letter-spacing: 0; }
+.cr-root .intel-panel > header > :not(:first-child) { display: inline-block; text-transform: lowercase; }
+.cr-root .intel-panel > header > :not(:first-child)::first-letter { text-transform: uppercase; }
+.cr-root.cr-root .ops-row-head > span { font: 12px var(--sans); letter-spacing: 0; text-transform: none; color: var(--ink-3); }
+.cr-root .ops-row-head, .cr-root .ops-rows summary { grid-template-columns: 150px 82px 92px minmax(180px, 1fr) 96px; gap: 10px; }
+.cr-root .ops-rows summary { min-height: 44px; padding: 0 12px; }
+.cr-root.cr-root :is(.ops-rows time, .ops-rows summary > span, .ops-rows summary small) { font-size: 12px; }
+.cr-root.cr-root .ops-rows summary b { font-size: 12.5px; }
+.cr-root.cr-root .ops-kind {
+  justify-self: start; height: 22px; padding: 0 9px; border: 0; border-radius: 999px;
+  font: 500 11.5px/22px var(--sans); letter-spacing: 0; background: color-mix(in srgb, currentColor 13%, transparent);
+}
+.cr-root .ops-rows details > div { padding: 10px 14px 14px 172px; border-top: 1px dashed var(--hair); }
+.cr-root.cr-root .ops-rows details p { font: 12.5px/1.5 var(--sans); }
+.cr-root.cr-root .ops-rows details a { font: 12px var(--sans); }
+.cr-root.cr-root .ops-rows pre { font-size: 11.5px; border-radius: 10px; }
+.cr-root.cr-root .ops-briefing > p { font: 13px/1.55 var(--sans); }
+.cr-root.cr-root .ops-briefing > small { font: 11.5px var(--sans); }
+.cr-root.cr-root :is(.ops-pipeline span, .ops-pipeline small) { font: 12px var(--mono); }
+.cr-root.cr-root .ops-pipeline b { font: 500 12px var(--sans); text-transform: none; }
+.cr-root .ops-pipeline > div { grid-template-columns: 96px 1fr 1fr; }
+.cr-root.cr-root .ops-scan-detail > span { font-size: 12.5px; }
+.cr-root.cr-root :is(.ops-scan-detail > small, .ops-scan-detail > p) { font-size: 12px; }
+.cr-root.cr-root .ops-source-error { font-size: 12.5px; }
+
+/* ---------- Trade Review ---------- */
+/* The desk in review: one glass panel; the other desks below it, compact. */
+.cr-root .frame:has(> .ctxcol) { background: #090d14; }
+.cr-root .ctxcol { padding: 16px; gap: 12px; }
+.cr-root .ctxpanel { border: 1px solid var(--glass-rim); border-radius: 16px; background: var(--glass); padding: 18px 20px; }
+.cr-root.cr-root .ctxpanel .code { font: 12px var(--mono); letter-spacing: 0; color: var(--ink-3); }
+.cr-root.cr-root .ctxpanel .readout .microlabel { font: 12px var(--sans); letter-spacing: 0; }
+.cr-root.cr-root .ctxpanel .readout .val { font-size: 13.5px; }
+.cr-root .minigrid { flex: 0 1 auto; grid-auto-rows: min-content; align-content: start; overflow: auto; }
+.cr-root.cr-root .minigrid .minitile { border-radius: 14px; border: 1px solid var(--glass-rim); background: var(--glass); }
+.cr-root.cr-root .minitile .msub { font-size: 11.5px; }
+.cr-root.cr-root .statechips a { height: 26px; padding: 0 11px; border-radius: 999px; font: 500 12px/24px var(--sans); letter-spacing: 0; }
+.cr-root.cr-root .statechips a.on { color: var(--ink); border-color: var(--line-2); background: color-mix(in srgb, var(--ink) 8%, transparent); }
+
+/* The decision dock: the page's dark, no glowing seam, sentence case. */
+.cr-root .dock {
+  flex-basis: clamp(380px, 32vw, 460px); background: #0b0f17; border-left: 1px solid var(--hair);
+  box-shadow: -30px 0 60px -30px rgba(0, 0, 0, .8);
+}
+.cr-root .dock::before { display: none; }
+/* On a desk page a narrow window floats the dock over the book; on Trade
+   Review the desk context beside it matters, so it keeps its column. */
+@media (min-width: 761px) and (max-width: 1100px) {
+  .cr-root.cr-root .frame:has(> .ctxcol) > .dock:not(.collapsed) {
+    position: relative; inset: auto; z-index: auto; width: auto; flex: 0 0 clamp(340px, 40vw, 420px); box-shadow: none;
+  }
+}
+.cr-root .dock.wide { flex-basis: clamp(460px, 40vw, 580px); }
+.cr-root .dockhead { padding: 14px 18px; border-bottom: 1px solid var(--hair); }
+.cr-root.cr-root .dockhead h2 { font: 600 15px var(--sans); letter-spacing: -.01em; text-transform: none; }
+.cr-root.cr-root .dockhead .count {
+  height: 24px; padding: 0 10px; border-radius: 999px; font: 500 12px/22px var(--sans); letter-spacing: 0;
+}
+.cr-root.cr-root .dockhead .when { font: 12px var(--sans); letter-spacing: 0; }
+.cr-root .dockbody { padding: 16px 18px; }
+.cr-root .dockfoot { padding: 12px 18px 14px; border-top: 1px solid var(--hair); background: #0d121b; }
+
+.cr-root.cr-root .statebanner { border-radius: 14px; font-size: 13px; }
+.cr-root.cr-root .statebanner b { font: 600 13px var(--sans); letter-spacing: 0; text-transform: none; }
+.cr-root :is(.statebanner, .blocker) b::first-letter { text-transform: uppercase; }
+.cr-root.cr-root .statebanner.calm { border-radius: 0; }
+.cr-root.cr-root .blocker { border-radius: 14px; }
+.cr-root.cr-root .blocker b { font: 600 13px var(--sans); letter-spacing: 0; text-transform: none; }
+.cr-root.cr-root .groupmicro { margin: 16px 0 6px; font: 500 12px var(--sans); letter-spacing: 0; text-transform: none; }
+.cr-root.cr-root .execresult h3 { font: 600 14px var(--sans); letter-spacing: 0; text-transform: none; }
+
+.cr-root.cr-root .acceptall {
+  height: 28px; padding: 0 13px; border-radius: 999px; font: 500 12px var(--sans); letter-spacing: 0;
+}
+.cr-root.cr-root .expandall { font: 12px var(--sans); letter-spacing: 0; }
+
+/* Proposal rows, two lines: the trade and its value, then why and the
+   decision. The ticker never gives up its room to the buttons. */
+.cr-root .proplist { border: 1px solid var(--glass-rim); border-radius: 14px; background: var(--glass); }
+.cr-root .proprow .prtop { grid-template-columns: 34px minmax(0, 1fr) auto; gap: 6px 10px; padding: 11px 12px; }
+.cr-root .proprow .prtop > .act { align-self: start; padding-top: 2px; }
+.cr-root .proprow .prtop > span:last-child { grid-column: 2 / 4; display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.cr-root.cr-root .proprow .act { font: 600 11.5px var(--sans); letter-spacing: 0; }
+.cr-root.cr-root .proprow .pk { font-size: 14px; }
+.cr-root.cr-root .proprow .pd { display: block; font-size: 11.5px; }
+.cr-root.cr-root .proprow .pn { font-size: 12.5px; }
+.cr-root.cr-root :is(.deptag, .fundtag) { font: 500 11px var(--sans); letter-spacing: 0; }
+.cr-root .tri { gap: 4px; }
+.cr-root.cr-root .tri button { min-width: 28px; height: 28px; border-radius: 999px; font: 500 12px var(--sans); letter-spacing: 0; }
+.cr-root.cr-root .tri button.on-undecided { padding: 0 10px; }
+.cr-root.cr-root .whypanel { padding: 4px 14px 12px 56px; font-size: 13px; }
+.cr-root.cr-root .whypanel .terms { font-size: 12px; }
+.cr-root.cr-root .reasonrow { padding: 0 14px 12px 56px; }
+.cr-root.cr-root .reasonrow .rlabel { font: 600 12px var(--sans); letter-spacing: 0; text-transform: none; }
+.cr-root.cr-root .reasonrow .rchip { height: 26px; padding: 0 11px; border-radius: 999px; font-size: 12px; }
+
+.cr-root.cr-root .decidebar .lbl { font-size: 12px; }
+.cr-root.cr-root .armswitch { font: 500 12.5px var(--sans); letter-spacing: 0; text-transform: none; }
+.cr-root.cr-root .commitbtn {
+  min-height: 42px; border-radius: 999px; font: 600 13px var(--sans); letter-spacing: 0; text-transform: none;
+}
+.cr-root.cr-root .commitbtn.armed { background: var(--signal); color: var(--signal-ink); box-shadow: 0 10px 26px -12px var(--signal); }
+.cr-root .commitbtn.armed:hover { background: var(--signal-strong); }
+
+/* ---------- Desk pages (Positions, Watchlist, History) and their drawers ----------
+   Type below 11px and forced capitals were lifted in control-room.css itself
+   (Analyze's own classes excepted); what follows is shape and colour. */
+.cr-root .portfolio-workspace { background: #090d14; }
+/* The desk's places (Positions, Watchlist, History · Commands, Journal …) are pills. */
+.cr-root .portfolio-workspace .workspace-nav { flex-basis: 48px; min-height: 48px; padding: 0 16px; background: transparent; border-bottom: 1px solid var(--hair); }
+.cr-root .portfolio-workspace .workspace-nav .workspace-label { display: none; }
+.cr-root .workspace-links, .cr-root .workspace-tools { align-items: center; gap: 2px; }
+.cr-root.cr-root .portfolio-workspace .workspace-nav a {
+  height: 30px; padding: 0 12px; border-radius: 999px; color: var(--ink-3);
+  font: 500 12.5px var(--sans); letter-spacing: 0; text-transform: none;
+}
+.cr-root .portfolio-workspace .workspace-nav a:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 5%, transparent); }
+.cr-root .portfolio-workspace .workspace-nav a.on { color: var(--ink); background: color-mix(in srgb, var(--ink) 9%, transparent); }
+.cr-root .portfolio-workspace .workspace-nav a::after { display: none; }
+
+/* Segmented switches: one pill track, the chosen option filled. */
+.cr-root.cr-root :is(.view-switcher, .history-ranges, .watchlist-controls > div) {
+  gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: 999px; background: transparent;
+}
+.cr-root.cr-root :is(.view-switcher button, .history-ranges button, .watchlist-controls button) {
+  min-width: 0; height: 26px; min-height: 0; padding: 0 12px; border: 0; border-radius: 999px;
+  color: var(--ink-3); font: 500 12px var(--sans); background: transparent; box-shadow: none;
+}
+.cr-root .history-ranges button + button { border-left: 0; }
+.cr-root.cr-root :is(.view-switcher button.on, .history-ranges button.on, .watchlist-controls button.on) {
+  color: var(--ink); background: color-mix(in srgb, var(--ink) 10%, transparent); border: 0;
+}
+
+/* Drawer actions on a desk: pills; fields: rounded. Switches keep their shape. */
+.cr-root .portfolio-workspace .contextdrawer-body button:not(.switch, [role="switch"], [role="tab"], [role="radio"]) { border-radius: 999px; }
+.cr-root .portfolio-workspace .contextdrawer-body :is(input:not([type="checkbox"], [type="radio"], [type="range"]), select, textarea) { border-radius: 10px; }
+
+/* Literal capitals in the markup read as sentence case. */
+.cr-root :is(.factorlamps .fl, .held-mark, .command-state, .command-action-title > span) {
+  display: inline-block; text-transform: lowercase;
+}
+.cr-root :is(.factorlamps .fl, .held-mark, .command-state, .command-action-title > span)::first-letter { text-transform: uppercase; }
+.cr-root.cr-root .held-mark { padding: 1px 6px; border-radius: 999px; font: 500 10.5px var(--sans); background: color-mix(in srgb, var(--signal) 18%, transparent); color: var(--signal-strong); }
+
+/* History and Watchlist facts: small glass cards, like Operations' health. */
+.cr-root.cr-root :is(.history-facts, .watchlist-facts) {
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; border: 0; margin-block: 16px;
+}
+.cr-root.cr-root :is(.history-facts, .watchlist-facts) > div {
+  padding: 12px 14px; border: 1px solid var(--glass-rim); border-radius: 14px; background: var(--glass);
+}
+.cr-root.cr-root :is(.history-facts, .watchlist-facts) span { font: 12px var(--sans); color: var(--ink-3); }
+.cr-root.cr-root :is(.history-facts, .watchlist-facts) b { margin-top: 5px; font-size: 16px; font-weight: 500; }
+/* The History curve in Home's line: violet, lit, the benchmark dashed and quiet. */
+.cr-root .history-curve path.equity { stroke: var(--signal-strong); stroke-width: 2; filter: drop-shadow(0 0 5px color-mix(in srgb, var(--signal) 55%, transparent)); }
+.cr-root .history-curve path.benchmark { stroke: var(--ink-3); stroke-width: 1.2; stroke-dasharray: 3 5; }
+.cr-root .history-curve figcaption i { background: var(--signal-strong); height: 2px; }
+.cr-root .history-curve figcaption i.benchmark { background: repeating-linear-gradient(90deg, var(--ink-3) 0 3px, transparent 3px 7px); }
+.cr-root .history-curve .grid { stroke: color-mix(in srgb, var(--line) 60%, transparent); }
+
+/* Commands: Full Analyze and its mode menu are one split pill; status tags are pills. */
+.cr-root.cr-root .analyze-launch > .command-primary { border-radius: 999px 0 0 999px; justify-content: center; text-align: center; }
+.cr-root.cr-root .analyze-launch > .command-mode-trigger { border-radius: 0 999px 999px 0; }
+.cr-root.cr-root :is(.command-state, .command-action-title > span) { padding: 1px 9px; border-radius: 999px; }
+/* Manual trade: Buy and Sell share one pill track. */
+.cr-root .manual-side-tabs { border-radius: 999px; overflow: hidden; }
+
+/* One-word controls whose capitals used to come from CSS. */
+.cr-root .portfolio-workspace :is(.watchlist-controls button, .record-kind button, .position-inspector-tabs button, .command-freshness b) { text-transform: capitalize; }
+.cr-root .manual-side-tabs > button, .cr-root .manual-inline-input > button { justify-content: center; text-align: center; }
+
+/* Two rules the type floor skipped because their class names also appear on Analyze. */
+.cr-root .portfolio-workspace .history-trade-main .ticker { font-size: 12.5px; }
+.cr-root .portfolio-workspace :is(.manual-quote.loading, .manual-quote.failure, .manual-quote.empty) { font-size: 12px; }
+
+/* The collapsed Decision Dock rail reads in normal case. */
+.cr-root.cr-root .dock-collapsed-control span { font: 500 12px var(--sans); letter-spacing: .02em; text-transform: none; }
+
+/* ---------- Intelligence (Snapshot, Learning, Record) ---------- */
+/* The three sections are plain pills; their one-line descriptions were cut
+   off at every width, so the section's own heading carries that instead. */
+.cr-root.cr-root .intelligence-tabs { min-height: 52px; gap: 4px; padding-inline: 24px; }
+.cr-root.cr-root .intelligence-tabs a {
+  flex: 0 0 auto; display: inline-flex; align-items: center; height: 30px; padding: 0 14px;
+  border: 0; border-radius: 999px; background: transparent;
+}
+.cr-root.cr-root .intelligence-tabs a b { color: var(--ink-3); font: 500 13px var(--sans); }
+.cr-root .intelligence-tabs a span { display: none; }
+.cr-root .intelligence-tabs a:hover b { color: var(--ink); }
+.cr-root.cr-root .intelligence-tabs a.on { background: color-mix(in srgb, var(--ink) 9%, transparent); }
+.cr-root.cr-root .intelligence-tabs a.on b { color: var(--ink); }
+.cr-root.cr-root .intelligence-source-note {
+  padding: 10px 24px; border-bottom: 1px solid var(--hair); color: var(--ink-3);
+  font: 12px var(--sans); letter-spacing: 0;
+}
+
+/* Panels: glass cards with a quiet header, like Operations. */
+.cr-root.cr-root .intelligence-drawer .intel-panel {
+  border: 1px solid var(--glass-rim); border-radius: 16px; background: var(--glass); overflow: hidden;
+}
+.cr-root.cr-root .intelligence-drawer .intel-panel > header {
+  min-height: 40px; padding: 0 14px; border-bottom: 1px solid var(--hair);
+  color: var(--ink-2); font: 500 13px var(--sans); letter-spacing: 0;
+}
+.cr-root.cr-root .intelligence-drawer .intel-panel > header > :not(:first-child) { color: var(--ink-3); font: 12px var(--sans); }
+.cr-root .intelligence-drawer .intel-panel > header a { color: var(--signal-strong); }
+.cr-root .intelligence-drawer :is(.intel-snapshot-grid, .intel-bottom-grid, .intel-learning-grid) { gap: 14px; }
+
+/* The four top readings: separate stat cards. */
+.cr-root.cr-root .intel-hero { gap: 12px; border: 0; margin-bottom: 16px; }
+.cr-root.cr-root .intel-hero > div {
+  min-height: 0; padding: 14px 16px; border: 1px solid var(--glass-rim); border-left: 1px solid var(--glass-rim);
+  border-radius: 16px; background: var(--glass);
+}
+.cr-root.cr-root .intel-hero .microlabel { font: 500 12.5px var(--sans); letter-spacing: 0; color: var(--ink-3); margin-bottom: 6px; }
+.cr-root.cr-root .intel-hero strong { font: 500 30px/1 var(--mono); letter-spacing: -.04em; }
+.cr-root.cr-root .intel-hero b { font: 600 12.5px var(--sans); }
+.cr-root.cr-root .intel-hero small { font: 12px var(--sans); }
+
+/* Status words as tinted pills. */
+.cr-root.cr-root :is(.factor-rows .verdict, .learning-state) {
+  display: inline-flex; justify-content: center; align-items: center; height: 22px; padding: 0 9px; border: 0; border-radius: 999px;
+  font: 500 11.5px var(--sans); letter-spacing: 0; text-transform: lowercase; background: color-mix(in srgb, currentColor 13%, transparent);
+}
+.cr-root :is(.factor-rows .verdict, .learning-state)::first-letter { text-transform: uppercase; }
+.cr-root.cr-root .near-stop a { padding: 2px 10px; border-radius: 999px; font-size: 12px; }
+
+/* Reading text in the sans, not the serif. */
+.cr-root.cr-root .observation-list p { font: 13px/1.55 var(--sans); }
+.cr-root.cr-root .observation-list footer { font: 12px var(--sans); }
+.cr-root .recommendation-list li::before { color: var(--ink-3); }
+.cr-root.cr-root .intel-inline-link { color: var(--signal-strong); font: 500 12.5px var(--sans); }
+
+/* The inspector's chart ranges: the same pill track as History's, not a violet blob. */
+.cr-root.cr-root .position-chart-ranges { display: flex; align-items: center; gap: 2px; }
+.cr-root.cr-root .position-chart-ranges button {
+  width: auto; min-width: 0; height: 26px; min-height: 0; padding: 0 10px; border: 0; border-radius: 999px;
+  color: var(--ink-3); font: 500 12px var(--sans); background: transparent;
+}
+.cr-root.cr-root .position-chart-ranges button:hover { color: var(--ink); }
+.cr-root.cr-root .position-chart-ranges button.on { color: var(--ink); background: color-mix(in srgb, var(--ink) 10%, transparent); }
+.cr-root .position-chart-ranges > span { margin-left: auto; overflow: hidden; color: var(--ink-3); font: 12px var(--sans); text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- Journal (the reading pane) ---------- */
+/* The desk frame may shrink: without this it held the desk at its content
+   width and pushed the 546px reading pane past the window edge. While the
+   journal is open, the other-desks column steps aside so the desk stays usable. */
+.cr-root .frame { min-width: 0; }
+.cr-root .frame:has(> .dock.reading) .fleetrail { display: none; }
+.cr-root .dock.reading { background: #0b0f17; }
+.cr-root.cr-root .rdhead { gap: 10px 12px; padding: 16px 24px 14px; border-bottom: 1px solid var(--hair); }
+.cr-root.cr-root .rdhead h2 { font: 600 17px var(--sans); letter-spacing: -.01em; }
+.cr-root.cr-root .rdhead .verify {
+  padding: 3px 10px; border: 0; border-radius: 999px; font: 500 12px var(--sans);
+  background: color-mix(in srgb, var(--green) 13%, transparent);
+}
+.cr-root.cr-root .rdhead .close {
+  height: 30px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; font: 500 12px var(--sans);
+  display: inline-flex; align-items: center;
+}
+.cr-root.cr-root .rdhead .mono { font-size: 12px; }
+.cr-root .rdhead .journal-trace { color: var(--signal-strong); }
+.cr-root.cr-root .journal-legend { padding: 9px 24px; border-bottom: 1px solid var(--hair); font: 12px var(--sans); }
+.cr-root .journal-legend i { border-radius: 2px; }
+.cr-root .journal-legend i.stamp { background: var(--signal); }
+.cr-root .journal-legend a { color: var(--signal-strong); font: 12px var(--sans); }
+.cr-root .rdbody { padding: 22px 28px 32px; }
+/* The PM's prose reads in the sans, at a comfortable size and measure. */
+.cr-root.cr-root .prose { font: 15px/1.7 var(--sans); color: #d3d9e3; max-width: 66ch; }
+.cr-root.cr-root .prose h4 { margin: 22px 0 8px; font: 600 13px var(--sans); color: var(--ink); }
+/* System-written blocks: rounded glass, a coloured edge, a quiet label. */
+.cr-root.cr-root .prose :is(.stamp, .execblock) {
+  padding: 12px 16px; border: 1px solid var(--glass-rim); border-left: 0; border-radius: 14px;
+  background: var(--glass); font: 12.5px/1.6 var(--mono);
+}
+.cr-root .prose .stamp { box-shadow: inset 3px 0 0 var(--signal); }
+.cr-root .prose .execblock { box-shadow: inset 3px 0 0 var(--green); color: #a9dcc3; }
+.cr-root.cr-root .prose :is(.stamp, .execblock)::before { margin-bottom: 6px; font: 600 12px var(--sans); letter-spacing: 0; }
+.cr-root.cr-root .prose .stamp::before { color: var(--signal-strong); }
+.cr-root.cr-root .rdscrub { padding: 12px 24px; border-top: 1px solid var(--hair); }
+.cr-root.cr-root .rdscrub .navbtn {
+  height: 28px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px;
+  display: inline-flex; align-items: center; font: 500 12px var(--sans);
+}
+
+/* ---------- phone ---------- */
+@media (max-width: 760px) {
+  .cr-root .contextdrawer-meta { display: none; }
+  .cr-root .proprow .prtop > span:last-child { justify-content: space-between; }
+}

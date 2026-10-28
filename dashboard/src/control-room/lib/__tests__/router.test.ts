@@ -3,37 +3,15 @@ import { parseHash, to } from "../../router";
 
 describe("hash router — Phase 4 capability map", () => {
   it("defaults to fleet", () => {
-    expect(parseHash("")).toEqual({ view: "fleet", panel: null, section: null });
-    expect(parseHash("#/fleet")).toEqual({ view: "fleet", panel: null, section: null });
-    expect(parseHash("#/garbage")).toEqual({ view: "fleet", panel: null, section: null });
+    expect(parseHash("")).toEqual({ view: "fleet", panel: null });
+    expect(parseHash("#/fleet")).toEqual({ view: "fleet", panel: null });
+    expect(parseHash("#/garbage")).toEqual({ view: "fleet", panel: null });
   });
 
-  it("parses Fleet briefing, analytic sections, and management", () => {
-    expect(parseHash("#/fleet/briefing")).toEqual({
-      view: "fleet",
-      panel: "briefing",
-      section: "summary",
-    });
-    expect(parseHash("#/fleet/briefing/performance")).toEqual({
-      view: "fleet",
-      panel: "briefing",
-      section: "performance",
-    });
-    expect(parseHash("#/fleet/briefing/exposure")).toEqual({
-      view: "fleet",
-      panel: "briefing",
-      section: "exposure",
-    });
-    expect(parseHash("#/fleet/briefing/learning")).toEqual({
-      view: "fleet",
-      panel: "briefing",
-      section: "learning",
-    });
-    expect(parseHash("#/fleet/manage")).toEqual({
-      view: "fleet",
-      panel: "manage",
-      section: null,
-    });
+  it("parses management and sends old Briefing links home", () => {
+    expect(parseHash("#/fleet/manage")).toEqual({ view: "fleet", panel: "manage" });
+    for (const hash of ["#/fleet/briefing", "#/fleet/briefing/performance", "#/fleet/briefing/learning"])
+      expect(parseHash(hash)).toEqual({ view: "fleet", panel: null });
   });
 
   it("parses portfolio workspaces, journal, and position selection", () => {
@@ -129,7 +107,6 @@ describe("hash router — Phase 4 capability map", () => {
     expect(parseHash("#/portfolio/max2/intelligence/gscott")).toEqual({
       view: "fleet",
       panel: null,
-      section: null,
     });
   });
 
@@ -201,8 +178,6 @@ describe("hash router — Phase 4 capability map", () => {
   });
 
   it("generates canonical Phase 4 routes", () => {
-    expect(to.fleetBriefing()).toBe("#/fleet/briefing");
-    expect(to.fleetBriefing("learning")).toBe("#/fleet/briefing/learning");
     expect(to.fleetManage).toBe("#/fleet/manage");
     expect(to.watchlist("max 2")).toBe("#/portfolio/max%202/watchlist");
     expect(to.history("max2")).toBe("#/portfolio/max2/history");

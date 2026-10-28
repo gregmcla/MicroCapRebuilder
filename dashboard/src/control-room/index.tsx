@@ -11,12 +11,13 @@ import BottomStrip from "./chrome/BottomStrip";
 import FleetView from "./fleet/FleetView";
 import ReviewView from "./review/ReviewView";
 import ObservatoryView from "./observatory/ObservatoryView";
-import { useOverview } from "./lib/hooks";
 import PortfolioWorkspace from "./portfolio/PortfolioWorkspace";
 import ParityHarness from "./parity/ParityHarness";
 import PortfolioManagement from "./fleet/management/PortfolioManagement";
 import { BulkOperationsProvider } from "./fleet/management/BulkOperationsContext";
 import OperationsLedger from "./operations/OperationsLedger";
+// Manage, Operations and Trade Review restyled in Home's language.
+import "./surfaces.css";
 // Last, so the phone layout overrides every component sheet imported above.
 import "./phone.css";
 
@@ -74,10 +75,9 @@ class CrErrorBoundary extends Component<{ children: ReactNode }, EBState> {
 type FleetRoute = Extract<CrRoute, { view: "fleet" }>;
 
 function FleetRouteView({ route }: { route: FleetRoute }) {
-  const section = route.section ?? "summary";
   return (
     <div className="surface-host">
-      <FleetView activePanel={route.panel} section={section} />
+      <FleetView />
       {route.panel === "manage" ? <PortfolioManagement /> : null}
     </div>
   );
@@ -94,7 +94,6 @@ function OperationsRouteView({ pid }: { pid: string | null }) {
 
 export default function ControlRoomApp() {
   const [route] = useCrRoute();
-  const { data: overview } = useOverview();
 
   /* arrival motion (sparklines draw in once) — prototype enliven() */
   useEffect(() => {
@@ -105,17 +104,6 @@ export default function ControlRoomApp() {
   }, [route.view]);
 
   const isObs = route.view === "observatory";
-  const focusPid =
-    route.view === "desk"
-      ? route.deskId
-      : route.view === "observatory" || route.view === "review"
-        ? route.pid
-        : route.view === "operations"
-          ? route.pid ?? undefined
-          : undefined;
-  const focusName = focusPid
-    ? overview?.portfolios?.find((portfolio) => portfolio.id === focusPid)?.name
-    : undefined;
 
   return (
     <div className={"cr-root" + (isObs ? " cr-obs" : "")}>
@@ -130,41 +118,22 @@ export default function ControlRoomApp() {
           {route.view === "fleet" ? (
             <>
               <FleetRouteView route={route} />
-              <BottomStrip view="fleet" />
+              <BottomStrip />
             </>
           ) : route.view === "desk" ? (
             <>
               <PortfolioWorkspace route={route} />
-              <BottomStrip
-                view="portfolio"
-                focusName={focusName}
-                focusPid={route.deskId}
-                observatoryPid={route.deskId}
-                authorizePid={route.deskId}
-              />
+              <BottomStrip />
             </>
           ) : route.view === "operations" ? (
             <>
               <OperationsRouteView pid={route.pid} />
-              <BottomStrip
-                view={route.pid ? "portfolio" : "fleet"}
-                focusName={focusName}
-                focusPid={route.pid}
-                observatoryPid={route.pid}
-                authorizePid={route.pid}
-              />
+              <BottomStrip />
             </>
           ) : route.view === "review" ? (
             <>
               <ReviewView pid={route.pid} urlState={route.state} mode={route.mode} />
-              <BottomStrip
-                view="approve"
-                focusName={focusName}
-                focusPid={route.pid}
-                observatoryPid={route.pid}
-                authorizePid={route.pid}
-                mode={route.mode}
-              />
+              <BottomStrip />
             </>
           ) : route.view === "observatory" ? (
             <>
@@ -174,24 +143,17 @@ export default function ControlRoomApp() {
                 mode={route.mode}
                 launchMs={route.launchMs}
               />
-              <BottomStrip
-                view="analyze"
-                focusName={focusName}
-                focusPid={route.pid}
-                observatoryPid={route.pid}
-                authorizePid={route.pid}
-                mode={route.mode}
-              />
+              <BottomStrip />
             </>
           ) : import.meta.env.DEV && !SANDBOX ? (
             <>
               <ParityHarness />
-              <BottomStrip view="fleet" />
+              <BottomStrip />
             </>
           ) : (
             <>
               <FleetView />
-              <BottomStrip view="fleet" />
+              <BottomStrip />
             </>
           )}
         </BulkOperationsProvider>

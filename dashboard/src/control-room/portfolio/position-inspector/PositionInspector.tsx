@@ -265,7 +265,7 @@ function ChartSection({
             {value}
           </button>
         ))}
-        <span>{chartQuery.data ? `THROUGH ${fmtChartTime(lastPoint?.time)}` : "MARKET SOURCE"}</span>
+        <span>{chartQuery.data ? `Through ${fmtChartTime(lastPoint?.time)}` : "Market source"}</span>
       </div>
       {chartQuery.isError ? (
         <SourceFailure source="market chart" error={chartQuery.error} retry={() => chartQuery.refetch()} />
@@ -686,7 +686,7 @@ export default function PositionInspector({
     <ContextDrawer
       eyebrow={workspace === "watchlist" && !position ? "Candidate evidence" : "Position inspector"}
       title={ticker}
-      meta="EVIDENCE · PROTECTED ACTIONS"
+      meta="Evidence · protected actions"
       backHref={to.workspace(pid, workspace)}
       className="position-inspector-drawer"
     >

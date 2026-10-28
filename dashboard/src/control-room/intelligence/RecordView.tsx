@@ -112,8 +112,8 @@ export default function RecordView({
         </label>
         <span className="record-reference">
           {referenceMs
-            ? `WINDOWS END AT LATEST RECORD · ${new Date(referenceMs).toISOString().slice(0, 10)}`
-            : "NO RECORD DATE AVAILABLE"}
+            ? `Windows end at latest record · ${new Date(referenceMs).toISOString().slice(0, 10)}`
+            : "No record date available"}
         </span>
       </section>
 
