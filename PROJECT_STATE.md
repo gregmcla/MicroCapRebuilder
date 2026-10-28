@@ -386,12 +386,30 @@ Current operational edges:
 
 ## Private hosting and development (verified 2026-10-23)
 
-The private OVH VPS is authoritative on the approved immutable v22 release
-`v22-54a90b8d1dc7` (dashboard-only, deployed 2026-10-27 16:30-16:36 ET from main `c85b30781`;
-materials in `~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v22-20261027/`): Home desk
+The private OVH VPS is authoritative on the approved immutable v23 release
+`v23-9a0210893d4f` (deployed 2026-10-27 20:15-20:21 ET from main `7fe881ece`; materials in
+`~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v23-20261027/`; Linux harness 498
+passed, health green). v23 redesigns Home and the chrome: net P&L leads the hero (session
+and cash beside it), a small blinking alert pill, every desk in one sliding row sized to the
+window, all-time desk curves from the new read-only `GET /api/{desk}/equity-curve`
+(chained day P&L, deposits excluded), tiles with overall return large and today's move in
+the corner, near-stop risk amber and only within 3% of a stop (`HOT_STOP_PCT`, app-wide),
+muted matched desk hues; an MCR mark, Fleet/Manage/Operations/Trade Review in the top bar,
+market state + benchmarks + a Status button in the bottom bar; Briefing removed (old links
+land on Home); Manage, Operations, Trade Review and the desk drawers restyled
+(`surfaces.css`), sub-11px type raised in `control-room.css` outside Analyze, and the
+Journal pane no longer overflows the window. Greg judged the drawer restyle poor (coloured
+accent edges, fat/split pills, tracked tags) and deferred it; the desk Positions header and
+holding cards still have the old layout. v22 (`v22-54a90b8d1dc7`) is the rollback release.
+Pre-existing date-bound test failures (unrelated, fail identically on v22's commit):
+`test_dna_genome` (3, fixtures dated 2026-05-01 have aged out of the window),
+`test_position_lineage` (8), `test_flag_off_equivalence` (1), `test_resolution_audit` (1).
+Prior release: v22 `v22-54a90b8d1dc7` (dashboard-only, deployed 2026-10-27 16:30-16:36 ET
+from main `c85b30781`; materials in
+`~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v22-20261027/`): Home desk
 cards show positions as equal tiles (overall return large, today small, weight bar, red edge
 near stop), the day P&L under equity, open the desk from anywhere, drop the benchmark line,
-and fit five across. v21 (`v21-e0d93ad6e8db`) is the rollback release. Known, deferred by Greg:
+and fit five across. v21 (`v21-e0d93ad6e8db`) was its rollback release. Known, deferred by Greg:
 the Home Book chart's start label is synthesized from weekday counts (reads Apr 3; data starts
 Mar 10), YTD shows the same series as All, and the chained time-weighted line (+19.8%) reads
 far better than the dollar result (+10.6%); 3M is behind the S&P. Prior release: v21
