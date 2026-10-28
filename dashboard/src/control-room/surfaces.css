@@ -253,17 +253,21 @@
    Type below 11px and forced capitals were lifted in control-room.css itself
    (Analyze's own classes excepted); what follows is shape and colour. */
 .cr-root .portfolio-workspace { background: #090d14; }
-/* The desk's places (Positions, Watchlist, History · Commands, Journal …) are pills. */
-.cr-root .portfolio-workspace .workspace-nav { flex-basis: 48px; min-height: 48px; padding: 0 16px; background: transparent; border-bottom: 1px solid var(--hair); }
-.cr-root .portfolio-workspace .workspace-nav .workspace-label { display: none; }
-.cr-root .workspace-links, .cr-root .workspace-tools { align-items: center; gap: 2px; }
-.cr-root.cr-root .portfolio-workspace .workspace-nav a {
-  height: 30px; padding: 0 12px; border-radius: 999px; color: var(--ink-3);
-  font: 500 12.5px var(--sans); letter-spacing: 0; text-transform: none;
+/* The desk's places (Positions, Watchlist, History · Commands, Settings …) are
+   pills on desktop. Phones keep phone.css's two-row tab layout: a fixed 48px
+   bar here once hid the whole second row (Commands, Settings, Journal …). */
+@media (min-width: 761px) {
+  .cr-root .portfolio-workspace .workspace-nav { flex-basis: 48px; min-height: 48px; padding: 0 16px; background: transparent; border-bottom: 1px solid var(--hair); }
+  .cr-root .portfolio-workspace .workspace-nav .workspace-label { display: none; }
+  .cr-root .workspace-links, .cr-root .workspace-tools { align-items: center; gap: 2px; }
+  .cr-root.cr-root .portfolio-workspace .workspace-nav a {
+    height: 30px; padding: 0 12px; border-radius: 999px; color: var(--ink-3);
+    font: 500 12.5px var(--sans); letter-spacing: 0; text-transform: none;
+  }
+  .cr-root .portfolio-workspace .workspace-nav a:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 5%, transparent); }
+  .cr-root .portfolio-workspace .workspace-nav a.on { color: var(--ink); background: color-mix(in srgb, var(--ink) 9%, transparent); }
+  .cr-root .portfolio-workspace .workspace-nav a::after { display: none; }
 }
-.cr-root .portfolio-workspace .workspace-nav a:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 5%, transparent); }
-.cr-root .portfolio-workspace .workspace-nav a.on { color: var(--ink); background: color-mix(in srgb, var(--ink) 9%, transparent); }
-.cr-root .portfolio-workspace .workspace-nav a::after { display: none; }
 
 /* Segmented switches: one pill track, the chosen option filled. */
 .cr-root.cr-root :is(.view-switcher, .history-ranges, .watchlist-controls > div) {
