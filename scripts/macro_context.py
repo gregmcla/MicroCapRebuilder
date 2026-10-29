@@ -145,6 +145,18 @@ def _load_cached_headlines(ticker: str, ttl_seconds: int) -> Optional[list[dict]
         return None
 
 
+#: Yahoo's news feed has returned nothing since about 2026-10-01 (yfinance
+#: 0.2.65 `Ticker.news` gives []). Empty results are never cached, so every
+#: Analyze re-asked for every ticker at ~0.9s each, about 100s per desk, for
+#: no headlines. Off until a working source exists; set MCR_NEWS_HEADLINES=1
+#: to turn it back on.
+NEWS_ENV = "MCR_NEWS_HEADLINES"
+
+
+def headlines_enabled() -> bool:
+    return os.environ.get(NEWS_ENV, "").strip().lower() in {"1", "true", "yes", "on"}
+
+
 def get_position_headlines(
     tickers: list[str],
     max_per_ticker: int = 2,
@@ -160,7 +172,7 @@ def get_position_headlines(
     Uses disk cache (TTL ttl_seconds). Cache miss → yfinance Ticker.news call.
     Per-ticker failures yield empty lists, never raise.
     """
-    if not tickers:
+    if not tickers or not headlines_enabled():
         return {}
 
     result: dict[str, list[dict]] = {}

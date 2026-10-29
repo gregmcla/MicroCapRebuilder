@@ -7,7 +7,23 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+import pytest
+
+import macro_context
 from macro_context import INDICATORS
+
+
+@pytest.fixture(autouse=True)
+def _headlines_on(monkeypatch):
+    """The fetch tests below exercise the headline path, which ships off."""
+    monkeypatch.setenv(macro_context.NEWS_ENV, "1")
+
+
+def test_headlines_are_off_by_default_and_never_fetch(monkeypatch):
+    monkeypatch.delenv(macro_context.NEWS_ENV, raising=False)
+    with patch("macro_context.yf.Ticker") as ticker:
+        assert macro_context.get_position_headlines(["AAPL", "COST"]) == {}
+    ticker.assert_not_called()
 
 
 def test_indicators_constant_has_expected_symbols():
