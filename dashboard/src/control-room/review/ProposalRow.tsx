@@ -5,6 +5,7 @@ import type { ReviewedAction } from "../lib/types";
 import { num, usd } from "../lib/format";
 import { REASONS, reasonLabel, type ReviewAction, type RowDecision } from "./state";
 import { play } from "../../lib/sounds";
+import RangeBar from "../phone/RangeBar";
 
 export default function ProposalRow({
   r,
@@ -15,6 +16,7 @@ export default function ProposalRow({
   expanded,
   onToggleWhy,
   dispatch,
+  phone = false,
 }: {
   r: ReviewedAction;
   row: RowDecision | undefined;
@@ -24,6 +26,7 @@ export default function ProposalRow({
   expanded: boolean;
   onToggleWhy: () => void;
   dispatch: (a: ReviewAction) => void;
+  phone?: boolean;
 }) {
   const o = r.original;
   const id = o.proposal_id;
@@ -32,17 +35,84 @@ export default function ProposalRow({
   const shares = r.modified_shares ?? o.shares;
   const stop = r.modified_stop ?? o.stop_loss;
   const target = r.modified_target ?? o.take_profit;
+  const stateClass =
+    "proprow" +
+    (d === "accept" && !dependent ? " is-accept" : "") +
+    (d === "reject" && !fundCut ? " is-reject" : "") +
+    (dependent ? " dep-buy" : "") +
+    (fundCut ? " fund-cut" : "");
+  const decide = (decision: "accept" | "reject") => {
+    // Tapping the chosen answer again returns the line to undecided.
+    const next = d === decision ? null : decision;
+    play(next === "accept" ? "approve" : next === "reject" ? "reject" : "controlClick");
+    dispatch({ type: "decide", id, decision: next });
+  };
+
+  if (phone) {
+    return (
+      <div className={`${stateClass} phone-prop`}>
+        <div className="pp1">
+          <span>
+            <span className="pv">{isBuy ? "Buy" : "Sell"}</span> <span className="phone-tk">{o.ticker}</span>
+          </span>
+          <span className="mono">{usd(shares * o.price)}</span>
+        </div>
+        <div className="pp2 mono">
+          {num(shares)} at {usd(o.price, { cents: true })}
+        </div>
+        {dependent ? <div className="pp-warn">Size or constraint limit</div> : null}
+        {fundCut ? <div className="pp-warn">Funding removed</div> : null}
+        {isBuy && stop != null && target != null && o.price > 0 ? (
+          <RangeBar
+            stopPct={(stop / o.price - 1) * 100}
+            targetPct={(target / o.price - 1) * 100}
+            trailing={stop < o.price ? `${((target - o.price) / (o.price - stop)).toFixed(1)}:1` : ""}
+          />
+        ) : null}
+        {expanded ? <p className="pp-why">{r.ai_reasoning || "No stored rationale for this line."}</p> : null}
+        <div className="pp-dec">
+          <span className="pp-left">
+            <span className={`pp-state${d ? " set" : ""}`}>{d === "accept" ? "Approved" : d === "reject" ? "Rejected" : "Undecided"}</span>
+            <button type="button" className="pp-whybtn" onClick={onToggleWhy} aria-expanded={expanded}>
+              {expanded ? "Hide why" : "Why ›"}
+            </button>
+          </span>
+          <span className="pp-btns" role="group" aria-label={`Decision for ${o.ticker}`}>
+            <button type="button" className={d === "accept" ? "sel" : ""} aria-pressed={d === "accept"} disabled={locked} onClick={() => decide("accept")}>
+              Approve
+            </button>
+            <button type="button" className={d === "reject" ? "sel" : ""} aria-pressed={d === "reject"} disabled={locked} onClick={() => decide("reject")}>
+              Reject
+            </button>
+          </span>
+        </div>
+        {d === "reject" ? (
+          <div className="reasonrow">
+            {REASONS.map((reason) => (
+              <button
+                key={reason}
+                className={"rchip" + (row?.reason_code === reason ? " on" : "")}
+                disabled={locked}
+                onClick={() => dispatch({ type: "reason", id, reason })}
+              >
+                {reasonLabel(reason)}
+              </button>
+            ))}
+            <input
+              type="text"
+              placeholder="Optional note to the PM"
+              defaultValue={row?.note ?? ""}
+              disabled={locked}
+              onChange={(e) => dispatch({ type: "note", id, note: e.target.value })}
+            />
+          </div>
+        ) : null}
+      </div>
+    );
+  }
 
   return (
-    <div
-      className={
-        "proprow" +
-        (d === "accept" && !dependent ? " is-accept" : "") +
-        (d === "reject" && !fundCut ? " is-reject" : "") +
-        (dependent ? " dep-buy" : "") +
-        (fundCut ? " fund-cut" : "")
-      }
-    >
+    <div className={stateClass}>
       <div className="prtop">
         <span className={"act " + (isBuy ? "b" : "s")}>{o.action_type}</span>
         <span style={{ minWidth: 0, display: "flex", gap: 9, alignItems: "baseline", overflow: "hidden" }}>

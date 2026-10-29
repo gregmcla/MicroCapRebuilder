@@ -25,7 +25,7 @@ export default function PhoneBar({
           <path d="M3 7.5 6 4.5 9 7.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
         </svg>
       </button>
-      {model.pending ? (
+      {model.pending && model.section !== "Trade Review" ? (
         <button type="button" className="phone-review" onClick={() => go(to.review(model.pending!.firstPid))}>
           Trade Review <span className="mono">{model.pending.total}</span>
         </button>

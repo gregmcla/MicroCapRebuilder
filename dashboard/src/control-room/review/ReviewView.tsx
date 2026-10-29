@@ -4,6 +4,7 @@
  *  · the backend execution window blocks fills, not decision-making · two-phase
  *  Arm Execution (reversible) → Commit Execution (not). */
 
+import { useIsPhone } from "../phone/useIsPhone";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { crApi } from "../lib/api";
 import {
@@ -84,6 +85,7 @@ export default function ReviewView({
   mode: AnalysisMode;
 }) {
   const devState: DevState = import.meta.env.DEV && urlState ? (urlState as DevState) : null;
+  const phone = useIsPhone();
 
   const { data: overview } = useOverview();
   const { data: vector } = useStatusVector();
@@ -576,6 +578,7 @@ export default function ReviewView({
                         }))
                       }
                       dispatch={dispatch}
+                      phone={phone}
                     />
                   ))}
                 </div>
@@ -604,6 +607,7 @@ export default function ReviewView({
                           }))
                         }
                         dispatch={dispatch}
+                        phone={phone}
                       />
                     ))}
                   </div>
