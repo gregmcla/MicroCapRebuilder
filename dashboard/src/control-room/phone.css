@@ -608,3 +608,43 @@
   .cr-root .phone-link i { font-style: normal; color: var(--ink-3); }
   .cr-root .phone-summary { margin: 2px 0 10px; font: 400 15px/1.45 var(--sans); color: var(--ink-2); }
 }
+
+/* ---------- The Strip: desk page (phone/PhoneDesk.tsx, RangeBar.tsx) ---------- */
+@media (max-width: 760px) {
+  .cr-root .phone-shell .workspace-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+  .cr-root .phone-deskname { margin: 4px 0 0; font: 600 22px/1.25 var(--sans); color: var(--ink); }
+  .cr-root .phone-title { margin: 2px 0 0; font: 600 29px/1.2 var(--mono); letter-spacing: -.03em; }
+  .cr-root .phone-summary .pos { color: var(--green); }
+  .cr-root .phone-summary .neg { color: var(--red); }
+  .cr-root.cr-root .phone-textlink { min-height: 36px; padding: 0; border: 0; background: none; color: var(--ink-3); font: 500 14px/1 var(--sans); }
+  .cr-root .phone-hcols, .cr-root .phone-h1 { display: grid; grid-template-columns: minmax(0, 1fr) 84px 66px; column-gap: 8px; align-items: baseline; }
+  .cr-root .phone-hcols { padding-bottom: 4px; font: 500 13px/1.3 var(--sans); color: var(--ink-3); }
+  .cr-root .phone-hcols > :not(:first-child), .cr-root .phone-h1 > :not(:first-child) { text-align: right; }
+  .cr-root .phone-holdings { border-top: 1px solid var(--line); }
+  .cr-root .phone-holding { display: block; padding: 9px 0; border-bottom: 1px solid var(--line); color: var(--ink); text-decoration: none; }
+  .cr-root .phone-h1 { font: 500 15.5px/1.35 var(--mono); }
+  .cr-root .phone-h1 .pos { color: var(--green); }
+  .cr-root .phone-h1 .neg { color: var(--red); }
+  .cr-root .phone-rb {
+    display: grid; grid-template-columns: 40px minmax(0, 1fr) 46px 30px; column-gap: 6px; align-items: center;
+    margin-top: 5px; font-size: 13px; color: var(--ink-3);
+  }
+  .cr-root .phone-rb > :nth-child(3), .cr-root .phone-rb > :nth-child(4) { text-align: right; }
+  .cr-root .phone-rb svg { display: block; width: 100%; height: 14px; }
+  .cr-root .phone-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  .cr-root .phone-table th { padding: 6px 4px; text-align: right; font: 500 13px/1.3 var(--sans); color: var(--ink-3); border-bottom: 1px solid var(--line-2); }
+  .cr-root .phone-table td { padding: 9px 4px; text-align: right; border-bottom: 1px solid var(--line); }
+  .cr-root .phone-table :is(th, td):first-child { text-align: left; font-weight: 600; }
+  .cr-root .phone-table .pos { color: var(--green); }
+  .cr-root .phone-table .neg { color: var(--red); }
+  .cr-root .phone-prose-excerpt { margin: 0 0 4px; font: 400 16px/1.5 var(--sans); color: var(--ink); }
+}
+
+/* Position inspector on a phone: one row of section tabs that scrolls sideways. */
+@media (max-width: 760px) {
+  .cr-root .phone-shell .position-inspector-tabs {
+    display: flex; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch;
+  }
+  .cr-root .phone-shell .position-inspector-tabs::-webkit-scrollbar { display: none; }
+  .cr-root.cr-root .phone-shell .position-inspector-tabs > * { flex: 0 0 auto; padding-inline: 14px; }
+}

@@ -26,7 +26,7 @@ export function swipeDecision(s: {
   return s.dx < 0 ? 1 : -1;
 }
 
-const NO_SWIPE = "[data-no-swipe], .phone-sheet, input, textarea, select";
+const NO_SWIPE = "[data-no-swipe], .phone-sheet, .contextdrawer, input, textarea, select";
 
 function startsInNoSwipe(target: EventTarget | null, host: HTMLElement): boolean {
   if (!(target instanceof Element)) return false;

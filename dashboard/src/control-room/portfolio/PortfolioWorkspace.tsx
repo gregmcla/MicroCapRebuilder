@@ -12,6 +12,8 @@ import PositionInspector from "./position-inspector/PositionInspector";
 import CandidateInspector from "./watchlist/CandidateInspector";
 import WatchlistView from "./watchlist/WatchlistView";
 import WorkspaceNav from "./WorkspaceNav";
+import PhoneDesk from "../phone/PhoneDesk";
+import { useIsPhone } from "../phone/useIsPhone";
 import PortfolioCommands from "../commands/PortfolioCommands";
 import ManualTradeFlow from "../commands/ManualTradeFlow";
 import EmergencyActions from "../commands/EmergencyActions";
@@ -26,6 +28,7 @@ export default function PortfolioWorkspace({ route }: { route: DeskRoute }) {
   const name = deskMeta?.name ?? route.deskId;
   const baseHref = to.workspace(route.deskId, route.workspace);
   const intelligenceSection = route.intelligenceSection ?? "snapshot";
+  const phone = useIsPhone();
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -73,7 +76,9 @@ export default function PortfolioWorkspace({ route }: { route: DeskRoute }) {
         panel={route.panel}
       />
       <div className="workspace-body">
-        {route.workspace === "positions" ? (
+        {route.workspace === "positions" && phone && route.panel !== "journal" ? (
+          <PhoneDesk pid={route.deskId} />
+        ) : route.workspace === "positions" ? (
           <DeskFocusView
             deskId={route.deskId}
             journal={route.panel === "journal"}
