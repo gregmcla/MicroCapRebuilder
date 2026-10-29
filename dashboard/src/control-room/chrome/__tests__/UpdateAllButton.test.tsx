@@ -47,7 +47,7 @@ describe("top bar Update all", () => {
 
   it("is enabled when idle with desks in rotation", () => {
     const html = render(bulk());
-    expect(html).toContain(">Update all</button>");
+    expect(html).toContain("Update all</button>");
     expect(html).not.toContain("disabled");
   });
 
@@ -55,7 +55,7 @@ describe("top bar Update all", () => {
     let job = createBulkJob("update", portfolios);
     job = patchBulkResult(job, "max", { status: "succeeded" });
     const html = render(bulk({ job }));
-    expect(html).toContain("Updating…");
+    expect(html).toContain('Updating<span class="count">1/2</span>');
     expect(html).toContain("disabled");
     expect(html).toContain('aria-busy="true"');
     expect(updateAllState({ job, portfolios }).title).toBe("Updating every desk: 1/2");

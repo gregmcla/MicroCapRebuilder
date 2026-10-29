@@ -20,7 +20,14 @@ export default function UpdateAllButton({ className }: { className: string }) {
       title={state.title}
       onClick={() => requestUpdateAll(bulk.request, go)}
     >
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M13.2 6.4A5.4 5.4 0 0 0 3.3 5" />
+        <path d="M2.8 9.6A5.4 5.4 0 0 0 12.7 11" />
+        <path d="M13.4 2.6v3.8H9.6" />
+        <path d="M2.6 13.4V9.6h3.8" />
+      </svg>
       {state.label}
+      {state.progress ? <span className="count">{state.progress}</span> : null}
     </button>
   );
 }
