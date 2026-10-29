@@ -386,8 +386,25 @@ Current operational edges:
 
 ## Private hosting and development (verified 2026-10-23)
 
-The private OVH VPS is authoritative on the approved immutable v25 release
-`v25-b0f0a7fa8e59` (dashboard-only, deployed 2026-10-28 09:15-09:21 ET from main `57fd28e07`;
+The private OVH VPS is authoritative on the approved immutable v26 release
+`v26-df0cf01ca2f1`. It was deployed 2026-10-29 13:30-13:36 ET from main `350d27d4c`; materials
+are in `~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v26-20261029/`; the harness passed
+504 and health is green.
+
+v26 makes three scan and Analyze fixes and one header change:
+- **Fundamentals refresh ahead of expiry.** `fundamentals_debt.LOOKAHEAD_DAYS` = 4, and the
+  catch-up drains on `remaining_due`. On 2026-10-29, 1,635 `.info` records expired together and
+  scans excluded about 200 names per desk.
+- **MAX2 is no longer rescanned every ~45 minutes.** A small board that a healthy scan produced
+  is no longer called stale.
+- **Yahoo headline fetching is off for every desk.** `MCR_NEWS_HEADLINES=1` turns it back on.
+  yfinance `Ticker.news` has returned [] since about 2026-10-01, so no PM has seen headlines
+  since then, and Analyze spent about 100 s per desk asking.
+- **Header:** the main nav sits on the right of the top bar, with an Update all button that runs
+  Manage's bulk update.
+
+v25 (`v25-b0f0a7fa8e59`) is the rollback release. Prior release: v25 `v25-b0f0a7fa8e59`
+(dashboard-only, deployed 2026-10-28 09:15-09:21 ET from main `57fd28e07`;
 materials in `~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v25-20261028/`; harness
 498 passed, health green). v25 restores each desk's controls (inside a desk the top bar's
 Manage opens that desk's command panel; the desk row links Settings directly), shows the desk
