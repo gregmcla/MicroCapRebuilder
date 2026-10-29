@@ -67,6 +67,29 @@ const GROUPS: GroupDef[] = [
         max: 100,
         step: 0.1,
       },
+      {
+        path: "max_positions",
+        label: "Maximum positions",
+        detail: "Most names the desk may hold at once. Leave blank for no limit.",
+        kind: "limit",
+        min: 1,
+        max: 998,
+        step: 1,
+        writes: (after) =>
+          after == null
+            ? { max_positions: null, enforce_max_positions: false, "constraint_enforcement.max_positions": "disabled" }
+            : { max_positions: after, enforce_max_positions: true, "constraint_enforcement.max_positions": "hard" },
+      },
+      {
+        path: "max_loss_at_stop_pct",
+        label: "Maximum loss at stop (%)",
+        detail: "Most any one position may lose, as a share of equity, if its stop fills.",
+        kind: "number",
+        min: 0.01,
+        max: 100,
+        step: 0.05,
+        writes: (after) => ({ max_loss_at_stop_pct: after, max_loss_at_stop_source: "explicit" }),
+      },
     ],
   },
   {
@@ -172,23 +195,35 @@ const GROUPS: GroupDef[] = [
   },
 ];
 
-function displayValue(value: unknown): string {
+function displayValue(value: unknown, field?: FieldDef): string {
   if (value === undefined) return "Unavailable";
   if (typeof value === "boolean") return value ? "On" : "Off";
-  if (value === null) return "null";
+  if (value === null) return field?.kind === "limit" ? "No limit" : "null";
   return String(value);
+}
+
+function money(value: unknown): string {
+  return typeof value === "number" && Number.isFinite(value) ? `$${value.toLocaleString()}` : "Unavailable";
 }
 
 export default function PortfolioSettings({
   pid,
   portfolioName,
+  universe,
 }: {
   pid: string;
   portfolioName: string;
+  universe?: string;
 }) {
   const queryClient = useQueryClient();
   const config = usePortfolioConfig(pid);
   const [draft, setDraft] = useState<Record<string, string>>({});
+  // The display name lives in the portfolio registry, not desk config, so it
+  // saves through the rename endpoint alongside the config write.
+  const [nameDraft, setNameDraft] = useState<string | null>(null);
+  const nameAfter = nameDraft?.trim() ?? "";
+  const nameChanged = nameDraft != null && nameAfter !== portfolioName;
+  const nameError = nameChanged && !nameAfter ? "The name cannot be empty." : null;
   const [reviewing, setReviewing] = useState(false);
   const [savedMessage, setSavedMessage] = useState<string | null>(null);
   const [proposal, setProposal] = useState<DnaProposal | null>(null);
@@ -200,7 +235,8 @@ export default function PortfolioSettings({
     [config.data, draft],
   );
 
-  const hasErrors = changed.some((item) => item.error);
+  const hasErrors = changed.some((item) => item.error) || Boolean(nameError);
+  const changeCount = changed.length + (nameChanged ? 1 : 0);
   const dnaEdit = changed.find((item) => item.field.path === "strategy_dna" && !item.error);
   const draftDna = dnaEdit ? String(dnaEdit.after) : undefined;
   const freshProposal = proposal && draftDna != null && proposalFor === draftDna ? proposal : null;
@@ -225,17 +261,26 @@ export default function PortfolioSettings({
 
   const mutation = useMutation({
     mutationFn: async () => {
-      if (!changed.length || hasErrors) throw new Error("No valid settings changes to save.");
-      const changes = changesToSave(changed);
-      plan.apply.forEach((change) => writePath(changes, change.path, change.after));
-      const derivation = derivationToSave(freshProposal, proposalFor, draftDna);
-      if (derivation) changes.dna_derivation = { ...derivation, derived_at: new Date().toISOString() };
-      return crApi.updateConfig(pid, changes);
+      if (!changeCount || hasErrors) throw new Error("No valid settings changes to save.");
+      let message = "";
+      if (changed.length) {
+        const changes = changesToSave(changed);
+        plan.apply.forEach((change) => writePath(changes, change.path, change.after));
+        const derivation = derivationToSave(freshProposal, proposalFor, draftDna);
+        if (derivation) changes.dna_derivation = { ...derivation, derived_at: new Date().toISOString() };
+        message = (await crApi.updateConfig(pid, changes)).message;
+      }
+      if (nameChanged) {
+        await crApi.renamePortfolio(pid, nameAfter);
+        message = [message, `Renamed to ${nameAfter}.`].filter(Boolean).join(" ");
+      }
+      return { message };
     },
     onSuccess: async (response) => {
       setSavedMessage(response.message);
       setReviewing(false);
       setDraft({});
+      setNameDraft(null);
       setProposal(null);
       setProposalFor(null);
       await Promise.all([
@@ -283,20 +328,37 @@ export default function PortfolioSettings({
       ) : reviewing ? (
         <section className="settings-review">
           <span className="microlabel">Required before / after review</span>
-          <h3>Review {changed.length} configuration change{changed.length === 1 ? "" : "s"}</h3>
+          <h3>Review {changeCount} configuration change{changeCount === 1 ? "" : "s"}</h3>
           <p>
             Saving writes these exact keys, then starts the existing background watchlist rescan.
           </p>
           <div className="config-diff">
+            {nameChanged ? (
+              <article className={nameError ? "invalid" : ""}>
+                <div>
+                  <b>Portfolio name</b>
+                  <code>registry name</code>
+                </div>
+                <dl>
+                  <div><dt>Before</dt><dd>{portfolioName}</dd></div>
+                  <div><dt>After</dt><dd>{nameAfter || "—"}</dd></div>
+                </dl>
+                {nameError ? <p>{nameError}</p> : null}
+              </article>
+            ) : null}
             {changed.map((item) => (
               <article key={item.field.path} className={item.error ? "invalid" : ""}>
                 <div>
                   <b>{item.field.label}</b>
-                  <code>{(item.field.paths ?? [item.field.path]).join(" + ")}</code>
+                  <code>
+                    {(item.field.writes
+                      ? Object.keys(item.field.writes(item.after))
+                      : item.field.paths ?? [item.field.path]).join(" + ")}
+                  </code>
                 </div>
                 <dl>
-                  <div><dt>Before</dt><dd>{displayValue(item.before)}</dd></div>
-                  <div><dt>After</dt><dd>{displayValue(item.after)}</dd></div>
+                  <div><dt>Before</dt><dd>{displayValue(item.before, item.field)}</dd></div>
+                  <div><dt>After</dt><dd>{displayValue(item.after, item.field)}</dd></div>
                 </dl>
                 {item.error ? <p>{item.error}</p> : null}
               </article>
@@ -405,6 +467,36 @@ export default function PortfolioSettings({
             </div>
           ) : null}
           <div className="settings-groups">
+            <section className="settings-group">
+              <header>
+                <span className="microlabel">Desk</span>
+                <p>What the desk was set up with when it was created.</p>
+              </header>
+              <div className="settings-fields">
+                <label>
+                  <span>Portfolio name</span>
+                  <input
+                    type="text"
+                    value={nameDraft ?? portfolioName}
+                    onChange={(event) => setNameDraft(event.target.value)}
+                  />
+                  <small>{nameError ?? "The display name used across the Control Room."}</small>
+                  <code>registry name</code>
+                </label>
+                <label>
+                  <span>Universe</span>
+                  <input type="text" value={universe ?? "Unavailable"} readOnly disabled />
+                  <small>The preset chosen at creation. The market-cap range below sets what is scanned now.</small>
+                  <code>registry universe</code>
+                </label>
+                <label>
+                  <span>Starting capital</span>
+                  <input type="text" value={money(readPath(config.data ?? {}, "starting_capital"))} readOnly disabled />
+                  <small>Set at creation. Changing it would restate the desk’s returns, so it is read-only.</small>
+                  <code>starting_capital</code>
+                </label>
+              </div>
+            </section>
             {GROUPS.map((group) => (
               <section key={group.id} className="settings-group">
                 <header>
@@ -439,8 +531,29 @@ export default function PortfolioSettings({
                       );
                     }
                     const current = readPath(config.data ?? {}, field.path);
-                    if (current === undefined || current === null) return null;
                     const issue = changed.find((item) => item.field.path === field.path)?.error;
+                    if (field.kind === "limit") {
+                      const shown = typeof current === "number" && current !== 999 ? String(current) : "";
+                      return (
+                        <label key={field.path}>
+                          <span>{field.label}</span>
+                          <input
+                            type="number"
+                            min={field.min}
+                            max={field.max}
+                            step={field.step}
+                            placeholder="No limit"
+                            value={draft[field.path] ?? shown}
+                            onChange={(event) =>
+                              setDraft((values) => ({ ...values, [field.path]: event.target.value }))
+                            }
+                          />
+                          <small>{issue ?? field.detail}</small>
+                          <code>{field.path}</code>
+                        </label>
+                      );
+                    }
+                    if (current === undefined || current === null) return null;
                     return (
                       <label key={field.path} className={field.kind === "textarea" ? "wide" : ""}>
                         <span>{field.label}</span>
@@ -482,13 +595,13 @@ export default function PortfolioSettings({
           </div>
           <div className="settings-footer">
             <span>
-              {changed.length
-                ? `${changed.length} unsaved change${changed.length === 1 ? "" : "s"}`
+              {changeCount
+                ? `${changeCount} unsaved change${changeCount === 1 ? "" : "s"}`
                 : "No unsaved changes"}
             </span>
             <button
               type="button"
-              disabled={!changed.length || hasErrors}
+              disabled={!changeCount || hasErrors}
               onClick={() => setReviewing(true)}
             >
               Review Changes →

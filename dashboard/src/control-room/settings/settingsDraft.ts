@@ -1,4 +1,5 @@
-type FieldKind = "text" | "textarea" | "number" | "switch";
+// "limit" is an optional whole number where blank means no limit (null).
+type FieldKind = "text" | "textarea" | "number" | "switch" | "limit";
 
 export interface FieldDef {
   path: string;
@@ -10,6 +11,9 @@ export interface FieldDef {
   max?: number;
   // A switch can own several config keys; it writes the same value to each.
   paths?: string[];
+  // Keys that must change together with this one (dotted paths → values),
+  // e.g. a holdings limit and its enforcement flags. Replaces `paths` on save.
+  writes?: (after: unknown) => Record<string, unknown>;
 }
 
 export function readPath(root: Record<string, unknown>, path: string): unknown {
@@ -29,6 +33,13 @@ export function switchValue(config: Record<string, unknown>, field: FieldDef): b
   return fieldPaths(field).every((path) => readPath(config, path) !== false);
 }
 
+export interface SettingsChange {
+  field: FieldDef;
+  before: unknown;
+  after: unknown;
+  error: string | null;
+}
+
 // Only explicit edits to rendered fields can participate in review or save.
 // Missing optional keys and disabled (null) controls must stay untouched.
 export function settingsChanges(
@@ -37,12 +48,28 @@ export function settingsChanges(
   fields: FieldDef[],
 ) {
   if (!config) return [];
-  return fields.flatMap((field) => {
+  return fields.flatMap((field): SettingsChange[] => {
     if (field.kind === "switch") {
       if (!Object.hasOwn(draft, field.path)) return [];
       const before = switchValue(config, field);
       const after = draft[field.path] === "true";
       return before === after ? [] : [{ field, before, after, error: null as string | null }];
+    }
+    if (field.kind === "limit") {
+      if (!Object.hasOwn(draft, field.path)) return [];
+      const stored = readPath(config, field.path);
+      // 999 is the legacy spelling of "unbounded".
+      const before = typeof stored === "number" && stored !== 999 ? stored : null;
+      const raw = draft[field.path].trim();
+      const parsed = Number(raw);
+      let after: number | null = raw ? parsed : null;
+      let error: string | null = null;
+      if (raw && (!Number.isInteger(parsed) || (field.min != null && parsed < field.min)
+        || (field.max != null && parsed > field.max))) {
+        error = `Enter a whole number from ${field.min ?? 1} to ${field.max ?? 998}, or leave blank for no limit.`;
+        after = Number.isFinite(parsed) ? parsed : null;
+      }
+      return before === after && !error ? [] : [{ field, before, after, error }];
     }
     const before = readPath(config, field.path);
     if (before == null || !Object.hasOwn(draft, field.path)) return [];
@@ -85,6 +112,12 @@ export function writePath(root: Record<string, unknown>, path: string, value: un
 // The PUT body for reviewed edits: every key a field owns gets its new value.
 export function changesToSave(changed: ReturnType<typeof settingsChanges>): Record<string, unknown> {
   const changes: Record<string, unknown> = {};
-  changed.forEach((item) => fieldPaths(item.field).forEach((path) => writePath(changes, path, item.after)));
+  changed.forEach((item) => {
+    if (item.field.writes) {
+      Object.entries(item.field.writes(item.after)).forEach(([path, value]) => writePath(changes, path, value));
+      return;
+    }
+    fieldPaths(item.field).forEach((path) => writePath(changes, path, item.after));
+  });
   return changes;
 }

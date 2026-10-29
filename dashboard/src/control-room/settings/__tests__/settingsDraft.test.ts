@@ -84,3 +84,54 @@ describe("memory switch", () => {
     expect(changesToSave(changes)).toEqual({ universe: { filters: { min_price: 3 } } });
   });
 });
+
+describe("holdings limit", () => {
+  const limit: FieldDef = {
+    path: "max_positions", label: "Maximum positions", detail: "", kind: "limit", min: 1, max: 998,
+    writes: (after) =>
+      after == null
+        ? { max_positions: null, enforce_max_positions: false, "constraint_enforcement.max_positions": "disabled" }
+        : { max_positions: after, enforce_max_positions: true, "constraint_enforcement.max_positions": "hard" },
+  };
+
+  it("sets a limit on a desk with none, turning its enforcement on together", () => {
+    const changes = settingsChanges({ max_positions: null }, { max_positions: "8" }, [limit]);
+    expect(changes).toMatchObject([{ before: null, after: 8, error: null }]);
+    expect(changesToSave(changes)).toEqual({
+      max_positions: 8,
+      enforce_max_positions: true,
+      constraint_enforcement: { max_positions: "hard" },
+    });
+  });
+
+  it("clears a limit when the field is emptied", () => {
+    const changes = settingsChanges({ max_positions: 5 }, { max_positions: " " }, [limit]);
+    expect(changesToSave(changes)).toEqual({
+      max_positions: null,
+      enforce_max_positions: false,
+      constraint_enforcement: { max_positions: "disabled" },
+    });
+  });
+
+  it("reads the legacy 999 as no limit and leaves an untouched blank alone", () => {
+    expect(settingsChanges({ max_positions: 999 }, { max_positions: "" }, [limit])).toEqual([]);
+    expect(settingsChanges({}, {}, [limit])).toEqual([]);
+  });
+
+  it.each(["0", "2.5", "999", "abc"])("blocks an invalid limit: %s", (raw) => {
+    const changes = settingsChanges({ max_positions: null }, { max_positions: raw }, [limit]);
+    expect(changes[0].error).toBeTruthy();
+  });
+});
+
+describe("maximum loss at stop", () => {
+  const loss: FieldDef = {
+    path: "max_loss_at_stop_pct", label: "Loss", detail: "", kind: "number", min: 0.01, max: 100,
+    writes: (after) => ({ max_loss_at_stop_pct: after, max_loss_at_stop_source: "explicit" }),
+  };
+
+  it("marks an edited loss cap as explicitly set", () => {
+    const changes = settingsChanges({ max_loss_at_stop_pct: 2.75 }, { max_loss_at_stop_pct: "3" }, [loss]);
+    expect(changesToSave(changes)).toEqual({ max_loss_at_stop_pct: 3, max_loss_at_stop_source: "explicit" });
+  });
+});

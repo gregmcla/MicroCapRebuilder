@@ -22,8 +22,8 @@ type DeskRoute = Extract<CrRoute, { view: "desk" }>;
 export default function PortfolioWorkspace({ route }: { route: DeskRoute }) {
   const { data: overview } = useOverview();
   const { data: deskState } = useDeskState(route.deskId);
-  const name =
-    overview?.portfolios?.find((portfolio) => portfolio.id === route.deskId)?.name ?? route.deskId;
+  const deskMeta = overview?.portfolios?.find((portfolio) => portfolio.id === route.deskId);
+  const name = deskMeta?.name ?? route.deskId;
   const baseHref = to.workspace(route.deskId, route.workspace);
   const intelligenceSection = route.intelligenceSection ?? "snapshot";
 
@@ -119,7 +119,7 @@ export default function PortfolioWorkspace({ route }: { route: DeskRoute }) {
         ) : null}
 
         {route.panel === "settings" ? (
-          <PortfolioSettings pid={route.deskId} portfolioName={name} />
+          <PortfolioSettings pid={route.deskId} portfolioName={name} universe={deskMeta?.universe} />
         ) : null}
 
         {route.panel === "emergency" ? (
