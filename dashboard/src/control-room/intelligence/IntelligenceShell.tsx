@@ -27,6 +27,7 @@ export default function IntelligenceShell({
   ticker,
   trace,
   backHref,
+  phone = false,
 }: {
   pid: string;
   portfolioName: string;
@@ -34,7 +35,21 @@ export default function IntelligenceShell({
   ticker?: string | null;
   trace?: string | null;
   backHref: string;
+  phone?: boolean;
 }) {
+  if (phone) {
+    // One page on a phone: the three sections stacked, no tab row.
+    return (
+      <ContextDrawer eyebrow="Portfolio intelligence" title={portfolioName} backHref={backHref} wide className="intelligence-drawer phone-intel">
+        <h3 className="phone-intel-head">Snapshot</h3>
+        <SnapshotView pid={pid} />
+        <h3 className="phone-intel-head">Learning</h3>
+        <LearningView pid={pid} ticker={ticker} />
+        <h3 className="phone-intel-head">Record</h3>
+        <RecordView pid={pid} ticker={ticker} traceId={trace} />
+      </ContextDrawer>
+    );
+  }
   return (
     <ContextDrawer
       eyebrow="Portfolio intelligence"

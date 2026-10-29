@@ -13,6 +13,7 @@ import CandidateInspector from "./watchlist/CandidateInspector";
 import WatchlistView from "./watchlist/WatchlistView";
 import WorkspaceNav from "./WorkspaceNav";
 import PhoneDesk from "../phone/PhoneDesk";
+import JournalPane from "../desk/JournalPane";
 import { useIsPhone } from "../phone/useIsPhone";
 import PortfolioCommands from "../commands/PortfolioCommands";
 import ManualTradeFlow from "../commands/ManualTradeFlow";
@@ -76,7 +77,11 @@ export default function PortfolioWorkspace({ route }: { route: DeskRoute }) {
         panel={route.panel}
       />
       <div className="workspace-body">
-        {route.workspace === "positions" && phone && route.panel !== "journal" ? (
+        {route.workspace === "positions" && phone && route.panel === "journal" ? (
+          <div className="phone-page">
+            <JournalPane deskId={route.deskId} deskName={name} versionKey={route.journalVersion} phone />
+          </div>
+        ) : route.workspace === "positions" && phone ? (
           <PhoneDesk pid={route.deskId} />
         ) : route.workspace === "positions" ? (
           <DeskFocusView
@@ -106,6 +111,7 @@ export default function PortfolioWorkspace({ route }: { route: DeskRoute }) {
             ticker={route.intelligenceTicker}
             trace={route.intelligenceTrace}
             backHref={baseHref}
+            phone={phone}
           />
         ) : null}
 
