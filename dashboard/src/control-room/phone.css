@@ -49,6 +49,7 @@
   .cr-root.cr-root .bottomstrip .statusbtn,
   .cr-root .bottomstrip .market,
   .cr-root .topnav,
+  .cr-root .topupdate,
   .cr-root .topbar .crumb { display: none; }
   .cr-root .topbar > .mktstate { display: inline-flex; font-size: 11px; }
   .cr-root .mcr-mark { width: 54px; height: 18px; }

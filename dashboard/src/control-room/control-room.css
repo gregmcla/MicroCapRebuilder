@@ -135,8 +135,8 @@
 .cr-root .topbar .crumb { color: var(--ink-2); font: 500 13px var(--sans); }
 .cr-root .topbar .crumb::before { content: "/"; margin-right: 10px; color: var(--ink-3); }
 .cr-root .topbar .crumb:hover { color: var(--ink); }
-/* The four places. A second click on an open drawer closes it. */
-.cr-root .topnav { display: flex; align-items: center; gap: 2px; margin-right: auto; margin-left: 10px; }
+/* The four places, on the right. A second click on an open drawer closes it. */
+.cr-root .topnav { display: flex; align-items: center; gap: 2px; margin-left: auto; }
 .cr-root .topnav a {
   display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 13px; border-radius: 999px;
   color: var(--ink-3); font: 500 13px var(--sans); white-space: nowrap; transition: color 140ms ease, background 140ms ease;
@@ -145,6 +145,17 @@
 .cr-root .topnav a.on { color: var(--ink); background: color-mix(in srgb, var(--ink) 9%, transparent); }
 .cr-root .topnav .navcount { margin-left: 0; }
 .cr-root .topnav .bulkbeacon { align-self: center; margin-left: 6px; padding: 4px 10px; border: 1px solid var(--line-2); border-radius: 999px; font-size: 11.5px; }
+/* Update all: a soft-filled pill that sits with the nav (the bar's 22px gap,
+   pulled in). Manage's bulk update, so it confirms there. */
+.cr-root .topupdate {
+  margin-left: -12px; display: inline-flex; align-items: center; height: 30px; padding: 0 13px;
+  border: 0; border-radius: 999px; background: color-mix(in srgb, var(--ink) 7%, transparent);
+  color: var(--ink-2); font: 500 13px var(--sans); white-space: nowrap; cursor: pointer;
+  transition: color 140ms ease, background 140ms ease;
+}
+.cr-root .topupdate:hover:not(:disabled) { color: var(--ink); background: color-mix(in srgb, var(--ink) 12%, transparent); }
+.cr-root .topupdate:disabled { color: var(--ink-3); background: color-mix(in srgb, var(--ink) 4%, transparent); cursor: not-allowed; }
+.cr-root .topupdate.busy:disabled { cursor: progress; }
 .cr-root .topbar > .mktstate { display: none; }
 /* Market state: a dot and two words, not a badge. */
 .cr-root .mktstate { display: inline-flex; align-items: center; gap: 7px; color: var(--ink-3); font: 12px var(--sans); white-space: nowrap; }

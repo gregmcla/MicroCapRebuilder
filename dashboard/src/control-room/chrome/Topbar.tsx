@@ -1,5 +1,5 @@
-/** Top bar: the MCR mark (Home), the desk in focus, the four places, then
- *  sound and the clock. Market state, benchmarks and the integrity lights live
+/** Top bar: the MCR mark (Home) and the desk in focus on the left; the four
+ *  places, Update all, sound and the clock on the right. Market state, benchmarks and the integrity lights live
  *  in the bottom strip; on a phone the top bar keeps the market state and any
  *  integrity warnings, and the places move to the tab bar. */
 
@@ -15,6 +15,7 @@ import {
   subscribeSoundMode,
 } from "../../lib/sounds";
 import MainNav from "./MainNav";
+import UpdateAllButton from "./UpdateAllButton";
 import { useFocusPid } from "./useFocusPid";
 import MarketState from "./MarketState";
 import McrMark from "./McrMark";
@@ -91,6 +92,7 @@ export default function Topbar() {
         ) : null}
       </div>
       <MainNav className="topnav" />
+      <UpdateAllButton className="topupdate" />
       {/* Phone only: market state and the warnings among the integrity lights. */}
       <MarketState className="phone-only" />
       <div className="integrity">

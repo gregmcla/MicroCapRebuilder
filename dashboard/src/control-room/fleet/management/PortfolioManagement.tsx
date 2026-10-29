@@ -40,7 +40,7 @@ const OPERATIONS: Array<{
 export default function PortfolioManagement() {
   const queryClient = useQueryClient();
   const all = useAllPortfolios();
-  const [section, setSection] = useState<ManagementSection>("bulk");
+  const [chosenSection, setSection] = useState<ManagementSection>("bulk");
   const [forkParentId, setForkParentId] = useState<string | null>(null);
   const {
     job,
@@ -55,6 +55,9 @@ export default function PortfolioManagement() {
   const busy = job?.status === "running";
   const current = job?.results.find((result) => result.id === job.currentId);
   const confirmOperation = OPERATIONS.find((operation) => operation.kind === confirmation);
+  // A pending confirmation (from the top bar's Update all too) always shows;
+  // leaving for another section cancels it.
+  const section = confirmation ? "bulk" : chosenSection;
 
   const refreshManagement = async () => {
     await Promise.all([
@@ -68,11 +71,18 @@ export default function PortfolioManagement() {
   };
 
   const openFreshHire = () => {
+    cancelConfirmation();
     setForkParentId(null);
     setSection("hire");
   };
 
+  const openRegistry = () => {
+    cancelConfirmation();
+    setSection("registry");
+  };
+
   const openFork = (parentId: string) => {
+    cancelConfirmation();
     setForkParentId(parentId);
     setSection("hire");
   };
@@ -102,7 +112,7 @@ export default function PortfolioManagement() {
         <button type="button" className={section === "hire" ? "on" : ""} onClick={openFreshHire}>
           New Portfolio
         </button>
-        <button type="button" className={section === "registry" ? "on" : ""} onClick={() => setSection("registry")}>
+        <button type="button" className={section === "registry" ? "on" : ""} onClick={openRegistry}>
           Registry &amp; Lifecycle
         </button>
       </nav>
@@ -192,7 +202,7 @@ export default function PortfolioManagement() {
             <p>Creation and lifecycle changes live in their own reviewed workflows, separate from fleet-wide jobs.</p>
             <div>
               <button type="button" onClick={openFreshHire}>Open New Portfolio →</button>
-              <button type="button" onClick={() => setSection("registry")}>Open Registry &amp; Lifecycle →</button>
+              <button type="button" onClick={openRegistry}>Open Registry &amp; Lifecycle →</button>
             </div>
           </section>
         </div>
