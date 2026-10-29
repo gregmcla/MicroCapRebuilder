@@ -357,7 +357,7 @@ Arm → Commit, and retryable partial fills.
 
 [UI contracts, replay semantics and verification](docs/state_archive/2026-09-26-observatory-layout.md).
 
-Phone layout "The Strip" (2026-10-29, on main, not yet deployed): at ≤760px
+Phone layout "The Strip" (2026-10-29, live in v28): at ≤760px
 `useIsPhone()` swaps the top bar, desk tabs and bottom tab bar for one bottom bar
 (place label → Go to, fleet-wide Trade Review count, ⋯ actions), sideways swipes
 between Fleet and the desks (same roster as Home), and sheets for Go to, actions
@@ -395,10 +395,12 @@ Current operational edges:
 
 ## Private hosting and development (verified 2026-10-23)
 
-The private OVH VPS is authoritative on the approved immutable v27 release
-`v27-08b6fc060ae5`. It was a dashboard-only deploy, 2026-10-29 14:30-14:36 ET, from main
-`8d4f8aa11`; materials are in `~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v27-20261029/`;
-the harness passed 504 and health is green. v27 gives desk Settings what desk creation sets:
+The private OVH VPS is authoritative on the approved immutable v28 release
+`v28-aea6b7dc03c6`. It was a dashboard-only deploy, 2026-10-29 19:46-19:53 ET, from main
+`bbfb9679e`; materials are in `~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v28-20261029/`;
+the harness passed 504 and health is green. v28 ships the phone layout "The Strip" (above),
+with fixes for swipe misfires and Trade Review decisions surviving a phone rotation.
+Before it, v27 (`v27-08b6fc060ae5`, from `8d4f8aa11`) gave desk Settings what desk creation sets:
 - a Desk group with the name (saved through rename), plus read-only universe and starting capital;
 - Maximum positions, where blank means no limit. It saves the count together with
   `enforce_max_positions` and `constraint_enforcement.max_positions`.
