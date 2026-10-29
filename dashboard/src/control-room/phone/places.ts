@@ -7,6 +7,11 @@ import { to, type CrRoute } from "../router";
 
 export type Place = { id: "fleet" } | { id: string; name: string };
 
+/** The desks on the strip: the same set and order as Home (FleetView). */
+export function stripDesks<T extends { id: string; name: string; status?: string }>(portfolios: T[]): T[] {
+  return portfolios.filter((p) => p.status !== "retired" && p.status !== "paused");
+}
+
 export function placesOf(portfolios: { id: string; name: string }[]): Place[] {
   return [{ id: "fleet" }, ...portfolios.map((p) => ({ id: p.id, name: p.name }))];
 }

@@ -465,3 +465,12 @@
   .cr-root .factor-rows > div > :nth-child(6)::before { content: "P&L "; }
   .cr-root .factor-rows > div > :nth-child(n + 3)::before { color: var(--ink-3); font-family: var(--sans); }
 }
+
+/* ---------- The Strip: phone shell (phone/PhoneShell.tsx) ---------- */
+@media (max-width: 760px) {
+  .cr-root .phone-shell { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+  .cr-root .phone-content {
+    flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: hidden;
+    touch-action: pan-y; will-change: transform;
+  }
+}

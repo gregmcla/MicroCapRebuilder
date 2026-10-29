@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseHash, to } from "../../router";
-import { neighbourPath, placesOf } from "../places";
+import { neighbourPath, placesOf, stripDesks } from "../places";
 
 const places = placesOf([
   { id: "max", name: "MAX" },
@@ -51,5 +51,17 @@ describe("neighbourPath", () => {
 
   it("does not swipe from places outside the strip", () => {
     expect(neighbourPath(parseHash(to.review("max")), 1, places)).toBeNull();
+  });
+});
+
+describe("stripDesks", () => {
+  it("keeps the overview's order and drops paused and retired desks, like Home", () => {
+    const desks = stripDesks([
+      { id: "max", name: "MAX", status: "active" },
+      { id: "manualbuy", name: "Manual", status: "paused" },
+      { id: "old", name: "Old", status: "retired" },
+      { id: "new", name: "New" },
+    ]);
+    expect(desks.map((d) => d.id)).toEqual(["max", "new"]);
   });
 });
