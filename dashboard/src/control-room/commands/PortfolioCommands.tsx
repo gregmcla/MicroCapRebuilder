@@ -1,23 +1,8 @@
-import { useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { toast } from "../../lib/toast";
 import ContextDrawer from "../shell/ContextDrawer";
-import {
-  useAnalyzeProgress,
-  useDeskState,
-  useScanStatus,
-  useStatusVector,
-} from "../lib/hooks";
-import { crApi } from "../lib/api";
 import { age } from "../lib/format";
 import { to, type AnalysisMode } from "../router";
 import { play } from "../../lib/sounds";
-
-const MODE_LABEL: Record<AnalysisMode, string> = {
-  full: "Full",
-  buys_only: "Buys Only",
-  sells_only: "Sells Only",
-};
+import { MODE_LABEL, usePortfolioCommandActions } from "./usePortfolioCommandActions";
 
 function sourceTime(value: string | null | undefined): string {
   if (!value) return "not recorded";
@@ -27,21 +12,6 @@ function sourceTime(value: string | null | undefined): string {
   return `${age(seconds)} ago · ${parsed.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
 }
 
-async function refreshPortfolioQueries(
-  queryClient: ReturnType<typeof useQueryClient>,
-  pid: string,
-) {
-  await Promise.all([
-    queryClient.invalidateQueries({ queryKey: ["cr", "state", pid] }),
-    queryClient.invalidateQueries({ queryKey: ["cr", "overview"] }),
-    queryClient.invalidateQueries({ queryKey: ["cr", "status-vector"] }),
-    queryClient.invalidateQueries({ queryKey: ["cr", "obligations"] }),
-    queryClient.invalidateQueries({ queryKey: ["cr", "risk", pid] }),
-    queryClient.invalidateQueries({ queryKey: ["cr", "warnings", pid] }),
-    queryClient.invalidateQueries({ queryKey: ["cr", "operations"] }),
-  ]);
-}
-
 export default function PortfolioCommands({
   pid,
   portfolioName,
@@ -49,71 +19,19 @@ export default function PortfolioCommands({
   pid: string;
   portfolioName: string;
 }) {
-  const queryClient = useQueryClient();
-  const state = useDeskState(pid);
-  const scan = useScanStatus(pid);
-  const vector = useStatusVector();
-  const [analysisMode, setAnalysisMode] = useState<AnalysisMode>("full");
-  const progress = useAnalyzeProgress(pid, true, analysisMode);
-  const [modeMenuOpen, setModeMenuOpen] = useState(false);
-
-  const deskStatus = vector.data?.desks.find((desk) => desk.portfolio_id === pid);
-  const analyzing = deskStatus?.analyzing || progress.data?.status === "running";
-  const scanning = scan.data?.status === "running";
-
-  const updateMutation = useMutation({
-    mutationFn: () => crApi.updatePrices(pid),
-    onSuccess: async (result) => {
-      await refreshPortfolioQueries(queryClient, pid);
-      if (result.price_failures?.length) {
-        toast.error(
-          "Prices updated with exceptions",
-          `No fresh quote for ${result.price_failures.join(", ")}.`,
-        );
-      } else {
-        toast.success("Prices updated", `${portfolioName} now reflects the latest fetched book.`);
-      }
-    },
-  });
-
-  const scanMutation = useMutation({
-    mutationFn: () => crApi.scan(pid),
-    onSuccess: async () => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["cr", "scan-status", pid] }),
-        queryClient.invalidateQueries({ queryKey: ["cr", "watchlist", pid] }),
-        queryClient.invalidateQueries({ queryKey: ["cr", "fleet-health"] }),
-      ]);
-      toast.info("Scan started", `${portfolioName} is rebuilding its candidate board.`);
-    },
-  });
-
-  const launchAnalysis = (mode: AnalysisMode) => {
-    if (analyzing) return;
-    play("analyzeIgnition");
-    setAnalysisMode(mode);
-    setModeMenuOpen(false);
-    const launchMs = Date.now();
-    const analysisRequest = crApi.analyze(pid, mode, true);
-    window.location.hash = to.observatory(pid, "launching", mode, launchMs).slice(1);
-    void analysisRequest
-      .then(async () => {
-        await Promise.all([
-          queryClient.invalidateQueries({ queryKey: ["cr", "pending", pid, mode] }),
-          queryClient.invalidateQueries({ queryKey: ["cr", "analyze-progress", pid, mode] }),
-          queryClient.invalidateQueries({ queryKey: ["cr", "status-vector"] }),
-          queryClient.invalidateQueries({ queryKey: ["cr", "obligations"] }),
-        ]);
-      })
-      .catch((error) => {
-        play("analyzeError");
-        toast.error(
-          `${MODE_LABEL[mode]} Analyze failed`,
-          error instanceof Error ? error.message : String(error),
-        );
-        window.location.hash = to.commands(pid).slice(1);
-      });
-  };
+  const {
+    state,
+    scan,
+    analysisMode,
+    progress,
+    modeMenuOpen,
+    setModeMenuOpen,
+    analyzing,
+    scanning,
+    updateMutation,
+    scanMutation,
+    launchAnalysis,
+  } = usePortfolioCommandActions(pid, portfolioName);
 
   const updateFailures = updateMutation.data?.price_failures ?? [];
   const scanError =
