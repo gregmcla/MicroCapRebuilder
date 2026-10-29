@@ -16,6 +16,8 @@ import ParityHarness from "./parity/ParityHarness";
 import PortfolioManagement from "./fleet/management/PortfolioManagement";
 import { BulkOperationsProvider } from "./fleet/management/BulkOperationsContext";
 import OperationsLedger from "./operations/OperationsLedger";
+import PhoneShell from "./phone/PhoneShell";
+import { useIsPhone } from "./phone/useIsPhone";
 // Manage, Operations and Trade Review restyled in Home's language.
 import "./surfaces.css";
 // Last, so the phone layout overrides every component sheet imported above.
@@ -92,8 +94,35 @@ function OperationsRouteView({ pid }: { pid: string | null }) {
   );
 }
 
+/** The page for a route, without chrome: desktop wraps it in the top bar and
+ *  bottom strip, the phone in its own shell. */
+function RoutePage({ route }: { route: CrRoute }) {
+  switch (route.view) {
+    case "fleet":
+      return <FleetRouteView route={route} />;
+    case "desk":
+      return <PortfolioWorkspace route={route} />;
+    case "operations":
+      return <OperationsRouteView pid={route.pid} />;
+    case "review":
+      return <ReviewView pid={route.pid} urlState={route.state} mode={route.mode} />;
+    case "observatory":
+      return (
+        <ObservatoryView
+          pid={route.pid}
+          phase={route.phase}
+          mode={route.mode}
+          launchMs={route.launchMs}
+        />
+      );
+    default:
+      return import.meta.env.DEV && !SANDBOX ? <ParityHarness /> : <FleetView />;
+  }
+}
+
 export default function ControlRoomApp() {
   const [route] = useCrRoute();
+  const phone = useIsPhone();
 
   /* arrival motion (sparklines draw in once) — prototype enliven() */
   useEffect(() => {
@@ -114,45 +143,14 @@ export default function ControlRoomApp() {
       ) : null}
       <CrErrorBoundary>
         <BulkOperationsProvider>
-          <Topbar />
-          {route.view === "fleet" ? (
-            <>
-              <FleetRouteView route={route} />
-              <BottomStrip />
-            </>
-          ) : route.view === "desk" ? (
-            <>
-              <PortfolioWorkspace route={route} />
-              <BottomStrip />
-            </>
-          ) : route.view === "operations" ? (
-            <>
-              <OperationsRouteView pid={route.pid} />
-              <BottomStrip />
-            </>
-          ) : route.view === "review" ? (
-            <>
-              <ReviewView pid={route.pid} urlState={route.state} mode={route.mode} />
-              <BottomStrip />
-            </>
-          ) : route.view === "observatory" ? (
-            <>
-              <ObservatoryView
-                pid={route.pid}
-                phase={route.phase}
-                mode={route.mode}
-                launchMs={route.launchMs}
-              />
-              <BottomStrip />
-            </>
-          ) : import.meta.env.DEV && !SANDBOX ? (
-            <>
-              <ParityHarness />
-              <BottomStrip />
-            </>
+          {phone && !isObs ? (
+            <PhoneShell route={route}>
+              <RoutePage route={route} />
+            </PhoneShell>
           ) : (
             <>
-              <FleetView />
+              <Topbar />
+              <RoutePage route={route} />
               <BottomStrip />
             </>
           )}
