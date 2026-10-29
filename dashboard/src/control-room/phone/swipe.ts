@@ -3,7 +3,7 @@
  *  Gestures that start on a chart, sheet, form field or sideways-scrolling table
  *  belong to that element and never move the strip. */
 
-import { useEffect, type RefObject } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 
 export type Axis = "x" | "y";
 
@@ -32,7 +32,8 @@ function startsInNoSwipe(target: EventTarget | null, host: HTMLElement): boolean
   if (!(target instanceof Element)) return false;
   if (target.closest(NO_SWIPE)) return true;
   for (let el: Element | null = target; el && el !== host; el = el.parentElement) {
-    if (el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX !== "visible") return true;
+    const ox = getComputedStyle(el).overflowX;
+    if (el.scrollWidth > el.clientWidth + 1 && (ox === "auto" || ox === "scroll")) return true;
   }
   return false;
 }
@@ -44,52 +45,69 @@ export function useStripSwipe(
   canGo: (dir: -1 | 1) => boolean,
   onCommit: (dir: -1 | 1) => void,
 ): void {
+  const canGoRef = useRef(canGo);
+  const onCommitRef = useRef(onCommit);
+  useEffect(() => {
+    canGoRef.current = canGo;
+    onCommitRef.current = onCommit;
+  });
   useEffect(() => {
     const host = ref.current;
     if (!host) return;
     let start: { x: number; y: number; t: number; blocked: boolean } | null = null;
     let axis: Axis | null = null;
-    let last = { x: 0, t: 0, vx: 0 };
+    let last = { x: 0, y: 0, t: 0, vx: 0 };
 
     const settle = (px: number, animate: boolean) => {
       host.style.transition = animate ? "transform 220ms cubic-bezier(.2,.8,.2,1)" : "none";
       host.style.transform = px ? `translateX(${px}px)` : "";
     };
     const down = (e: PointerEvent) => {
-      if (e.pointerType === "mouse" && e.button !== 0) return;
+      // Touch and pen only: a mouse drag on a narrow desktop window is text selection.
+      if (e.pointerType === "mouse") return;
       start = { x: e.clientX, y: e.clientY, t: e.timeStamp, blocked: startsInNoSwipe(e.target, host) };
       axis = null;
-      last = { x: e.clientX, t: e.timeStamp, vx: 0 };
+      last = { x: e.clientX, y: e.clientY, t: e.timeStamp, vx: 0 };
     };
     const move = (e: PointerEvent) => {
       if (!start || start.blocked) return;
       const dx = e.clientX - start.x;
       axis ??= axisOf(dx, e.clientY - start.y);
-      if (axis !== "x") return;
+      if (axis !== "x") {
+        last = { ...last, x: e.clientX, y: e.clientY };
+        return;
+      }
       const dt = e.timeStamp - last.t;
-      if (dt > 0) last = { x: e.clientX, t: e.timeStamp, vx: (e.clientX - last.x) / dt };
+      if (dt > 0) last = { x: e.clientX, y: e.clientY, t: e.timeStamp, vx: (e.clientX - last.x) / dt };
       const dir: -1 | 1 = dx < 0 ? 1 : -1;
-      settle(canGo(dir) ? dx : dx / 3, false);
+      settle(canGoRef.current(dir) ? dx : dx / 3, false);
     };
-    const up = (e: PointerEvent) => {
+    const up = () => {
       if (!start) return;
+      // Decide on the last move: pointerup can repeat it, pointercancel reports 0,0.
       const dir = swipeDecision({
-        dx: e.clientX - start.x,
-        dy: e.clientY - start.y,
+        dx: last.x - start.x,
+        dy: last.y - start.y,
         width: host.clientWidth,
         vx: last.vx,
         startedInNoSwipe: start.blocked,
       });
       start = null;
-      if (dir !== 0 && canGo(dir)) {
+      if (dir !== 0 && canGoRef.current(dir)) {
         settle(-dir * host.clientWidth, true);
         window.setTimeout(() => {
           settle(0, false);
-          onCommit(dir);
+          onCommitRef.current(dir);
         }, 200);
       } else {
         settle(0, true);
       }
+    };
+    // The browser took the gesture (native scroll, long-press): no swipe.
+    const cancel = () => {
+      start = null;
+      axis = null;
+      settle(0, true);
     };
     // A swipe that moved the strip must not also click what it started on.
     const click = (e: MouseEvent) => {
@@ -102,14 +120,15 @@ export function useStripSwipe(
     host.addEventListener("pointerdown", down);
     host.addEventListener("pointermove", move);
     host.addEventListener("pointerup", up);
-    host.addEventListener("pointercancel", up);
+    host.addEventListener("pointercancel", cancel);
     host.addEventListener("click", click, true);
     return () => {
       host.removeEventListener("pointerdown", down);
       host.removeEventListener("pointermove", move);
       host.removeEventListener("pointerup", up);
-      host.removeEventListener("pointercancel", up);
+      host.removeEventListener("pointercancel", cancel);
       host.removeEventListener("click", click, true);
+      host.style.transform = "";
     };
-  }, [ref, canGo, onCommit]);
+  }, [ref]);
 }

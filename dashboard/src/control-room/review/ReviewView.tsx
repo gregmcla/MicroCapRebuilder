@@ -4,6 +4,7 @@
  *  · the backend execution window blocks fills, not decision-making · two-phase
  *  Arm Execution (reversible) → Commit Execution (not). */
 
+import { useQueryClient } from "@tanstack/react-query";
 import { useIsPhone } from "../phone/useIsPhone";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { crApi } from "../lib/api";
@@ -17,6 +18,7 @@ import {
   useDecisionTrace,
 } from "../lib/hooks";
 import type {
+  DecisionsDoc,
   ExecuteResult,
   OperatorDecision,
   PendingSlot,
@@ -86,6 +88,7 @@ export default function ReviewView({
 }) {
   const devState: DevState = import.meta.env.DEV && urlState ? (urlState as DevState) : null;
   const phone = useIsPhone();
+  const queryClient = useQueryClient();
 
   const { data: overview } = useOverview();
   const { data: vector } = useStatusVector();
@@ -144,7 +147,19 @@ export default function ReviewView({
 
   /* persist decisions (debounced) so market-closed reviews survive to commit */
   const persistTimer = useRef<number | null>(null);
+  // A save still waiting on its debounce when the view unmounts (navigation,
+  // or a phone crossing the 760px line) is sent, not dropped.
+  const pendingPersist = useRef<(() => void) | null>(null);
+  useEffect(
+    () => () => {
+      pendingPersist.current?.();
+    },
+    [],
+  );
   useEffect(() => {
+    // Only the latest decisions may be flushed on unmount; a superseded or
+    // post-execution save is dropped.
+    pendingPersist.current = null;
     if (
       !slot?.trace_id ||
       result ||
@@ -153,7 +168,9 @@ export default function ReviewView({
     )
       return;
     if (persistTimer.current) window.clearTimeout(persistTimer.current);
-    persistTimer.current = window.setTimeout(() => {
+    const traceId = slot.trace_id;
+    const persist = () => {
+      pendingPersist.current = null;
       const payload: Record<string, OperatorDecision | null> = Object.fromEntries(rows.map((r) => {
         const id = r.original.proposal_id;
         const row = model.rows[id];
@@ -168,14 +185,31 @@ export default function ReviewView({
             : null,
         ];
       }));
-      crApi.recordDecisions(pid, payload, mode).catch((e) => {
-        console.error("[trade-review] persisting decisions failed:", e);
+      // Write the cache before the request: a remount (a phone crossing the
+      // 760px line) hydrates from it at once, and must not save an older set back.
+      const decisionsKey = ["cr", "operator-decisions", pid, mode];
+      const saved: Record<string, OperatorDecision> = {};
+      Object.entries(payload).forEach(([id, dec]) => {
+        if (dec) saved[id] = dec;
       });
-    }, 600);
+      queryClient.setQueryData<DecisionsDoc>(decisionsKey, (old) => ({
+        ...old,
+        trace_id: traceId,
+        decisions: saved,
+      }));
+      crApi
+        .recordDecisions(pid, payload, mode)
+        .then((doc) => queryClient.setQueryData(decisionsKey, doc))
+        .catch((e) => {
+          console.error("[trade-review] persisting decisions failed:", e);
+        });
+    };
+    pendingPersist.current = persist;
+    persistTimer.current = window.setTimeout(persist, 600);
     return () => {
       if (persistTimer.current) window.clearTimeout(persistTimer.current);
     };
-  }, [model.rows, pid, rows, slot?.trace_id, result, decisionsLoaded, mode]);
+  }, [model.rows, pid, rows, slot?.trace_id, result, decisionsLoaded, mode, queryClient]);
 
   /* engine-truth feasibility for the approved subset (debounced) */
   const [preview, setPreview] = useState<PreviewResult | null>(null);

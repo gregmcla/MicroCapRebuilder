@@ -473,6 +473,8 @@
     flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: hidden;
     touch-action: pan-y; will-change: transform;
   }
+  /* touch-action stops at the nearest scroller, so the page scrollers need it too. */
+  .cr-root .phone-content :is(.phone-page, .frame, .deskfield, .dockbody, .fleet-command-home) { touch-action: pan-y pinch-zoom; }
 }
 
 /* ---------- The Strip: bar, sheets, top row (phone/*) ---------- */
@@ -656,12 +658,11 @@
   .cr-root.cr-root .phone-shell .statechips { display: none; }
   /* The footer keeps the decided count and any lock's headline; the lock's
      explanation stays in the desktop console. */
-  .cr-root.cr-root .phone-shell .dockfoot .blocker > :not(:first-child) { display: none; }
+  .cr-root.cr-root .phone-shell .dockfoot .blocker > p { display: none; }
   .cr-root.cr-root .phone-shell .dockfoot .blocker { padding: 8px 12px; }
   .cr-root .phone-shell aside.dock.wide { display: flex; position: static; width: auto; max-width: none; flex: 1 1 auto; min-height: 0; }
   .cr-root .phone-shell aside.dock.wide .count { text-transform: lowercase; letter-spacing: 0; }
   .cr-root.cr-root .phone-shell .proplist { border: 0; border-radius: 0; background: none; padding: 0; }
-  .cr-root.cr-root .phone-shell .statebanner > :not(:first-child) { display: none; }
   .cr-root .phone-prop { padding: 10px 0; border-bottom: 1px solid var(--line); }
   .cr-root .phone-prop .phone-rb { grid-template-columns: 40px minmax(0, 1fr) 46px 40px; }
   .cr-root .phone-prop .pp-left { display: flex; align-items: center; gap: 14px; }

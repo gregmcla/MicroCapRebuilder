@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import ReviewView from "../ReviewView";
@@ -40,7 +41,9 @@ vi.mock("../../lib/hooks", () => ({
 
 it("keeps the recorded PM failure visible when Trade Review has zero rows", () => {
   const html = renderToStaticMarkup(
-    <ReviewView pid="fixture" mode="full" urlState={null} />,
+    <QueryClientProvider client={new QueryClient()}>
+      <ReviewView pid="fixture" mode="full" urlState={null} />
+    </QueryClientProvider>,
   );
   expect(html).toContain("PM analysis unavailable");
   expect(html).toContain("APITimeoutError: Request timed out.");
