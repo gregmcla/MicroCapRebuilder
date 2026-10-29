@@ -34,7 +34,7 @@ from typing import Callable, Iterable, Optional
 from zoneinfo import ZoneInfo
 
 from market_data_health import (
-    fundamentals_remaining,
+    fundamentals_due_remaining,
     last_full_ingest_day,
     required_ingest_day,
 )
@@ -105,9 +105,16 @@ def watchlist_stale(root: Path, portfolio_id: str, now: datetime) -> bool:
         return True
     try:
         with path.open() as handle:
-            return sum(1 for line in handle if line.strip()) < 30
+            entries = sum(1 for line in handle if line.strip())
     except OSError:
         return True
+    if entries >= 30:
+        return False
+    # A thin board is only suspect when a healthy scan did not produce it.
+    # Trigger-scan desks (MAX2) legitimately hold ~15 names; without this the
+    # rule rescanned MAX2 every ~45 minutes around the clock.
+    healthy = health.get("status") == "healthy" and not health.get("degraded")
+    return not (healthy and health.get("board_after") == entries)
 
 
 def has_today_snapshot(root: Path, portfolio_id: str, today: date) -> bool:
@@ -153,7 +160,7 @@ def plan(now: Optional[datetime] = None, root: Optional[Path] = None,
     # bounded metadata-only batch per watchdog tick.  Never schedule both in
     # the same plan: the full ingest goes first and its durable verdict tells
     # the next tick whether more work remains.
-    remaining = fundamentals_remaining(root)
+    remaining = fundamentals_due_remaining(root)
     if not ingest_due and remaining is not None and remaining > 0:
         command = (
             "bash", str(REPO / "cron" / "ingest.sh"), "--fundamentals-only")
@@ -161,7 +168,7 @@ def plan(now: Optional[datetime] = None, root: Optional[Path] = None,
             command = ("env", "MCR_ALLOW_WEEKEND_INGEST=1", *command)
         tasks.append(Task(
             "fundamentals",
-            f"{remaining} stale fundamentals remain after the latest batch",
+            f"{remaining} fundamentals still due after the latest batch",
             command,
         ))
 

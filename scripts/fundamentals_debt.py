@@ -16,7 +16,16 @@ pretending nothing happened.
 
 The batch formula, and why it is a `max` and not a sum:
 
-    batch = min(max(due, stale_in_universe), configured_batch, HARD_MAX_BATCH)
+    batch = min(max(due, stale_in_universe + expiring_soon),
+                configured_batch, HARD_MAX_BATCH)
+
+`expiring_soon` is the look-ahead: records still fresh now that will pass
+their TTL within `LOOKAHEAD_DAYS`. Without it the schedule only reacts AFTER
+expiry, and records written in one burst expire in one burst. On 2026-10-29,
+1,635 records written on a single day lapsed together and every scan excluded
+~200 names per desk until the backlog drained. It is disjoint from
+`stale_in_universe` (a record is either already stale or about to be), so the
+sum double-counts nothing.
 
 `due` is newly-accrued work; `stale_in_universe` is the standing backlog. They
 OVERLAP — a record that accrued into "due" is, once past TTL, also counted in
@@ -61,6 +70,11 @@ HARD_MAX_BATCH = 600
 DEFAULT_BATCH = 400
 
 TTL_DAYS = 30
+
+#: Refresh records this many days BEFORE they expire. The nightly ingest runs
+#: on weekdays only, so Friday's run must cover everything that lapses before
+#: Monday's; one extra day absorbs a missed run.
+LOOKAHEAD_DAYS = 4
 
 CATCHUP_ENV = "MCR_FUNDAMENTALS_CATCHUP"
 CATCHUP_CONFIG_KEY = "fundamentals_catchup"
@@ -111,6 +125,8 @@ class Debt:
     required_rate: float = 0.0
     due: int = 0
     stale_in_universe: int = 0
+    expiring_soon: int = 0
+    lookahead_days: float = LOOKAHEAD_DAYS
     configured_batch: int = DEFAULT_BATCH
     batch: int = 0
 
@@ -120,6 +136,8 @@ class Debt:
                 "required_rate": round(self.required_rate, 2),
                 "due": self.due,
                 "stale_in_universe": self.stale_in_universe,
+                "expiring_soon": self.expiring_soon,
+                "lookahead_days": self.lookahead_days,
                 "configured_batch": self.configured_batch,
                 "hard_max_batch": HARD_MAX_BATCH,
                 "batch": self.batch}
@@ -129,7 +147,8 @@ def compute_debt(universe: Sequence[str], cache: Optional[dict] = None,
                  last_success_ts: Optional[float] = None,
                  now: Optional[float] = None,
                  configured_batch: Optional[int] = None,
-                 ttl_days: int = TTL_DAYS) -> Debt:
+                 ttl_days: int = TTL_DAYS,
+                 lookahead_days: float = LOOKAHEAD_DAYS) -> Debt:
     """Size this run's slice. Pure arithmetic — no fetch, no write, no clock
     unless `now` is omitted.
 
@@ -147,7 +166,9 @@ def compute_debt(universe: Sequence[str], cache: Optional[dict] = None,
     n = len(uni)
     batch_cap = resolve_configured_batch(configured_batch)
 
-    debt = Debt(universe_size=n, configured_batch=batch_cap)
+    lookahead_days = max(0.0, float(lookahead_days))
+    debt = Debt(universe_size=n, configured_batch=batch_cap,
+                lookahead_days=lookahead_days)
     if not n:
         return debt
 
@@ -165,7 +186,9 @@ def compute_debt(universe: Sequence[str], cache: Optional[dict] = None,
     debt.due = math.ceil(debt.required_rate * debt.elapsed_days)
 
     ttl_seconds = ttl_days * 86400
+    horizon = now + lookahead_days * 86400
     stale = 0
+    expiring = 0
     for ticker in uni:
         record = cache.get(ticker)
         if record is None:
@@ -174,9 +197,12 @@ def compute_debt(universe: Sequence[str], cache: Optional[dict] = None,
         ts = metadata_cache.record_ts(record)
         if ts is None or ts < 0 or not metadata_cache.is_fresh(ts, now, ttl=ttl_seconds):
             stale += 1
+        elif not metadata_cache.is_fresh(ts, horizon, ttl=ttl_seconds):
+            expiring += 1
     debt.stale_in_universe = stale
+    debt.expiring_soon = expiring
 
-    debt.batch = min(max(debt.due, debt.stale_in_universe),
+    debt.batch = min(max(debt.due, stale + expiring),
                      batch_cap, HARD_MAX_BATCH)
     return debt
 

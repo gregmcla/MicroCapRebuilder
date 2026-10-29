@@ -118,6 +118,28 @@ def fundamentals_remaining(root: Path) -> Optional[int]:
         return None
 
 
+def fundamentals_due_remaining(root: Path) -> Optional[int]:
+    """Records the catch-up should still attempt after the latest batch.
+
+    Wider than ``fundamentals_remaining``: it also counts records about to
+    expire (the look-ahead), so a burst is refreshed before it lapses. It is
+    for scheduling only. Health keeps reporting genuinely stale records, so
+    refreshing ahead of expiry never reads as a degraded cache. Records from
+    the prior release carry no ``remaining_due`` and fall back to the stale
+    count.
+    """
+    row = last_fundamentals_record(root)
+    if not row:
+        return None
+    explicit = row["fundamentals_debt"].get("remaining_due")
+    if explicit is None:
+        return fundamentals_remaining(root)
+    try:
+        return max(0, int(explicit))
+    except (TypeError, ValueError):
+        return None
+
+
 def _pid_alive(pid: Optional[int]) -> bool:
     if not pid:
         return False

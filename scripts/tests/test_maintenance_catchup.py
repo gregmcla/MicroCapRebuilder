@@ -36,7 +36,8 @@ def _desk(root: Path, name: str, *, watchlist_age_s: int = 0,
 
 
 def _ingest(root: Path, stamp: str, *, mode: str | None = None,
-            remaining_stale: int | None = None) -> None:
+            remaining_stale: int | None = None,
+            remaining_due: int | None = None) -> None:
     path = root / "market_store" / "meta" / "ingest_log.jsonl"
     path.parent.mkdir(parents=True, exist_ok=True)
     row = {"ts": stamp, "covered": 10}
@@ -48,6 +49,8 @@ def _ingest(root: Path, stamp: str, *, mode: str | None = None,
             "remaining_stale": remaining_stale,
             "persisted": True,
         }
+        if remaining_due is not None:
+            row["fundamentals_debt"]["remaining_due"] = remaining_due
     with path.open("a") as handle:
         handle.write(json.dumps(row) + "\n")
 
@@ -74,7 +77,7 @@ def test_current_bars_keep_draining_fundamentals_backlog(tmp_path):
 
     assert [task.name for task in tasks] == ["backup", "fundamentals"]
     assert tasks[-1].command[-1] == "--fundamentals-only"
-    assert "197 stale fundamentals" in tasks[-1].reason
+    assert "197 fundamentals still due" in tasks[-1].reason
 
 
 def test_missed_full_ingest_is_not_piled_up_with_fundamentals_job(tmp_path):
@@ -129,6 +132,63 @@ def test_degraded_scan_becomes_retryable_after_cooldown(tmp_path):
     tasks = mc.plan(now, tmp_path, ["desk"])
     scan = next(t for t in tasks if t.name == "scan")
     assert scan.command[-1] == "desk"
+
+
+def _small_board(root: Path, name: str, entries: int, *, board_after,
+                 age_s: int, observed_at: datetime) -> None:
+    desk = root / "portfolios" / name
+    desk.mkdir(parents=True)
+    watchlist = desk / "watchlist.jsonl"
+    watchlist.write_text("".join('{"ticker":"T%02d"}\n' % i for i in range(entries)))
+    stamp = observed_at.timestamp() - age_s
+    os.utime(watchlist, (stamp, stamp))
+    health = {"status": "healthy", "degraded": False}
+    if board_after is not None:
+        health["board_after"] = board_after
+    (desk / ".scan_health.json").write_text(json.dumps(health))
+
+
+def test_small_board_from_a_healthy_scan_is_not_rescanned(tmp_path):
+    """MAX2's trigger scans produce ~15 names. That is its real size, not a
+    failed rebuild, so it must not be rescanned every 45 minutes."""
+    now = _now(10)
+    _small_board(tmp_path, "max2", 15, board_after=15, age_s=45 * 60, observed_at=now)
+    _ingest(tmp_path, "2026-07-29T17:30:00")
+    assert not mc.watchlist_stale(tmp_path, "max2", now)
+
+
+def test_small_board_still_refreshes_after_two_hours(tmp_path):
+    now = _now(10)
+    _small_board(tmp_path, "max2", 15, board_after=15, age_s=3 * 3600, observed_at=now)
+    assert mc.watchlist_stale(tmp_path, "max2", now)
+
+
+def test_small_board_the_scan_did_not_produce_is_still_suspect(tmp_path):
+    now = _now(10)
+    _small_board(tmp_path, "desk", 5, board_after=150, age_s=45 * 60, observed_at=now)
+    assert mc.watchlist_stale(tmp_path, "desk", now)
+
+
+def test_small_board_without_a_recorded_size_is_still_suspect(tmp_path):
+    now = _now(10)
+    _small_board(tmp_path, "desk", 5, board_after=None, age_s=45 * 60, observed_at=now)
+    assert mc.watchlist_stale(tmp_path, "desk", now)
+
+
+def test_fundamentals_drain_follows_remaining_due_not_dead_symbols(tmp_path):
+    """Dead symbols stay stale forever. Once the latest batch has tried them,
+    the catch-up must stop instead of refetching them every tick."""
+    _desk(tmp_path, "desk", snapshot=True, observed_at=_now(18))
+    _ingest(tmp_path, "2026-07-29T17:30:00", remaining_stale=15, remaining_due=0)
+    assert [t.name for t in mc.plan(_now(18), tmp_path, ["desk"])] == ["backup"]
+
+
+def test_fundamentals_drain_covers_records_about_to_expire(tmp_path):
+    _desk(tmp_path, "desk", snapshot=True, observed_at=_now(18))
+    _ingest(tmp_path, "2026-07-29T17:30:00", remaining_stale=0, remaining_due=1200)
+    tasks = mc.plan(_now(18), tmp_path, ["desk"])
+    assert [t.name for t in tasks] == ["backup", "fundamentals"]
+    assert "1200 fundamentals still due" in tasks[-1].reason
 
 
 def test_fundamentals_only_does_not_masquerade_as_full_ingest(tmp_path):

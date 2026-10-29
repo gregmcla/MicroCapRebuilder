@@ -224,6 +224,63 @@ def test_missed_runs_are_recovered_within_one_ttl():
 
 
 
+def test_records_about_to_expire_are_scheduled_before_they_lapse():
+    uni = universe_of(100)
+    cache = cache_of(100, age_days=5.0)
+    for t in uni[:30]:                                   # lapse in 3 days
+        cache[t] = ({"sector": "Tech"}, NOW - 27 * DAY)
+    debt = fd.compute_debt(uni, cache=cache, last_success_ts=NOW,
+                           now=NOW, configured_batch=400)
+    assert debt.stale_in_universe == 0
+    assert debt.expiring_soon == 30
+    assert debt.batch == 30
+    assert set(fd.select_targets(uni, debt.batch, cache=cache, now=NOW)) == set(uni[:30])
+
+
+def test_records_beyond_the_lookahead_are_not_pulled_forward():
+    uni = universe_of(100)
+    cache = cache_of(100, age_days=20.0)
+    debt = fd.compute_debt(uni, cache=cache, last_success_ts=NOW,
+                           now=NOW, configured_batch=400)
+    assert debt.expiring_soon == 0 and debt.batch == 0
+
+
+def test_stale_and_expiring_are_disjoint():
+    uni = universe_of(3)
+    cache = {uni[0]: ({"s": 1}, NOW - 40 * DAY),         # stale
+             uni[1]: ({"s": 1}, NOW - 28 * DAY),         # expiring
+             uni[2]: ({"s": 1}, NOW - 1 * DAY)}          # fresh
+    debt = fd.compute_debt(uni, cache=cache, last_success_ts=NOW,
+                           now=NOW, configured_batch=400)
+    assert (debt.stale_in_universe, debt.expiring_soon, debt.batch) == (1, 1, 2)
+
+
+def test_a_same_day_burst_never_lapses():
+    """The 2026-10-29 incident: 1,635 records written on one day expired on
+    one day. With the look-ahead and the catch-up drain (bounded batches until
+    nothing is due), no record in the universe is ever stale, every day for
+    two TTLs, even when the burst is larger than one batch."""
+    burst, spread = 1600, 3000
+    uni = universe_of(burst + spread)
+    cache = {}
+    for i, t in enumerate(uni):
+        age = 24.0 if i < burst else (i - burst) * 24.0 / spread
+        cache[t] = ({"sector": "Tech"}, NOW - age * DAY)
+    now, last_success = NOW, NOW
+    for _ in range(60):
+        now += DAY
+        for _tick in range(50):                          # nightly run + drain ticks
+            debt = fd.compute_debt(uni, cache=cache, last_success_ts=last_success,
+                                   now=now, configured_batch=400)
+            if debt.stale_in_universe + debt.expiring_soon == 0:
+                break
+            for t in fd.select_targets(uni, debt.batch, cache=cache, now=now):
+                cache[t] = ({"sector": "Tech"}, now)
+            last_success = now
+        lapsed = [t for t in uni if now - cache[t][1] >= fd.TTL_DAYS * DAY]
+        assert not lapsed, f"{len(lapsed)} records lapsed"
+
+
 def test_out_of_universe_records_are_never_debt():
     """Debt is computed over the universe, not the cache."""
     cache = cache_of(500, age_days=200.0)               # 500 ancient records
@@ -330,6 +387,25 @@ def test_dead_tickers_keep_being_retried_every_run(tmp_path, monkeypatch):
     for _ in range(3):
         ingest_daily.fundamentals_slice(universe, fetch_info=fetch)
     assert attempts.count("T0000") == 3, "a failing ticker must stay in the schedule"
+
+
+def test_remaining_due_counts_failed_fetches_as_tried(tmp_path, monkeypatch):
+    """Dead symbols stay stale, but the batch that just tried them must not
+    tell the catch-up to try again in 15 minutes."""
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv(fd.CATCHUP_ENV, "1")
+    import ingest_daily
+
+    universe = [f"T{i:04d}" for i in range(10)]
+    dead = set(universe[:3])
+
+    def fetch(ticker, timeout=5.0):
+        return {} if ticker in dead else {"sector": "Tech"}
+
+    ingest_daily.fundamentals_slice(universe, fetch_info=fetch)
+    debt = ingest_daily._LAST_FUNDAMENTALS_DEBT
+    assert debt["remaining_stale"] == 3
+    assert debt["remaining_due"] == 0
 
 
 def test_select_targets_has_no_quarantine_parameter():

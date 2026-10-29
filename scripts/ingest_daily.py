@@ -612,6 +612,13 @@ def fundamentals_slice(universe: list, per_day: int = None, now_date=None,
         persisted_refreshes = refreshed if _LAST_FUNDAMENTALS_PERSISTED is True else 0
         _LAST_FUNDAMENTALS_DEBT["remaining_stale"] = max(
             0, stale_before - persisted_refreshes)
+        # What the catch-up supervisor should still attempt this cycle: stale
+        # OR about to expire, minus everything this batch already tried. A
+        # failed fetch counts as tried — retrying a dead symbol every 15
+        # minutes is a loop, not a catch-up; the next nightly run retries it.
+        expiring_before = int(_LAST_FUNDAMENTALS_DEBT.get("expiring_soon") or 0)
+        _LAST_FUNDAMENTALS_DEBT["remaining_due"] = max(
+            0, stale_before + expiring_before - persisted_refreshes - len(failures))
     return refreshed
 
 
