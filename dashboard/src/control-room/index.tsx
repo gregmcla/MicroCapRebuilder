@@ -16,6 +16,7 @@ import ParityHarness from "./parity/ParityHarness";
 import PortfolioManagement from "./fleet/management/PortfolioManagement";
 import { BulkOperationsProvider } from "./fleet/management/BulkOperationsContext";
 import OperationsLedger from "./operations/OperationsLedger";
+import PhoneHome from "./phone/PhoneHome";
 import PhoneShell from "./phone/PhoneShell";
 import { useIsPhone } from "./phone/useIsPhone";
 // Manage, Operations and Trade Review restyled in Home's language.
@@ -96,10 +97,10 @@ function OperationsRouteView({ pid }: { pid: string | null }) {
 
 /** The page for a route, without chrome: desktop wraps it in the top bar and
  *  bottom strip, the phone in its own shell. */
-function RoutePage({ route }: { route: CrRoute }) {
+function RoutePage({ route, phone = false }: { route: CrRoute; phone?: boolean }) {
   switch (route.view) {
     case "fleet":
-      return <FleetRouteView route={route} />;
+      return phone && route.panel === null ? <PhoneHome /> : <FleetRouteView route={route} />;
     case "desk":
       return <PortfolioWorkspace route={route} />;
     case "operations":
@@ -145,7 +146,7 @@ export default function ControlRoomApp() {
         <BulkOperationsProvider>
           {phone && !isObs ? (
             <PhoneShell route={route}>
-              <RoutePage route={route} />
+              <RoutePage route={route} phone />
             </PhoneShell>
           ) : (
             <>

@@ -1,7 +1,7 @@
 /** Home as one instrument: the fleet's history drawn large beside its equity
  * and the one thing that needs you, then every desk as a short instrument in a
  * single row that slides when they don't all fit. */
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 import type { OverviewData, PortfolioState, PortfolioSummary } from "../../lib/types";
 import { isHot, stopDistance } from "../lib/derive";
@@ -16,11 +16,10 @@ import {
   lastSession,
   sessionDates,
   allTimeCurve,
-  sessionLabel,
   shortDate,
-  ytdReturn,
   type DeskSignal,
 } from "./homeModel";
+import { useFleetHeadline } from "./useFleetHeadline";
 
 type Range = "3M" | "YTD" | "ALL";
 const RANGES: Range[] = ["3M", "YTD", "ALL"];
@@ -117,32 +116,8 @@ function FleetHero({
   const bookEnd = book.at(-1) ?? 100,
     spyEnd = spy.at(-1) ?? 100;
 
-  const sessions = desks.map((d) => lastSession(stateById.get(d.id)?.snapshots)).filter((s): s is NonNullable<typeof s> => !!s);
-  const lastDate = sessions.map((s) => s.date).sort().at(-1);
-  const lastPnl = sessions.filter((s) => s.date === lastDate).reduce((sum, s) => sum + s.day_pnl, 0);
   const startLabel = dates[0]?.toLocaleDateString("en-US", { month: "short", day: "numeric" });
-  // Today while the market is open, else the last full session; the percent
-  // is against the equity the day started with.
-  // Year to date: the same histories the desk cards draw (shared cache).
-  const histories = useQueries({
-    queries: desks.map((d) => ({
-      queryKey: ["cr", "equity-curve", d.id],
-      queryFn: () => crApi.equityCurve(d.id),
-      staleTime: 300_000,
-      refetchInterval: 300_000,
-    })),
-  });
-  const yearET = Number(new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", year: "numeric" }).format(new Date()));
-  const ytd = overview ? ytdReturn(histories.map((h) => h.data?.points), yearET, overview.total_return_pct) : null;
-  const session = overview
-    ? marketOpen
-      ? { label: "Today", pnl: overview.total_day_pnl }
-      : lastDate
-        ? { label: `${sessionLabel(lastDate)} session`, pnl: lastPnl }
-        : null
-    : null;
-  const sessionBase = overview && session ? overview.total_equity - session.pnl : 0;
-  const sessionPct = sessionBase > 0 && session ? (session.pnl / sessionBase) * 100 : 0;
+  const { ytd, session, sessionPct } = useFleetHeadline(overview, desks, stateById, marketOpen);
 
   return (
     <section className="lanes-hero" aria-label="Fleet">

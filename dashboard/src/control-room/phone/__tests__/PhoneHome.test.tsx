@@ -1,0 +1,82 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import type { OverviewData, PortfolioState, PortfolioSummary } from "../../../lib/types";
+import type { Obligation } from "../../lib/types";
+import { PhoneHomeView } from "../PhoneHome";
+
+const desk = (id: string, name: string, equity: number, ret: number): PortfolioSummary =>
+  ({ id, name, equity, total_return_pct: ret, num_positions: 0, sparkline: [100, 101, 102], status: "active" }) as PortfolioSummary;
+
+const desks = [
+  desk("max", "MAX", 5690441, 13.81),
+  desk("asymmetric-catalyst-hunters", "Asymmetric Catalyst", 1158261, 15.83),
+  desk("max2", "MAX2", 5573834, 11.48),
+  desk("agenteconomy", "Agentic Economy", 1002530, 0.25),
+  desk("stranger", "Stranger", 998490, -0.15),
+];
+
+const state = (positions: Partial<PortfolioState["positions"][number]>[], spx: number | null): PortfolioState =>
+  ({ positions, snapshots: [], spx_return_pct: spx }) as unknown as PortfolioState;
+
+const stateById = new Map<string, PortfolioState>([
+  ["max", state([{ ticker: "HCI", stop_distance_pct: 5.36 }, { ticker: "FRO", stop_distance_pct: 8.85 }], 13.88)],
+  ["asymmetric-catalyst-hunters", state([{ ticker: "APEI", stop_distance_pct: 1.79 }], 17.35)],
+  ["max2", state([{ ticker: "TRMD", stop_distance_pct: 1.73 }], 8.64)],
+  ["agenteconomy", state([{ ticker: "V", stop_distance_pct: 3.19 }], 0.6)],
+  ["stranger", state([], null)],
+]);
+
+const overview = {
+  total_equity: 14423555.88,
+  total_cash: 1920209.91,
+  total_all_time_pnl: 1423555.88,
+  total_return_pct: 10.95,
+  total_day_pnl: 0,
+  session_status: "closed",
+  portfolios: desks,
+} as unknown as OverviewData;
+
+const pending = { kind: "pending_batch", portfolio_id: "max", name: "MAX", headline: "", batch: { mode: "full", trace_id: null, buys: 7, sells: 0, total: 7 } } as unknown as Obligation;
+
+function render(obligations: Obligation[] = [pending]) {
+  return renderToStaticMarkup(
+    <PhoneHomeView
+      overview={overview}
+      desks={desks}
+      stateById={stateById}
+      obligations={obligations}
+      headline={{ ytd: 10.95, session: { label: "Tue 28 Oct session", pnl: 50646 }, sessionPct: 0.35 }}
+      curve={{ book: [100, 110, 120.31], spy: [100, 105, 114.54] }}
+      range="ALL"
+      onRange={() => {}}
+    />,
+  );
+}
+
+describe("PhoneHomeView", () => {
+  it("lists every desk in roster order with value, return and the gap to the S&P", () => {
+    const html = render();
+    const order = desks.map((d) => html.indexOf(`>${d.name}<`));
+    expect(order.every((i) => i >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    expect(html).toContain("$5.69M");
+    expect(html).toContain("+13.8%");
+    expect(html).toContain("−0.1");
+  });
+
+  it("puts the waiting trades and the near-stop holdings under the numbers", () => {
+    const html = render();
+    expect(html).toContain("7 trades waiting for your review");
+    expect(html).toContain("TRMD");
+    expect(html).toContain("1.7%");
+    expect(html.indexOf("waiting for your review")).toBeGreaterThan(html.indexOf("+$1,423,556"));
+  });
+
+  it("never prints a 0.0% day move while the market is closed", () => {
+    expect(render()).not.toMatch(/[+−-]0\.0%/);
+  });
+
+  it("shows No holdings for a desk with nothing held", () => {
+    expect(render([])).toContain("No holdings");
+  });
+});

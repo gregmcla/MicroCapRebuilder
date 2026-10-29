@@ -555,3 +555,56 @@
   }
   .cr-root .phone-status em { font-style: normal; color: var(--ink-2); }
 }
+
+/* ---------- The Strip: Home and shared page parts (phone/PhoneHome.tsx) ---------- */
+@media (max-width: 760px) {
+  .cr-root .phone-page {
+    flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+    padding: env(safe-area-inset-top, 0px) var(--gutter) 24px; color: var(--ink);
+  }
+  .cr-root .phone-lbl { font: 500 13px/1.3 var(--sans); color: var(--ink-3); }
+  .cr-root .phone-display { font: 600 36px/1.15 var(--mono); letter-spacing: -.03em; margin: 2px 0 0; }
+  .cr-root .phone-page .pos { color: var(--green); }
+  .cr-root .phone-page .neg { color: var(--red); }
+  .cr-root .phone-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 14px 0 4px; }
+  .cr-root .phone-stats div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .cr-root .phone-stats b { font: 600 17px/1.3 var(--mono); }
+  .cr-root .phone-needs { margin: 14px 0 6px; border-top: 1px solid var(--line); }
+  .cr-root .phone-need {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 48px; padding: 8px 0;
+    border-bottom: 1px solid var(--line); color: var(--ink-2); font: 400 15px/1.35 var(--sans); text-decoration: none;
+  }
+  .cr-root .phone-need b { color: var(--ink); font-weight: 600; }
+  .cr-root .phone-need i { flex: none; font-style: normal; color: var(--ink-3); }
+  .cr-root .phone-tk { font-family: var(--mono); font-weight: 600; color: var(--ink); }
+  .cr-root .phone-tk.near, .cr-root .phone-near { color: var(--signal); }
+  .cr-root .phone-sec { display: flex; justify-content: space-between; align-items: baseline; margin: 22px 0 6px; }
+  .cr-root .phone-sec h3 { margin: 0; font: 600 15px/1.3 var(--sans); color: var(--ink); }
+  .cr-root .phone-cols, .cr-root .phone-r1 {
+    display: grid; grid-template-columns: minmax(0, 1fr) 64px 60px 40px; column-gap: 6px; align-items: baseline;
+  }
+  .cr-root .phone-cols { padding-bottom: 4px; font: 500 13px/1.3 var(--sans); color: var(--ink-3); }
+  .cr-root .phone-cols > :not(:first-child), .cr-root .phone-r1 > :not(:first-child) { text-align: right; white-space: nowrap; }
+  .cr-root .phone-desks { border-top: 1px solid var(--line); }
+  .cr-root .phone-deskrow { display: block; padding: 9px 0; border-bottom: 1px solid var(--line); color: var(--ink); text-decoration: none; }
+  .cr-root .phone-r1 { font: 500 15px/1.35 var(--mono); }
+  .cr-root .phone-name { font: 600 16px/1.35 var(--sans); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cr-root .phone-r2 { display: grid; grid-template-columns: 72px minmax(0, 1fr); align-items: center; margin-top: 3px; font: 400 14px/1.35 var(--sans); color: var(--ink-3); }
+  .cr-root .phone-r2 b { font-weight: 500; color: var(--ink); }
+  .cr-root .phone-ranges { display: flex; gap: 2px; }
+  .cr-root.cr-root .phone-ranges button {
+    min-width: 44px; height: 36px; padding: 0; border: 0; background: none; font: 500 14px/1 var(--sans); color: var(--ink-3);
+  }
+  .cr-root.cr-root .phone-ranges button.on { color: var(--ink); font-weight: 600; }
+  .cr-root .phone-chart svg { display: block; width: 100%; height: auto; }
+  .cr-root .phone-chart-lbl { font: 400 13px var(--sans); fill: var(--ink-3); }
+  .cr-root .phone-chart-lbl.strong { fill: var(--ink); font-weight: 600; }
+  .cr-root .phone-links { margin-top: 18px; border-top: 1px solid var(--line); }
+  .cr-root .phone-link {
+    display: flex; justify-content: space-between; align-items: center; min-height: 50px;
+    border-bottom: 1px solid var(--line); color: var(--ink); font: 400 16px/1.3 var(--sans); text-decoration: none;
+  }
+  .cr-root .phone-link small { margin-left: auto; margin-right: 10px; color: var(--ink-3); font-size: 14px; }
+  .cr-root .phone-link i { font-style: normal; color: var(--ink-3); }
+  .cr-root .phone-summary { margin: 2px 0 10px; font: 400 15px/1.45 var(--sans); color: var(--ink-2); }
+}
