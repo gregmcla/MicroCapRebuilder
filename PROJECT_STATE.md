@@ -356,6 +356,15 @@ from hold decisions. Review retains proposal-ID selection, deterministic preview
 Arm → Commit, and retryable partial fills.
 
 [UI contracts, replay semantics and verification](docs/state_archive/2026-09-26-observatory-layout.md).
+
+Phone layout "The Strip" (2026-10-29, on main, not yet deployed): at ≤760px
+`useIsPhone()` swaps the top bar, desk tabs and bottom tab bar for one bottom bar
+(place label → Go to, fleet-wide Trade Review count, ⋯ actions), sideways swipes
+between Fleet and the desks (same roster as Home), and sheets for Go to, actions
+and Status. Home and the desk page have phone components; Trade Review, Journal and
+Intelligence have phone branches; other screens are phone CSS only. Desktop markup
+is unchanged (structural guard at 1280px). Plan:
+`docs/superpowers/plans/2026-10-29-phone-strip.md`.
 After backend changes, restart the API; verify health/proxy and Telegram.
 Stale logs do not prove health.
 
