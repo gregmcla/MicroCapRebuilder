@@ -386,10 +386,19 @@ Current operational edges:
 
 ## Private hosting and development (verified 2026-10-23)
 
-The private OVH VPS is authoritative on the approved immutable v26 release
-`v26-df0cf01ca2f1`. It was deployed 2026-10-29 13:30-13:36 ET from main `350d27d4c`; materials
-are in `~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v26-20261029/`; the harness passed
-504 and health is green.
+The private OVH VPS is authoritative on the approved immutable v27 release
+`v27-08b6fc060ae5`. It was a dashboard-only deploy, 2026-10-29 14:30-14:36 ET, from main
+`8d4f8aa11`; materials are in `~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v27-20261029/`;
+the harness passed 504 and health is green. v27 gives desk Settings what desk creation sets:
+- a Desk group with the name (saved through rename), plus read-only universe and starting capital;
+- Maximum positions, where blank means no limit. It saves the count together with
+  `enforce_max_positions` and `constraint_enforcement.max_positions`.
+- Maximum loss at stop, saved with `max_loss_at_stop_source=explicit`.
+
+v26 (`v26-df0cf01ca2f1`) is the rollback release. Prior release: v26 `v26-df0cf01ca2f1`. It was
+deployed 2026-10-29 13:30-13:36 ET from main `350d27d4c`; materials are in
+`~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v26-20261029/`; the harness passed 504
+and health is green.
 
 v26 makes three scan and Analyze fixes and one header change:
 - **Fundamentals refresh ahead of expiry.** `fundamentals_debt.LOOKAHEAD_DAYS` = 4, and the
