@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { OverviewData, PortfolioState, PortfolioSummary } from "../../../lib/types";
 import type { Obligation } from "../../lib/types";
+import { PhoneDeskView } from "../PhoneDesk";
 import { PhoneHomeView } from "../PhoneHome";
 
 const desk = (id: string, name: string, equity: number, ret: number): PortfolioSummary =>
@@ -78,5 +79,35 @@ describe("PhoneHomeView", () => {
 
   it("shows No holdings for a desk with nothing held", () => {
     expect(render([])).toContain("No holdings");
+  });
+
+  it("links a running Analyze back to its live view", () => {
+    const running = { kind: "analysis_running", portfolio_id: "max", name: "MAX", headline: "" } as unknown as Obligation;
+    const html = render([running]);
+    expect(html).toContain('href="#/observatory/max?phase=running"');
+    expect(html).toContain("is analyzing now");
+  });
+});
+
+describe("PhoneDeskView", () => {
+  const deskView = (obligations: Obligation[], pid = "max") =>
+    renderToStaticMarkup(
+      <PhoneDeskView
+        pid={pid}
+        summary={desks.find((d) => d.id === pid)}
+        state={stateById.get(pid)}
+        obligations={obligations}
+        journal={null}
+        marketOpen={false}
+      />,
+    );
+  const running = { kind: "analysis_running", portfolio_id: "max", name: "MAX", headline: "" } as unknown as Obligation;
+
+  it("links back to the desk's running Analyze", () => {
+    expect(deskView([running])).toContain('href="#/observatory/max?phase=running"');
+  });
+
+  it("does not show another desk's running Analyze", () => {
+    expect(deskView([running], "max2")).not.toContain("/observatory/");
   });
 });

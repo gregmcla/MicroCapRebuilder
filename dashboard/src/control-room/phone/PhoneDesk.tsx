@@ -86,6 +86,7 @@ export function PhoneDeskView({
   const name = summary?.name ?? pid;
   const positions = [...(state?.positions ?? [])].sort((a, b) => (a.stop_distance_pct ?? 99) - (b.stop_distance_pct ?? 99));
   const review = obligations.find((o) => o.kind === "pending_batch" && o.portfolio_id === pid);
+  const running = obligations.some((o) => o.kind === "analysis_running" && o.portfolio_id === pid);
   const last = lastSession(state?.snapshots);
   const move = marketOpen ? { label: "today", pnl: summary?.day_pnl ?? 0 } : last ? { label: `${sessionLabel(last.date)} session`, pnl: last.day_pnl } : null;
   const spx = state?.spx_return_pct;
@@ -104,14 +105,24 @@ export function PhoneDeskView({
         </p>
       ) : null}
 
-      {review ? (
+      {running || review ? (
         <div className="phone-needs">
-          <a className="phone-need" href={to.review(pid)}>
-            <span>
-              <b>{review.batch?.total ?? "New"} proposed trades</b> are waiting for your review.
-            </span>
-            <i>Trade Review ›</i>
-          </a>
+          {running ? (
+            <a className="phone-need" href={to.observatory(pid, "running")}>
+              <span>
+                <b>Analyze is running</b> for {name}.
+              </span>
+              <i>Watch ›</i>
+            </a>
+          ) : null}
+          {review ? (
+            <a className="phone-need" href={to.review(pid)}>
+              <span>
+                <b>{review.batch?.total ?? "New"} proposed trades</b> are waiting for your review.
+              </span>
+              <i>Trade Review ›</i>
+            </a>
+          ) : null}
         </div>
       ) : null}
 

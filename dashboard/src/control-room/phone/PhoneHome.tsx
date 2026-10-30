@@ -71,6 +71,7 @@ export function PhoneHomeView({
 }) {
   if (!overview) return <p className="phone-summary">Loading the fleet…</p>;
   const nameOf = (id: string) => desks.find((d) => d.id === id)?.name ?? id;
+  const running = obligations.filter((o) => o.kind === "analysis_running");
   const batches = obligations.filter((o) => o.kind === "pending_batch");
   const problems = obligations.filter((o) => o.kind === "frozen_quotes" || o.kind === "over_cap");
   const near = desks
@@ -103,8 +104,16 @@ export function PhoneHomeView({
         ) : null}
       </div>
 
-      {batches.length || near.length || problems.length ? (
+      {running.length || batches.length || near.length || problems.length ? (
         <div className="phone-needs">
+          {running.map((o) => (
+            <a key={`r-${o.portfolio_id}`} className="phone-need" href={to.observatory(o.portfolio_id, "running")}>
+              <span>
+                <b>{nameOf(o.portfolio_id)}</b> is analyzing now.
+              </span>
+              <i>Watch ›</i>
+            </a>
+          ))}
           {batches.map((o) => (
             <a key={`b-${o.portfolio_id}`} className="phone-need" href={to.review(o.portfolio_id)}>
               <span>
