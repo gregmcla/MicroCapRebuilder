@@ -116,6 +116,22 @@ def test_birth_writes_certificate_and_guards(factory_pid):
     assert "MANDATE RECEIVED" in journal and "Hunt catalysts" in journal
 
 
+def test_birth_writes_empty_books_before_the_first_fill(factory_pid):
+    """2026-10-29: an unfilled new desk had no transactions.csv, so
+    hosted_startup refused it and the v29 deploy and v28 rollback both failed."""
+    from portfolio_state import load_portfolio_state
+    from schema import POSITION_COLUMNS, TRANSACTION_COLUMNS
+
+    pid = factory_pid()
+    factory.birth(pid, 50_000.0, interview=_interview(), run_day_zero=False)
+    base = _data_portfolios() / pid
+    assert (base / "transactions.csv").read_text() == ",".join(TRANSACTION_COLUMNS) + "\n"
+    assert (base / "positions.csv").read_text() == ",".join(POSITION_COLUMNS) + "\n"
+    state = load_portfolio_state(fetch_prices=False, portfolio_id=pid)
+    assert state.transactions.empty and state.positions.empty
+    assert state.cash == pytest.approx(50_000.0)
+
+
 def test_birth_is_atomic_on_failure(factory_pid, monkeypatch):
     pid = factory_pid()
 

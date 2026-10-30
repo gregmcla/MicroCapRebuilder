@@ -278,6 +278,7 @@ def birth(
             initial_status="incubating" if incubate else "active",
         )
         created_registry_entry = True
+        _write_empty_books(portfolio_id)
 
         # 2) Birth certificate + interview-derived rails on top.
         config = _load_config(portfolio_id)
@@ -378,6 +379,26 @@ def birth(
         "reasoning": _reasoning_digest(interview),
         "day_zero": day_zero_result,
     }
+
+
+def _write_empty_books(portfolio_id: str) -> None:
+    """Header-only positions and transaction ledger, so a desk exists as a
+    complete book before its first fill. hosted_startup refuses an active
+    desk without transactions.csv; on 2026-10-29 an unfilled new desk failed
+    the v29 deploy and kept the v28 rollback from starting."""
+    from schema import POSITION_COLUMNS, TRANSACTION_COLUMNS
+    from portfolio_lock import portfolio_lock
+
+    base = portfolios_dir() / portfolio_id
+    with portfolio_lock(portfolio_id):
+        for name, columns in (("positions.csv", POSITION_COLUMNS),
+                              ("transactions.csv", TRANSACTION_COLUMNS)):
+            path = base / name
+            if path.exists():
+                continue
+            tmp = path.with_name(path.name + ".tmp")
+            tmp.write_text(",".join(columns) + "\n")
+            tmp.replace(path)
 
 
 def day_zero(portfolio_id: str) -> dict:
