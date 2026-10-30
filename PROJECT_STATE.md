@@ -395,10 +395,18 @@ Current operational edges:
 
 ## Private hosting and development (verified 2026-10-23)
 
-The private OVH VPS is authoritative on the approved immutable v28 release
-`v28-aea6b7dc03c6`. It was a dashboard-only deploy, 2026-10-29 19:46-19:53 ET, from main
-`bbfb9679e`; materials are in `~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v28-20261029/`;
-the harness passed 504 and health is green. v28 ships the phone layout "The Strip" (above),
+The private OVH VPS is authoritative on the approved immutable v29 release
+`v29-66939f2fc866`, deployed 2026-10-30 00:15-00:22 ET from main `b369d7341`; materials are in
+`~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v29-20261029/`; the harness passed 504
+and health is green. v29 adds the phone Watch link for a running Analyze, takes a citation's
+kind from the system when the PM writes a non-kind (`29e573a34`), and reads bare entry dates
+as that local day. The first attempt (2026-10-29 23:31 ET) failed: Paperwork Arbitrage, active
+with no fills, had no `transactions.csv`, and `hosted_startup` refuses that for any non-retired
+desk, so the v28 rollback could not start either and the server was down until 23:45 ET. It was
+recovered with an approved header-only ledger written under the desk lock, and the deploy
+re-ran as `-r2` (the unused first stage was renamed `v29-66939f2fc866-unused-first-stage`).
+Open: desk creation still writes no ledger, so a new desk with no fills blocks the next restart.
+v28 (`v28-aea6b7dc03c6`, from `bbfb9679e`) shipped the phone layout "The Strip" (above),
 with fixes for swipe misfires and Trade Review decisions surviving a phone rotation.
 Before it, v27 (`v27-08b6fc060ae5`, from `8d4f8aa11`) gave desk Settings what desk creation sets:
 - a Desk group with the name (saved through rename), plus read-only universe and starting capital;
