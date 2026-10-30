@@ -24,6 +24,7 @@ import {
 import { to, type PortfolioWorkspace } from "../../router";
 import ContextDrawer from "../../shell/ContextDrawer";
 import {
+  bookDateMs,
   heldDays,
   INSPECTOR_SECTIONS,
   marketTimeMilliseconds,
@@ -45,7 +46,7 @@ function errorText(error: unknown): string {
 
 function fmtDate(value: string | null | undefined, withTime = false): string {
   if (!value) return "Unavailable";
-  const date = new Date(value);
+  const date = new Date(bookDateMs(value));
   if (!Number.isFinite(date.getTime())) return "Unavailable";
   return date.toLocaleString(undefined, {
     month: "short",

@@ -7,6 +7,7 @@ import type { PortfolioState, PortfolioSummary, Position } from "../../lib/types
 import { lastSession, sessionLabel } from "../fleet/homeModel";
 import { pct, sgn, usd } from "../lib/format";
 import { useDeskState, useJournal, useObligations, useOverview } from "../lib/hooks";
+import { heldDays } from "../portfolio/position-inspector/derive";
 import { sparkPath } from "../lib/sparkmath";
 import type { Obligation } from "../lib/types";
 import { to } from "../router";
@@ -15,7 +16,6 @@ import RangeBar from "./RangeBar";
 import { holdingRange, isNear } from "./rangeMath";
 import { firstProse } from "./journalText";
 
-const daysSince = (date: string) => Math.max(0, Math.round((Date.now() - new Date(date).getTime()) / 86_400_000));
 
 function HoldingRow({ p, pid }: { p: Position; pid: string }) {
   const r = holdingRange(p);
@@ -26,7 +26,7 @@ function HoldingRow({ p, pid }: { p: Position; pid: string }) {
         <span>{usd(p.market_value, { compact: true })}</span>
         <span className={sgn(p.unrealized_pnl_pct)}>{pct(p.unrealized_pnl_pct, { dp: 1 })}</span>
       </span>
-      <RangeBar stopPct={r.stopPct} targetPct={r.targetPct} entryPct={r.entryPct} trailing={`${daysSince(p.entry_date)}d`} />
+      <RangeBar stopPct={r.stopPct} targetPct={r.targetPct} entryPct={r.entryPct} trailing={`${heldDays(p.entry_date) ?? "—"}d`} />
     </a>
   );
 }
@@ -50,7 +50,7 @@ function HoldingsTable({ positions }: { positions: Position[] }) {
             <td>{usd(p.market_value, { compact: true })}</td>
             <td className={sgn(p.unrealized_pnl_pct)}>{pct(p.unrealized_pnl_pct, { dp: 1 })}</td>
             <td>{p.stop_distance_pct != null ? `−${p.stop_distance_pct.toFixed(1)}` : ""}</td>
-            <td>{daysSince(p.entry_date)}d</td>
+            <td>{heldDays(p.entry_date) ?? "—"}d</td>
           </tr>
         ))}
       </tbody>

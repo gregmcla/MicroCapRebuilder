@@ -28,8 +28,17 @@ function finitePositive(value: number | null | undefined): value is number {
   return typeof value === "number" && Number.isFinite(value) && value > 0;
 }
 
+/** Milliseconds for a book date. A bare "YYYY-MM-DD" is a market date, so it
+ *  is local midnight; `new Date()` would read it as UTC midnight, which is the
+ *  previous evening in New York (an Oct 29 entry showed as Oct 28). */
+export function bookDateMs(value: string): number {
+  const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (day) return new Date(Number(day[1]), Number(day[2]) - 1, Number(day[3])).getTime();
+  return new Date(value).getTime();
+}
+
 export function heldDays(entryDate: string, now = Date.now()): number | null {
-  const entered = new Date(entryDate).getTime();
+  const entered = bookDateMs(entryDate);
   if (!Number.isFinite(entered)) return null;
   return Math.max(1, Math.floor((now - entered) / 864e5) + 1);
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Position, Transaction } from "../../../../lib/types";
 import {
+  bookDateMs,
   heldDays,
   marketTimeMilliseconds,
   moveInspectorSection,
@@ -35,7 +36,14 @@ describe("Position Inspector derivations", () => {
 
   it("does not invent a holding duration for an invalid entry date", () => {
     expect(heldDays("not-a-date", Date.UTC(2026, 6, 30))).toBeNull();
-    expect(heldDays("2026-07-29", Date.UTC(2026, 6, 30))).toBe(2);
+    expect(heldDays("2026-07-29", new Date(2026, 6, 30, 12).getTime())).toBe(2);
+  });
+
+  it("reads a bare book date as that local day, not the evening before", () => {
+    // CART entered 2026-10-29 showed "Entered Oct 28" and "Held 2 days" that night.
+    expect(new Date(bookDateMs("2026-10-29")).getDate()).toBe(29);
+    expect(heldDays("2026-10-29", new Date(2026, 9, 29, 23).getTime())).toBe(1);
+    expect(bookDateMs("2026-10-29T22:25:45")).toBe(new Date("2026-10-29T22:25:45").getTime());
   });
 
   it("distinguishes current, stale, failed, and missing quotes", () => {
