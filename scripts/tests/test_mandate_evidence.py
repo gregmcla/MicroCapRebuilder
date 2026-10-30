@@ -16,6 +16,7 @@ from mandate_evidence import (
     MandateRequirement,
     ReasonCode,
     RequirementClause,
+    evidence_submission_from_dict,
     validate_mandate_evidence,
 )
 
@@ -320,3 +321,36 @@ def test_fact_values_and_timestamps_are_validated_at_the_typed_boundary():
         _fact(value=float("nan"))
     with pytest.raises(ValueError, match="timezone-aware"):
         _fact(as_of=datetime(2026, 7, 29, 16, 0))
+
+
+def _payload(kind: str, field: str = "revenue_growth") -> dict:
+    return {
+        "dna_quote": "revenue growth above 15%",
+        "citations": [{"field": field, "value": 0.20, "kind": kind, "semantic": "GROWTH"}],
+        "reasoning": "Growth clears the bar.",
+    }
+
+
+def test_a_semantic_written_in_the_kind_slot_takes_the_known_kind():
+    # 2026-10-29: kind "INDUSTRY_CLASSIFICATION" voided every buy of a new desk.
+    submission = evidence_submission_from_dict(
+        _payload("GROWTH"), known_kinds={"revenue_growth": EvidenceKind.RAW_VALUE}
+    )
+    assert submission.citations[0].kind is EvidenceKind.RAW_VALUE
+    result = _validate(submission=submission, requirements=())
+    assert result.status is MandateEvidenceStatus.CITED_NOT_PROVEN
+
+
+@pytest.mark.parametrize("known_kinds", [None, {"roe": EvidenceKind.RAW_VALUE}])
+def test_an_invalid_kind_without_a_known_field_is_still_malformed(known_kinds):
+    with pytest.raises(ValueError, match="malformed mandate citation"):
+        evidence_submission_from_dict(_payload("GROWTH"), known_kinds=known_kinds)
+
+
+def test_a_valid_but_wrong_kind_is_still_rejected():
+    submission = evidence_submission_from_dict(
+        _payload("DERIVED_SCORE"), known_kinds={"revenue_growth": EvidenceKind.RAW_VALUE}
+    )
+    result = _validate(submission=submission)
+    assert result.status is MandateEvidenceStatus.REJECTED
+    assert ReasonCode.EVIDENCE_KIND_MISMATCH in result.reason_codes

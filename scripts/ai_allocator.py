@@ -2221,12 +2221,14 @@ def _validate_allocation(
             )
             normalized_fit = dict(mandate_fit) if isinstance(mandate_fit, dict) else {}
             try:
-                submission = evidence_submission_from_dict(mandate_fit)
                 raw_facts = (candidate.get("evidence_facts") or
                              (held_evidence_map or {}).get(ticker) or [])
                 facts = tuple(
                     evidence_fact_from_dict(item)
                     for item in raw_facts
+                )
+                submission = evidence_submission_from_dict(
+                    mandate_fit, known_kinds={fact.field: fact.kind for fact in facts}
                 )
                 # No desk currently supplies a trusted mechanical requirement.
                 # Exact current citations are therefore authentic support, not

@@ -35,7 +35,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from enum import Enum
 import math
-from typing import Iterable, TypeAlias
+from typing import Iterable, Mapping, TypeAlias
 
 
 EvidenceValue: TypeAlias = str | int | float | bool | None
@@ -274,8 +274,18 @@ def evidence_fact_from_dict(payload: dict) -> EvidenceFact:
         raise ValueError(f"malformed evidence fact: {exc}") from exc
 
 
-def evidence_submission_from_dict(payload: dict) -> MandateEvidenceSubmission:
-    """Parse the typed model contract; legacy ``evidence_fields`` fails closed."""
+def evidence_submission_from_dict(
+    payload: dict,
+    known_kinds: Mapping[str, EvidenceKind] | None = None,
+) -> MandateEvidenceSubmission:
+    """Parse the typed model contract; legacy ``evidence_fields`` fails closed.
+
+    ``kind`` restates what the system already knows about each field. When the
+    model writes something that is not a kind at all (2026-10-29: the semantic
+    "INDUSTRY_CLASSIFICATION" in the kind slot voided all 10 of a new desk's
+    buys), the kind is taken from ``known_kinds`` for that field. Field, value
+    and semantic are still checked, and a wrong but valid kind still rejects.
+    """
     if not isinstance(payload, dict):
         raise ValueError("mandate_fit must be an object")
     raw_citations = payload.get("citations")
@@ -286,10 +296,17 @@ def evidence_submission_from_dict(payload: dict) -> MandateEvidenceSubmission:
         for item in raw_citations:
             if not isinstance(item, dict):
                 raise ValueError("citation must be an object")
+            field = str(item["field"])
+            try:
+                kind = EvidenceKind(item["kind"])
+            except ValueError:
+                if known_kinds is None or field not in known_kinds:
+                    raise
+                kind = known_kinds[field]
             citations.append(EvidenceCitation(
-                field=str(item["field"]),
+                field=field,
                 value=item.get("value"),
-                kind=EvidenceKind(item["kind"]),
+                kind=kind,
                 semantic=EvidenceSemantic(item["semantic"]),
             ))
     except (KeyError, TypeError, ValueError) as exc:
