@@ -395,8 +395,29 @@ Current operational edges:
 
 ## Private hosting and development (verified 2026-10-23)
 
-The private OVH VPS is authoritative on the approved immutable v29 release
-`v29-66939f2fc866`, deployed 2026-10-30 00:15-00:22 ET from main `b369d7341`; materials are in
+The private OVH VPS is authoritative on the approved immutable v31 release
+`v31-08bd400db30a`, deployed 2026-10-31 21:30-21:37 ET from main `83147384c`; materials are in
+`~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v31-20261031/`; harness 504, health green.
+v31 replaces the Registry's Retire with permanent Delete (`factory.delete`: paused or retired
+desks only, registry entry first, then the folder and its pipeline_status / shared_scan_cache
+files). v30 (`v30-e78125ea87ef`, 2026-10-31 21:00-21:07 ET, from `4547effe2`) made evaluation
+ledger checks incremental within a process (six records on MAX's 213 MB ledger: 321 s to 49 s),
+fetched decision quotes from Yahoo and Public.com in parallel, and made desk birth write
+header-only positions and transactions.
+
+Fleet cleanup, 2026-10-31 21:38-21:50 ET (Greg's request): the registry now holds six desks:
+the five live ones (MAX, MAX2, Asymmetric Catalyst, Agentic Economy, Paperwork Arbitrage) and
+paused Unloved Microcap Cash Cows. Thirteen desks were permanently deleted through
+`factory.delete`: 5years, ai-picks-and-shovels, consensus-lag, gregmac, maxfork,
+pure-score-chaser, quiet-strength, reality-override, reinvestment-engines, stan, stranger,
+trump, wildness. The unregistered test folders repro, test-fossil, test-fossil2,
+test-fossil-degraded and test-port were removed. Reinvestment Engines' orphaned-lock
+acknowledgement was dropped from `/etc/mcr/activation.json` (a copy of the prior file is in
+`/var/lib/mcr-deploy-v31-r1/`). That made health fail until `mcr-startup` re-ran with the API and
+timers stopped, because health compares `/run/mcr/armed`'s acknowledgements to the approval.
+`shared_observations.json` still names some deleted desks as historical sources.
+
+Before v30, v29 (`v29-66939f2fc866`) was deployed 2026-10-30 00:15-00:22 ET from main `b369d7341`; materials are in
 `~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v29-20261029/`; the harness passed 504
 and health is green. v29 adds the phone Watch link for a running Analyze, takes a citation's
 kind from the system when the PM writes a non-kind (`29e573a34`), and reads bare entry dates
