@@ -347,7 +347,11 @@ def test_delete_removes_a_paused_desk_completely(factory_pid):
     pid = factory_pid()
     factory.birth(pid, 50_000.0, interview=_interview(), run_day_zero=False)
     factory.pause(pid)
+    status_file = factory.data_dir() / "pipeline_status" / f"{pid}.json"
+    status_file.parent.mkdir(parents=True, exist_ok=True)
+    status_file.write_text("{}")
     result = factory.delete(pid)
+    assert not status_file.exists()
     assert result == {"id": pid, "name": result["name"], "previous": "paused", "deleted": True}
     assert not (_data_portfolios() / pid).exists()
     assert not list(_data_portfolios().glob(f".deleted-{pid}-*"))

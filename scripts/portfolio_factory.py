@@ -604,6 +604,10 @@ def delete(portfolio_id: str) -> dict:
         doomed = pdir.with_name(f".deleted-{portfolio_id}-{uuid.uuid4().hex[:8]}")
         pdir.rename(doomed)
         shutil.rmtree(doomed)
+    # Per-desk files kept outside the desk folder.
+    for sidecar in (data_dir() / "pipeline_status" / f"{portfolio_id}.json",
+                    data_dir() / "shared_scan_cache" / f"{portfolio_id}.json"):
+        sidecar.unlink(missing_ok=True)
     return {"id": portfolio_id, "name": meta.name, "previous": status, "deleted": True}
 
 
