@@ -4521,7 +4521,7 @@
 }
 .cr-root .registry-actions button:hover,
 .cr-root .registry-actions a:hover { color: var(--amber); border-color: var(--amber); }
-.cr-root .registry-actions .retire { margin-left: auto; color: var(--red); border-color: var(--red-dim); }
+.cr-root .registry-actions .delete { margin-left: auto; color: var(--red); border-color: var(--red-dim); }
 .cr-root .registry-actions a { color: var(--blue); }
 .cr-root .registry-receipt {
   display: grid;
@@ -4544,7 +4544,7 @@
   border: 1px solid var(--amber-dim);
   background: rgba(196, 139, 62, .045);
 }
-.cr-root .registry-confirm.retire { border-color: var(--red-dim); background: rgba(186, 69, 69, .045); }
+.cr-root .registry-confirm.delete { border-color: var(--red-dim); background: rgba(186, 69, 69, .045); }
 .cr-root .registry-confirm h5 {
   margin-top: 5px;
   color: var(--ink);

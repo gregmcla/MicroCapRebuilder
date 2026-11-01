@@ -83,7 +83,7 @@
   .ops-generate > button, .ops-source-error button, .blocker .fixbtns button,
   .nextaction a, .nextaction button, .whybtn
 ):hover:not(:disabled) { color: var(--ink); background: color-mix(in srgb, var(--ink) 12%, transparent); }
-.cr-root.cr-root .registry-actions > button.retire { color: var(--red); background: color-mix(in srgb, var(--red) 12%, transparent); }
+.cr-root.cr-root .registry-actions > button.delete { color: var(--red); background: color-mix(in srgb, var(--red) 12%, transparent); }
 .cr-root.cr-root .whybtn { min-height: 26px; padding: 0 10px; font-size: 11.5px; }
 .cr-root.cr-root .whybtn.open { color: var(--ink); background: color-mix(in srgb, var(--ink) 12%, transparent); }
 

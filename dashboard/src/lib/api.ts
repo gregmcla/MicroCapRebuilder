@@ -129,7 +129,7 @@ export const api = {
   createPortfolio: (req: CreatePortfolioRequest) =>
     post<{ portfolio: PortfolioMeta; message: string }>("/portfolios", req),
   deletePortfolio: (id: string) =>
-    del<{ message: string }>(`/portfolios/${id}`),
+    del<{ id: string; name: string; previous: string; deleted: boolean }>(`/portfolios/${id}`),
   renamePortfolio: (id: string, name: string) =>
     put<{ success: boolean; name: string }>(`/portfolios/${id}/rename`, { name }),
   suggestConfig: (req: SuggestConfigRequest) =>

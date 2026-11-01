@@ -32,7 +32,7 @@ export default function FleetActionsSheet({ go, openStatus }: { go: (path: strin
       <Action label="Analyze all" detail="Run each PM in turn. Proposals go to Trade Review." onClick={() => run("analyze")} />
       <div className="phone-gap" />
       <Action label="New portfolio" detail="Interview, then create a desk." onClick={() => go(to.fleetManage)} />
-      <Action label="Registry" detail="Pause, resume or retire desks." onClick={() => go(to.fleetManage)} />
+      <Action label="Registry" detail="Pause, resume or delete desks." onClick={() => go(to.fleetManage)} />
       <Action label="Fleet operations" detail="Everything the system did, newest first." onClick={() => go(to.operations())} />
       <Action label="Status" detail="Quotes, scans, portfolios and ledgers." onClick={openStatus} />
       <Action

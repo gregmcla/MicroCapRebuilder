@@ -520,6 +520,22 @@ def set_portfolio_status(portfolio_id: str, status: str) -> tuple[str, Portfolio
     return previous, meta
 
 
+def remove_portfolio_record(portfolio_id: str) -> PortfolioMeta:
+    """Atomically drop a portfolio from the registry; the caller owns its files."""
+    registry = load_registry(strict=True)
+    record = registry["portfolios"].pop(portfolio_id, None)
+    if record is None:
+        raise RegistryError(f"portfolio {portfolio_id!r} is not registered")
+    if registry.get("default_portfolio") == portfolio_id:
+        registry["default_portfolio"] = next(
+            (pid for pid, raw in registry["portfolios"].items()
+             if _legacy_status(raw) in ("active", "incubating")),
+            None,
+        )
+    save_registry(registry)
+    return _meta_from_record(portfolio_id, record)
+
+
 def list_portfolios(active_only: bool = True) -> list[PortfolioMeta]:
     """List all portfolios, optionally filtering to active only."""
     registry = load_registry()

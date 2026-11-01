@@ -341,3 +341,29 @@ def test_recapitalize_is_a_ledger_event(factory_pid, seed_portfolio):
     journal = read_journal(sp.portfolio_id) or ""
     assert "DEPOSIT $25,000.00" in journal and "topping up the winner" in journal
     assert journal.count("<!--MCR:BEGIN EXECUTION RECORD-->") == 1
+
+
+def test_delete_removes_a_paused_desk_completely(factory_pid):
+    pid = factory_pid()
+    factory.birth(pid, 50_000.0, interview=_interview(), run_day_zero=False)
+    factory.pause(pid)
+    result = factory.delete(pid)
+    assert result == {"id": pid, "name": result["name"], "previous": "paused", "deleted": True}
+    assert not (_data_portfolios() / pid).exists()
+    assert not list(_data_portfolios().glob(f".deleted-{pid}-*"))
+    registry = load_registry()
+    assert pid not in registry["portfolios"]
+    assert registry.get("default_portfolio") != pid
+
+
+def test_delete_refuses_a_live_desk_and_a_run_in_flight(factory_pid):
+    pid = factory_pid()
+    factory.birth(pid, 50_000.0, interview=_interview(), run_day_zero=False)
+    with pytest.raises(factory.FactoryError, match="pause it first"):
+        factory.delete(pid)
+    factory.pause(pid)
+    (_data_portfolios() / pid / ".executing.json").write_text("{}")
+    with pytest.raises(factory.FactoryError, match="in flight"):
+        factory.delete(pid)
+    assert (_data_portfolios() / pid / "config.json").exists()
+    assert pid in load_registry()["portfolios"]

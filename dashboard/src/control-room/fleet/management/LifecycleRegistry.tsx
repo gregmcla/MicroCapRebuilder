@@ -11,7 +11,7 @@ type PendingAction =
   | { type: "lifecycle"; verb: LifecycleVerb }
   | { type: "rename" }
   | { type: "capital"; direction: "deposit" | "withdraw" }
-  | { type: "retire" }
+  | { type: "delete" }
   | null;
 
 interface Receipt {
@@ -59,7 +59,7 @@ export default function LifecycleRegistry({
   const [renameValue, setRenameValue] = useState("");
   const [amountValue, setAmountValue] = useState("");
   const [capitalNote, setCapitalNote] = useState("");
-  const [retireConfirmation, setRetireConfirmation] = useState("");
+  const [deleteConfirmation, setDeleteConfirmation] = useState("");
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const confirmationRef = useRef<HTMLElement>(null);
 
@@ -80,11 +80,11 @@ export default function LifecycleRegistry({
     setRenameValue("");
     setAmountValue("");
     setCapitalNote("");
-    setRetireConfirmation("");
+    setDeleteConfirmation("");
   };
 
   const lifecycleMutation = useMutation({
-    mutationFn: ({ pid, verb }: { pid: string; verb: "promote" | "pause" | "resume" | "retire" }) =>
+    mutationFn: ({ pid, verb }: { pid: string; verb: LifecycleVerb }) =>
       crApi.lifecycle(pid, verb),
     onSuccess: async (response) => {
       setReceipt({
@@ -132,16 +132,35 @@ export default function LifecycleRegistry({
     },
   });
 
+  const deleteMutation = useMutation({
+    mutationFn: (pid: string) => crApi.deletePortfolio(pid),
+    onSuccess: async (response) => {
+      setReceipt({
+        title: `Deleted ${response.name}`,
+        detail: "Its registry entry and every file it owned are gone.",
+        id: response.id,
+      });
+      clearAction();
+      setSelectedId("");
+      await refreshLifecycleQueries(queryClient, response.id);
+    },
+  });
+
   const mutationError =
-    pending?.type === "lifecycle" || pending?.type === "retire"
+    pending?.type === "lifecycle"
       ? lifecycleMutation.error
+      : pending?.type === "delete"
+        ? deleteMutation.error
       : pending?.type === "rename"
         ? renameMutation.error
         : pending?.type === "capital"
           ? capitalMutation.error
           : null;
   const busy =
-    lifecycleMutation.isPending || renameMutation.isPending || capitalMutation.isPending;
+    lifecycleMutation.isPending ||
+    renameMutation.isPending ||
+    capitalMutation.isPending ||
+    deleteMutation.isPending;
   const amount = Number(amountValue.replace(/[^0-9.]/g, "")) || 0;
   const signedAmount =
     pending?.type === "capital" && pending.direction === "withdraw" ? -amount : amount;
@@ -249,8 +268,8 @@ export default function LifecycleRegistry({
                       <button type="button" onClick={() => setPending({ type: "capital", direction: "withdraw" })}>Withdraw</button>
                     </>
                   ) : null}
-                  {selected.status !== "retired" ? (
-                    <button type="button" className="retire" onClick={() => setPending({ type: "retire" })}>Retire…</button>
+                  {selected.status === "paused" || selected.status === "retired" ? (
+                    <button type="button" className="delete" onClick={() => setPending({ type: "delete" })}>Delete…</button>
                   ) : null}
                   <a href={to.desk(selected.id)}>Open Portfolio →</a>
                 </div>
@@ -360,28 +379,27 @@ export default function LifecycleRegistry({
                   </section>
                 ) : null}
 
-                {pending?.type === "retire" ? (
-                  <section ref={confirmationRef} className="registry-confirm retire">
-                    <span className="microlabel">Irreversible lifecycle boundary</span>
-                    <h5>Retire {selected.name}</h5>
+                {pending?.type === "delete" ? (
+                  <section ref={confirmationRef} className="registry-confirm delete">
+                    <span className="microlabel">Permanent</span>
+                    <h5>Delete {selected.name}</h5>
                     <p>
-                      Retirement removes this portfolio from rotation, aggregates, and execution.
-                      Its directory, transactions, journal, decisions, and historical books remain persisted
-                      for the record. There is no supported restore action in this interface.
+                      This removes the desk from the registry and deletes its folder: transactions,
+                      positions, journal, decisions and learning history. There is no undo.
                     </p>
                     <label>
                       <span>Type <b>{selected.name}</b> exactly</span>
-                      <input value={retireConfirmation} onChange={(event) => setRetireConfirmation(event.target.value)} />
+                      <input value={deleteConfirmation} onChange={(event) => setDeleteConfirmation(event.target.value)} />
                     </label>
                     <div>
                       <button type="button" onClick={clearAction}>Cancel</button>
                       <button
                         type="button"
                         className="danger"
-                        disabled={busy || retireConfirmation !== selected.name}
-                        onClick={() => lifecycleMutation.mutate({ pid: selected.id, verb: "retire" })}
+                        disabled={busy || deleteConfirmation !== selected.name}
+                        onClick={() => deleteMutation.mutate(selected.id)}
                       >
-                        Confirm Retirement
+                        Delete permanently
                       </button>
                     </div>
                   </section>

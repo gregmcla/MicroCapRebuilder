@@ -200,7 +200,7 @@ export default function PortfolioCommands({
           <i>Open →</i>
         </a>
         <a href={to.fleetManage}>
-          <span><b>Portfolio Lifecycle</b><small>Create, fork, pause, resume, promote, or retire at Fleet level.</small></span>
+          <span><b>Portfolio Lifecycle</b><small>Create, fork, pause, resume, promote, or delete at Fleet level.</small></span>
           <i>Fleet →</i>
         </a>
       </section>

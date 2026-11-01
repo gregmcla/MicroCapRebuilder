@@ -572,6 +572,41 @@ def retire(portfolio_id: str) -> dict:
     return set_status(portfolio_id, "retired")
 
 
+def delete(portfolio_id: str) -> dict:
+    """Permanently remove a paused or retired desk: registry entry, then files.
+
+    There is no undo. A live desk must be paused first, and a desk with an
+    analysis or execution claim in flight is refused. The registry entry goes
+    before the directory: a registered desk without its books stops
+    hosted_startup (the 2026-10-29 outage), an unregistered folder does not.
+    """
+    status = get_status(portfolio_id)
+    if status not in ("paused", "retired"):
+        raise FactoryError(f"cannot delete a {status} portfolio; pause it first")
+    pdir = portfolios_dir() / portfolio_id
+    from portfolio_lock import portfolio_lock
+    from portfolio_registry import RegistryError, remove_portfolio_record
+
+    with portfolio_lock(portfolio_id):
+        claims = sorted(p.name for pattern in (".executing*", ".analyzing*")
+                        for p in pdir.glob(pattern))
+        if claims:
+            raise FactoryError(
+                f"cannot delete while a run is in flight ({', '.join(claims)})"
+            )
+        try:
+            meta = remove_portfolio_record(portfolio_id)
+        except RegistryError as exc:
+            raise FactoryError(str(exc)) from exc
+    # Out of the registry, nothing schedules or loads this desk; move the
+    # folder aside in one step, then remove it.
+    if pdir.exists():
+        doomed = pdir.with_name(f".deleted-{portfolio_id}-{uuid.uuid4().hex[:8]}")
+        pdir.rename(doomed)
+        shutil.rmtree(doomed)
+    return {"id": portfolio_id, "name": meta.name, "previous": status, "deleted": True}
+
+
 # ── recapitalize: deposits/withdrawals as ledger events ───────────────────────
 
 def recapitalize(portfolio_id: str, amount: float, note: str = "") -> dict:

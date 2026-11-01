@@ -486,12 +486,12 @@ def rename_portfolio_endpoint(
 
 @router.delete("/{portfolio_id}")
 def delete_portfolio(portfolio_id: str = Depends(validate_portfolio_id)):
+    """Permanently delete a paused or retired desk. There is no undo."""
     import portfolio_factory as factory
     try:
-        factory.retire(portfolio_id)
+        return factory.delete(portfolio_id)
     except factory.FactoryError as e:
         raise HTTPException(status_code=400, detail=str(e))
-    return {"message": f"Retired portfolio '{portfolio_id}'"}
 
 
 @router.get("/universes")

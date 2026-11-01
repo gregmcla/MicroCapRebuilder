@@ -126,6 +126,7 @@ export const crApi = {
   recapitalize: (pid: string, amount: number, note = "") =>
     api.recapitalize(pid, amount, note),
   renamePortfolio: (pid: string, name: string) => api.renamePortfolio(pid, name),
+  deletePortfolio: (pid: string) => api.deletePortfolio(pid),
 
   /* Phase 2 §8 contracts (Stage 1 backend) */
   statusVector: () => apiGet<StatusVector>("/fleet/status-vector"),
