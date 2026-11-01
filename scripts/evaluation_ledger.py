@@ -603,7 +603,9 @@ def _semantic_phase(event: LedgerEvent) -> int | None:
     }.get(cohort)
 
 
-def verify_trace_semantics(events: Sequence[LedgerEvent]) -> LedgerVerification:
+def verify_trace_semantics(
+    events: Sequence[LedgerEvent], *, only_traces: set[str] | None = None
+) -> LedgerVerification:
     """Verify per-trace lifecycle truth, not merely a valid hash chain.
 
     Open cycles may be prefixes of the lifecycle.  Facts that are present must
@@ -611,6 +613,11 @@ def verify_trace_semantics(events: Sequence[LedgerEvent]) -> LedgerVerification:
     Once ``CYCLE_CLOSED`` is written, every required cardinality, cohort and
     proposal transition must be complete.  Counterfactual and promotion facts
     are post-cycle evidence and may be appended after the operational close.
+   
+    ``only_traces`` limits the per-trace lifecycle block to those traces, for
+    an append onto a prefix already verified in this process. The ledger-wide
+    checks (one portfolio, unique transaction ids, hypothesis provenance)
+    always cover every event.
     """
 
     errors: list[str] = []
@@ -634,6 +641,8 @@ def verify_trace_semantics(events: Sequence[LedgerEvent]) -> LedgerVerification:
                 )
 
     for trace_id, trace_events in by_trace.items():
+        if only_traces is not None and trace_id not in only_traces:
+            continue
         trace_events = sorted(trace_events, key=lambda event: event.sequence)
         prefix = f"trace {trace_id}: "
         typed: dict[EventType, list[LedgerEvent]] = {kind: [] for kind in EventType}
@@ -1026,13 +1035,25 @@ def verify_trace_semantics(events: Sequence[LedgerEvent]) -> LedgerVerification:
 
 
 def verify_events(
-    events: Sequence[LedgerEvent], *, semantic: bool = True
+    events: Sequence[LedgerEvent], *, semantic: bool = True, verified_prefix: int = 0
 ) -> LedgerVerification:
+    """Verify the hash chain, envelopes and (optionally) lifecycle semantics.
+
+    ``verified_prefix`` is the number of leading events this process already
+    verified byte-for-byte (see ``_verify_file``). Their envelope and hash
+    checks are skipped, and only traces that later events touch are
+    re-checked semantically; ledger-wide checks still run over every event.
+    """
     errors: list[str] = []
     previous_hash = GENESIS_HASH
     seen_ids: set[str] = set()
     expected_sequence = 1
-    for event in events:
+    for index, event in enumerate(events):
+        if index < verified_prefix:
+            seen_ids.add(event.event_id)
+            previous_hash = event.event_hash
+            expected_sequence += 1
+            continue
         try:
             validate_draft(
                 EventDraft(
@@ -1081,7 +1102,13 @@ def verify_events(
         previous_hash = event.event_hash
         expected_sequence += 1
     if semantic and not errors:
-        semantic_result = verify_trace_semantics(events)
+        semantic_result = verify_trace_semantics(
+            events,
+            only_traces=(
+                {event.trace_id for event in events[verified_prefix:]}
+                if verified_prefix else None
+            ),
+        )
         errors.extend(semantic_result.errors)
     return LedgerVerification(
         ok=not errors,
@@ -1091,16 +1118,57 @@ def verify_events(
     )
 
 
+# Bytes this process has fully verified, per ledger file: (length, sha256,
+# event count). A later read whose first `length` bytes still hash the same
+# re-checks only what follows (2026-10-31: every append re-verified MAX's
+# whole 213 MB ledger, three passes per write, ~6 of an 8-minute Analyze).
+# In-process only: each new process (startup, jobs) starts with a full check.
+_VERIFIED_PREFIX: dict[str, tuple[int, str, int]] = {}
+
+
+def _ledger_lines(data: bytes) -> list[str]:
+    return data.decode("utf-8").split("\n")
+
+
+def _verify_file(
+    target: Path, data: bytes, events: Sequence[LedgerEvent]
+) -> LedgerVerification:
+    key = str(target.resolve())
+    trusted = 0
+    digest = hashlib.sha256()
+    memo = _VERIFIED_PREFIX.get(key)
+    if memo is not None:
+        length, prefix_sha, count = memo
+        if length <= len(data) and count <= len(events):
+            digest.update(memoryview(data)[:length])
+            if digest.hexdigest() == prefix_sha:
+                trusted = count
+                digest.update(memoryview(data)[length:])
+            else:
+                digest = hashlib.sha256(data)
+    if not trusted:
+        digest = hashlib.sha256(data)
+    result = verify_events(events, verified_prefix=trusted)
+    # Only whole lines can be a trusted prefix: a later append must not be
+    # able to extend the last verified line.
+    if result.ok and (not data or data.endswith(b"\n")):
+        _VERIFIED_PREFIX[key] = (len(data), digest.hexdigest(), len(events))
+    else:
+        _VERIFIED_PREFIX.pop(key, None)
+    return result
+
+
 def verify_ledger(path: str | Path) -> LedgerVerification:
     target = Path(path)
     if not target.exists():
         return LedgerVerification(True, 0, GENESIS_HASH)
     try:
         with _locked_reader(target) as handle:
-            events = _parse_lines(handle.readlines())
+            data = handle.read()
+        events = _parse_lines(_ledger_lines(data))
     except (OSError, LedgerError) as exc:
         return LedgerVerification(False, 0, GENESIS_HASH, (str(exc),))
-    return verify_events(events)
+    return _verify_file(target, data, events)
 
 
 def read_events(
@@ -1114,9 +1182,10 @@ def read_events(
     if not target.exists():
         return []
     with _locked_reader(target) as handle:
-        events = _parse_lines(handle.readlines())
+        data = handle.read()
+    events = _parse_lines(_ledger_lines(data))
     if verify:
-        result = verify_events(events)
+        result = _verify_file(target, data, events)
         if not result.ok:
             raise LedgerError("; ".join(result.errors))
     if trace_id is not None:
@@ -1128,7 +1197,7 @@ def read_events(
 
 @contextmanager
 def _locked_reader(target: Path):
-    with target.open("r", encoding="utf-8") as handle:
+    with target.open("rb") as handle:
         fcntl.flock(handle.fileno(), fcntl.LOCK_SH)
         try:
             yield handle
@@ -1169,20 +1238,18 @@ def append_events(
         raise LedgerError("one ledger batch cannot contain multiple portfolios")
     target = Path(path) if path is not None else ledger_path(preflight[0].portfolio_id)
     target.parent.mkdir(parents=True, exist_ok=True)
-    with target.open("a+", encoding="utf-8") as handle:
+    with target.open("a+b") as handle:
         fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
         try:
             handle.seek(0)
-            existing = _parse_lines(handle.readlines())
-            verification = verify_events(existing)
-            if not verification.ok:
-                raise LedgerError(
-                    "refusing to append to an invalid ledger: " + "; ".join(verification.errors)
-                )
+            data = handle.read()
+            existing = _parse_lines(_ledger_lines(data))
             by_id = {event.event_id: event for event in existing}
             results: list[LedgerEvent] = []
             new_events: list[LedgerEvent] = []
-            previous_hash = verification.last_hash
+            # Chained onto the stored tail; one verification of the combined
+            # ledger below covers the existing events and the new ones.
+            previous_hash = existing[-1].event_hash if existing else GENESIS_HASH
             next_sequence = len(existing) + 1
             for original, fallback in zip(pending, preflight):
                 event_id = fallback.event_id or uuid.uuid4().hex
@@ -1232,17 +1299,24 @@ def append_events(
                 next_sequence += 1
 
             combined = [*existing, *new_events]
-            combined_verification = verify_events(combined)
+            appended = "".join(
+                _canonical_json(asdict(event)) + "\n" for event in new_events
+            ).encode("utf-8")
+            combined_verification = _verify_file(target, data + appended, combined)
             if not combined_verification.ok:
+                verification = _verify_file(target, data, existing)
+                if not verification.ok:
+                    raise LedgerError(
+                        "refusing to append to an invalid ledger: "
+                        + "; ".join(verification.errors)
+                    )
                 raise LedgerError(
                     "refusing semantically invalid ledger append: "
                     + "; ".join(combined_verification.errors)
                 )
             if new_events:
                 handle.seek(0, os.SEEK_END)
-                handle.write(
-                    "".join(_canonical_json(asdict(event)) + "\n" for event in new_events)
-                )
+                handle.write(appended)
                 handle.flush()
                 os.fsync(handle.fileno())
             return tuple(results)

@@ -401,3 +401,57 @@ def test_nonfinite_payloads_are_refused_before_disk_write(tmp_path):
             tmp_path / "ledger.jsonl",
         )
     assert not (tmp_path / "ledger.jsonl").exists()
+
+
+# 2026-10-31: appends re-verified MAX's whole 213 MB ledger three times per
+# write. A process now remembers the bytes it verified and re-checks only what
+# follows them; these pin that the shortcut never weakens the check.
+
+def test_verified_prefix_is_reused_and_agrees_with_a_full_check(tmp_path, monkeypatch):
+    import evaluation_ledger
+
+    path = tmp_path / "ledger.jsonl"
+    append_event(_open(), path)
+    append_event(_draft(1, event_id="one"), path)
+    seen: list[int] = []
+    real = evaluation_ledger.verify_events
+
+    def spy(events, **kwargs):
+        seen.append(kwargs.get("verified_prefix", 0))
+        return real(events, **kwargs)
+
+    monkeypatch.setattr(evaluation_ledger, "verify_events", spy)
+    append_event(_draft(2, event_id="two"), path)
+    incremental = verify_ledger(path)
+    assert seen and all(prefix == 2 for prefix in seen[:1]) and seen[-1] == 3
+
+    evaluation_ledger._VERIFIED_PREFIX.clear()
+    full = verify_ledger(path)
+    assert seen[-1] == 0
+    assert incremental == full and full.ok and full.event_count == 3
+
+
+def test_same_length_tamper_inside_a_verified_prefix_is_still_caught(tmp_path):
+    path = tmp_path / "ledger.jsonl"
+    append_event(_open(), path)
+    append_event(_draft(1, event_id="one"), path)
+    assert verify_ledger(path).ok
+    data = path.read_bytes()
+    tampered = data.replace(b"MISSING_ASSET_BARS", b"MISSING_ASSET_BARZ", 1)
+    assert len(tampered) == len(data) and tampered != data
+    path.write_bytes(tampered)
+
+    assert not verify_ledger(path).ok
+    with pytest.raises(LedgerError, match="invalid ledger"):
+        append_event(_draft(2, event_id="two"), path)
+
+
+def test_appended_trace_is_still_checked_for_lifecycle_rules(tmp_path):
+    path = tmp_path / "ledger.jsonl"
+    append_event(_open(), path)
+    assert verify_ledger(path).ok
+    orphan = _draft(5, event_id="orphan")
+    orphan = EventDraft(**{**orphan.__dict__, "trace_id": "trace-without-open"})
+    with pytest.raises(LedgerError, match="semantically invalid"):
+        append_event(orphan, path)
+    assert verify_ledger(path).event_count == 1

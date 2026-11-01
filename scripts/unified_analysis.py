@@ -354,10 +354,18 @@ def _refresh_ai_candidate_prices(scored_candidates: list) -> list:
         )
         source = {ticker: "yfinance_extended_1m" for ticker in trusted}
     else:
-        yf_prices, _, _, _ = fetch_prices_batch(tickers)
+        # The Yahoo batch and the Public.com cross-check are independent
+        # network calls; run them together rather than one after the other.
+        from concurrent.futures import ThreadPoolExecutor
         pub_prices: dict[str, float] = {}
-        if public_api_configured():
-            pub_prices, _ = fetch_live_quotes(tickers)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            yf_future = pool.submit(fetch_prices_batch, tickers)
+            pub_future = (
+                pool.submit(fetch_live_quotes, tickers) if public_api_configured() else None
+            )
+            yf_prices, _, _, _ = yf_future.result()
+            if pub_future is not None:
+                pub_prices, _ = pub_future.result()
         for ticker in tickers:
             yf_price = yf_prices.get(ticker)
             pub_price = pub_prices.get(ticker)
