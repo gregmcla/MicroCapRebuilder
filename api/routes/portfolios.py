@@ -120,6 +120,7 @@ class BirthRequest(BaseModel):
     interview: dict | None = None
     name: str | None = None
     incubate: bool = False
+    ai_model: str | None = None
 
     @field_validator("id")
     @classmethod
@@ -143,6 +144,7 @@ def birth(req: BirthRequest, background_tasks: BackgroundTasks):
             name=req.name,
             incubate=req.incubate,
             run_day_zero=False,
+            ai_model=req.ai_model,
         )
     except factory.FactoryError as e:
         raise HTTPException(status_code=400, detail=str(e))
@@ -492,6 +494,13 @@ def delete_portfolio(portfolio_id: str = Depends(validate_portfolio_id)):
         return factory.delete(portfolio_id)
     except factory.FactoryError as e:
         raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.get("/pm-models")
+def get_pm_models():
+    """The PM models offered at creation and in Settings, and the default."""
+    from pm_models import catalog
+    return catalog()
 
 
 @router.get("/universes")

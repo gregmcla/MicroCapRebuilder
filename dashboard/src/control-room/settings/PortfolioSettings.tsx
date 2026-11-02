@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import ContextDrawer from "../shell/ContextDrawer";
 import { crApi } from "../lib/api";
-import { usePortfolioConfig } from "../lib/hooks";
+import { usePmModels, usePortfolioConfig } from "../lib/hooks";
 import { to } from "../router";
 import {
   changesToSave,
@@ -120,15 +120,9 @@ const GROUPS: GroupDef[] = [
   {
     id: "model",
     label: "Model",
-    detail: "Exact configured PM model identifier.",
-    fields: [
-      {
-        path: "ai_model",
-        label: "AI model",
-        detail: "Sent exactly as entered; no client-side aliasing.",
-        kind: "text",
-      },
-    ],
+    detail: "The model that runs this desk’s Analyze.",
+    // Filled in from the server's model list (modelField below).
+    fields: [],
   },
   {
     id: "memory",
@@ -230,9 +224,33 @@ export default function PortfolioSettings({
   const [proposalFor, setProposalFor] = useState<string | null>(null);
   const [accepted, setAccepted] = useState<Set<string>>(new Set());
 
+  const pmModels = usePmModels();
+  const groups = useMemo<GroupDef[]>(() => {
+    const list = pmModels.data?.models ?? [];
+    const current = readPath(config.data ?? {}, "ai_model");
+    const options = list.map((model) => ({ value: model.id, label: model.label }));
+    // A desk on a model outside the list keeps it as a choice.
+    if (typeof current === "string" && current && !options.some((o) => o.value === current)) {
+      options.push({ value: current, label: current });
+    }
+    const providerOf = (id: unknown) =>
+      list.find((model) => model.id === id)?.provider ?? (String(id).startsWith("gpt-") ? "openai" : "anthropic");
+    const modelField: FieldDef = {
+      path: "ai_model",
+      label: "PM model",
+      detail: "Used from the next Analyze run.",
+      kind: "model",
+      options,
+      fallback: pmModels.data?.default,
+      writes: (after) => ({ ai_model: after, ai_provider: providerOf(after) }),
+    };
+    return GROUPS.map((group) =>
+      group.id === "model" ? { ...group, fields: pmModels.data ? [modelField] : [] } : group,
+    );
+  }, [pmModels.data, config.data]);
   const changed = useMemo(
-    () => settingsChanges(config.data, draft, GROUPS.flatMap((group) => group.fields)),
-    [config.data, draft],
+    () => settingsChanges(config.data, draft, groups.flatMap((group) => group.fields)),
+    [config.data, draft, groups],
   );
 
   const hasErrors = changed.some((item) => item.error) || Boolean(nameError);
@@ -497,7 +515,7 @@ export default function PortfolioSettings({
                 </label>
               </div>
             </section>
-            {GROUPS.map((group) => (
+            {groups.map((group) => (
               <section key={group.id} className="settings-group">
                 <header>
                   <span className="microlabel">{group.label}</span>
@@ -550,6 +568,29 @@ export default function PortfolioSettings({
                           />
                           <small>{issue ?? field.detail}</small>
                           <code>{field.path}</code>
+                        </label>
+                      );
+                    }
+                    if (field.kind === "model") {
+                      const shown = typeof current === "string" && current ? current : field.fallback ?? "";
+                      return (
+                        <label key={field.path}>
+                          <span>{field.label}</span>
+                          <select
+                            value={draft[field.path] ?? shown}
+                            onChange={(event) =>
+                              setDraft((values) => ({ ...values, [field.path]: event.target.value }))
+                            }
+                          >
+                            {(field.options ?? []).map((option) => (
+                              <option key={option.value} value={option.value}>
+                                {option.label}
+                                {!current && option.value === field.fallback ? " (default)" : ""}
+                              </option>
+                            ))}
+                          </select>
+                          <small>{issue ?? field.detail}</small>
+                          <code>ai_model + ai_provider</code>
                         </label>
                       );
                     }

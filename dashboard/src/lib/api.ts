@@ -152,7 +152,9 @@ export const api = {
   birthPortfolio: (body: {
     id: string; starting_capital: number; mandate?: string;
     interview?: import("./types").MandateInterview; name?: string; incubate?: boolean;
+    ai_model?: string;
   }) => post<import("./types").BirthResult>("/portfolios/birth", body),
+  pmModels: () => get<import("./types").PmModelsDoc>("/portfolios/pm-models"),
   forkPortfolio: (parentId: string, body: {
     new_id: string; starting_capital: number; mandate_tweak?: string; incubate?: boolean;
   }) => post<import("./types").BirthResult>(`/portfolios/${parentId}/fork`, body),

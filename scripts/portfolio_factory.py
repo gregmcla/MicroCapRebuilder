@@ -215,6 +215,7 @@ def birth(
     incubate: bool = False,
     fork_from: Optional[str] = None,
     run_day_zero: bool = True,
+    ai_model: Optional[str] = None,
 ) -> dict:
     """Create a portfolio atomically. Returns {meta, day_zero} summary.
 
@@ -225,6 +226,13 @@ def birth(
     _validate_id(portfolio_id)
     if starting_capital <= 0:
         raise FactoryError("starting_capital must be positive")
+    model_keys: dict = {}
+    if ai_model:
+        from pm_models import model_config
+        try:
+            model_keys = model_config(ai_model)
+        except ValueError as exc:
+            raise FactoryError(str(exc)) from exc
     pdir = portfolios_dir() / portfolio_id
     if pdir.exists():
         raise FactoryError(f"portfolio '{portfolio_id}' already exists")
@@ -284,6 +292,8 @@ def birth(
         config = _load_config(portfolio_id)
         config["schema_version"] = SCHEMA_VERSION
         config["created_at"] = datetime.now().isoformat(timespec="seconds")
+        # No choice keeps the allocator's default model (no ai_model key).
+        config.update(model_keys)
         config["default_stop_loss_pct"] = _param(
             interview, "stop_loss_pct", float(config.get("default_stop_loss_pct", 15.0)))
         config["risk_per_trade_pct"] = _param(

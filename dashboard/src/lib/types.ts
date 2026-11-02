@@ -1039,3 +1039,15 @@ export interface DigestData {
     regime: { label: string; risk: number; risk_prev: number };
   };
 }
+
+/** GET /api/portfolios/pm-models: the PM models a desk can run on. */
+export interface PmModel {
+  id: string;
+  label: string;
+  provider: "anthropic" | "openai";
+}
+export interface PmModelsDoc {
+  models: PmModel[];
+  /** What a desk without ai_model runs on. */
+  default: string;
+}

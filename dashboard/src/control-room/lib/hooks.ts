@@ -354,6 +354,11 @@ export function useAnalyzeProgress(
   });
 }
 
+/** The PM model choices (creation and Settings). Changes only with a release. */
+export function usePmModels() {
+  return useQuery({ queryKey: ["cr", "pm-models"], queryFn: () => crApi.pmModels(), staleTime: Infinity });
+}
+
 export function usePortfolioConfig(pid: string | null) {
   return useQuery({
     queryKey: ["cr", "config", pid],

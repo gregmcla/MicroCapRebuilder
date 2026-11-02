@@ -112,7 +112,9 @@ export const crApi = {
     interview?: import("../../lib/types").MandateInterview;
     name?: string;
     incubate?: boolean;
+    ai_model?: string;
   }) => api.birthPortfolio(body),
+  pmModels: () => api.pmModels(),
   forkPortfolio: (
     parentId: string,
     body: {

@@ -135,3 +135,33 @@ describe("maximum loss at stop", () => {
     expect(changesToSave(changes)).toEqual({ max_loss_at_stop_pct: 3, max_loss_at_stop_source: "explicit" });
   });
 });
+
+describe("PM model", () => {
+  const model: FieldDef = {
+    path: "ai_model",
+    label: "PM model",
+    detail: "",
+    kind: "model",
+    fallback: "claude-opus-4-8",
+    options: [
+      { value: "claude-opus-4-8", label: "Claude Opus 4.8" },
+      { value: "gpt-6.1-sol", label: "GPT-6.1 Sol" },
+    ],
+    writes: (after) => ({ ai_model: after, ai_provider: String(after).startsWith("gpt-") ? "openai" : "anthropic" }),
+  };
+
+  it("reads a desk without ai_model as the default and saves the provider with the model", () => {
+    const changed = settingsChanges({}, { ai_model: "gpt-6.1-sol" }, [model]);
+    expect(changed).toHaveLength(1);
+    expect(changed[0].before).toBe("claude-opus-4-8");
+    expect(changesToSave(changed)).toEqual({ ai_model: "gpt-6.1-sol", ai_provider: "openai" });
+  });
+
+  it("is not a change when the default is picked for a desk already on it", () => {
+    expect(settingsChanges({}, { ai_model: "claude-opus-4-8" }, [model])).toEqual([]);
+  });
+
+  it("refuses a model outside the list", () => {
+    expect(settingsChanges({}, { ai_model: "gpt-9" }, [model])[0].error).toMatch(/Choose a model/);
+  });
+});

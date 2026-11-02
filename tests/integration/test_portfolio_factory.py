@@ -371,3 +371,35 @@ def test_delete_refuses_a_live_desk_and_a_run_in_flight(factory_pid):
         factory.delete(pid)
     assert (_data_portfolios() / pid / "config.json").exists()
     assert pid in load_registry()["portfolios"]
+
+
+def test_birth_records_a_chosen_pm_model_with_its_provider(factory_pid):
+    pid = factory_pid()
+    factory.birth(pid, 50_000.0, interview=_interview(), run_day_zero=False, ai_model="gpt-6.1-sol")
+    config = json.loads((_data_portfolios() / pid / "config.json").read_text())
+    assert config["ai_model"] == "gpt-6.1-sol" and config["ai_provider"] == "openai"
+
+
+def test_birth_without_a_model_keeps_the_default_and_refuses_unknown_ones(factory_pid):
+    pid = factory_pid()
+    factory.birth(pid, 50_000.0, interview=_interview(), run_day_zero=False)
+    config = json.loads((_data_portfolios() / pid / "config.json").read_text())
+    assert "ai_model" not in config or config["ai_model"] == json.loads(
+        (Path(factory.__file__).parent.parent / "data" / "config.json").read_text()
+    ).get("ai_model")
+    other = factory_pid()
+    with pytest.raises(factory.FactoryError, match="unknown PM model"):
+        factory.birth(other, 50_000.0, interview=_interview(), run_day_zero=False, ai_model="gpt-9")
+    assert not (_data_portfolios() / other).exists()
+
+
+def test_pm_model_list_names_each_provider_and_the_default():
+    from fastapi.testclient import TestClient
+    from api.main import app
+    from schema import CLAUDE_MODEL
+
+    body = TestClient(app).get("/api/portfolios/pm-models").json()
+    ids = {m["id"]: m["provider"] for m in body["models"]}
+    assert ids["claude-opus-5-5"] == "anthropic"
+    assert ids["gpt-6.1-sol"] == "openai" and ids["gpt-6.1-terra"] == "openai"
+    assert body["default"] == CLAUDE_MODEL

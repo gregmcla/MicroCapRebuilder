@@ -1,5 +1,6 @@
 // "limit" is an optional whole number where blank means no limit (null).
-type FieldKind = "text" | "textarea" | "number" | "switch" | "limit";
+// "model" picks one of `options`; a missing key reads as `fallback`.
+type FieldKind = "text" | "textarea" | "number" | "switch" | "limit" | "model";
 
 export interface FieldDef {
   path: string;
@@ -14,6 +15,8 @@ export interface FieldDef {
   // Keys that must change together with this one (dotted paths → values),
   // e.g. a holdings limit and its enforcement flags. Replaces `paths` on save.
   writes?: (after: unknown) => Record<string, unknown>;
+  options?: Array<{ value: string; label: string }>;
+  fallback?: string;
 }
 
 export function readPath(root: Record<string, unknown>, path: string): unknown {
@@ -54,6 +57,15 @@ export function settingsChanges(
       const before = switchValue(config, field);
       const after = draft[field.path] === "true";
       return before === after ? [] : [{ field, before, after, error: null as string | null }];
+    }
+    if (field.kind === "model") {
+      if (!Object.hasOwn(draft, field.path)) return [];
+      const stored = readPath(config, field.path);
+      const before = typeof stored === "string" && stored ? stored : field.fallback ?? null;
+      const after = draft[field.path];
+      const known = (field.options ?? []).some((option) => option.value === after);
+      if (before === after) return [];
+      return [{ field, before, after, error: known ? null : "Choose a model from the list." }];
     }
     if (field.kind === "limit") {
       if (!Object.hasOwn(draft, field.path)) return [];

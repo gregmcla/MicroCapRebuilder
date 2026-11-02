@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import type { BirthResult, MandateInterview, PortfolioMeta } from "../../../lib/types";
 import { crApi } from "../../lib/api";
+import { usePmModels } from "../../lib/hooks";
 import { to } from "../../router";
 
 type HireKind = "fresh" | "fork";
@@ -45,6 +46,9 @@ export default function HirePortfolio({
   const [mandate, setMandate] = useState("");
   const [capital, setCapital] = useState("50000");
   const [incubate, setIncubate] = useState(true);
+  // "" keeps the system default model.
+  const [pmModel, setPmModel] = useState("");
+  const pmModels = usePmModels();
   const [parentId, setParentId] = useState(initialParentId ?? "");
   const [portfolioId, setPortfolioId] = useState(
     initialParentId ? slug(`${initialParentId}-fork`) : "",
@@ -96,6 +100,7 @@ export default function HirePortfolio({
         interview,
         name: interview.name,
         incubate,
+        ...(pmModel ? { ai_model: pmModel } : {}),
       });
     },
     onMutate: () => setStage("creating"),
@@ -336,6 +341,18 @@ export default function HirePortfolio({
               <label>
                 <span>Starting capital</span>
                 <input value={capital} onChange={(event) => setCapital(event.target.value)} />
+              </label>
+              <label>
+                <span>PM model</span>
+                <select value={pmModel} onChange={(event) => setPmModel(event.target.value)}>
+                  <option value="">
+                    Default{pmModels.data ? ` (${pmModels.data.models.find((m) => m.id === pmModels.data.default)?.label ?? pmModels.data.default})` : ""}
+                  </option>
+                  {(pmModels.data?.models ?? []).map((model) => (
+                    <option key={model.id} value={model.id}>{model.label}</option>
+                  ))}
+                </select>
+                <small>The model that runs this desk&rsquo;s Analyze. You can change it later in Settings.</small>
               </label>
               {Object.entries(interview.params).map(([key, param]) => (
                 <label key={key}>
