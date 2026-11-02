@@ -251,8 +251,10 @@ other change touches it. For Telegram, **change later**. Either retire the
 APPROVE path, since the dashboard is the operator path and the bot is masked,
 or test it before it is ever unmasked.
 
-**Greg's call:** Accepted the recommendation (2026-11-02). Telegram APPROVE stays masked; retire or test it before it is
-ever unmasked.
+**Greg's call:** Accepted the recommendation (2026-11-02). **Remove Telegram entirely**, both
+the bot and the notifier: Greg uses MCR on his phone instead. It is part of
+phase 4 (dead code). Any alert that only goes to Telegram today gets a home in
+the dashboard first, so no warning is lost.
 
 ## 7. Confirmed bugs from the money-path bug hunt
 
@@ -562,7 +564,8 @@ DNA or config.
    the write), §7e (cap before writing), §7b (honour the stale-price list in
    the stop check), §7h (NaN stop), and locks on the two maintenance scripts
    (§10).
-4. **Dead code.** Remove the unused modules and `engine.ts`. Remove the old
+4. **Dead code.** Remove the unused modules, `engine.ts` and Telegram (bot and
+   notifier, after re-homing any Telegram-only alerts in the dashboard). Remove the old
    rule layers (Greg confirmed there will be no non-AI desks).
 5. **Settings that do nothing.** Clean the template first. Then make the
    loader report ignored keys. Then clean desk files one at a time with Greg's
