@@ -563,6 +563,73 @@ def get_equity_curve(portfolio_id: str = Depends(validate_portfolio_id)):
     }
 
 
+def _close_series(df: pd.DataFrame, symbol: str) -> pd.Series | None:
+    """The Close column of a cached_download frame, single- or multi-index."""
+    if df is None or df.empty:
+        return None
+    if isinstance(df.columns, pd.MultiIndex):
+        if ("Close", symbol) in df.columns:
+            closes = df[("Close", symbol)]
+        elif "Close" in df.columns.get_level_values(0):
+            closes = df["Close"].iloc[:, 0]
+        else:
+            return None
+    elif "Close" in df.columns:
+        closes = df["Close"]
+    else:
+        return None
+    closes = pd.to_numeric(closes, errors="coerce").dropna()
+    return closes if len(closes) else None
+
+
+@router.get("/equity-intraday")
+def get_equity_intraday(portfolio_id: str = Depends(validate_portfolio_id)):
+    """The latest session's equity in 5-minute steps. READ-ONLY.
+
+    An approximation for the desk chart's 1D view: the current holdings are
+    priced through the whole session plus today's cash, so a trade made
+    during the day shows from the open. Holdings with no intraday bars keep
+    their stored price and are listed in `missing`.
+    """
+    import logging
+    from yf_session import cached_download
+
+    state = load_portfolio_state(fetch_prices=False, portfolio_id=portfolio_id)
+    positions = state.positions
+    if positions is None or positions.empty:
+        return {"points": [], "session": None, "missing": []}
+    shares = {str(t): float(n) for t, n in zip(positions["ticker"], positions["shares"])}
+    stored = {str(t): float(p) for t, p in zip(positions["ticker"], positions["current_price"])}
+    closes: dict[str, pd.Series] = {}
+    for ticker in shares:
+        try:
+            series = _close_series(
+                cached_download(ticker, period="1d", interval="5m", progress=False), ticker
+            )
+        except Exception as exc:
+            logging.getLogger(__name__).warning(
+                "equity-intraday: %s bars unavailable for %s: %s", ticker, portfolio_id, exc
+            )
+            series = None
+        if series is not None:
+            closes[ticker] = series
+    if not closes:
+        return {"points": [], "session": None, "missing": sorted(shares)}
+    frame = pd.DataFrame(closes).sort_index().ffill().bfill()
+    missing = sorted(t for t in shares if t not in closes)
+    fixed = float(state.cash) + sum(shares[t] * stored.get(t, 0.0) for t in missing)
+    equity = fixed + sum(frame[t] * shares[t] for t in closes)
+    return {
+        "points": [
+            {"t": ts.isoformat(), "equity": round(float(value), 2)}
+            for ts, value in equity.items()
+            if pd.notna(value)
+        ],
+        "session": str(frame.index[0])[:10],
+        "missing": missing,
+    }
+
+
 @router.get("/state/refresh")
 def get_state_refresh(portfolio_id: str = Depends(validate_portfolio_id)):
     """Portfolio state with fresh prices (slower). READ-ONLY.

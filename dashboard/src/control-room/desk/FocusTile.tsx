@@ -1,17 +1,18 @@
 /** Focused desk instrument — port of b-common.js tile() focus branch.
- *  Its book, its exceptions, its factor verdicts, its standing rule, its last cycle. */
+ *  Its book, its exceptions, its factor verdicts, its DNA, its last cycle. */
 
 import { useState } from "react";
 import type { PortfolioState, PortfolioSummary, Position } from "../../lib/types";
 import type { DeskStatus, DecisionTraceSummaryLite, FactorEfficacyDoc } from "../lib/types";
 import { pct, sgn, usd } from "../lib/format";
-import { deskCalc, isHot, mandateHint, posLabel, prettyModel, standingRule, stopDistance } from "../lib/derive";
+import { deskCalc, isHot, mandateHint, prettyModel, stopDistance } from "../lib/derive";
 import { DualLine, Spark } from "../lib/spark";
 import { Statusline } from "../fleet/DeskTile";
 import { heldDays, quoteIntegrity } from "../portfolio/position-inspector/derive";
 import { to } from "../router";
 import { ViewSwitcher, type CollectionView } from "../chrome/ViewSwitcher";
-import { GlowCurve } from "../lib/glass";
+import DeskChart from "./DeskChart";
+import DnaBlock from "./DnaBlock";
 import { glassPointer } from "../lib/glassPointer";
 import type { CSSProperties } from "react";
 
@@ -136,9 +137,6 @@ export default function FocusTile({
   const id = summary.id;
   const calc = deskCalc(state);
   const rows = [...state.positions].sort((a, b) => b.market_value - a.market_value);
-  const maxPositions =
-    typeof state.config?.max_positions === "number" ? (state.config.max_positions as number) : null;
-  const rule = standingRule(id, state.config);
   const aiModel =
     typeof state.config?.ai_model === "string" ? (state.config.ai_model as string) : null;
   const displayDayPnl = summary.day_pnl ?? calc.dayPnl;
@@ -178,13 +176,6 @@ export default function FocusTile({
 
   return (
     <div className={cls} style={{ "--hue": hue } as CSSProperties} {...glassPointer()}>
-      <GlowCurve
-        className="focus-backdrop"
-        values={calc.eqs}
-        bench={calc.bench}
-        hue={hue}
-        id={`focus-${id}`}
-      />
       <div className="thead">
         <span className="code">{code}</span>
         <span className="tname">
@@ -200,9 +191,6 @@ export default function FocusTile({
       <div className="focus-figures">
         <div className="focus-equity">
           <div className="eq">{usd(calc.equity)}</div>
-          <div className={"day " + sgn(displayDayPnl)}>
-            {usd(displayDayPnl, { sign: true })} · {pct(displayDayPct)} today
-          </div>
         </div>
         <div className="focus-readouts">
           <div className="readout">
@@ -215,15 +203,11 @@ export default function FocusTile({
               {usd(calc.openPnl, { sign: true, compact: true })}
             </span>
           </div>
-          <div className="readout">
-            <span className="microlabel">Cash</span>
-            <span className="val">
-              {usd(calc.cash, { compact: true })} · {calc.equity ? ((calc.cash / calc.equity) * 100).toFixed(1) : "0.0"}%
+          <div className="readout today">
+            <span className="microlabel">Today</span>
+            <span className={"val " + sgn(displayDayPnl)}>
+              {usd(displayDayPnl, { sign: true })} · {pct(displayDayPct)}
             </span>
-          </div>
-          <div className="readout">
-            <span className="microlabel">Positions</span>
-            <span className="val">{posLabel(rows.length, maxPositions, true)}</span>
           </div>
         </div>
         <div className="focus-stops stoprows">
@@ -254,6 +238,7 @@ export default function FocusTile({
             <div style={{ fontSize: 11, color: "var(--ink-3)" }}>no stops armed</div>
           )}
         </div>
+        <DeskChart pid={id} hue={hue} priorClose={summary.equity - displayDayPnl} />
       </div>
       <div className="statusline" style={{ marginTop: 7 }}>
         <Statusline status={status} />
@@ -261,7 +246,14 @@ export default function FocusTile({
       <div className="focusgrid">
         <div className="position-book">
           <header className="position-book-head">
-            <span><b>Holdings</b><small>{rows.length} position{rows.length === 1 ? "" : "s"}</small></span>
+            <span>
+              <b>Holdings</b>
+              <small>{rows.length} position{rows.length === 1 ? "" : "s"}</small>
+              <span className="book-cash">
+                Cash <b>{usd(calc.cash, { compact: true })}</b>
+                <small>{calc.equity ? ((calc.cash / calc.equity) * 100).toFixed(1) : "0.0"}%</small>
+              </span>
+            </span>
             <ViewSwitcher value={holdingsView} onChange={setHoldingsView} label="Holdings display" />
           </header>
           {holdingsView === "ledger" ? <div className="microtable">
@@ -373,10 +365,7 @@ export default function FocusTile({
           ) : null}
         </div>
         <div className="sidepanel">
-          <div className="sideblock">
-            <span className="microlabel">PM&rsquo;s standing rule</span>
-            <div className="thesisline">{rule}</div>
-          </div>
+          <DnaBlock config={state.config} />
           {notable.length ? (
             <details className="quiet sideblock">
               <summary>

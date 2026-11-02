@@ -333,3 +333,11 @@ export interface JournalDoc {
 export interface EquityCurveDoc {
   points: Array<{ date: string; total_equity: number; day_pnl: number | null }>;
 }
+
+/** GET /api/{pid}/equity-intraday: the latest session in 5-minute steps,
+ *  current holdings priced through the day plus cash (an approximation). */
+export interface EquityIntradayDoc {
+  points: Array<{ t: string; equity: number }>;
+  session: string | null;
+  missing: string[];
+}
