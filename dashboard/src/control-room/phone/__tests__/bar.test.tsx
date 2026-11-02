@@ -46,7 +46,7 @@ describe("action and navigator sheets", () => {
   });
 
   it("fleet actions list the bulk runs, management, Status and sound", () => {
-    const bulk = { job: null, confirmation: null, portfolios: [], request: vi.fn(), cancelConfirmation: vi.fn(), confirm: vi.fn(), clearCompleted: vi.fn() } as unknown as BulkOperationsValue;
+    const bulk = { job: null, confirmation: null, portfolios: [], request: vi.fn(), start: vi.fn(), cancelConfirmation: vi.fn(), confirm: vi.fn(), clearCompleted: vi.fn() } as unknown as BulkOperationsValue;
     const html = withQuery(
       <BulkOperationsContext.Provider value={bulk}>
         <FleetActionsSheet go={vi.fn()} openStatus={vi.fn()} />

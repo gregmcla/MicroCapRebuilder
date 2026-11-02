@@ -160,6 +160,15 @@ export function BulkOperationsProvider({ children }: { children: ReactNode }) {
     [job?.status],
   );
 
+  const start = useCallback(
+    (kind: BulkKind) => {
+      if (job?.status === "running") return;
+      setConfirmation(null);
+      void run(kind);
+    },
+    [job?.status, run],
+  );
+
   const confirm = useCallback(() => {
     if (!confirmation) return;
     const kind = confirmation;
@@ -173,6 +182,7 @@ export function BulkOperationsProvider({ children }: { children: ReactNode }) {
       confirmation,
       portfolios,
       request,
+      start,
       cancelConfirmation: () => setConfirmation(null),
       confirm,
       clearCompleted: () => {
@@ -181,7 +191,7 @@ export function BulkOperationsProvider({ children }: { children: ReactNode }) {
         }
       },
     }),
-    [confirmation, confirm, job, portfolios, request],
+    [confirmation, confirm, job, portfolios, request, start],
   );
 
   return (

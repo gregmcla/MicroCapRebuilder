@@ -7,6 +7,8 @@ export interface BulkOperationsValue {
   confirmation: BulkKind | null;
   portfolios: PortfolioMeta[];
   request: (kind: BulkKind) => void;
+  /** Run a bulk job now, skipping the confirmation (the top bar's Update all). */
+  start: (kind: BulkKind) => void;
   cancelConfirmation: () => void;
   confirm: () => void;
   clearCompleted: () => void;

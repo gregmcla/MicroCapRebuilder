@@ -1,13 +1,10 @@
-/** Update all, beside the main nav. It is Manage's own bulk "Update All":
- *  the same request() into the bulk-operations provider, and it opens fleet
- *  Manage so the same confirmation, progress and per-desk errors show there.
+/** Update all, beside the main nav: one click runs Manage's bulk "Update
+ *  All" for every desk, with no confirmation, and shows its progress here.
  *  No fetch of its own. Disabled while any bulk job runs. */
-import { useCrRoute } from "../router";
 import { useBulkOperations } from "../fleet/management/useBulkOperations";
-import { requestUpdateAll, updateAllState } from "./updateAll";
+import { startUpdateAll, updateAllState } from "./updateAll";
 
 export default function UpdateAllButton({ className }: { className: string }) {
-  const [, go] = useCrRoute();
   const bulk = useBulkOperations();
   const state = updateAllState(bulk);
 
@@ -18,7 +15,7 @@ export default function UpdateAllButton({ className }: { className: string }) {
       disabled={state.disabled}
       aria-busy={state.busy}
       title={state.title}
-      onClick={() => requestUpdateAll(bulk.request, go)}
+      onClick={() => startUpdateAll(bulk.start)}
     >
       <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <path d="M13.2 6.4A5.4 5.4 0 0 0 3.3 5" />

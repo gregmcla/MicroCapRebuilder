@@ -4,7 +4,7 @@ import type { PortfolioMeta } from "../../../lib/types";
 import { BulkOperationsContext, type BulkOperationsValue } from "../../fleet/management/bulk-context";
 import { createBulkJob, patchBulkResult } from "../../fleet/management/state";
 import UpdateAllButton from "../UpdateAllButton";
-import { requestUpdateAll, updateAllState } from "../updateAll";
+import { startUpdateAll, updateAllState } from "../updateAll";
 
 const portfolios = [
   { id: "max", name: "MAX" },
@@ -17,6 +17,7 @@ function bulk(overrides: Partial<BulkOperationsValue> = {}): BulkOperationsValue
     confirmation: null,
     portfolios,
     request: vi.fn(),
+    start: vi.fn(),
     cancelConfirmation: vi.fn(),
     confirm: vi.fn(),
     clearCompleted: vi.fn(),
@@ -37,12 +38,10 @@ describe("top bar Update all", () => {
   beforeEach(() => vi.stubGlobal("window", { location: { hash: "#/fleet" } }));
   afterEach(() => vi.unstubAllGlobals());
 
-  it("asks Manage's bulk provider for the update and opens fleet Manage to confirm", () => {
-    const request = vi.fn();
-    const go = vi.fn();
-    requestUpdateAll(request, go);
-    expect(request).toHaveBeenCalledWith("update");
-    expect(go).toHaveBeenCalledWith("#/fleet/manage");
+  it("starts the update for every desk in one click, with no confirmation", () => {
+    const start = vi.fn();
+    startUpdateAll(start);
+    expect(start).toHaveBeenCalledWith("update");
   });
 
   it("is enabled when idle with desks in rotation", () => {
