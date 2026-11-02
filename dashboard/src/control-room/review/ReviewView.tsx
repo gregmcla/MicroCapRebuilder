@@ -18,6 +18,7 @@ import {
   useDecisionTrace,
   useDecisionsRecent,
   useFactorEfficacy,
+  useLatestCall,
 } from "../lib/hooks";
 import type {
   DecisionsDoc,
@@ -31,6 +32,7 @@ import type {
 import { age, num, usd } from "../lib/format";
 import { deskCodes } from "../lib/derive";
 import FocusTile from "../desk/FocusTile";
+import DnaBlock from "../desk/DnaBlock";
 import { DESK_HUES } from "../fleet/homeModel";
 import "../desk/desk-glass.css";
 import ProposalRow from "./ProposalRow";
@@ -98,6 +100,7 @@ export default function ReviewView({
   const { data: state } = useDeskState(pid);
   const { data: efficacy } = useFactorEfficacy(pid);
   const { data: recent } = useDecisionsRecent(pid);
+  const { data: latestCall } = useLatestCall(pid);
   const { data: slot } = usePending(pid, mode);
   const fallbackSlot = (slot?.ai_mode ?? "").includes("fallback");
   const { data: fallbackTrace } = useDecisionTrace(pid, fallbackSlot ? slot?.trace_id ?? null : null);
@@ -341,6 +344,10 @@ export default function ReviewView({
   const status = (vector?.desks ?? []).find((s) => s.portfolio_id === pid);
   const lastCycle = Array.isArray(recent) && recent.length ? recent[0] : undefined;
   const hue = DESK_HUES[Math.max(0, inRotation.findIndex((p) => p.id === pid)) % DESK_HUES.length];
+  // Only the thesis written for this batch: a newer or older run's thesis
+  // must never sit above these trades.
+  const batchThesis =
+    slot?.trace_id && latestCall?.trace_id === slot.trace_id ? (latestCall.thesis ?? "").trim() : "";
   const pendingObligation = (obligations?.items ?? []).find(
     (o) => o.kind === "pending_batch" && o.portfolio_id === pid,
   );
@@ -444,20 +451,30 @@ export default function ReviewView({
                   Re-arm when you are ready to refresh observed prices and retry.
                 </div>
               ) : null}
+              {batchThesis && !isFallbackBatch ? (
+                <DnaBlock className="review-thesis" label="PM's thesis" text={batchThesis} />
+              ) : null}
               {!executionOpen ? (
-                <div className="statebanner calm">
-                  <b>{executionBlockedLabel} — decide now, execute later</b>
-                  Record decisions freely; they are saved with the batch. Arm Execution and Commit
-                  Execution unlock when the execution window opens; prices revalidate at commit
-                  either way.
-                </div>
+                <details className="review-session">
+                  <summary>{executionBlockedLabel} — decide now, execute later</summary>
+                  <p>
+                    Record decisions freely; they are saved with the batch. Arm Execution and Commit
+                    Execution unlock when the execution window opens; prices revalidate at commit
+                    either way.
+                  </p>
+                </details>
               ) : offSessionExecution ? (
-                <div className="statebanner calm">
-                  <b>{executionSessionLabel} execution available</b>
-                  {sessionStatus === "closed"
-                    ? " Fills use the latest bounded one-minute market observation and record its source, timestamp, session, and age."
-                    : " Fills prefer a fresh uncached extended-hours quote, then use the bounded last-observed one-minute fallback. Older observations are explicitly labeled; daily closes and model prices stay forbidden."}
-                </div>
+                <details className="review-session">
+                  <summary>
+                    {executionSessionLabel === "market closed" ? "Market closed" : `${executionSessionLabel[0].toUpperCase()}${executionSessionLabel.slice(1)}`}{" "}
+                    execution available
+                  </summary>
+                  <p>
+                    {sessionStatus === "closed"
+                      ? "Fills use the latest bounded one-minute market observation and record its source, timestamp, session, and age."
+                      : "Fills prefer a fresh uncached extended-hours quote, then use the bounded last-observed one-minute fallback. Older observations are explicitly labeled; daily closes and model prices stay forbidden."}
+                  </p>
+                </details>
               ) : null}
               <div className="reviewtools">
                 {sells.length ? (

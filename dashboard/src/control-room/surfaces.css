@@ -488,3 +488,11 @@
    its own row under the figures and DNA. */
 .cr-root .deskfield.review-desk .tile.focus .focus-figures { grid-template-columns: auto auto minmax(200px, 1fr); row-gap: 14px; }
 .cr-root .deskfield.review-desk .tile.focus .deskchart { grid-column: 1 / -1; }
+/* Trade Review: the PM's thesis for this batch, then a one-line session
+   status whose fill rules open on demand. */
+.cr-root .review-thesis { margin: 2px 0 14px; }
+.cr-root .review-thesis .dnatext.folded { -webkit-line-clamp: 3; }
+.cr-root .review-session { margin: 0 0 12px; color: var(--ink-3); font-size: 12.5px; }
+.cr-root .review-session > summary { cursor: pointer; width: fit-content; color: var(--ink-2); }
+.cr-root .review-session > summary:focus-visible { outline: 2px solid var(--signal-dim); outline-offset: 2px; }
+.cr-root .review-session > p { margin: 6px 0 0; line-height: 1.5; max-width: 62ch; }

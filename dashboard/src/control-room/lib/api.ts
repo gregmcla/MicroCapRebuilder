@@ -50,6 +50,11 @@ export const crApi = {
     >(`/${pid}/decisions/recent`);
     return Array.isArray(doc) ? doc : (doc.traces ?? []);
   },
+  /** The latest full Analyze in brief: its trace, time and the PM's thesis. */
+  latestCall: (pid: string) =>
+    apiGet<{ trace_id: string | null; timestamp?: string; thesis?: string; buys?: number; sells?: number }>(
+      `/${pid}/decisions/latest-call`,
+    ),
   decisionTrace: (pid: string, traceId: string) =>
     apiGet<DecisionTraceDoc>(`/${pid}/decisions/${traceId}`),
   tickerInfo: (pid: string, ticker: string) => api.getTickerInfo(pid, ticker),
