@@ -38,7 +38,7 @@ def test_completed_response_preserves_route_progress_and_receipt():
         "json": {
             "model": "gpt-test", "input": "PROMPT", "max_output_tokens": 32000,
             "store": False, "stream": True,
-            "reasoning": {"effort": "high", "summary": "auto"},
+            "reasoning": {"effort": "high", "summary": "detailed"},
         },
     }]
     assert result.receipt.terminal_status == "completed"

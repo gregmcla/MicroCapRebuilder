@@ -203,8 +203,10 @@ def call_openai_response(
     if effort:
         reasoning["effort"] = effort
         # Request a summary only when MCR has somewhere to display it.
+        # "detailed", not "auto": under "auto" gpt-6.1-terra returns no summary
+        # at all (checked 2026-11-02), and the Analyze view showed nothing.
         if on_reasoning is not None:
-            reasoning["summary"] = "auto"
+            reasoning["summary"] = "detailed"
 
     kwargs = {
         "model": model,
