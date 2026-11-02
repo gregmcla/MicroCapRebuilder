@@ -210,34 +210,7 @@ export default function FocusTile({
             </span>
           </div>
         </div>
-        <div className="focus-stops stoprows">
-          <span className="microlabel">Closest to stop · ⚠ loser</span>
-          {stopRows.length ? (
-            stopRows.map((p) => {
-              const sd = stopDistance(p)!;
-              const danger = sd < 6.5 && p.unrealized_pnl < 0;
-              return (
-                <a
-                  key={p.ticker}
-                  href={to.position(id, p.ticker)}
-                  className={"sr" + (danger ? " danger" : "")}
-                  aria-label={`Inspect ${p.ticker}, ${sd.toFixed(1)} percent from stop`}
-                >
-                  <span className="tk">
-                    {p.ticker}
-                    {danger ? " ⚠" : ""}
-                  </span>
-                  <span className="bar">
-                    <span style={{ width: Math.min(100, (sd / 10) * 100).toFixed(0) + "%" }}></span>
-                  </span>
-                  <span className="dv">−{sd.toFixed(1)}%</span>
-                </a>
-              );
-            })
-          ) : (
-            <div style={{ fontSize: 11, color: "var(--ink-3)" }}>no stops armed</div>
-          )}
-        </div>
+        <DnaBlock config={state.config} className="focus-dna" />
         <DeskChart pid={id} hue={hue} priorClose={summary.equity - displayDayPnl} />
       </div>
       <div className="statusline" style={{ marginTop: 7 }}>
@@ -365,7 +338,34 @@ export default function FocusTile({
           ) : null}
         </div>
         <div className="sidepanel">
-          <DnaBlock config={state.config} />
+          <div className="sideblock stoprows">
+            <span className="microlabel">Closest to stop · ⚠ loser</span>
+            {stopRows.length ? (
+              stopRows.map((p) => {
+                const sd = stopDistance(p)!;
+                const danger = sd < 6.5 && p.unrealized_pnl < 0;
+                return (
+                  <a
+                    key={p.ticker}
+                    href={to.position(id, p.ticker)}
+                    className={"sr" + (danger ? " danger" : "")}
+                    aria-label={`Inspect ${p.ticker}, ${sd.toFixed(1)} percent from stop`}
+                  >
+                    <span className="tk">
+                      {p.ticker}
+                      {danger ? " ⚠" : ""}
+                    </span>
+                    <span className="bar">
+                      <span style={{ width: Math.min(100, (sd / 10) * 100).toFixed(0) + "%" }}></span>
+                    </span>
+                    <span className="dv">−{sd.toFixed(1)}%</span>
+                  </a>
+                );
+              })
+            ) : (
+              <div style={{ fontSize: 11, color: "var(--ink-3)" }}>no stops armed</div>
+            )}
+          </div>
           {notable.length ? (
             <details className="quiet sideblock">
               <summary>

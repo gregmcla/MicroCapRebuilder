@@ -1,22 +1,36 @@
-/** The desk's DNA, the mandate the PM trades under, in the side panel.
- *  Long mandates fold to a few lines with a toggle. */
+/** The desk's DNA, the mandate the PM trades under. The text folds to a few
+ *  lines (set in CSS); the toggle appears only when the fold hides something. */
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
-const FOLD_AT = 360;
-
-export default function DnaBlock({ config }: { config: Record<string, unknown> | undefined }) {
+export default function DnaBlock({
+  config,
+  className = "sideblock",
+}: {
+  config: Record<string, unknown> | undefined;
+  className?: string;
+}) {
   const [open, setOpen] = useState(false);
+  const [clipped, setClipped] = useState(false);
+  const text = useRef<HTMLParagraphElement>(null);
   const raw = config?.strategy_dna ?? config?.dna;
   const dna = typeof raw === "string" ? raw.trim() : "";
-  const long = dna.length > FOLD_AT;
+
+  useEffect(() => {
+    const node = text.current;
+    if (!node || open) return;
+    const observer = new ResizeObserver(() => setClipped(node.scrollHeight > node.clientHeight + 1));
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [open, dna]);
+
   return (
-    <div className="sideblock dnablock">
+    <div className={`${className} dnablock`}>
       <span className="microlabel">Portfolio DNA</span>
       {dna ? (
         <>
-          <p className={`dnatext${long && !open ? " folded" : ""}`}>{dna}</p>
-          {long ? (
+          <p ref={text} className={`dnatext${open ? "" : " folded"}`}>{dna}</p>
+          {clipped || open ? (
             <button type="button" className="dnatoggle" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
               {open ? "Show less" : "Show all"}
             </button>

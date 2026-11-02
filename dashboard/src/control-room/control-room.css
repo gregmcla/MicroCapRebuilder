@@ -1317,21 +1317,25 @@
 /* The desk's figures sit in one compact block on the left (equity, then a
    two-by-two of readouts, label over value) so the right half stays open. */
 .cr-root .tile.focus .focus-figures {
-  display: grid; grid-template-columns: auto auto 250px minmax(240px, 1fr); column-gap: 36px; align-items: center;
+  display: grid; grid-template-columns: auto auto minmax(220px, 300px) minmax(240px, 1fr); column-gap: 36px; align-items: center;
 }
 .cr-root .tile.focus .focus-readouts .readout.today { grid-column: 1 / -1; }
 /* The equity chart in the open space beside Closest to stop. */
 .cr-root .deskchart { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
-.cr-root .deskchart-head { display: flex; align-items: center; gap: 12px; }
+.cr-root .deskchart-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+@media (max-width: 1180px) {
+  .cr-root .tile.focus .focus-figures { grid-template-columns: auto auto minmax(200px, 1fr); row-gap: 14px; }
+  .cr-root .tile.focus .deskchart { grid-column: 1 / -1; }
+}
 .cr-root .deskchart-ranges { display: flex; gap: 2px; }
 .cr-root .deskchart-ranges button {
-  height: 24px; padding: 0 9px; border: 0; border-radius: 999px; background: none; cursor: pointer;
+  height: 24px; padding: 0 7px; border: 0; border-radius: 999px; background: none; cursor: pointer;
   color: var(--ink-3); font: 500 12px var(--sans);
 }
 .cr-root .deskchart-ranges button:hover { color: var(--ink); }
 .cr-root .deskchart-ranges button.on { color: var(--ink); background: color-mix(in srgb, var(--ink) 11%, transparent); }
 .cr-root .deskchart-ranges button:focus-visible { outline: 2px solid var(--signal-dim); outline-offset: 1px; }
-.cr-root .deskchart-change { margin-left: auto; font: 500 13px var(--mono); }
+.cr-root .deskchart-change { margin-left: auto; font: 500 13px var(--mono); white-space: nowrap; }
 .cr-root .deskchart-plot { width: 100%; height: 110px; display: block; overflow: visible; }
 .cr-root .deskchart-zero { stroke: color-mix(in srgb, var(--ink) 18%, transparent); stroke-width: 1; stroke-dasharray: 3 4; }
 .cr-root .deskchart-empty { height: 110px; display: flex; align-items: center; color: var(--ink-3); font-size: 12.5px; }
@@ -1343,7 +1347,8 @@
 .cr-root .dnablock .dnatext { margin: 0; color: var(--ink-2); font-size: 13px; line-height: 1.55; white-space: pre-wrap; }
 .cr-root .dnablock .dnatext.folded { display: -webkit-box; -webkit-line-clamp: 7; -webkit-box-orient: vertical; overflow: hidden; }
 .cr-root .dnablock .dnatoggle { margin-top: 6px; padding: 0; border: 0; background: none; color: var(--blue); font: 500 12.5px var(--sans); cursor: pointer; }
-.cr-root .tile.focus .focus-stops > .microlabel { display: block; margin-bottom: 6px; }
+.cr-root .tile.focus .focus-dna > .microlabel { display: block; margin-bottom: 6px; }
+.cr-root .tile.focus .focus-dna .dnatext.folded { -webkit-line-clamp: 5; }
 .cr-root .tile.focus .focus-readouts { display: grid; grid-template-columns: repeat(2, auto); gap: 10px 32px; }
 .cr-root .tile.focus .focus-readouts .readout { flex-direction: column; align-items: flex-start; gap: 3px; }
 .cr-root .tile.focus .focus-readouts .val { font-size: 14px; }
