@@ -202,7 +202,7 @@
 /* On a desk page a narrow window floats the dock over the book; on Trade
    Review the desk context beside it matters, so it keeps its column. */
 @media (min-width: 761px) and (max-width: 1100px) {
-  .cr-root.cr-root .frame:has(> .ctxcol) > .dock:not(.collapsed) {
+  .cr-root.cr-root .frame:is(:has(> .ctxcol), :has(> .review-desk)) > .dock:not(.collapsed) {
     position: relative; inset: auto; z-index: auto; width: auto; flex: 0 0 clamp(340px, 40vw, 420px); box-shadow: none;
   }
 }
@@ -479,3 +479,12 @@
   .cr-root .contextdrawer-meta { display: none; }
   .cr-root .proprow .prtop > span:last-child { justify-content: space-between; }
 }
+/* Trade Review shows the desk itself beside the review dock. The dev-only
+   state gallery sits under it rather than beside it. */
+.cr-root .deskfield.review-desk { flex-direction: column; overflow-y: auto; }
+.cr-root .deskfield.review-desk > .statechips { flex: none; }
+/* The desk beside the review is narrower than the desk page at the same
+   window size, so it always takes the desk page's narrow header: chart on
+   its own row under the figures and DNA. */
+.cr-root .deskfield.review-desk .tile.focus .focus-figures { grid-template-columns: auto auto minmax(200px, 1fr); row-gap: 14px; }
+.cr-root .deskfield.review-desk .tile.focus .deskchart { grid-column: 1 / -1; }

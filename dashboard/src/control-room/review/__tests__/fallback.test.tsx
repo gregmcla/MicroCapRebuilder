@@ -9,6 +9,8 @@ vi.mock("../../lib/hooks", () => ({
   useOperatorDecisions: () => ({}),
   useOverview: () => ({}),
   useStatusVector: () => ({}),
+  useFactorEfficacy: () => ({}),
+  useDecisionsRecent: () => ({}),
   usePending: () => ({
     data: {
       pending: true,

@@ -16,6 +16,8 @@ import {
   usePending,
   useStatusVector,
   useDecisionTrace,
+  useDecisionsRecent,
+  useFactorEfficacy,
 } from "../lib/hooks";
 import type {
   DecisionsDoc,
@@ -26,10 +28,11 @@ import type {
   QuoteProvenance,
   ReviewedAction,
 } from "../lib/types";
-import { age, num, pct, sgn, usd } from "../lib/format";
-import { deskCalc, deskCodes, mandateHint, prettyModel } from "../lib/derive";
-import { Spark } from "../lib/spark";
-import MiniTile from "../fleet/MiniTile";
+import { age, num, usd } from "../lib/format";
+import { deskCodes } from "../lib/derive";
+import FocusTile from "../desk/FocusTile";
+import { DESK_HUES } from "../fleet/homeModel";
+import "../desk/desk-glass.css";
 import ProposalRow from "./ProposalRow";
 import FeasibilityDetails from "./FeasibilityDetails";
 import {
@@ -93,6 +96,8 @@ export default function ReviewView({
   const { data: overview } = useOverview();
   const { data: vector } = useStatusVector();
   const { data: state } = useDeskState(pid);
+  const { data: efficacy } = useFactorEfficacy(pid);
+  const { data: recent } = useDecisionsRecent(pid);
   const { data: slot } = usePending(pid, mode);
   const fallbackSlot = (slot?.ai_mode ?? "").includes("fallback");
   const { data: fallbackTrace } = useDecisionTrace(pid, fallbackSlot ? slot?.trace_id ?? null : null);
@@ -326,136 +331,43 @@ export default function ReviewView({
     }
   }, [model.armed, feasible, executionOpen, busy, devState, pid, d.approvedIds, d.rejectedComplete, mode, offSessionExecution]);
 
-  /* ---------- context panel ---------- */
-  const calc = state ? deskCalc(state) : null;
+  /* ---------- the desk beside the review ---------- */
   const noBatch = slot !== undefined && rows.length === 0;
-  const batchTickers = new Set(rows.map((r) => r.original.ticker));
-  const held = (state?.positions ?? [])
-    .filter((p) => !batchTickers.has(p.ticker))
-    .sort((a, b) => b.market_value - a.market_value)
-    .slice(0, 8);
   const name = summary?.name ?? pid;
-  const headline = isConflict
-    ? `${name} — Executed via another surface`
-    : committed
-      ? `${name} — Cycle result`
-      : noBatch
-        ? `${name} — No trades pending`
-        : `${name} — Awaiting your review`;
-  const thesis = slot?.portfolio_thesis ?? null;
-  const others = (overview?.portfolios ?? []).filter(
-    (p) => p.id !== pid && p.status !== "retired" && p.status !== "paused",
+  const inRotation = (overview?.portfolios ?? []).filter(
+    (p) => p.status !== "retired" && p.status !== "paused",
   );
-  const codes = deskCodes(
-    (overview?.portfolios ?? []).filter((p) => p.status !== "retired" && p.status !== "paused").map((p) => p.id),
-  );
-  const statusById = new Map((vector?.desks ?? []).map((s) => [s.portfolio_id, s]));
+  const codes = deskCodes(inRotation.map((p) => p.id));
+  const status = (vector?.desks ?? []).find((s) => s.portfolio_id === pid);
+  const lastCycle = Array.isArray(recent) && recent.length ? recent[0] : undefined;
+  const hue = DESK_HUES[Math.max(0, inRotation.findIndex((p) => p.id === pid)) % DESK_HUES.length];
   const pendingObligation = (obligations?.items ?? []).find(
     (o) => o.kind === "pending_batch" && o.portfolio_id === pid,
   );
 
-  const displayDayPnl = summary?.day_pnl ?? calc?.dayPnl ?? 0;
-  const displayDayPct =
-    summary && summary.equity !== displayDayPnl
-      ? (displayDayPnl / (summary.equity - displayDayPnl)) * 100
-      : (calc?.dayPct ?? 0);
-
   return (
     <div className="frame">
-      <main className="ctxcol" aria-label="Portfolio context">
-        <div className="ctxpanel">
-          <div className="thead">
-            <span className="code" style={{ fontFamily: "var(--mono)", fontSize: 10, color: "var(--ink-3)" }}>
-              {codes[pid] ?? ""}
-            </span>
-            <span className="tname" style={{ fontSize: 15, fontWeight: 600 }}>
-              {headline}
-            </span>
-            <span style={{ fontSize: 11, color: "var(--ink-3)", fontStyle: "italic" }}>
-              {state ? mandateHint(state.config) : ""} ·{" "}
-              {prettyModel(state?.pm_model ?? (typeof state?.config?.ai_model === "string" ? (state.config.ai_model as string) : null))}
-              {state ? ` · ${state.transactions?.length ?? 0} trades` : ""}
-            </span>
-            <span
-              className={
-                "led " +
-                (committed || isConflict ? "ok" : noBatch ? "off" : "warn") +
-                (committed || isConflict || noBatch ? "" : " pulse")
-              }
-              style={{ marginLeft: "auto" }}
-              aria-hidden="true"
-            ></span>
-          </div>
-          {calc ? (
-            <div className="ctxgrid">
-              <div>
-                <div className="mono" style={{ fontSize: 26, fontWeight: 600 }}>
-                  {usd(calc.equity)}
-                </div>
-                <div className={"mono " + sgn(displayDayPnl)} style={{ fontSize: 12.5 }}>
-                  {usd(displayDayPnl, { sign: true })} · {pct(displayDayPct)} today
-                </div>
-              </div>
-              <span className="readout">
-                <span className="microlabel">Cash now</span>
-                <span className="val">
-                  {usd(calc.cash)} · {calc.equity ? ((calc.cash / calc.equity) * 100).toFixed(1) : "0.0"}%
-                </span>
-              </span>
-              <span className="readout">
-                <span className="microlabel">Positions</span>
-                <span className="val">{state?.positions.length ?? 0} held</span>
-              </span>
-              <span className="readout">
-                <span className="microlabel">All-time</span>
-                <span className={"val " + sgn(calc.allTime)}>{pct(calc.allTime)}</span>
-              </span>
-              {slot?.trace_id ? (
-                <span className="readout">
-                  <span className="microlabel">Cycle</span>
-                  <span className="val" style={{ fontSize: 10.5 }}>
-                    …{slot.trace_id.slice(-13)}
-                  </span>
-                </span>
-              ) : null}
+      {phone ? (
+        // The phone stacks the review first; the desk is a tap away.
+        <main className="ctxcol" aria-label="Portfolio context" />
+      ) : (
+        <main className="deskfield grid-focus review-desk" aria-label={`Portfolio — ${name}`}>
+          {summary && state ? (
+            <FocusTile
+              summary={summary}
+              state={state}
+              status={status}
+              code={codes[pid] ?? ""}
+              efficacy={efficacy}
+              lastCycle={lastCycle}
+              totalTrades={state.transactions?.length ?? null}
+              hue={hue}
+            />
+          ) : (
+            <div className="tile focus" style={{ alignItems: "center", justifyContent: "center" }}>
+              <span style={{ color: "var(--ink-3)", fontSize: 12 }}>Loading the book…</span>
             </div>
-          ) : null}
-          {calc && calc.eqs.length > 2 ? (
-            <div className="eqspark">
-              <Spark values={calc.eqs} w={780} h={34} />
-            </div>
-          ) : null}
-          <div className="thesisline" style={{ marginTop: 9, maxWidth: "70ch" }}>
-            {isFallbackBatch ? (
-              <span style={{ color: "var(--amber)", fontStyle: "normal" }}>
-                No thesis exists for this batch — it was produced by the deterministic fallback, not
-                the PM.
-              </span>
-            ) : noBatch ? (
-              <span style={{ color: "var(--ink-3)" }}>No analysis is awaiting review.</span>
-            ) : thesis ? (
-              <>
-                “{thesis}”{" "}
-                <span style={{ color: "var(--ink-3)", fontStyle: "normal" }}>— PM thesis, this cycle</span>
-              </>
-            ) : (
-              <span style={{ color: "var(--ink-3)" }}>No thesis recorded for this cycle.</span>
-            )}
-          </div>
-          {held.length ? (
-            <div className="heldstrip">
-              <span className="microlabel" style={{ width: "100%", marginBottom: 2 }}>
-                Largest holdings staying put
-              </span>
-              {held.map((p) => (
-                <span key={p.ticker} className="hc">
-                  <b>{p.ticker}</b>{" "}
-                  <span className={sgn(p.unrealized_pnl)}>{pct(p.unrealized_pnl_pct, { dp: 1 })}</span> ·{" "}
-                  {usd(p.market_value, { compact: true })}
-                </span>
-              ))}
-            </div>
-          ) : null}
+          )}
           {import.meta.env.DEV ? (
             <div className="statechips" aria-label="Dev state gallery (display-only)">
               {DEV_STATES.map(([s, l]) => (
@@ -469,13 +381,8 @@ export default function ReviewView({
               ))}
             </div>
           ) : null}
-        </div>
-        <div className="minigrid">
-          {others.map((p) => (
-            <MiniTile key={p.id} summary={p} status={statusById.get(p.id)} />
-          ))}
-        </div>
-      </main>
+        </main>
+      )}
 
       <aside className="dock wide" aria-label="Trade Review">
         {/* head */}
