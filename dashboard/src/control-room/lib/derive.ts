@@ -105,7 +105,13 @@ export function prettyModel(m: string | null | undefined): string {
   if (model === "gpt-5.6-sol") return "GPT-5.6 Sol";
   if (model === "gpt-5.6-terra") return "GPT-5.6 Terra";
   if (model === "gpt-5.6-luna") return "GPT-5.6 Luna";
-  return model.replace(/^claude-/, "").replace("opus-5", "Opus 5");
+  // claude-sonnet-5-5 → Sonnet 5.5, claude-opus-4-8 → Opus 4.8
+  const claude = /^claude-(opus|sonnet|haiku|fable)-(\d+)(?:-(\d+))?$/.exec(model);
+  if (claude) {
+    const family = claude[1][0].toUpperCase() + claude[1].slice(1);
+    return `${family} ${claude[2]}${claude[3] ? "." + claude[3] : ""}`;
+  }
+  return model.replace(/^claude-/, "");
 }
 
 /** Mandate hint: config display hint when present, else the dna's first clause. */

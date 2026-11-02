@@ -56,3 +56,14 @@ def test_no_holdings_is_an_empty_curve(monkeypatch, seed_portfolio, mock_yfinanc
     assert _client().get(f"/api/{sp.portfolio_id}/equity-intraday").json() == {
         "points": [], "session": None, "missing": [],
     }
+
+
+def test_state_reports_the_model_analyze_uses(seed_portfolio, mock_yfinance, mock_public_com):
+    from schema import CLAUDE_MODEL
+
+    plain = seed_portfolio()
+    chosen = seed_portfolio(config_overrides={"ai_model": "claude-sonnet-5-5"})
+    client = _client()
+    without = client.get(f"/api/{plain.portfolio_id}/state").json()
+    assert without["pm_model"] == (without["config"].get("ai_model") or CLAUDE_MODEL)
+    assert client.get(f"/api/{chosen.portfolio_id}/state").json()["pm_model"] == "claude-sonnet-5-5"

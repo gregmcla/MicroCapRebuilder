@@ -377,6 +377,8 @@ export interface PortfolioState {
   num_positions: number;
   config: Record<string, unknown>;
   ai_driven?: boolean;
+  /** The model Analyze uses: the desk's ai_model, else the default. */
+  pm_model?: string;
   /** Current holdings only: {ticker: consecutive_failed_quote_refreshes}. */
   stale_alerts: Record<string, number>;
   price_failures: string[];

@@ -373,7 +373,7 @@ export default function ReviewView({
             </span>
             <span style={{ fontSize: 11, color: "var(--ink-3)", fontStyle: "italic" }}>
               {state ? mandateHint(state.config) : ""} ·{" "}
-              {prettyModel(typeof state?.config?.ai_model === "string" ? (state.config.ai_model as string) : null)}
+              {prettyModel(state?.pm_model ?? (typeof state?.config?.ai_model === "string" ? (state.config.ai_model as string) : null))}
               {state ? ` · ${state.transactions?.length ?? 0} trades` : ""}
             </span>
             <span

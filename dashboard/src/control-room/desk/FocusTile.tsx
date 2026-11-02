@@ -5,8 +5,7 @@ import { useState } from "react";
 import type { PortfolioState, PortfolioSummary, Position } from "../../lib/types";
 import type { DeskStatus, DecisionTraceSummaryLite, FactorEfficacyDoc } from "../lib/types";
 import { pct, sgn, usd } from "../lib/format";
-import { deskCalc, isHot, mandateHint, prettyModel, stopDistance } from "../lib/derive";
-import { DualLine, Spark } from "../lib/spark";
+import { deskCalc, isHot, prettyModel, stopDistance } from "../lib/derive";
 import { Statusline } from "../fleet/DeskTile";
 import { heldDays, quoteIntegrity } from "../portfolio/position-inspector/derive";
 import { to } from "../router";
@@ -138,7 +137,7 @@ export default function FocusTile({
   const calc = deskCalc(state);
   const rows = [...state.positions].sort((a, b) => b.market_value - a.market_value);
   const aiModel =
-    typeof state.config?.ai_model === "string" ? (state.config.ai_model as string) : null;
+    state.pm_model ?? (typeof state.config?.ai_model === "string" ? (state.config.ai_model as string) : null);
   const displayDayPnl = summary.day_pnl ?? calc.dayPnl;
   const displayDayPct =
     summary.equity !== displayDayPnl
@@ -179,14 +178,12 @@ export default function FocusTile({
       <div className="thead">
         <span className="code">{code}</span>
         <span className="tname">
-          <i className="hue-dot" aria-hidden="true" />
           {summary.name}
         </span>
         <span className="focus-mandate">
-          {mandateHint(state.config)} · {prettyModel(aiModel)}
+          {prettyModel(aiModel)}
           {totalTrades != null ? ` · ${totalTrades} trades` : ""}
         </span>
-        <span className={"led " + (status?.led ?? "off")} aria-hidden="true"></span>
       </div>
       <div className="focus-figures">
         <div className="focus-equity">
@@ -324,18 +321,6 @@ export default function FocusTile({
               ) : null}
             </div>
           )}
-          {calc.eqs.length > 2 ? (
-            <div className="eqbox">
-              <span className="microlabel">
-                Equity vs benchmark — {calc.sessions} sessions
-              </span>
-              {calc.bench.length ? (
-                <DualLine a={calc.eqs} b={calc.bench} w={470} h={88} />
-              ) : (
-                <Spark values={calc.eqs} w={470} h={88} />
-              )}
-            </div>
-          ) : null}
         </div>
         <div className="sidepanel">
           <div className="sideblock stoprows">

@@ -162,6 +162,11 @@ def _compute_position_alphas(positions_df, config) -> dict:
         return {}
 
 
+def _pm_model(config: dict) -> str:
+    from schema import CLAUDE_MODEL
+    return str(config.get("ai_model") or CLAUDE_MODEL).strip()
+
+
 def _serialize_state(state):
     """Convert PortfolioState to a JSON-safe dict."""
     positions = state.positions
@@ -410,6 +415,9 @@ def _serialize_state(state):
         "config": state.config,
         "stale_alerts": state.stale_alerts,
         "ai_driven": bool(state.config.get("ai_driven", False)),
+        # The model Analyze actually uses: the desk's ai_model, else the
+        # allocator's default (a desk without the key is not modelless).
+        "pm_model": _pm_model(state.config),
         "price_failures": state.price_failures,
         "day_pnl": day_pnl,
         "day_pnl_pct": day_pnl_pct,

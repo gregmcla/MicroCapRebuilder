@@ -31,7 +31,7 @@ export function Statusline({
   if (!exceptions.length) {
     return (
       <span className="allok">
-        <span className="led" aria-hidden="true"></span>All nominal ✓
+        All nominal ✓
       </span>
     );
   }
