@@ -1342,7 +1342,8 @@
 .cr-root .deskchart-note { margin: 0; color: var(--ink-3); font-size: 11.5px; }
 /* Scan, Analyze, Update beside the Holdings heading. */
 .cr-root .position-book-head .desk-actions { display: flex; gap: 6px; margin-left: 28px; }
-/* Each action keeps one hue: Scan blue, Analyze the violet signal, Update green. */
+/* Each action keeps one hue: Scan blue, Analyze the violet signal, Update
+   warm sand (green and red stay reserved for gains and losses). */
 .cr-root .desk-actions button {
   --act: var(--ink-2);
   height: 28px; padding: 0 13px; border: 0; border-radius: 8px;
@@ -1351,7 +1352,7 @@
 }
 .cr-root .desk-actions button.scan { --act: var(--blue); }
 .cr-root .desk-actions button.analyze { --act: var(--signal-strong); }
-.cr-root .desk-actions button.update { --act: var(--green); }
+.cr-root .desk-actions button.update { --act: #D9B36C; }
 .cr-root .desk-actions button:hover:not(:disabled) { background: color-mix(in srgb, var(--act) 24%, transparent); }
 .cr-root .desk-actions button:disabled { opacity: .55; cursor: default; }
 .cr-root .desk-actions button:focus-visible { outline: 2px solid var(--act); outline-offset: 2px; }
