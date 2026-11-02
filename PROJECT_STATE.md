@@ -395,8 +395,18 @@ Current operational edges:
 
 ## Private hosting and development (verified 2026-10-23)
 
-The private OVH VPS is authoritative on the approved immutable v32 release
-`v32-78ec81460c54`, deployed 2026-11-02 14:30-14:35 ET from main `661ec20e3`; materials are in
+The private OVH VPS is authoritative on the approved immutable v33 release
+`v33-d0c0e1b18fef`, deployed 2026-11-02 15:48-15:53 ET from main `9a1365f90`; materials are in
+`~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v33-20261102/`; harness 504, health green.
+v33 adds the PM model dropdown at desk creation and in desk Settings (list in
+`scripts/pm_models.py`, served by `GET /api/portfolios/pm-models`; Opus 5.5, Sonnet 5.5, Opus 5,
+Opus 4.8 default, Opus 4.6, GPT-6.1 Sol, GPT-6.1 Terra, GPT-5.6 Sol; saving writes ai_model and
+ai_provider together), one-click Update all with no confirmation, and Scan / Analyze / Update
+buttons beside Holdings on the desk page. It was deployed without waiting for the quarter-hour
+tick (Greg's call): the deploy stops the job timers itself and still refused unless jobs were
+idle and the dashboard was closed.
+
+Before v33, v32 (`v32-78ec81460c54`) was deployed 2026-11-02 14:30-14:35 ET from main `661ec20e3`; materials are in
 `~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v32-20261102/`; harness 504, health green.
 v32 reworks the desk page: Fleet in the top bar is a menu of the desks (the right-hand desk rail
 is gone); the header holds equity, All-time / Open P&L / Today, Portfolio DNA and an equity
