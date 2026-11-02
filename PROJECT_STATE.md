@@ -395,8 +395,18 @@ Current operational edges:
 
 ## Private hosting and development (verified 2026-10-23)
 
-The private OVH VPS is authoritative on the approved immutable v31 release
-`v31-08bd400db30a`, deployed 2026-10-31 21:30-21:37 ET from main `83147384c`; materials are in
+The private OVH VPS is authoritative on the approved immutable v32 release
+`v32-78ec81460c54`, deployed 2026-11-02 14:30-14:35 ET from main `661ec20e3`; materials are in
+`~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v32-20261102/`; harness 504, health green.
+v32 reworks the desk page: Fleet in the top bar is a menu of the desks (the right-hand desk rail
+is gone); the header holds equity, All-time / Open P&L / Today, Portfolio DNA and an equity
+chart with 1D-All ranges (session ranges chain day P&L; 1D comes from the new read-only
+`/{pid}/equity-intraday`, current holdings priced through the latest session in 5-minute bars);
+Closest to stop heads the side panel; Cash sits beside Holdings; the 30-session benchmark chart
+and the header status dots are gone; the Ledger colours gains and losses; and `/state` reports
+`pm_model` (ai_model, else `schema.CLAUDE_MODEL`), so desks without ai_model show Opus 4.8.
+
+Before v32, v31 (`v31-08bd400db30a`) was deployed 2026-10-31 21:30-21:37 ET from main `83147384c`; materials are in
 `~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v31-20261031/`; harness 504, health green.
 v31 replaces the Registry's Retire with permanent Delete (`factory.delete`: paused or retired
 desks only, registry entry first, then the folder and its pipeline_status / shared_scan_cache
