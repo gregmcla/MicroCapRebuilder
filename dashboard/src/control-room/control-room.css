@@ -1387,6 +1387,9 @@
 .cr-root .microtable th:first-child, .cr-root .microtable td:first-child { text-align: left; padding-left: 2px; }
 .cr-root .microtable td { padding: 3.6px 7px; border-bottom: 1px solid rgba(39,46,56,0.6); text-align: right; color: var(--ink-2); }
 .cr-root .microtable td.tk { color: var(--ink); font-weight: 600; }
+/* Gains and losses keep their colour inside the ledger. */
+.cr-root .microtable td.pos { color: var(--green); }
+.cr-root .microtable td.neg { color: var(--red); }
 .cr-root .microtable tr.hot td { background: var(--amber-wash); }
 .cr-root .microtable tr.hot td { background: color-mix(in srgb, #E2A956 8%, transparent); }
 .cr-root .focus .eqbox { margin-top: 12px; }
