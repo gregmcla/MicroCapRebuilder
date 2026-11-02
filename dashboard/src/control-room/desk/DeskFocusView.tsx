@@ -12,7 +12,6 @@ import {
 } from "../lib/hooks";
 import { deskCodes } from "../lib/derive";
 import FocusTile from "./FocusTile";
-import MiniTile from "../fleet/MiniTile";
 import JournalPane from "./JournalPane";
 import DockQueue from "../dock/DockQueue";
 import { to } from "../router";
@@ -44,7 +43,6 @@ export default function DeskFocusView({
   const summary = (overview?.portfolios ?? []).find((p) => p.id === deskId);
   const codes = deskCodes(inRotation.map((p) => p.id));
   const statusById = new Map((vector?.desks ?? []).map((s) => [s.portfolio_id, s]));
-  const others = inRotation.filter((p) => p.id !== deskId);
   const lastCycle = Array.isArray(recent) && recent.length ? recent[0] : undefined;
   // Same identity hue per registry slot as Home, so a desk keeps its color.
   const hueOf = (pid: string) =>
@@ -105,11 +103,6 @@ export default function DeskFocusView({
           selectedTicker={selectedTicker}
           hue={hueOf(deskId)}
         />
-        <div className="fleetrail">
-          {others.map((p) => (
-            <MiniTile key={p.id} summary={p} status={statusById.get(p.id)} hue={hueOf(p.id)} />
-          ))}
-        </div>
       </main>
       {journal ? (
         <JournalPane deskId={deskId} deskName={summary.name} versionKey={journalVersion} />

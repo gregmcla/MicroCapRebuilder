@@ -1,4 +1,5 @@
-/** The four places: Fleet, Manage, Operations, Trade Review. One component so
+/** The four places: Fleet (a menu of Home and the desks), Manage, Operations,
+ *  Trade Review. One component so
  *  the desktop top bar and the phone tab bar never drift; targets come from
  *  the route (the desk in focus, its review mode). Manage follows the page:
  *  on Home it is the fleet's bulk management; inside a desk it is that desk's
@@ -9,6 +10,7 @@ import { to, useCrRoute, type AnalysisMode } from "../router";
 import { useBulkOperations } from "../fleet/management/useBulkOperations";
 import { bulkCounts, bulkLabel } from "../fleet/management/state";
 import { useFocusPid } from "./useFocusPid";
+import FleetMenu from "./FleetMenu";
 
 export default function MainNav({ className }: { className: string }) {
   const [route] = useCrRoute();
@@ -39,9 +41,7 @@ export default function MainNav({ className }: { className: string }) {
 
   return (
     <nav className={className} aria-label="Main">
-      <a className={route.view === "fleet" && !managing ? "on" : ""} href={to.fleet} title="All portfolios">
-        Fleet
-      </a>
+      <FleetMenu on={(route.view === "fleet" && !managing) || (route.view === "desk" && !deskControls)} />
       {deskId ? (
         <a
           className={deskControls ? "on" : ""}
