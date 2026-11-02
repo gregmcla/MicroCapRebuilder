@@ -12,6 +12,7 @@ import { to } from "../router";
 import { ViewSwitcher, type CollectionView } from "../chrome/ViewSwitcher";
 import DeskChart from "./DeskChart";
 import DnaBlock from "./DnaBlock";
+import DeskActions from "./DeskActions";
 import { glassPointer } from "../lib/glassPointer";
 import type { CSSProperties } from "react";
 
@@ -224,6 +225,7 @@ export default function FocusTile({
                 <small>{calc.equity ? ((calc.cash / calc.equity) * 100).toFixed(1) : "0.0"}%</small>
               </span>
             </span>
+            <DeskActions pid={id} name={summary.name} />
             <ViewSwitcher value={holdingsView} onChange={setHoldingsView} label="Holdings display" />
           </header>
           {holdingsView === "ledger" ? <div className="microtable">
