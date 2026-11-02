@@ -204,8 +204,17 @@ live state on the server.
 **Recommendation: Change later** (after CI and dead code): template first,
 then the per-desk cleanups Greg approves, with MAX excluded.
 
-**Greg's call:** Accepted the recommendation (2026-11-02). Sector and concentration limits: none added for now, so
-no desk's enforcement changes.
+**Greg's call:** Accepted the recommendation (2026-11-02). Sector and concentration limits stay
+**off on every desk**, but desk Settings gains a switch to turn the **sector**
+and **top-3** limits on per desk. Today they can't be turned on at all: the
+config validator rejects anything but "disabled", and
+`constraint_policy_from_config` passes them to the engine as `None`. The engine
+already has tested sector logic, so the work is to allow "hard" for these two,
+pass them through with sector evidence, and add the switch. This happens in
+phase 6, because switching one on changes trading. The **correlation** limit is
+not offered: it needs price-history evidence and its own failure rules, which is
+too much new machinery for what it adds. Its keys get removed with the other
+dead settings.
 
 ## 5. The old rule-based layers and unused modules
 
@@ -570,7 +579,8 @@ DNA or config.
 5. **Settings that do nothing.** Clean the template first. Then make the
    loader report ignored keys. Then clean desk files one at a time with Greg's
    OK, never MAX.
-6. **Opt-in trading fixes.** These are crash-day protective sells (§7a),
+6. **Opt-in trading fixes.** These are the Settings switches for sector and
+   top-3 limits (§4), crash-day protective sells (§7a),
    retryable protective sells under the drift guard (§7c), and the slot count
    (§7f). Each sits behind a per-desk setting that is off by default.
 7. **Ledger columns.** Fill or drop the two columns, then do the one-time
