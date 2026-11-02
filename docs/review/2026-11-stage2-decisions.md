@@ -119,7 +119,7 @@ desks trade changes.
 **Recommendation: Change now** (Stage 4, phase 1). Every later phase is only
 safe if something checks it automatically.
 
-**Greg's call:** ______
+**Greg's call:** Accepted the recommendation (2026-11-02).
 
 ## 2. The 13 failing tests
 
@@ -136,7 +136,7 @@ CI run would be red on day one.
 
 **Recommendation: Change now**, in the same phase as CI, so CI starts green.
 
-**Greg's call:** ______
+**Greg's call:** Accepted the recommendation (2026-11-02).
 
 ## 3. Splitting `execute_approved_actions`
 
@@ -160,7 +160,7 @@ fills.
 **Recommendation: Change later.** Do it as pure extraction into named steps,
 only after phases 1–3. Fix the two bugs below first, as small separate changes.
 
-**Greg's call:** ______
+**Greg's call:** Accepted the recommendation (2026-11-02).
 
 ## 4. Settings that do nothing (enforce or remove)
 
@@ -204,8 +204,8 @@ live state on the server.
 **Recommendation: Change later** (after CI and dead code): template first,
 then the per-desk cleanups Greg approves, with MAX excluded.
 
-**Greg's call:** ______ (and which desks, if any, should enforce sector or
-concentration limits: ______)
+**Greg's call:** Accepted the recommendation (2026-11-02). Sector and concentration limits: none added for now, so
+no desk's enforcement changes.
 
 ## 5. The old rule-based layers and unused modules
 
@@ -231,7 +231,8 @@ the history. The one real question is Greg's: **will MCR ever run a non-AI
 `engine.ts` without debate, and remove the old layers if Greg answers "no
 non-AI desks".
 
-**Greg's call:** ______ (non-AI desks ever? yes / no)
+**Greg's call:** No: MCR will never run a non-AI desk (2026-11-02). Remove the
+old rule layers in phase 4.
 
 ## 6. Test coverage for the stop-loss step and Telegram
 
@@ -250,7 +251,8 @@ other change touches it. For Telegram, **change later**. Either retire the
 APPROVE path, since the dashboard is the operator path and the bot is masked,
 or test it before it is ever unmasked.
 
-**Greg's call:** ______ (Telegram APPROVE: retire / keep masked / test and revive)
+**Greg's call:** Accepted the recommendation (2026-11-02). Telegram APPROVE stays masked; retire or test it before it is
+ever unmasked.
 
 ## 7. Confirmed bugs from the money-path bug hunt
 
@@ -351,7 +353,7 @@ before cash is counted (`portfolio_constraints.py:394`).
 - **Change later, display only:** g.
 - **Keep, with a note in code:** i.
 
-**Greg's call:** ______
+**Greg's call:** Accepted the recommendation (2026-11-02).
 
 ## 8. One way to fetch prices
 
@@ -386,7 +388,7 @@ of moving the in-execution sector lookup (§7d). Then gather the sanity rules
 into one place. The full consolidation comes after CI and the
 `execute_approved_actions` split.
 
-**Greg's call:** ______
+**Greg's call:** Accepted the recommendation (2026-11-02).
 
 ## 9. Ledger column drift
 
@@ -407,7 +409,8 @@ change trading. After that, a one-time header normalisation on the server would
 be done under the desk lock, after a backup, and with Greg's approval.
 Column order doesn't need fixing, because everything reads columns by name.
 
-**Greg's call:** ______ (fill the two columns at execution, or drop them?)
+**Greg's call:** Accepted the recommendation (2026-11-02). Fill the two columns at execution, which records more data
+and doesn't change trading.
 
 ## 10. Book writes without a lock
 
@@ -429,7 +432,7 @@ trading.
 **Recommendation: Change now** (phase 3). It is cheap insurance. Alternatively,
 archive the backfill script if it won't be run again.
 
-**Greg's call:** ______
+**Greg's call:** Accepted the recommendation (2026-11-02).
 
 ## 11. Python linting and swallowed errors
 
@@ -453,7 +456,7 @@ the 6 silent catches in the money paths one by one.
 **Recommendation: Change now** for the CI check on new code. **Change later**
 for cleaning up the old backlog.
 
-**Greg's call:** ______
+**Greg's call:** Accepted the recommendation (2026-11-02).
 
 ## 12. Library upgrades
 
@@ -483,7 +486,7 @@ own change with CI:
 Separately, and **now**: rebuild the Mac's environment from
 `requirements.txt`. This affects the local machine only.
 
-**Greg's call:** ______
+**Greg's call:** Accepted the recommendation (2026-11-02).
 
 ## 13. CSV files vs a database
 
@@ -515,7 +518,7 @@ migration would touch every money path at once.
 routing every read and write through `portfolio_state.py`, which is worth doing
 anyway. Revisit only if MCR outgrows one server or needs concurrent writers.
 
-**Greg's call:** ______
+**Greg's call:** Accepted the recommendation (2026-11-02).
 
 ## 14. Committing straight to main
 
@@ -539,7 +542,7 @@ push (§1). **Change** to a branch plus pull request only for the large, risky
 pieces: the `execute_approved_actions` split, the price-fetch consolidation and
 any storage work. For those, CI results should be visible before they land.
 
-**Greg's call:** ______
+**Greg's call:** Accepted the recommendation (2026-11-02).
 
 ---
 
@@ -560,7 +563,7 @@ DNA or config.
    the stop check), §7h (NaN stop), and locks on the two maintenance scripts
    (§10).
 4. **Dead code.** Remove the unused modules and `engine.ts`. Remove the old
-   rule layers if Greg answers "no non-AI desks".
+   rule layers (Greg confirmed there will be no non-AI desks).
 5. **Settings that do nothing.** Clean the template first. Then make the
    loader report ignored keys. Then clean desk files one at a time with Greg's
    OK, never MAX.
