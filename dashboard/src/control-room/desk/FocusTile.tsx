@@ -197,8 +197,8 @@ export default function FocusTile({
         </span>
         <span className={"led " + (status?.led ?? "off")} aria-hidden="true"></span>
       </div>
-      <div style={{ display: "flex", gap: 26, alignItems: "baseline", flexWrap: "wrap" }}>
-        <div>
+      <div className="focus-figures">
+        <div className="focus-equity">
           <div className="eq">{usd(calc.equity)}</div>
           <div className={"day " + sgn(displayDayPnl)}>
             {usd(displayDayPnl, { sign: true })} · {pct(displayDayPct)} today

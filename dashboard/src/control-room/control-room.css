@@ -1314,7 +1314,15 @@
   margin-left: 8px; overflow: hidden; color: var(--ink-3); font-size: 11px; font-style: italic;
   white-space: nowrap; text-overflow: ellipsis;
 }
-.cr-root .tile.focus .focus-readouts { display: flex; flex-wrap: wrap; gap: 22px; }
+/* The desk's figures sit in one compact block on the left (equity, then a
+   two-by-two of readouts, label over value) so the right half stays open. */
+.cr-root .tile.focus .focus-figures {
+  display: grid; grid-template-columns: auto auto; column-gap: 36px; align-items: center;
+  width: fit-content; max-width: 100%;
+}
+.cr-root .tile.focus .focus-readouts { display: grid; grid-template-columns: repeat(2, auto); gap: 10px 32px; }
+.cr-root .tile.focus .focus-readouts .readout { flex-direction: column; align-items: flex-start; gap: 3px; }
+.cr-root .tile.focus .focus-readouts .val { font-size: 14px; }
 .cr-root .tile.focus .eq { font-size: 30px; }
 .cr-root .tile.focus .day { font-size: 13.5px; }
 .cr-root .fleetrail { flex: 0 0 218px; display: flex; flex-direction: column; gap: 7px; min-height: 0; }
