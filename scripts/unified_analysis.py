@@ -2628,6 +2628,16 @@ def execute_approved_actions(
             take_profit = reviewed.modified_target or action.take_profit
 
             if action.action_type == "SELL":
+                # Cap to the holding BEFORE the ledger row exists. The engine
+                # above already caps; this backstop used to run after the row
+                # was written, so the ledger could book (and credit cash for)
+                # more shares than the position lost. Unheld names are left to
+                # the phantom-sell guard below.
+                _held = state.positions.loc[state.positions["ticker"] == action.ticker, "shares"] \
+                    if not state.positions.empty else ()
+                if len(_held) and 0 < int(_held.iloc[0]) < shares:
+                    print(f"  ⚠️  {action.ticker}: capping sell {shares} → {int(_held.iloc[0])} (held)")
+                    shares = int(_held.iloc[0])
                 available_cash += shares * action.price
             else:
                 # BUY: reject micro-positions (AI may modify shares to tiny numbers)
