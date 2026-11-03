@@ -62,9 +62,15 @@ def read_alert(portfolio_id: str, kind: str) -> Optional[dict]:
         path = _path(portfolio_id, kind)
         if not path.exists():
             return None
+    except Exception as exc:
+        logging.debug("execution alert %s path unresolved for %s: %s", kind, portfolio_id, exc)
+        return None
+    try:
         doc = json.loads(path.read_text())
         lines = [str(line) for line in (doc.get("lines") or [])]
         return {"at": doc.get("at"), "lines": lines} if lines else None
     except Exception as exc:
-        logging.debug("execution alert %s unreadable for %s: %s", kind, portfolio_id, exc)
-        return None
+        # The file exists, so an alert was raised; hiding it would read as
+        # "no divergence". Show that it could not be read instead.
+        logging.warning("execution alert %s unreadable for %s: %s", kind, portfolio_id, exc)
+        return {"at": None, "lines": [f"alert file could not be read: {type(exc).__name__}"]}

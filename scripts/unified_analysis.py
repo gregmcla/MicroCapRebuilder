@@ -253,7 +253,8 @@ def _store_scoring_bars(tickers: list) -> dict:
         sessions = period_to_sessions("3mo")
         got = current_frames(tickers, lookback_sessions=sessions)
     except Exception as e:
-        print(f"  Store bars skipped, scoring from network ({e})")
+        _diag.warning("scoring bars: store read failed for %d tickers, scoring "
+                      "from network: %s", len(tickers), e)
         return {}
     if got is None:
         return {}
@@ -447,7 +448,8 @@ def _run_ai_driven_analysis(
             wl_entries = wm._load_watchlist()
             wl_tickers = [e.ticker for e in wl_entries if e.status == "ACTIVE"]
         except Exception as e:
-            print(f"  [AI-Driven] Watchlist load failed: {e}")
+            _diag.error("analyze %s: watchlist could not be loaded, so this run "
+                        "scores no candidates: %s", state.portfolio_id, e)
             wl_tickers = []
 
         current_tickers = set(state.positions["ticker"].tolist()) if not state.positions.empty else set()
@@ -485,7 +487,8 @@ def _run_ai_driven_analysis(
                             _fundamentals_as_of[_ticker] = _prewarm_at.isoformat(timespec="seconds")
                             _fundamentals_age_days[_ticker] = 0.0
             except Exception as e:
-                print(f"  [AI-Driven] Info pre-warm failed (non-fatal): {e}")
+                _diag.warning("analyze %s: fundamentals pre-warm failed: %s",
+                              state.portfolio_id, e)
 
         # Score candidates (quant data as advisory input for Claude)
         scored_candidates = []
@@ -673,7 +676,9 @@ def _run_ai_driven_analysis(
         # with its real composite score and sector (when known).
         try:
             _smap = _build_sector_map(state)
-        except Exception:
+        except Exception as _smap_exc:
+            _diag.warning("analyze %s: progress sector map failed: %s",
+                          state.portfolio_id, _smap_exc)
             _smap = {}
         _emit("scored",
               candidates=len(scored_candidates),
@@ -683,8 +688,9 @@ def _run_ai_driven_analysis(
                      "s": round(float(c.get("composite_score", 0)), 1),
                      "sec": _smap.get(c.get("ticker"), "")}
                     for c in scored_candidates][:300])
-    except Exception:
-        pass
+    except Exception as _emit_exc:
+        _diag.warning("analyze %s: board progress update failed: %s",
+                      state.portfolio_id, _emit_exc)
 
     # ─── Gather rich context for AI prompt ─────────────────────────────────────
     prompt_extras: dict = {
@@ -700,12 +706,13 @@ def _run_ai_driven_analysis(
         trade_stats = TradeAnalyzer(portfolio_id=_portfolio_id).calculate_trade_stats()
         prompt_extras["trade_stats"] = trade_stats
     except Exception as e:
-        print(f"  [AI-Driven] TradeAnalyzer failed (non-fatal): {e}")
+        _diag.warning("analyze %s: trade stats unavailable to the PM: %s", _portfolio_id, e)
 
     try:
         prompt_extras["portfolio_metrics"] = PortfolioAnalytics(portfolio_id=_portfolio_id).calculate_all_metrics()
     except Exception as e:
-        print(f"  [AI-Driven] PortfolioAnalytics failed (non-fatal): {e}")
+        _diag.warning("analyze %s: portfolio metrics unavailable to the PM: %s",
+                      _portfolio_id, e)
 
     try:
         import pandas as _pd
@@ -715,14 +722,15 @@ def _run_ai_driven_analysis(
                 last_buy_date = _pd.to_datetime(buys["date"], format="mixed").max().date()
                 prompt_extras["days_since_last_buy"] = (date.today() - last_buy_date).days
     except Exception as e:
-        print(f"  [AI-Driven] Cash idle time failed (non-fatal): {e}")
+        _diag.warning("analyze %s: days since last buy unavailable to the PM: %s",
+                      _portfolio_id, e)
 
     try:
         summary = FactorLearner(portfolio_id=_portfolio_id).get_factor_summary()
         if summary.get("status") == "ok":
             prompt_extras["factor_summary"] = summary
     except Exception as e:
-        print(f"  [AI-Driven] FactorLearner failed (non-fatal): {e}")
+        _diag.warning("analyze %s: factor summary unavailable to the PM: %s", _portfolio_id, e)
 
     # DATA FRESHNESS (P1 manual-first): analyze can run at any hour on
     # any-age data — tell Claude exactly how old its inputs are.
@@ -730,7 +738,8 @@ def _run_ai_driven_analysis(
         from data_freshness import build_freshness_context
         prompt_extras["data_freshness"] = build_freshness_context(_portfolio_id)
     except Exception as e:
-        print(f"  [AI-Driven] Freshness context failed (non-fatal): {e}")
+        _diag.warning("analyze %s: data-freshness context unavailable to the PM: %s",
+                      _portfolio_id, e)
 
     # Build sector map from positions + watchlist
     sector_map = _build_sector_map(state)
@@ -749,8 +758,9 @@ def _run_ai_driven_analysis(
         _emit("stops_checked",
               flagged=len(effective_layer1_sells),
               tickers=[a.ticker for a in effective_layer1_sells][:6])
-    except Exception:
-        pass
+    except Exception as _emit_exc:
+        _diag.warning("analyze %s: stops progress update failed: %s",
+                      _portfolio_id, _emit_exc)
     _alloc = run_ai_allocation(
         state=state,
         layer1_sells=effective_layer1_sells,
@@ -862,7 +872,11 @@ def _run_ai_driven_analysis(
             _save_trace(trace)
             result["trace_id"] = trace.trace_id
         except Exception as _trace_err:
-            print(f"  [Trace] Failed to save decision trace (non-fatal): {_trace_err}")
+            # The result then carries no trace_id: execute's replay guard,
+            # journal finalization and evaluation cannot link to this cycle.
+            _diag.error("analyze %s: decision trace %s could not be saved; the "
+                        "result has no trace_id: %s", state.portfolio_id,
+                        trace.trace_id, _trace_err)
 
     # A cycle with no executable proposal is normally resolved at analyze time;
     # there is no human/execute step to wait for. Incubating desks are the one
@@ -1033,7 +1047,7 @@ def run_unified_analysis(dry_run: bool = True, portfolio_id: str = None, mode: s
         from backup_books import ensure_daily_backup as _ensure_daily_backup
         _ensure_daily_backup()
     except Exception as _bk_exc:
-        print(f"[backup] daily snapshot failed: {_bk_exc}")
+        _diag.warning("analyze %s: daily book backup failed: %s", portfolio_id, _bk_exc)
 
     # Single state load replaces 5 separate loads
     state = load_portfolio_state(fetch_prices=True, portfolio_id=portfolio_id)
@@ -1046,8 +1060,9 @@ def run_unified_analysis(dry_run: bool = True, portfolio_id: str = None, mode: s
               price_failures=len(state.price_failures or []),
               held=sorted(state.positions["ticker"].astype(str).tolist())[:60]
               if state.num_positions else [])
-    except Exception:
-        pass
+    except Exception as _emit_exc:
+        _diag.warning("analyze %s: books progress update failed: %s",
+                      portfolio_id, _emit_exc)
     config = state.config
     if not config.get("ai_driven"):
         raise ValueError(
@@ -1195,6 +1210,7 @@ def _atomic_state_writes(portfolio_id: str | None):
         try:
             yield
         except Exception:
+            unrestored: list[str] = []
             for p, content in backups.items():
                 try:
                     if content is None:
@@ -1206,8 +1222,25 @@ def _atomic_state_writes(portfolio_id: str | None):
                         tmp.write_bytes(content)
                         tmp.replace(p)
                 except OSError as restore_exc:
-                    print(f"  [atomic-rollback] Could not restore {p}: {restore_exc}")
+                    _diag.error(
+                        "execute %s: rollback could not restore %s; the books may "
+                        "hold a partial write: %s", portfolio_id, p, restore_exc,
+                    )
+                    unrestored.append(f"rollback could not restore {p.name}: {restore_exc}")
+            if unrestored:
+                # The post-execute ledger check never runs after a raise, so
+                # this is the only place a torn book can be reported.
+                _ledger_alert(portfolio_id, unrestored)
             raise
+
+
+def _ledger_alert(portfolio_id: str | None, lines: list) -> None:
+    """Show ``lines`` as the desk's ledger-divergence alert. Never raises."""
+    try:
+        from execution_alerts import set_alert, LEDGER_DIVERGENCE
+        set_alert(portfolio_id, LEDGER_DIVERGENCE, lines)
+    except Exception as exc:
+        _diag.error("ledger alert for %s not recorded: %s", portfolio_id, exc)
 
 
 def protective_sells_skip_drift_guard(config: dict | None) -> bool:
@@ -1369,13 +1402,15 @@ def finalize_cycle_journal(analysis_result: dict, portfolio_id: str,
         # its prior content (correct) but nothing recorded that a reconciled
         # write-up was still owed, so the fills were never narrated and the
         # PM's next prompt showed no UNRECONCILED CYCLES block.
-        print(f"  [journal] finalization error (non-fatal, trades unaffected): {e}")
+        _diag.warning("journal finalization failed for %s (trades unaffected): %s",
+                      portfolio_id, e)
         if recovery is not None:
             recovery["last_error"] = f"{type(e).__name__}: {str(e)[:200]}"
             _persist_recovery(jf, portfolio_id, recovery)
         else:
-            print("  [journal] ⚠️  could not build a recovery record — this "
-                  "cycle's write-up is lost (the ledger is unaffected)")
+            _diag.error("journal finalization for %s: no recovery record could be "
+                        "built, so this cycle's write-up is lost (the ledger is "
+                        "unaffected)", portfolio_id)
         return False
 
 
@@ -1391,7 +1426,8 @@ def _persist_recovery(jf, portfolio_id: str, recovery: dict) -> None:
         else:
             print("  [journal] ⚠️  recovery record could not be written")
     except Exception as e:
-        print(f"  [journal] ⚠️  recovery record could not be written: {e}")
+        _diag.warning("journal recovery record for %s could not be written: %s",
+                      portfolio_id, e)
 
 
 _ET = ZoneInfo("America/New_York")
@@ -1542,7 +1578,9 @@ def execute_approved_actions(
         try:
             from data_files import load_config as _mg_load
             _mg_cfg = _mg_load(portfolio_id) or {}
-        except Exception:
+        except Exception as _mg_exc:
+            _diag.warning("execute %s: desk config unreadable for the market gate; "
+                          "off-session fills stay blocked: %s", portfolio_id, _mg_exc)
             _mg_cfg = {}
         _cfg_allows_closed = bool(
             (_mg_cfg.get("execution") or {}).get("allow_closed_market", False))
@@ -1553,7 +1591,8 @@ def execute_approved_actions(
         except Exception as _ms_exc:
             _market_status = "CLOSED"  # fail closed: can't confirm open → don't fill
             _execution_window = {"allowed": False}
-            print(f"  [execute] market_status check failed, failing closed: {_ms_exc}")
+            _diag.warning("execute %s: market_status check failed, failing closed: %s",
+                          portfolio_id, _ms_exc)
         _off_session = _market_status != "OPEN"
     if actions_to_execute and _off_session:
         _status = _market_status
@@ -1585,7 +1624,8 @@ def execute_approved_actions(
         from backup_books import backup_books as _backup_books
         _backup_books(portfolio_id)
     except Exception as _bk_exc:
-        print(f"  [backup] pre-execute snapshot failed: {_bk_exc}")
+        _diag.warning("execute %s: pre-execute book backup failed; continuing "
+                      "without it: %s", portfolio_id, _bk_exc)
 
     proposed_buys = len([r for r in actions_to_execute if r.original.action_type == "BUY"])
     proposed_sells = len([r for r in actions_to_execute if r.original.action_type == "SELL"])
@@ -1659,7 +1699,11 @@ def execute_approved_actions(
         try:
             from data_files import load_config as _dd_load
             _exec_cfg = _dd_load(portfolio_id) or {}
-        except Exception:
+        except Exception as _dd_exc:
+            # The constraint step re-reads the config unguarded, so a config
+            # that stays unreadable still stops this execute before any write.
+            _diag.warning("execute %s: desk config unreadable for the execution "
+                          "guards; using their defaults: %s", portfolio_id, _dd_exc)
             _exec_cfg = {}
         # Review phase 6 switches, both off by default. A protective sell is a
         # SELL whose execution price is at or below the analysis-time stop.
@@ -1854,7 +1898,10 @@ def execute_approved_actions(
                     try:
                         from data_files import load_config as _ogg_load
                         _ogg_cfg = _ogg_load(portfolio_id) or {}
-                    except Exception:
+                    except Exception as _ogg_exc:
+                        _diag.warning("execute %s: desk config unreadable for the "
+                                      "open-gap guard on %s; guard stays on at its "
+                                      "defaults: %s", portfolio_id, action.ticker, _ogg_exc)
                         _ogg_cfg = {}
                     _ogg = (_ogg_cfg.get("execution", {}) or {}).get("open_gap_guard", {})
                     if _open_gap_defer(ratio, _ogg):
@@ -2354,7 +2401,14 @@ def execute_approved_actions(
         from execution_alerts import set_alert as _set_alert, LEDGER_DIVERGENCE as _LEDGER_DIVERGENCE
         _set_alert(portfolio_id, _LEDGER_DIVERGENCE, _problems)
     except Exception as _verify_exc:
-        print(f"  [verify] post-execute reconciliation failed to run: {_verify_exc}")
+        # Unknown is not clean: the trades are written, so the desk shows the
+        # check as owed rather than keeping a stale "no divergence".
+        _diag.error("execute %s: post-execute ledger check failed to run: %s",
+                    portfolio_id, _verify_exc)
+        _ledger_alert(portfolio_id, [
+            f"post-execute ledger check could not run: {type(_verify_exc).__name__}: "
+            f"{str(_verify_exc)[:200]}",
+        ])
 
     # Generate post-mortems for sells
     sell_data = sell_pairs
@@ -2376,7 +2430,9 @@ def execute_approved_actions(
                         _sh = buy_txns["shares"].astype(float)
                         _px = buy_txns["price"].astype(float)
                         _avg_cost = float((_sh * _px).sum() / _sh.sum()) if _sh.sum() > 0 else None
-                    except Exception:
+                    except Exception as _avg_exc:
+                        _diag.warning("post-mortem %s %s: average cost unavailable, "
+                                      "using none: %s", portfolio_id, ticker, _avg_exc)
                         _avg_cost = None
                     pm = analyzer.analyze_trade(sell_tx, buy_txn,
                                                 analysis_result.get("regime", "UNKNOWN"),
@@ -2384,7 +2440,7 @@ def execute_approved_actions(
                     save_post_mortem(pm, portfolio_id=portfolio_id)
                     print(f"    📝 {ticker}: {pm.summary}")
         except Exception as e:
-            print(f"    [warn] Post-mortem generation failed: {e}")
+            _diag.warning("post-mortem generation failed for %s: %s", portfolio_id, e)
 
     completed_transactions = _dedupe_records(
         _prior_transactions + transactions, "transaction_id"
@@ -2429,7 +2485,7 @@ def execute_approved_actions(
             # New sells create new post-mortems — good time to re-evaluate weights
             _apply_weight_adjustments(portfolio_id=portfolio_id)
     except Exception as e:
-        print(f"  [factor_learning] Weight adjustment skipped: {e}")
+        _diag.warning("factor learning for %s skipped after execute: %s", portfolio_id, e)
 
     # ─── Post-Execute Opus Reflection (self-curating observation memory) ──────
     try:
@@ -2445,7 +2501,7 @@ def execute_approved_actions(
             if _recent:
                 run_reflection(portfolio_id, _refl_regime or "UNKNOWN", _recent)
     except Exception as e:
-        print(f"  [reflection] Skipped (non-fatal): {e}")
+        _diag.warning("reflection for %s skipped after execute: %s", portfolio_id, e)
 
     executed_buys = len([t for t in transactions if t["action"] == "BUY"])
     executed_sells = len([t for t in transactions if t["action"] == "SELL"])
@@ -2471,7 +2527,7 @@ def execute_approved_actions(
         }
         status_file.write_text(_json.dumps(status, indent=2))
     except Exception as e:
-        print(f"  [pipeline_status] Write failed (non-fatal): {e}")
+        _diag.warning("pipeline status for %s not written: %s", portfolio_id, e)
 
     # Decision Trace continuity: attach the ExecuteStep to the originating
     # analyze trace. Non-fatal if the trace file is missing (e.g. legacy
@@ -2524,7 +2580,8 @@ def execute_approved_actions(
                 ),
             )
         except Exception as _trace_err:
-            print(f"  [Trace] Failed to attach execute step (non-fatal): {_trace_err}")
+            _diag.warning("execute %s: decision trace %s is missing its execute step: %s",
+                          portfolio_id, _trace_id, _trace_err)
 
     # Evaluation execution facts and cycle closure are terminal-only. A partial
     # retry cannot emit a DROP now and a FILL later under the same stable event

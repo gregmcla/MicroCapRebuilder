@@ -150,3 +150,79 @@ def test_ai_bypass_shows_as_a_dock_obligation(seed_portfolio):
     }))
     (ddir / ".index.jsonl").write_text(json.dumps({"trace_id": trace_id}) + "\n")
     assert "ai_bypassed" in _kinds(sp.portfolio_id)
+
+
+# ── Review phase 8: failures that used to leave the desk looking clean ───────
+
+
+def test_unreadable_alert_file_shows_instead_of_hiding(seed_portfolio, caplog):
+    """Before phase 8 a corrupt alert file read as None: "no divergence"."""
+    import logging
+    import execution_alerts as ea
+
+    sp = _desk_with_msft(seed_portfolio)
+    (sp.portfolio_dir / f".alert_{ea.LEDGER_DIVERGENCE}.json").write_text("{torn")
+    with caplog.at_level(logging.WARNING):
+        got = ea.read_alert(sp.portfolio_id, ea.LEDGER_DIVERGENCE)
+    assert got == {"at": None, "lines": ["alert file could not be read: JSONDecodeError"]}
+    assert "ledger_divergence" in _kinds(sp.portfolio_id)
+    assert any(sp.portfolio_id in r.getMessage() and r.levelno == logging.WARNING
+               for r in caplog.records)
+
+
+def test_ledger_check_that_cannot_run_raises_the_alert(
+    seed_portfolio, mock_yfinance, mock_public_com, monkeypatch, caplog
+):
+    """Before phase 8 a crashed post-fill check only printed; the desk read clean."""
+    import logging
+    sp = _desk_with_msft(seed_portfolio)
+    pid = sp.portfolio_id
+    mock_yfinance.prices = {"MSFT": 300.0}
+    mock_yfinance.prev_closes = {"MSFT": 300.0}
+    mock_public_com.prices = {"MSFT": 300.0}
+    from unified_analysis import execute_approved_actions
+    import verify_ledger
+
+    def _boom(portfolio_id):
+        raise OSError("positions.csv busy")
+
+    monkeypatch.setattr(verify_ledger, "verify_portfolio", _boom)
+    with caplog.at_level(logging.ERROR):
+        result = execute_approved_actions(
+            {"approved": [_sell("MSFT", 20, 300.0)], "modified": [], "ai_mode": "claude"},
+            portfolio_id=pid,
+        )
+    assert result["executed"] == 1  # the fill itself is unchanged
+    import execution_alerts as ea
+    alert = ea.read_alert(pid, ea.LEDGER_DIVERGENCE)
+    assert alert["lines"] == [
+        "post-execute ledger check could not run: OSError: positions.csv busy"]
+    assert _desk(pid)["led"] == "fault"
+    assert any(r.levelno == logging.ERROR and pid in r.getMessage()
+               and "ledger check failed to run" in r.getMessage() for r in caplog.records)
+
+
+def test_rollback_that_cannot_restore_raises_the_alert_and_reraises(
+    seed_portfolio, monkeypatch
+):
+    """A failed write whose rollback also fails used to print only."""
+    from pathlib import Path
+    import execution_alerts as ea
+    from unified_analysis import _atomic_state_writes
+
+    sp = _desk_with_msft(seed_portfolio)
+    pid = sp.portfolio_id
+    real_replace = Path.replace
+
+    def _replace(self, target):
+        if self.name.endswith(".rollback.tmp"):
+            raise OSError("disk full")
+        return real_replace(self, target)
+
+    monkeypatch.setattr(Path, "replace", _replace)
+    with pytest.raises(RuntimeError, match="write failed"):
+        with _atomic_state_writes(pid):
+            raise RuntimeError("write failed")
+    lines = ea.read_alert(pid, ea.LEDGER_DIVERGENCE)["lines"]
+    assert any(line.startswith("rollback could not restore positions.csv: disk full")
+               for line in lines)
