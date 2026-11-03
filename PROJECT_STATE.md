@@ -395,6 +395,10 @@ Current operational edges:
 
 ## Private hosting and development (verified 2026-10-23)
 
+v35 (review phase 4: dead code removal and the end of Telegram) failed on 2026-11-03 at 12:01 ET and rolled
+back: the 12:00 update tick fired mid-deploy. The server was recovered at 12:08 (fence moved aside, startup
+re-run, health green). Main holds v35's code, which is not deployed. Retry only right after a quarter-hour tick.
+
 The private OVH VPS is authoritative on the approved immutable v34 release
 `v34-240729ec15fb`, deployed 2026-11-03 10:45-10:51 ET (market hours, no tick wait) from main
 `72788868c`; materials are in
