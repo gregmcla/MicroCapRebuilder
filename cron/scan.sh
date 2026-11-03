@@ -102,18 +102,4 @@ if [ -n "$DEGRADED_TARGETS" ]; then
 fi
 log "=== SCAN COMPLETE (rc=$RC) ==="
 
-# Telegram scan summary (non-fatal)
-if [ "${#TARGETS[@]}" -gt 0 ]; then
-    # Degraded desks are still reported to the human as not-OK.
-    NOTIFY_FAILED="${FAILED_TARGETS}${FAILED_TARGETS:+${DEGRADED_TARGETS:+ }}${DEGRADED_TARGETS}"
-    python3 scripts/telegram_notifier.py scan-summary \
-        --ok "$OK_TARGETS" --failed "$NOTIFY_FAILED" >> "$LOG" 2>&1 || true
-else
-    PORTFOLIOS=$(python3 scripts/list_portfolios.py 2>>"$LOG" || true)
-    if [ "$RC" -eq 0 ] && [ -z "$DEGRADED_TARGETS" ]; then
-        python3 scripts/telegram_notifier.py scan-summary --ok "$(echo $PORTFOLIOS | tr '\n' ' ')" --failed "" >> "$LOG" 2>&1 || true
-    else
-        python3 scripts/telegram_notifier.py scan-summary --ok "" --failed "$(echo $PORTFOLIOS | tr '\n' ' ')" >> "$LOG" 2>&1 || true
-    fi
-fi
 exit $RC

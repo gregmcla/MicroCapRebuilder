@@ -63,8 +63,6 @@ def verify(restored_root):
                     pending.append(str(path.relative_to(data)))
             reports.append({'desk': desk.id, 'lifecycle': desk.status, 'holdings_reconcile': actual == derived,
                             'evaluation_events': verification.event_count, 'durable_pending': len(pending)})
-        for path in (data / 'telegram' / 'pending').glob('*.json'):
-            json.loads(path.read_text())
         registered = set(registry['portfolios'])
         preserved_unregistered = sorted(p.name for p in (data / 'portfolios').iterdir() if p.is_dir() and p.name not in registered)
     finally:

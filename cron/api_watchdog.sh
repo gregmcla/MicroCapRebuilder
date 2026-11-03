@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# API health check + Telegram bot watchdog
+# API health check
 # Scheduled: every 15 minutes via crontab
 
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
@@ -71,28 +71,6 @@ else
 
     fi   # end: if RESTART
 fi   # end: health check else-branch
-
-# ── Telegram bot watchdog ─────────────────────────────────────────────────────
-BOT_LOG="$DIR/cron/logs/telegram_bot.log"
-
-if ! pgrep -f "telegram_bot.py" > /dev/null 2>&1; then
-    echo "[$(date '+%Y-%m-%d %H:%M:%S')] Telegram bot down -- restarting..." >> "$LOG"
-
-    cd "$DIR"
-    source .venv/bin/activate
-    if [ -f .env ]; then
-        set -a; source .env; set +a
-    fi
-
-    nohup python3 scripts/telegram_bot.py >> "$BOT_LOG" 2>&1 &
-    sleep 5
-
-    if pgrep -f "telegram_bot.py" > /dev/null 2>&1; then
-        echo "[$(date '+%Y-%m-%d %H:%M:%S')] Telegram bot restarted OK" >> "$LOG"
-    else
-        echo "[$(date '+%Y-%m-%d %H:%M:%S')] Telegram bot restart FAILED" >> "$LOG"
-    fi
-fi
 
 # Cron does not replay jobs missed while the laptop slept. Launch the
 # idempotent catch-up supervisor on every watchdog tick; its own advisory lock

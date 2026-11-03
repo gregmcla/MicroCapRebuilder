@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Create (or refresh) the local dev sandbox: a separate checkout of main with
 # its own copy of data/, so you can click around and try changes without
-# touching the real repo, the VPS, Telegram, or (by default) paid AI.
+# touching the real repo, the VPS, or (by default) paid AI.
 #
 #   dev/make_sandbox.sh            create .worktrees/sandbox, or refresh its code to main
 #   dev/make_sandbox.sh --reseed   also replace the sandbox data with a fresh copy

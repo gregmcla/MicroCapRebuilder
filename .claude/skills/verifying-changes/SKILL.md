@@ -82,8 +82,7 @@ Several modules still bind a repo-relative `data/` root at import
 (deploy/private-hosted/SCAN-PATH-REPAIR.md: tests redirect, production keeps).
 Both directory conftests' `_isolate_data_dir` point the runtime-only ones at
 `tmp_path`: `analysis_service` slots, `decision_trace`, `risk_adjustments`,
-`yf_session._CACHE_DIR`, and the Telegram pending dirs once a test has imported
-those modules. A module-level fixture named `_isolate_data_dir` must request the
+`yf_session._CACHE_DIR`. A module-level fixture named `_isolate_data_dir` must request the
 conftest one (`def _isolate_data_dir(_isolate_data_dir, ...)`); shadowing it
 silently drops all of the above.
 

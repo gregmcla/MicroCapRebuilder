@@ -51,7 +51,7 @@ def _aaa_hosted_verification_paths(tmp_path, monkeypatch):
     import importlib
     names = ("data_files", "analysis_service", "analysis_progress", "data_freshness",
              "decision_trace", "portfolio_journal", "backup_books", "yf_session",
-             "verify_ledger", "telegram_bot", "telegram_notifier")
+             "verify_ledger")
     for name in names:
         module = importlib.import_module(name)
         for attr, value in list(vars(module).items()):

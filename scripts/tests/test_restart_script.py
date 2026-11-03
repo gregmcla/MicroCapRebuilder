@@ -2,7 +2,7 @@
 """`restart.sh` must launch detached services/catch-up and then EXIT.
 
 Static assertions only — this never runs the script, because doing so would
-kill the operator's live API, Telegram bot and dashboard. What it pins are the
+kill the operator's live API and dashboard. What it pins are the
 properties whose loss caused the observed hang, plus the localhost-only binds
 that must survive any future edit to this file.
 """
@@ -50,8 +50,8 @@ def test_background_services_do_not_inherit_stdin():
     """A child holding the caller's pipe keeps the reader waiting after exit."""
     launches = [ln for ln in _logical_lines(_src())
                 if "nohup" in ln and not ln.strip().startswith("#")]
-    assert len(launches) == 4, (
-        f"expected three services plus maintenance catch-up, got {len(launches)}"
+    assert len(launches) == 3, (
+        f"expected two services plus maintenance catch-up, got {len(launches)}"
     )
     for ln in launches:
         assert "< /dev/null" in ln, f"stdin not detached: {ln.strip()}"
@@ -59,7 +59,7 @@ def test_background_services_do_not_inherit_stdin():
 
 def test_services_are_disowned():
     src = _src()
-    assert src.count("disown") >= 4, "each service and catch-up must be disowned"
+    assert src.count("disown") >= 3, "each service and catch-up must be disowned"
 
 
 def test_script_exits_explicitly():
@@ -114,13 +114,9 @@ def test_vite_config_still_pins_localhost():
 
 # ── behaviour preserved ────────────────────────────────────────────────────
 
-def test_all_three_services_launch_with_social_enabled():
+def test_both_services_launch_with_social_enabled():
     src = _src()
-    for needle in ("uvicorn api.main:app", "scripts/telegram_bot.py", "npm run dev"):
+    for needle in ("uvicorn api.main:app", "npm run dev"):
         assert needle in src, f"missing service launch: {needle}"
     assert "DISABLE_SOCIAL=true" not in src
-    assert src.count("env -u DISABLE_SOCIAL") >= 3
-
-
-def test_bot_log_path_unchanged():
-    assert "cron/logs/telegram_bot.log" in _src()
+    assert src.count("env -u DISABLE_SOCIAL") >= 2

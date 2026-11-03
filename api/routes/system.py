@@ -183,10 +183,10 @@ def operator_health():
 def fleet_health():
     """Per-desk Scan Contract health for the dashboard banner.
 
-    The operator does not read Telegram, so a degraded scan needs a surface they
-    actually see. Reports each active desk's last scan status, REAL bars
-    coverage, board size, and any gate reasons — plus a running scan that has
-    gone silent (stalled), which the /scan/status 'idle' fallback used to hide.
+    A degraded scan needs a surface the operator actually sees. Reports each
+    active desk's last scan status, REAL bars coverage, board size, and any gate
+    reasons — plus a running scan that has gone silent (stalled), which the
+    /scan/status 'idle' fallback used to hide.
     """
     import scan_health
     from portfolio_registry import list_portfolios

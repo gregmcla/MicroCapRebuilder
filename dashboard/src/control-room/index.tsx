@@ -138,7 +138,7 @@ export default function ControlRoomApp() {
   return (
     <div className={"cr-root" + (isObs ? " cr-obs" : "")}>
       {SANDBOX ? (
-        <div className="cr-sandbox-badge" role="status" title="Local sandbox: copied data, no Telegram, paid AI off unless enabled">
+        <div className="cr-sandbox-badge" role="status" title="Local sandbox: copied data, paid AI off unless enabled">
           DEV SANDBOX
         </div>
       ) : null}

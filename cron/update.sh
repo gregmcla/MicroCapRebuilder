@@ -2,7 +2,7 @@
 # Position update + factor learning — runs at noon and post-close
 # Scheduled: 12:00 PM ET and 4:15 PM ET, Monday–Friday via crontab
 # P1 (2026-07-05): books update is one `mcr fetch --books-only` call
-# (portfolio-locked, backup-aware). factor_learning + Telegram snapshot kept.
+# (portfolio-locked, backup-aware). factor_learning removed, shadow bench kept.
 set -euo pipefail
 
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
@@ -30,13 +30,3 @@ unset DISABLE_SOCIAL
 python3 scripts/shadow_bench.py >> "$LOG" 2>&1 || true
 
 log "=== UPDATE COMPLETE ==="
-# Audit 10.2 / E3: PORTFOLIOS was referenced here but NEVER assigned in this
-# file (only in scan.sh/execute.sh), so under `set -u` the reference errored,
-# `|| true` swallowed it, and the thrice-daily heartbeat went out with ZERO
-# portfolios every day. Assign it the same way scan.sh does.
-PORTFOLIOS=$(python3 scripts/list_portfolios.py 2>>"$LOG" || true)
-if [ -z "${PORTFOLIOS:-}" ]; then
-    log "WARN: no active portfolios resolved for the snapshot heartbeat"
-fi
-python3 scripts/telegram_notifier.py update-snapshot \
-    --ok "$(echo "${PORTFOLIOS:-}" | tr '\n' ' ')" --failed "" >> "$LOG" 2>&1 || true

@@ -60,13 +60,6 @@ def _run_scan_job(portfolio_id: str) -> None:
         with _scan_jobs_lock:
             job["status"] = "complete"
             job["result"] = stats
-
-        # Send Telegram notification (non-fatal — dashboard scans are single-portfolio)
-        try:
-            from telegram_notifier import send_single_portfolio_scan
-            send_single_portfolio_scan(portfolio_id)
-        except Exception as e:
-            logger.warning("scan telegram notify failed for %s: %s", portfolio_id, e)
     except Exception as e:
         logger.warning("scan failed for %s: %s", portfolio_id, e)
         with _scan_jobs_lock:

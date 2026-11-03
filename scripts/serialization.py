@@ -2,7 +2,7 @@
 """JSON-safe serialization for analysis results.
 
 Moved out of api/deps.py (P1, 2026-07-05) so the shared analysis_service —
-used by the CLI, cron, and Telegram as well as the API — never depends on
+used by the CLI and cron as well as the API — never depends on
 the API layer. api/deps re-exports it for back-compat.
 """
 import math

@@ -2,7 +2,7 @@
 
 All analyze/execute logic (locking, cooldown, freshness refresh, slot claim,
 cherry-pick) lives in scripts/analysis_service.py, the ONE path shared with
-the mcr CLI, cron, and Telegram (P1, 2026-07-05 roadmap). This module only
+the mcr CLI and cron (P1, 2026-07-05 roadmap). This module only
 maps HTTP to service calls and service exceptions to status codes.
 """
 

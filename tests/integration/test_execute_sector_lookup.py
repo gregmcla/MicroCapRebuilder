@@ -16,8 +16,8 @@ import yfinance
 
 @pytest.fixture(autouse=True)
 def _no_claude_client(monkeypatch):
-    """Post-execute reflection asks Claude. ai_review, strategy_generator and
-    telegram_notifier reload .env with override=True when first imported, which
+    """Post-execute reflection asks Claude. ai_review and
+    strategy_generator reload .env with override=True when first imported, which
     can undo the suite's blank ANTHROPIC_API_KEY mid-test; switch the client off."""
     import ai_review
     import reflection

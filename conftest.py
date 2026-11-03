@@ -3,7 +3,7 @@
 tests/conftest.py and scripts/tests/conftest.py isolate the known data paths
 per test (`_isolate_data_dir`). This file makes whatever they miss fail loudly
 instead of silently writing the operator's tree or calling Yahoo — the
-2026-10-22 full gate left a `.last_analysis.json` slot, a Telegram pending
+2026-10-22 full gate left a `.last_analysis.json` slot, a pending
 approval, an empty `_test_position_lineage/decisions/` directory and seven
 live Yahoo downloads in the real `data/`, and every test still passed.
 
@@ -20,7 +20,7 @@ live Yahoo downloads in the real `data/`, and every test still passed.
      (`yf_session.cached_download`, `yf.download`, `yf.Ticker`) instead.
   3. Per-test model-provider guard: DNS lookups of *.anthropic.com and
      *.openai.com are refused the same way. The suites blank the API keys,
-     but ai_review, strategy_generator and telegram_notifier reload .env with
+     but ai_review and strategy_generator reload .env with
      override=True on first import, which can restore a real key mid-test
      (2026-11-03: post-execute reflection reached api.anthropic.com from a
      test run on a machine with a .env). Patch `get_ai_client` /

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Market-open analyze — AI allocation dry run, sends Telegram proposals for approval
+# Market-open analyze — AI allocation dry run; proposals wait in the dashboard for approval
 # Scheduled: 9:35 AM ET, Monday–Friday via crontab
-# Execution is triggered by user tapping APPROVE in Telegram (or `mcr approve`).
+# Execution is triggered by the operator approving in the dashboard (or `mcr approve`).
 #
 # P1 (2026-07-05): body is now one `mcr` call. Stale-watchlist self-heal, the
 # analyze lock, freshness stamping, and slot writes all live in
@@ -36,7 +36,7 @@ CAFF_PID=$!
 trap "kill $CAFF_PID 2>/dev/null || true; rmdir '$LOCKDIR' 2>/dev/null || true" EXIT INT TERM
 
 log "=== MARKET-OPEN ANALYZE START ==="
-"$DIR/mcr" analyze --all --notify >> "$LOG" 2>&1
+"$DIR/mcr" analyze --all >> "$LOG" 2>&1
 RC=$?
 log "=== ANALYZE COMPLETE (rc=$RC) ==="
 exit $RC

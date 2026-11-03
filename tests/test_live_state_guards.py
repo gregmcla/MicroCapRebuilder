@@ -13,7 +13,7 @@ ROOT_CONFTEST = Path(__file__).resolve().parents[1] / "conftest.py"
 
 def _project(pytester) -> None:
     pytester.makeconftest(ROOT_CONFTEST.read_text())
-    (pytester.path / "data" / "telegram" / "pending").mkdir(parents=True)
+    (pytester.path / "data").mkdir()
     (pytester.path / "data" / "portfolios.json").write_text("{}")
 
 

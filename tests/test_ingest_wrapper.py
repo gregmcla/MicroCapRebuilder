@@ -163,7 +163,7 @@ def scan_repo(tmp_path):
     (tmp_path / ".venv" / "bin").mkdir(parents=True)
     (tmp_path / ".venv" / "bin" / "activate").write_text("")
     (tmp_path / "scripts").mkdir()
-    for name in ("telegram_notifier.py", "list_portfolios.py"):
+    for name in ("list_portfolios.py",):
         (tmp_path / "scripts" / name).write_text("print('max2')\n")
     for name, body in (("mcr", SCAN_MCR_STUB), ("bin/date", FAKE_DATE)):
         path = tmp_path / name

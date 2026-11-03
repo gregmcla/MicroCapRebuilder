@@ -9,7 +9,7 @@
 # than deleted so an accidental invocation fails loudly instead of executing
 # trades outside the entire safety stack.
 #
-# The live pipeline is: `mcr analyze` (manual) -> Telegram/dashboard approve ->
+# The live pipeline is: `mcr analyze` (manual) -> dashboard approve ->
 # execute_approved_actions (locked, atomic, market-gated). Cron: cron/scan.sh
 # (watchlists) + cron/update.sh (book snapshots). See CLAUDE.md "Run it".
 

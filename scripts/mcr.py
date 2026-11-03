@@ -3,20 +3,20 @@
 mcr — the one command surface for MicroCapRebuilder (P1, 2026-07-05 roadmap).
 
 Manual-first: every subcommand is idempotent, freshness-aware, and safe to
-run whenever the laptop happens to be open. Cron, the dashboard, and Telegram
+run whenever the laptop happens to be open. Cron and the dashboard
 call the same service functions — this CLI is just the terminal door into
 the shared path (scripts/analysis_service.py + execute_approved_actions).
 
     mcr fetch   [--portfolio ID] [--scan]     refresh prices+snapshot; scan if stale
-    mcr analyze [--portfolio ID | --all] [--mode M] [--force] [--no-refresh] [--notify]
+    mcr analyze [--portfolio ID | --all] [--mode M] [--force] [--no-refresh]
     mcr approve [--portfolio ID] [--mode M] [--tickers A,B] [--yes]
     mcr trade   buy|sell TICKER --portfolio ID (--dollars N | --shares N | --all-shares) [--yes]
     mcr status  [--portfolio ID]
     mcr verify  [--portfolio ID]
     mcr backup  [--portfolio ID]
 
-Authorization model: `mcr approve` is the same human gate as tapping APPROVE
-in Telegram (explicit confirmation of AI proposals). `mcr trade` needs no
+Authorization model: `mcr approve` is the same human gate as approving in the
+dashboard (explicit confirmation of AI proposals). `mcr trade` needs no
 approval step — typing the order IS the authorization. Both execute through
 the fully guarded money path (portfolio lock, live-price cross-check,
 pre-trade backup, post-write ledger verification).
@@ -164,12 +164,6 @@ def cmd_analyze(args) -> int:
         if buys or sells:
             print(f"    review + execute:  mcr approve --portfolio {pid}"
                   + (f" --mode {args.mode}" if args.mode != "full" else ""))
-        if args.notify:
-            try:
-                from telegram_notifier import send_analysis_proposals
-                send_analysis_proposals(pid)
-            except Exception as e:
-                print(f"  [notify] failed (non-fatal): {e}")
     return rc
 
 
@@ -189,7 +183,7 @@ def _count_proposals(result: dict):
 
 
 def cmd_approve(args) -> int:
-    """Human gate for AI proposals — same authorization semantics as Telegram APPROVE."""
+    """Human gate for AI proposals — same authorization semantics as the dashboard approval."""
     import analysis_service
 
     if not args.portfolio:
@@ -941,7 +935,6 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("--mode", default="full", choices=["full", "buys_only", "sells_only"])
     a.add_argument("--force", action="store_true", help="bypass the 60s result cache")
     a.add_argument("--no-refresh", action="store_true", help="skip stale-watchlist refresh")
-    a.add_argument("--notify", action="store_true", help="send Telegram proposals after")
     a.set_defaults(fn=cmd_analyze)
 
     ap = sub.add_parser("approve", help="review + execute pending AI proposals (human gate)")

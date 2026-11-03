@@ -3,7 +3,7 @@
 Shared analyze/execute service — the ONE path all surfaces call.
 
 P1 of the 2026-07-05 true-north roadmap. Before this module, the dashboard
-(API route), Telegram, cron, and the CLI each took slightly different paths
+(API route), cron, and the CLI each took slightly different paths
 through analyze/execute — different locking, different validation; the
 2026-06-29 ledger corruption lived in exactly one of those gaps. Now:
 

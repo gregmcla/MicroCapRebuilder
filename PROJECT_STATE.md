@@ -50,12 +50,12 @@ dashboard/CLI analyze
   -> append-only evaluation evidence
 ```
 
-The dashboard/CLI is the primary operator approval path. A legacy Telegram
-APPROVE callback in `scripts/telegram_bot.py` still posts to the execute endpoint
-without a proposal selection; `analysis_service.execute_slot` treats omitted
-selection as the whole eligible batch. Do not describe Telegram as send-only or
-assume that all callers select individual IDs. This code path was inspected on
-2026-09-05; bot availability and successful runtime execution were not tested.
+The dashboard/CLI is the only operator approval path. The Telegram bot and notifier
+were removed in review phase 4 (v35); before that the bot's APPROVE callback could
+execute a whole batch without a proposal selection. Alerts that used to go only to
+Telegram now show in the dashboard (`scripts/execution_alerts.py` read by
+`fleet_status`: a protective sell blocked on price validation, a ledger divergence
+after a fill; plus the AI-bypass dock obligation).
 Analyze and execute remain manual; no cron entry may start a PM analysis or
 approve/execute a proposal.
 
@@ -365,7 +365,7 @@ and Status. Home and the desk page have phone components; Trade Review, Journal 
 Intelligence have phone branches; other screens are phone CSS only. Desktop markup
 is unchanged (structural guard at 1280px). Plan:
 `docs/superpowers/plans/2026-10-29-phone-strip.md`.
-After backend changes, restart the API; verify health/proxy and Telegram.
+After backend changes, restart the API; verify health/proxy.
 Stale logs do not prove health.
 
 ## 9. Deliberate exclusions and open edges
@@ -654,8 +654,8 @@ backend, frontend, and operational gates for every edit.
 
 Since 2026-10-22 the repository-root `conftest.py` fails a test run that changes
 anything under `data/` or reaches Yahoo, and `_isolate_data_dir` also redirects
-analysis slots, decision traces, risk-adjustment shadows, the yf cache and Telegram
-pending dirs; details in the `verifying-changes` skill.
+analysis slots, decision traces, risk-adjustment shadows and the yf cache;
+details in the `verifying-changes` skill.
 
 Instruction guidance consolidated on 2026-09-05. This was a documentation change;
 application behavior and runtime health were not revalidated by that cleanup.

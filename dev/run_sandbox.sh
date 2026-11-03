@@ -2,11 +2,11 @@
 # Run the local dev sandbox: API on 127.0.0.1:8101, dashboard on 127.0.0.1:5273.
 # Refuses to run outside a sandbox made by dev/make_sandbox.sh.
 #
-#   dev/run_sandbox.sh               no Telegram bot, all credentials cleared:
+#   dev/run_sandbox.sh               all credentials cleared:
 #                                    no paid AI calls, no Public.com quotes
 #   dev/run_sandbox.sh --allow-paid  load the main repo's .env, so Analyze and
 #                                    "Propose Matching Settings" make real, paid
-#                                    AI calls (still no Telegram bot)
+#                                    AI calls
 set -euo pipefail
 
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
@@ -28,9 +28,9 @@ for port in $API_PORT $UI_PORT; do
     fi
 done
 
-# Never inherit credentials or hosted/bot settings from the calling shell.
+# Never inherit credentials or hosted settings from the calling shell.
 for var in ANTHROPIC_API_KEY OPENAI_API_KEY PUBLIC_API_KEY PUBLIC_SECRET_KEY \
-           TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID MCR_PRIVATE_HOSTED MCR_HOSTED_PROFILE \
+           MCR_PRIVATE_HOSTED MCR_HOSTED_PROFILE \
            MCR_DATA_DIR MCR_ALLOW_REAL_CACHE; do
     unset "$var"
 done
@@ -38,7 +38,6 @@ PAID="off"
 if [ "${1:-}" = "--allow-paid" ]; then
     if [ -f "$MAIN_REPO/.env" ]; then
         set -a; source "$MAIN_REPO/.env"; set +a
-        unset TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID
         PAID="ON (real, billed AI calls)"
     else
         echo "No $MAIN_REPO/.env to load; staying with paid calls off." >&2
@@ -55,7 +54,6 @@ trap cleanup EXIT INT TERM
 echo "DEV SANDBOX  ($DIR)"
 echo "  data:      $DIR/data   (copy; the real repo and the VPS are untouched)"
 echo "  paid AI:   $PAID"
-echo "  telegram:  off"
 echo "  API:       http://127.0.0.1:$API_PORT"
 echo "  dashboard: http://127.0.0.1:$UI_PORT"
 echo

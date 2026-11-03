@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Launch GScott — kills any old instances + starts API + Telegram bot + dashboard.
+# Launch GScott — kills any old instances + starts API + dashboard.
 # Usage: ~/MicroCapRebuilder/restart.sh
 #
-# Exits as soon as the three services are up. It previously could hang forever
+# Exits as soon as the two services are up. It previously could hang forever
 # AFTER a successful start, for two independent reasons, both fixed here:
 #
 #   1. The health `curl`s had no timeout. A request issued while Vite is still
@@ -22,7 +22,6 @@ cd "$(dirname "$0")"
 
 DIR="$(pwd)"
 API_LOG="/tmp/mcr_api.log"
-BOT_LOG="$DIR/cron/logs/telegram_bot.log"
 DASH_LOG="/tmp/mcr_dashboard.log"
 
 mkdir -p "$DIR/cron/logs"
@@ -31,7 +30,7 @@ mkdir -p "$DIR/cron/logs"
 # pgrep -f with explicit patterns rather than `ps | grep | awk`: the old form
 # also matched any unrelated command line containing "vite", and relied on
 # `xargs -r`, which is a GNU extension.
-for pat in "uvicorn api.main:app" "scripts/telegram_bot.py" "node_modules/.bin/vite"; do
+for pat in "uvicorn api.main:app" "node_modules/.bin/vite"; do
     pids=$(pgrep -f "$pat" || true)
     if [ -n "$pids" ]; then
         kill -9 $pids 2>/dev/null
@@ -39,18 +38,13 @@ for pat in "uvicorn api.main:app" "scripts/telegram_bot.py" "node_modules/.bin/v
 done
 sleep 2
 
-# ── start the three services, fully detached ───────────────────────────────
+# ── start the two services, fully detached ───────────────────────────────
 source .venv/bin/activate
 
 env -u DISABLE_SOCIAL nohup uvicorn api.main:app --host 127.0.0.1 --port 8001 \
     > "$API_LOG" 2>&1 < /dev/null &
 API_PID=$!
 disown $API_PID
-
-env -u DISABLE_SOCIAL nohup python3 scripts/telegram_bot.py \
-    > "$BOT_LOG" 2>&1 < /dev/null &
-BOT_PID=$!
-disown $BOT_PID
 
 (
     cd dashboard
@@ -91,7 +85,6 @@ echo
 echo "GScott is running:"
 echo "  Dashboard: http://localhost:5173   (pid $VITE_PID)"
 echo "  API:       http://localhost:8001   (pid $API_PID)"
-echo "  Telegram:  bot polling             (pid $BOT_PID)"
 echo
 curl -s --max-time 5 -o /dev/null -w "  API health:       %{http_code} (should be 200)\n" \
     http://localhost:8001/api/health || echo "  API health:       unreachable"

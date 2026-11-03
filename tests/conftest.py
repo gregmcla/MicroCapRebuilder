@@ -24,8 +24,8 @@ def _isolate_data_dir(tmp_path, monkeypatch):
          cache and score_store.ScoreStore's constructor mkdir — same patches
          as scripts/tests/conftest.py.
       4. The runtime-only roots still bound at import (analysis slots,
-         decision traces, risk-adjustment stop shadows, Telegram pending
-         approvals, the yf bar cache) — same patches, and same reasons, as
+         decision traces, risk-adjustment stop shadows,
+         the yf bar cache) — same patches, and same reasons, as
          scripts/tests/conftest.py.
 
     UPDATED (metadata-cache seam, Stage 0): the disk `.info` cache is no
@@ -89,11 +89,6 @@ def _isolate_data_dir(tmp_path, monkeypatch):
     monkeypatch.setattr(decision_trace, "_DATA_DIR", tmp_path / "portfolios")
     monkeypatch.setattr(risk_adjustments, "_DATA_DIR", tmp_path)
     monkeypatch.setattr(yf_session, "_CACHE_DIR", tmp_path / "yf_cache")
-    if "telegram_notifier" in sys.modules:
-        monkeypatch.setattr(sys.modules["telegram_notifier"], "_PENDING_DIR", tmp_path / "telegram" / "pending")
-        monkeypatch.setattr(sys.modules["telegram_notifier"], "_PORTFOLIOS_DIR", tmp_path / "portfolios")
-    if "telegram_bot" in sys.modules:
-        monkeypatch.setattr(sys.modules["telegram_bot"], "_PENDING_DIR", tmp_path / "telegram" / "pending")
 
     return tmp_path
 

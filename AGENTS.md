@@ -12,8 +12,8 @@ update it after meaningful repository changes.
   `data/portfolios.json`, accessed through `portfolio_registry.py`. Do not add
   lifecycle keys to desk configs.
 - The canonical workflow is `mcr analyze` -> human approval -> execute. The
-  dashboard/CLI is the primary operator path; a legacy Telegram batch-approval
-  callback also exists. `run_daily.sh` is a hard refusal, not a pipeline.
+  dashboard/CLI is the only operator path (Telegram was removed in review
+  phase 4). `run_daily.sh` is a hard refusal, not a pipeline.
 
 ## Protect the working tree and live state
 
