@@ -45,6 +45,7 @@ EXC_INCUBATING = "INCUBATING"
 EXC_FALLBACK = "FALLBACK"
 EXC_BLOCKED_SELL = "BLOCKED_SELL"
 EXC_LEDGER_DIVERGENCE = "LEDGER_DIVERGENCE"
+EXC_PRESERVATION_UNREADABLE = "PRESERVATION_UNREADABLE"
 
 # Holdings with at least this many consecutive failed refreshes are stale
 # (same threshold as portfolio_state's stale alerts).
@@ -308,6 +309,14 @@ def _desk_status(meta) -> dict:
             "info": False,
         })
 
+    preservation = _execution_alert(meta.id, "preservation_unreadable")
+    if preservation:
+        exceptions.append({
+            "code": EXC_PRESERVATION_UNREADABLE,
+            "text": "⚠ CAPITAL PRESERVATION UNREADABLE — RULES SKIPPED",
+            "info": False,
+        })
+
     scan = _scan_degradation(meta.id)
     if scan:
         exceptions.append({
@@ -469,6 +478,18 @@ def fleet_obligations() -> dict:
                 "age_s": blocked["age_s"],
                 "headline": f"{len(blocked['lines'])} SELL BLOCKED ON PRICE CHECK",
                 "detail": "Handle manually if protective: " + "; ".join(blocked["lines"][:3]),
+            })
+
+        preservation = _execution_alert(meta.id, "preservation_unreadable")
+        if preservation:
+            items.append({
+                "kind": "preservation_unreadable",
+                "portfolio_id": meta.id,
+                "name": meta.name,
+                "age_s": preservation["age_s"],
+                "headline": "CAPITAL PRESERVATION STATUS UNREADABLE",
+                "detail": "No buy halt, size cut or stop tightening applied: "
+                          + "; ".join(preservation["lines"][:3]),
             })
 
         scan = _scan_degradation(meta.id)

@@ -52,7 +52,8 @@ export interface Obligation {
     | "over_cap"
     | "ai_bypassed"
     | "ledger_divergence"
-    | "blocked_sell";
+    | "blocked_sell"
+    | "preservation_unreadable";
   portfolio_id: string;
   name: string;
   age_s: number | null;

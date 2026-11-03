@@ -23,7 +23,10 @@ from typing import Optional
 
 BLOCKED_SELL = "blocked_sell"
 LEDGER_DIVERGENCE = "ledger_divergence"
-KINDS = (BLOCKED_SELL, LEDGER_DIVERGENCE)
+# Set by capital_preservation.get_preservation_status (analyze and update),
+# not by execute; its next clean read clears it.
+PRESERVATION_UNREADABLE = "preservation_unreadable"
+KINDS = (BLOCKED_SELL, LEDGER_DIVERGENCE, PRESERVATION_UNREADABLE)
 
 
 def _path(portfolio_id: str, kind: str) -> Path:

@@ -45,7 +45,8 @@ def load_config(portfolio_id: Optional[str] = None) -> dict:
                 with open(desk_path) as f:
                     return json.load(f)
             except (OSError, json.JSONDecodeError) as e:
-                print(f"[preservation] {portfolio_id}: config unreadable ({e}) — using global")
+                _diag.warning("preservation %s: desk config unreadable, using the global "
+                              "config: %s", portfolio_id, e)
     with open(CONFIG_PATH) as f:
         return json.load(f)
 
@@ -105,6 +106,9 @@ class CapitalPreservationManager:
         self.portfolio_id = portfolio_id
         self.config = load_config(portfolio_id)
         self.preservation_config = self._get_preservation_config()
+        # Inputs that could not be read during check_status (each was judged
+        # "not triggered"); get_preservation_status shows them on the desk.
+        self.read_errors: list[str] = []
 
     def _get_preservation_config(self) -> dict:
         """Get preservation config from the desk's config or use defaults."""
@@ -200,6 +204,7 @@ class CapitalPreservationManager:
         except Exception as e:
             _diag.error("preservation %s: drawdown unreadable, judged as 0%% (so "
                         "preservation cannot trigger on drawdown): %s", self.portfolio_id, e)
+            self.read_errors.append(f"drawdown unreadable: {type(e).__name__}: {str(e)[:160]}")
             return 0.0
 
     def _get_risk_score(self) -> Optional[float]:
@@ -210,6 +215,7 @@ class CapitalPreservationManager:
         except Exception as e:
             _diag.error("preservation %s: risk score unreadable, so preservation "
                         "cannot trigger on it: %s", self.portfolio_id, e)
+            self.read_errors.append(f"risk score unreadable: {type(e).__name__}: {str(e)[:160]}")
             return None
 
     def get_adjusted_stop_loss(self, current_price: float, original_stop: float) -> float:
@@ -253,9 +259,33 @@ class CapitalPreservationManager:
 
 
 def get_preservation_status(portfolio_id: Optional[str] = None) -> PreservationStatus:
-    """Get one desk's capital preservation status."""
-    manager = CapitalPreservationManager(portfolio_id)
-    return manager.check_status()
+    """Get one desk's capital preservation status.
+
+    A status that could not be read in full stays fail-open (Greg,
+    2026-11-03): no buy halt, size cut or stop tightening that run. It is
+    shown as a desk alert instead, which the next clean read clears.
+    Exceptions still reach the caller, which treats them as "no status".
+    """
+    try:
+        manager = CapitalPreservationManager(portfolio_id)
+        status = manager.check_status()
+    except Exception as exc:
+        _show_unreadable(portfolio_id, [f"status unavailable: {type(exc).__name__}: {str(exc)[:160]}"])
+        raise
+    _show_unreadable(portfolio_id, list(dict.fromkeys(manager.read_errors)))
+    return status
+
+
+def _show_unreadable(portfolio_id: Optional[str], problems: list) -> None:
+    """Set (problems) or clear (none) the desk's preservation alert. Never raises."""
+    try:
+        from execution_alerts import set_alert, PRESERVATION_UNREADABLE
+        set_alert(portfolio_id, PRESERVATION_UNREADABLE, [
+            "capital preservation status unreadable — preservation rules skipped "
+            f"this run ({problem})" for problem in problems
+        ])
+    except Exception as exc:
+        _diag.error("preservation alert for %s not recorded: %s", portfolio_id, exc)
 
 
 def should_halt_buys(portfolio_id: Optional[str] = None) -> bool:

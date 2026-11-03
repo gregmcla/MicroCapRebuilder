@@ -14,6 +14,7 @@ export const PROBLEM_KINDS: ReadonlyArray<Obligation["kind"]> = [
   "ai_bypassed",
   "ledger_divergence",
   "blocked_sell",
+  "preservation_unreadable",
 ];
 
 const WEEKDAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];

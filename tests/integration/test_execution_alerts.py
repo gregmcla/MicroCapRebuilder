@@ -7,6 +7,25 @@ execute that finds the condition absent clears the alert.
 """
 import pytest
 
+import capital_preservation
+
+# The integration conftest stubs this for every test (preservation inactive);
+# the preservation-alert tests below need the real one.
+_REAL_PRESERVATION_STATUS = capital_preservation.get_preservation_status
+
+
+def _real_preservation(monkeypatch):
+    """The real status function on an explicit config with preservation on.
+
+    capital_preservation reads configs from the repository's data/ (not
+    MCR_DATA_DIR), so the seeded desk's config is never what it sees.
+    """
+    monkeypatch.setattr(capital_preservation, "get_preservation_status",
+                        _REAL_PRESERVATION_STATUS)
+    monkeypatch.setattr(capital_preservation, "load_config", lambda portfolio_id=None: {
+        "risk_management": {"capital_preservation": capital_preservation
+                            .CapitalPreservationManager.DEFAULT_CONFIG}})
+
 
 @pytest.fixture(autouse=True)
 def _no_claude_client(monkeypatch):
@@ -226,3 +245,51 @@ def test_rollback_that_cannot_restore_raises_the_alert_and_reraises(
     lines = ea.read_alert(pid, ea.LEDGER_DIVERGENCE)["lines"]
     assert any(line.startswith("rollback could not restore positions.csv: disk full")
                for line in lines)
+
+
+def test_unreadable_preservation_status_alerts_then_clears(seed_portfolio, monkeypatch):
+    """Greg's call (2026-11-03): stays fail-open, but the desk shows it."""
+    from types import SimpleNamespace
+    import execution_alerts as ea
+
+    _real_preservation(monkeypatch)
+    sp = seed_portfolio(starting_capital=10_000.0)
+    pid = sp.portfolio_id
+
+    def _boom(portfolio_id=None):
+        raise OSError("snapshots unreadable")
+
+    monkeypatch.setattr(capital_preservation, "get_risk_scoreboard", _boom)
+    status = capital_preservation.get_preservation_status(pid)
+    assert status.active is False  # fail-open, as before: no halt, no size cut
+    lines = ea.read_alert(pid, ea.PRESERVATION_UNREADABLE)["lines"]
+    assert lines[0].startswith(
+        "capital preservation status unreadable — preservation rules skipped this run")
+    assert "drawdown unreadable: OSError: snapshots unreadable" in lines[0]
+    assert "preservation_unreadable" in _kinds(pid)
+    desk = _desk(pid)
+    assert "PRESERVATION_UNREADABLE" in [e["code"] for e in desk["exceptions"]]
+    assert desk["led"] == "warn"
+
+    # The next clean read clears it.
+    monkeypatch.setattr(capital_preservation, "get_risk_scoreboard",
+                        lambda portfolio_id=None: SimpleNamespace(components=[], overall_score=10.0))
+    capital_preservation.get_preservation_status(pid)
+    assert ea.read_alert(pid, ea.PRESERVATION_UNREADABLE) is None
+    assert "preservation_unreadable" not in _kinds(pid)
+
+
+def test_preservation_status_that_raises_alerts_and_still_raises(seed_portfolio, monkeypatch):
+    import execution_alerts as ea
+
+    _real_preservation(monkeypatch)
+    sp = seed_portfolio(starting_capital=10_000.0)
+
+    def _boom(self):
+        raise ValueError("bad preservation config")
+
+    monkeypatch.setattr(capital_preservation.CapitalPreservationManager, "check_status", _boom)
+    with pytest.raises(ValueError, match="bad preservation config"):
+        capital_preservation.get_preservation_status(sp.portfolio_id)
+    (line,) = ea.read_alert(sp.portfolio_id, ea.PRESERVATION_UNREADABLE)["lines"]
+    assert "status unavailable: ValueError: bad preservation config" in line
