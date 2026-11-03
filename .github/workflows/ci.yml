@@ -27,7 +27,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
         with:
-          fetch-depth: 0  # the changed-lines lint needs the base commit
+          # The changed-lines lint needs the push's base commit. Full history
+          # (fetch-depth: 0) is about 2.2 GB and sometimes took 12+ minutes to
+          # clone; the last 50 commits cover any push, and the lint falls back
+          # to HEAD~1 if the base is older than that.
+          fetch-depth: 50
 
       - uses: actions/setup-python@v7.0.0
         with:
