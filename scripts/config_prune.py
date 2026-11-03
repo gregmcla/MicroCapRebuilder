@@ -6,8 +6,9 @@ nothing the system reads would change. ``apply`` rewrites the file under the
 desk lock, after a backup copy, using the same atomic write the rest of MCR
 uses, and re-checks the result from disk.
 
-``max`` is refused outright, dry run included: MAX's DNA and config are
-protected and never change.
+Every desk is treated alike, MAX included (Greg lifted its protection,
+2026-11-03). ``prune_all`` plans every desk first and writes nothing unless all
+of them pass, then applies them one by one, each with its own backup.
 """
 
 from __future__ import annotations
@@ -29,9 +30,6 @@ from portfolio_config import (
     validate_config_document,
 )
 from portfolio_lock import portfolio_lock
-
-PROTECTED_DESKS = frozenset({"max"})
-
 
 class PruneRefused(Exception):
     """The prune was refused; nothing was written."""
@@ -56,11 +54,9 @@ def _read_view(doc: dict) -> dict:
 def plan_prune(desk: str, raw: dict) -> PrunePlan:
     """Work out, and prove, the removal for one config document.
 
-    Raises ``PruneRefused`` for a protected desk or if the removal would change
-    anything that is read. Nothing is written.
+    Raises ``PruneRefused`` if the config does not validate or the removal would
+    change anything that is read. Nothing is written.
     """
-    if desk.lower() in PROTECTED_DESKS:
-        raise PruneRefused(f"{desk}: this desk's config is protected and is never changed")
     try:
         validate_config_document(raw)
     except ConfigContractError as exc:
@@ -82,8 +78,6 @@ def plan_prune(desk: str, raw: dict) -> PrunePlan:
 def prune_desk(desk: str, config_path: Path, *, apply: bool) -> tuple[PrunePlan, Path | None]:
     """Plan, and with ``apply`` carry out, the prune. Returns (plan, backup path)."""
     config_path = Path(config_path)
-    if desk.lower() in PROTECTED_DESKS:
-        raise PruneRefused(f"{desk}: this desk's config is protected and is never changed")
     if not config_path.is_file():
         raise PruneRefused(f"{desk}: no config at {config_path}")
     if not apply:
@@ -111,6 +105,23 @@ def prune_desk(desk: str, config_path: Path, *, apply: bool) -> tuple[PrunePlan,
             _restore(config_path, original_text)
             raise
         return plan, backup
+
+
+def prune_all(
+    desks: dict[str, Path], *, apply: bool,
+) -> list[tuple[str, PrunePlan, Path | None]]:
+    """Prune several desks. All must plan cleanly before any file is written.
+
+    ``desks`` maps desk id to its config path. A refusal for any desk raises
+    ``PruneRefused`` before a single write, so a partial run cannot start from a
+    desk that was already known to be unsafe. Each desk is then applied on its
+    own (own lock, own backup); if one fails midway it restores itself and the
+    error propagates, leaving the desks already done and the rest untouched.
+    """
+    plans = {desk: prune_desk(desk, path, apply=False)[0] for desk, path in desks.items()}
+    if not apply:
+        return [(desk, plan, None) for desk, plan in plans.items()]
+    return [(desk, *prune_desk(desk, path, apply=True)) for desk, path in desks.items()]
 
 
 def _restore(config_path: Path, original_text: str) -> None:

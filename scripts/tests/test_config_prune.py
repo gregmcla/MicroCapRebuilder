@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import config_prune  # noqa: E402
 import mcr  # noqa: E402
 from config_keys import find_ignored_keys  # noqa: E402
-from config_prune import PruneRefused, plan_prune, prune_desk  # noqa: E402
+from config_prune import PruneRefused, prune_all, prune_desk  # noqa: E402
 from portfolio_config import (  # noqa: E402
     constraint_policy_from_config, migrate_config_document, validate_config_document,
 )
@@ -46,15 +46,11 @@ def test_dry_run_lists_and_writes_nothing(tmp_path):
     assert sorted(p.name for p in path.parent.iterdir()) == ["config.json"]
 
 
-def test_max_is_refused_even_as_a_dry_run(tmp_path):
+def test_max_is_pruned_like_any_other_desk(tmp_path):
     path = _write(tmp_path, desk="max")
-    before = path.read_bytes()
-    for apply in (False, True):
-        with pytest.raises(PruneRefused, match="protected"):
-            prune_desk("max", path, apply=apply)
-    with pytest.raises(PruneRefused, match="protected"):
-        plan_prune("MAX", json.loads(before))
-    assert path.read_bytes() == before
+    plan, backup = prune_desk("max", path, apply=True)
+    assert plan.removed and backup.exists()
+    assert find_ignored_keys(json.loads(path.read_text())) == []
 
 
 def test_apply_removes_only_ignored_keys_and_keeps_a_backup(tmp_path):
@@ -127,7 +123,7 @@ def test_from_file_cannot_be_combined_with_apply(tmp_path, capsys):
     path = _write(tmp_path)
     rc = mcr.main(["config", "prune", "--desk", "alpha", "--from-file", str(path), "--apply"])
     assert rc == 2
-    assert "dry run only" in capsys.readouterr().out
+    assert "dry run for one" in capsys.readouterr().out
 
 
 def test_cli_dry_run_and_apply_use_the_desk_file(tmp_path, monkeypatch, capsys):
@@ -141,5 +137,45 @@ def test_cli_dry_run_and_apply_use_the_desk_file(tmp_path, monkeypatch, capsys):
     assert mcr.main(["config", "prune", "--desk", "alpha", "--apply"]) == 0
     assert "backup copy" in capsys.readouterr().out
     assert path.read_bytes() != before
-    assert mcr.main(["config", "prune", "--desk", "max"]) == 1
     assert os.environ["MCR_DATA_DIR"] == str(tmp_path)
+
+
+def test_prune_all_writes_nothing_if_any_desk_is_refused(tmp_path):
+    good = _write(tmp_path, desk="alpha")
+    bad_config = _desk_config()
+    bad_config["max_loss_at_stop_pct"] = 99.0
+    bad = _write(tmp_path, desk="beta", config=bad_config)
+    before = (good.read_bytes(), bad.read_bytes())
+    with pytest.raises(PruneRefused, match="beta"):
+        prune_all({"alpha": good, "beta": bad}, apply=True)
+    assert (good.read_bytes(), bad.read_bytes()) == before
+    assert not list(tmp_path.rglob("config.json.pre-prune-*"))
+
+
+def test_prune_all_dry_run_then_apply_each_with_its_own_backup(tmp_path):
+    paths = {d: _write(tmp_path, desk=d) for d in ("alpha", "max", "gamma")}
+    originals = {d: p.read_bytes() for d, p in paths.items()}
+    results = prune_all(paths, apply=False)
+    assert [d for d, _, _ in results] == ["alpha", "max", "gamma"]
+    assert {d: p.read_bytes() for d, p in paths.items()} == originals
+    results = prune_all(paths, apply=True)
+    for desk, plan, backup in results:
+        assert plan.removed and backup.read_bytes() == originals[desk]
+        assert find_ignored_keys(json.loads(paths[desk].read_text())) == []
+    assert len(list(tmp_path.rglob("config.json.pre-prune-*"))) == 3
+
+
+def test_cli_all_covers_every_registered_desk(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    paths = {d: _write(tmp_path, desk=d) for d in ("alpha", "max")}
+    registry = {"portfolios": {d: {"id": d, "name": d, "status": "active",
+                                   "universe": "microcap", "created": "2026-01-01T00:00:00",
+                                   "starting_capital": 1000.0} for d in paths}}
+    (tmp_path / "portfolios.json").write_text(json.dumps(registry))
+    assert mcr.main(["config", "prune", "--all"]) == 0
+    out = capsys.readouterr().out
+    assert "alpha: would remove" in out and "max: would remove" in out and "nothing was written" in out
+    assert mcr.main(["config", "prune", "--all", "--apply"]) == 0
+    assert all(find_ignored_keys(json.loads(p.read_text())) == [] for p in paths.values())
+    assert mcr.main(["config", "prune", "--all", "--desk", "alpha"]) == 2
+    assert mcr.main(["config", "prune"]) == 2

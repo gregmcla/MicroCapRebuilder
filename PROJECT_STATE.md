@@ -432,7 +432,7 @@ ignored keys is `scripts/config_keys.py`; loading a desk config logs them once (
 new desks are born without them (stripped in `create_portfolio`, because on the server the template
 is a separate file in `/var/lib/mcr/data`); `mcr config ignored` lists them and
 `mcr config prune --desk X [--apply]` removes them from one desk (dry run by default, locked,
-backed up, never `max`). No live desk file has been pruned. The order and Greg's calls are in
+backed up; `--all` plans every desk first and writes nothing unless all pass; MAX is treated like any desk since Greg lifted its protection). No live desk file has been pruned. The order and Greg's calls are in
 `docs/review/2026-11-stage2-decisions.md`.
 
 Before v34, v33 (`v33-d0c0e1b18fef`) was deployed 2026-11-02 15:48-15:53 ET from main `9a1365f90`; materials are in

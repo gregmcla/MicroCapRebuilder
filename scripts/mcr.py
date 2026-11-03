@@ -15,7 +15,7 @@ the shared path (scripts/analysis_service.py + execute_approved_actions).
     mcr verify  [--portfolio ID]
     mcr backup  [--portfolio ID]
     mcr config ignored [--desk ID]            settings nothing reads
-    mcr config prune --desk ID [--apply]      remove them (dry run unless --apply)
+    mcr config prune --desk ID | --all [--apply]   remove them (dry run unless --apply)
 
 Authorization model: `mcr approve` is the same human gate as approving in the
 dashboard (explicit confirmation of AI proposals). `mcr trade` needs no
@@ -882,29 +882,42 @@ def cmd_config(args) -> int:
                 print(f"    {item['path']}  ({item['settings']})  {item['why']}")
         return 0
 
-    from config_prune import PruneRefused, prune_desk
-    desk = args.desk
-    if args.from_file and args.apply:
-        print("✗ --from-file is a dry run only; it cannot be combined with --apply")
+    from config_prune import PruneRefused, prune_all
+    if bool(args.desk) == bool(args.all):
+        print("✗ give exactly one of --desk ID or --all")
         return 2
-    path = Path(args.from_file) if args.from_file else get_portfolio_dir(desk) / "config.json"
+    if args.from_file and (args.apply or args.all):
+        print("✗ --from-file is a dry run for one --desk only; it cannot be combined with --apply or --all")
+        return 2
+    if args.all:
+        from portfolio_registry import list_portfolios
+        targets = {p.id: get_portfolio_dir(p.id) / "config.json"
+                   for p in list_portfolios(active_only=False)}
+        targets = {d: p for d, p in targets.items() if p.is_file()}
+        if not targets:
+            print("✗ no desk configs found")
+            return 1
+    else:
+        targets = {args.desk: Path(args.from_file) if args.from_file
+                   else get_portfolio_dir(args.desk) / "config.json"}
     try:
-        plan, backup = prune_desk(desk, path, apply=args.apply)
+        results = prune_all(targets, apply=args.apply)
     except PruneRefused as exc:
         print(f"✗ {exc}")
         return 1
-    if not plan.removed:
-        print(f"{desk}: nothing to remove")
-        return 0
     verb = "removed" if args.apply else "would remove"
-    print(f"{desk}: {verb} {plan.settings} setting(s) in {len(plan.removed)} block(s)")
-    for item in plan.removed:
-        print(f"    {item['path']}  ({item['settings']})")
-    print("    values that are read: unchanged (checked)")
-    if args.apply:
-        print(f"✓ rewritten atomically; backup copy: {backup}")
-    else:
-        print("    dry run: nothing was written. Re-run with --apply to remove them.")
+    for desk, plan, backup in results:
+        if not plan.removed:
+            print(f"{desk}: nothing to remove")
+            continue
+        print(f"{desk}: {verb} {plan.settings} setting(s) in {len(plan.removed)} block(s)")
+        for item in plan.removed:
+            print(f"    {item['path']}  ({item['settings']})")
+        print("    values that are read: unchanged (checked)")
+        if args.apply:
+            print(f"✓ rewritten atomically; backup copy: {backup}")
+    if not args.apply:
+        print("dry run: nothing was written. Re-run with --apply to remove them.")
     return 0
 
 
@@ -1070,7 +1083,9 @@ def build_parser() -> argparse.ArgumentParser:
     ci.add_argument("--desk")
     ci.set_defaults(fn=cmd_config)
     cp = cfsub.add_parser("prune", help="remove a desk's ignored settings (dry run unless --apply)")
-    cp.add_argument("--desk", required=True)
+    cp.add_argument("--desk")
+    cp.add_argument("--all", action="store_true",
+                    help="every desk in the registry: all must pass the dry-run checks before any is written")
     cp.add_argument("--apply", action="store_true",
                     help="rewrite the config (locked, backed up, atomic); default is a dry run")
     cp.add_argument("--from-file", help="dry run against a copy of a config file instead of the desk's own")
