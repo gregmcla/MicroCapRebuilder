@@ -490,10 +490,12 @@ log a warning or error with the desk and ticker on the module logger (stderr, `j
 the API routes log the traceback before returning a 500. Three cases now raise a desk alert instead of
 leaving the desk looking clean: a post-execute ledger check that cannot run, a rollback that cannot restore a
 book file, and an alert file that cannot be read (all as `ledger_divergence`/its own kind in
-`execution_alerts`). No trading outcome changed. Known fail-open cases left as they were, now logged as
-errors: capital-preservation status unavailable (its buy halt, size cut and stop tightening do not apply that
-run) and a decision trace that cannot be saved (the result then has no `trace_id`, so execute's replay guard
-and journal/evaluation links do not apply). The Python lint backlog (ruff `F`/`E9`) is clear and CI checks the
+`execution_alerts`). No other trading outcome changed. Greg's calls on the two fail-open cases (2026-11-03):
+an analysis whose decision trace could not be saved (no `trace_id`, so the replay guard cannot run) is
+marked `decision_record_error` and execute refuses it (blocked, "DECISION RECORD MISSING", nothing
+written, slot kept; re-run Analyze); an unreadable capital-preservation status stays fail-open (no buy
+halt, size cut or stop tightening that run) but raises a `preservation_unreadable` desk alert that the next
+clean read clears. The Python lint backlog (ruff `F`/`E9`) is clear and CI checks the
 whole repository against `ruff.toml`; `mcr verify` now prints each failed check's reason.
 
 Before v34, v33 (`v33-d0c0e1b18fef`) was deployed 2026-11-02 15:48-15:53 ET from main `9a1365f90`; materials are in

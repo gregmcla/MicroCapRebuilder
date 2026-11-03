@@ -494,8 +494,11 @@ for cleaning up the old backlog.
 now log a warning with the desk and ticker; 13 could leave books, a proposal or a stop wrong and now log an
 error, three of them also raising a desk alert (ledger check that could not run, rollback that could not
 restore a book, unreadable alert file); 90 were already correct. No trading outcome changed. The ruff
-`F`/`E9` backlog (231 findings) is clear and CI lints the whole repository. Left for a decision: whether
-an unknown capital-preservation status should fail closed (halt buys) instead of open.
+`F`/`E9` backlog (231 findings) is clear and CI lints the whole repository.
+
+**Greg's call on the two fail-open cases (2026-11-03):** "agree with your picks". A lost decision record
+(the duplicate-fill guard) now fails safe: execute refuses, writes nothing, and Trade Review says why.
+An unreadable capital-preservation status stays fail-open but shows as a desk alert until a clean read.
 
 ## 12. Library upgrades
 
