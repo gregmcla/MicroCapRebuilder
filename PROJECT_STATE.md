@@ -424,8 +424,8 @@ left of Trade Review, the PM's thesis at the top of the review dock (from `/deci
 only when its trace matches the batch), and a one-line session notice with the fill rules collapsed.
 CI (GitHub Actions) has run on every push to main since 2026-11-02. Review status: Stage 4
 phases 1-4 are done on main (CI, tests, neutral fixes, dead code: unused modules and dashboard
-files, the old rule layers, the retired rule-based CLI scripts and Telegram), shipping in v35;
-the live server (v34) still has the old code until then. `run_unified_analysis` now raises for a
+files, the old rule layers, the retired rule-based CLI scripts and Telegram), live in v35
+(deployed 2026-11-03). `run_unified_analysis` now raises for a
 desk that is not `ai_driven`. The three alerts that went only to Telegram are on the dashboard
 (`scripts/execution_alerts.py`). Next is phase 5, dead settings. The order and Greg's calls are in
 `docs/review/2026-11-stage2-decisions.md`.
