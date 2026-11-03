@@ -71,9 +71,27 @@ def _fetch_market_cap_m(ticker: str) -> float:
         return 0.0
 
 
+def _rows_needing_signals(df: pd.DataFrame):
+    """Add the two columns if absent; return (df, buys, needs_heat, needs_mcap)."""
+    # Ensure columns exist (add empty if missing — for files written before #16)
+    if "heat_at_entry" not in df.columns:
+        df["heat_at_entry"] = ""
+    if "market_cap_at_entry_m" not in df.columns:
+        df["market_cap_at_entry_m"] = ""
+    buys_mask = df["action"].astype(str).str.upper() == "BUY"
+    needs_heat = buys_mask & (df["heat_at_entry"].astype(str).isin(["", "nan", "None"]))
+    needs_mcap = buys_mask & (df["market_cap_at_entry_m"].astype(str).isin(["", "nan", "None"]))
+    return df, buys_mask, needs_heat, needs_mcap
+
+
 def backfill_portfolio(portfolio_id: str, dry_run: bool = False) -> dict:
     """Read transactions.csv, fill heat_at_entry + market_cap_at_entry_m on
     BUY rows where they're empty. Returns counts.
+
+    The yfinance lookups run first, outside the desk lock. The ledger is then
+    re-read, stamped and written under the lock (the same full read-modify-
+    write contract as every other book writer), so a trade booked while the
+    lookups ran is kept rather than overwritten by a stale copy.
     """
     tx_path = get_transactions_file(portfolio_id)
     if not tx_path.exists():
@@ -83,16 +101,7 @@ def backfill_portfolio(portfolio_id: str, dry_run: bool = False) -> dict:
     if df.empty:
         return {"portfolio_id": portfolio_id, "skipped": "empty file"}
 
-    # Ensure columns exist (add empty if missing — for files written before #16)
-    if "heat_at_entry" not in df.columns:
-        df["heat_at_entry"] = ""
-    if "market_cap_at_entry_m" not in df.columns:
-        df["market_cap_at_entry_m"] = ""
-
-    # Identify BUY rows where either column is empty
-    buys_mask = df["action"].astype(str).str.upper() == "BUY"
-    needs_heat = buys_mask & (df["heat_at_entry"].astype(str).isin(["", "nan", "None"]))
-    needs_mcap = buys_mask & (df["market_cap_at_entry_m"].astype(str).isin(["", "nan", "None"]))
+    df, buys_mask, needs_heat, needs_mcap = _rows_needing_signals(df)
     needs_any = needs_heat | needs_mcap
 
     n_target = int(needs_any.sum())
@@ -118,30 +127,36 @@ def backfill_portfolio(portfolio_id: str, dry_run: bool = False) -> dict:
             print(f"  ... {i}/{len(tickers_needing_mcap)}")
         mcap_cache[ticker] = _fetch_market_cap_m(ticker)
 
-    # Stamp values
-    heat_filled = 0
-    mcap_filled = 0
-    for idx in df.index[needs_any]:
-        ticker = str(df.at[idx, "ticker"]).upper()
-        if needs_heat[idx]:
-            heat = social.get(ticker, "")
-            if heat:
-                df.at[idx, "heat_at_entry"] = heat
-                heat_filled += 1
-        if needs_mcap[idx]:
-            mcap = mcap_cache.get(ticker, 0.0)
-            if mcap > 0:
-                df.at[idx, "market_cap_at_entry_m"] = mcap
-                mcap_filled += 1
+    from portfolio_lock import portfolio_lock
+    with portfolio_lock(portfolio_id):
+        df = pd.read_csv(tx_path)
+        df, buys_mask, needs_heat, needs_mcap = _rows_needing_signals(df)
+        needs_any = needs_heat | needs_mcap
 
-    if dry_run:
-        return {"portfolio_id": portfolio_id, "would_fill_heat": heat_filled,
-                "would_fill_mcap": mcap_filled, "dry_run": True}
+        # Stamp values
+        heat_filled = 0
+        mcap_filled = 0
+        for idx in df.index[needs_any]:
+            ticker = str(df.at[idx, "ticker"]).upper()
+            if needs_heat[idx]:
+                heat = social.get(ticker, "")
+                if heat:
+                    df.at[idx, "heat_at_entry"] = heat
+                    heat_filled += 1
+            if needs_mcap[idx]:
+                mcap = mcap_cache.get(ticker, 0.0)
+                if mcap > 0:
+                    df.at[idx, "market_cap_at_entry_m"] = mcap
+                    mcap_filled += 1
 
-    # Atomic write
-    tmp = tx_path.with_suffix(".csv.tmp")
-    df.to_csv(tmp, index=False)
-    tmp.replace(tx_path)
+        if dry_run:
+            return {"portfolio_id": portfolio_id, "would_fill_heat": heat_filled,
+                    "would_fill_mcap": mcap_filled, "dry_run": True}
+
+        # Atomic write
+        tmp = tx_path.with_suffix(".csv.tmp")
+        df.to_csv(tmp, index=False)
+        tmp.replace(tx_path)
 
     return {
         "portfolio_id": portfolio_id,

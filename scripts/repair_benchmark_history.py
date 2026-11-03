@@ -103,6 +103,13 @@ def _closes(symbol: str, start: str, end: str):
 
 
 def repair_desk(portfolio_id: str, dry_run: bool = False) -> dict:
+    """Repair one desk's benchmark column.
+
+    The reference closes are fetched first, outside the desk lock. The
+    snapshot file is then re-read, repaired, backed up and replaced under the
+    lock (the full read-modify-write contract every book writer follows), so a
+    snapshot written while the fetch ran is never lost.
+    """
     import pandas as pd
 
     pdir = DATA_DIR / "portfolios" / portfolio_id
@@ -116,13 +123,11 @@ def repair_desk(portfolio_id: str, dry_run: bool = False) -> dict:
     if "benchmark_value" not in df.columns or df.empty:
         return {"portfolio_id": portfolio_id, "skipped": "no benchmark column"}
 
-    result = {"portfolio_id": portfolio_id, "symbol": symbol,
-              "rows": len(df), "corrupt": 0, "repaired": 0, "unrepairable": 0}
-
     closes = _closes(symbol, df["date"].min(), df["date"].max())
     if closes is None:
-        result["skipped"] = f"no history for {symbol}"
-        return result
+        return {"portfolio_id": portfolio_id, "symbol": symbol, "rows": len(df),
+                "corrupt": 0, "repaired": 0, "unrepairable": 0,
+                "skipped": f"no history for {symbol}"}
 
     dates = list(closes.index)
 
@@ -130,35 +135,41 @@ def repair_desk(portfolio_id: str, dry_run: bool = False) -> dict:
         prior = [x for x in dates if x <= d]
         return float(closes.loc[prior[-1]]) if prior else None
 
-    # Check EVERY row against the symbol's real close, not just the ones that
-    # fail the scale floor — the first pass of this repair missed ^RUT/^MID
-    # levels sitting in ^GSPC series precisely because it only used the floor.
-    fixed = missed = corrupt = 0
-    for i in range(len(df)):
-        d = str(df.at[i, "date"])[:10]
-        v = df.at[i, "benchmark_value"]
-        ref = reference_for(d)
-        if not (is_implausible(v, symbol) or disagrees_with_reference(v, ref)):
-            continue
-        corrupt += 1
-        if ref is None:
-            missed += 1
-            continue
-        df.at[i, "benchmark_value"] = round(ref, 2)
-        fixed += 1
+    from portfolio_lock import portfolio_lock
+    with portfolio_lock(portfolio_id):
+        df = pd.read_csv(snap_file)
+        result = {"portfolio_id": portfolio_id, "symbol": symbol,
+                  "rows": len(df), "corrupt": 0, "repaired": 0, "unrepairable": 0}
 
-    result["corrupt"] = corrupt
-    result["repaired"] = fixed
-    result["unrepairable"] = missed
+        # Check EVERY row against the symbol's real close, not just the ones that
+        # fail the scale floor — the first pass of this repair missed ^RUT/^MID
+        # levels sitting in ^GSPC series precisely because it only used the floor.
+        fixed = missed = corrupt = 0
+        for i in range(len(df)):
+            d = str(df.at[i, "date"])[:10]
+            v = df.at[i, "benchmark_value"]
+            ref = reference_for(d)
+            if not (is_implausible(v, symbol) or disagrees_with_reference(v, ref)):
+                continue
+            corrupt += 1
+            if ref is None:
+                missed += 1
+                continue
+            df.at[i, "benchmark_value"] = round(ref, 2)
+            fixed += 1
 
-    if not dry_run and fixed:
-        stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        backup = snap_file.with_name(f"daily_snapshots.{stamp}.prerepair.csv")
-        shutil.copy2(snap_file, backup)          # no git history — back up first
-        tmp = snap_file.with_suffix(".csv.tmp")
-        df.to_csv(tmp, index=False)
-        tmp.replace(snap_file)
-        result["backup"] = backup.name
+        result["corrupt"] = corrupt
+        result["repaired"] = fixed
+        result["unrepairable"] = missed
+
+        if not dry_run and fixed:
+            stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+            backup = snap_file.with_name(f"daily_snapshots.{stamp}.prerepair.csv")
+            shutil.copy2(snap_file, backup)          # no git history — back up first
+            tmp = snap_file.with_suffix(".csv.tmp")
+            df.to_csv(tmp, index=False)
+            tmp.replace(snap_file)
+            result["backup"] = backup.name
     return result
 
 
