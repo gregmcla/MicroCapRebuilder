@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { changesToSave, settingsChanges, switchValue, type FieldDef } from "../settingsDraft";
+import { RISK_CONTROL_FIELDS } from "../riskControls";
 
 const fields: FieldDef[] = [
   { path: "ai_model", label: "Model", detail: "", kind: "text" },
@@ -163,5 +164,70 @@ describe("PM model", () => {
 
   it("refuses a model outside the list", () => {
     expect(settingsChanges({}, { ai_model: "gpt-9" }, [model])[0].error).toMatch(/Choose a model/);
+  });
+});
+
+describe("risk control switches", () => {
+  const field = (path: string) => RISK_CONTROL_FIELDS.find((item) => item.path === path)!;
+  const sector = field("constraint_enforcement.sector_limit_pct");
+  const crash = field("execution.protective_sells_on_crash_days");
+  const drift = field("execution.protective_sells_skip_drift_guard");
+  const live = {
+    constraint_enforcement: { sector_limit_pct: "disabled", top3_limit_pct: "disabled" },
+    enhanced_trading: { layer3: { sector_limit_pct: 40, top3_limit_pct: 45 } },
+    execution: { allow_closed_market: true },
+  };
+
+  it("reads off on a desk that has never set them", () => {
+    RISK_CONTROL_FIELDS.filter((item) => item.kind === "switch").forEach((item) => {
+      expect(switchValue(live, item)).toBe(false);
+      expect(switchValue({}, item)).toBe(false);
+    });
+  });
+
+  it("reads on only for the exact stored on-value", () => {
+    expect(switchValue({ constraint_enforcement: { sector_limit_pct: "hard" } }, sector)).toBe(true);
+    expect(switchValue({ constraint_enforcement: { sector_limit_pct: "advisory" } }, sector)).toBe(false);
+    expect(switchValue({ execution: { protective_sells_on_crash_days: true } }, crash)).toBe(true);
+    expect(switchValue({ execution: { protective_sells_on_crash_days: "true" } }, crash)).toBe(false);
+  });
+
+  it("is no edit until flipped, and flipping writes only its own key", () => {
+    expect(settingsChanges(live, {}, RISK_CONTROL_FIELDS)).toEqual([]);
+    const changes = settingsChanges(live, {
+      "constraint_enforcement.sector_limit_pct": "true",
+      "execution.protective_sells_on_crash_days": "true",
+      "execution.protective_sells_skip_drift_guard": "false",
+    }, RISK_CONTROL_FIELDS);
+    expect(changes.map((item) => item.field.path)).toEqual([
+      "constraint_enforcement.sector_limit_pct",
+      "execution.protective_sells_on_crash_days",
+    ]);
+    expect(changesToSave(changes)).toEqual({
+      constraint_enforcement: { sector_limit_pct: "hard" },
+      execution: { protective_sells_on_crash_days: true },
+    });
+  });
+
+  it("turning a switch back off stores the off value", () => {
+    const on = {
+      constraint_enforcement: { sector_limit_pct: "hard" },
+      execution: { protective_sells_skip_drift_guard: true },
+    };
+    const changes = settingsChanges(on, {
+      "constraint_enforcement.sector_limit_pct": "false",
+      "execution.protective_sells_skip_drift_guard": "false",
+    }, [sector, drift]);
+    expect(changesToSave(changes)).toEqual({
+      constraint_enforcement: { sector_limit_pct: "disabled" },
+      execution: { protective_sells_skip_drift_guard: false },
+    });
+  });
+
+  it("edits a limit value within 1-100", () => {
+    const changes = settingsChanges(live, { "enhanced_trading.layer3.top3_limit_pct": "60" }, RISK_CONTROL_FIELDS);
+    expect(changesToSave(changes)).toEqual({ enhanced_trading: { layer3: { top3_limit_pct: 60 } } });
+    const bad = settingsChanges(live, { "enhanced_trading.layer3.sector_limit_pct": "0" }, RISK_CONTROL_FIELDS);
+    expect(bad[0].error).toBe("Minimum 1.");
   });
 });

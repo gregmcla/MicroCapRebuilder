@@ -13,6 +13,7 @@ import {
   type FieldDef,
 } from "./settingsDraft";
 import { derivationToSave, proposalPlan, type DnaProposal } from "./dnaProposal";
+import { RISK_CONTROL_FIELDS } from "./riskControls";
 
 interface GroupDef {
   id: string;
@@ -116,6 +117,12 @@ const GROUPS: GroupDef[] = [
         step: 0.1,
       },
     ],
+  },
+  {
+    id: "risk-controls",
+    label: "Risk controls",
+    detail: "Optional trading rules, each off by default. Off means the desk trades exactly as before.",
+    fields: RISK_CONTROL_FIELDS,
   },
   {
     id: "model",
