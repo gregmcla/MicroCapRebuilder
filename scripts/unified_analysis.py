@@ -31,16 +31,10 @@ from zoneinfo import ZoneInfo
 
 from schema import Action, Reason
 from stock_scorer import StockScorer
-from market_regime import MarketRegime, get_position_size_multiplier
-from opportunity_layer import OpportunityLayer
-from composition_layer import CompositionLayer
-from capital_preservation import get_preservation_status
+from market_regime import get_position_size_multiplier
 from enhanced_structures import ProposedAction
 from analytics import PortfolioAnalytics
-from ai_review import (
-    ReviewedAction, ReviewDecision,
-    review_proposed_actions, format_review_summary
-)
+from ai_review import ReviewDecision
 from post_mortem import PostMortemAnalyzer, save_post_mortem
 from factor_learning import FactorLearner  # kept for Intelligence Panel read-only use
 from bayesian_weights import update_weights_for_portfolio as _apply_weight_adjustments
@@ -52,7 +46,6 @@ from data_files import (
 )
 from portfolio_state import (
     load_portfolio_state,
-    load_watchlist,
     save_transactions_batch,
     update_position,
     remove_position,
@@ -67,7 +60,6 @@ from logging_setup import get_logger as _get_diag_logger
 _diag = _get_diag_logger(__name__)
 from risk_layer import RiskLayer
 from stock_discovery import prewarm_info_for_tickers
-from execution_sequencer import ExecutionSequencer
 from data_files import get_watchlist_file
 from trade_analyzer import TradeAnalyzer
 from ai_allocator import run_ai_allocation
@@ -914,277 +906,6 @@ def _run_ai_driven_analysis(
 
 # ─── Unified Analysis ─────────────────────────────────────────────────────────
 
-def _run_enhanced_layers_step2(
-    state,
-    layer1_output: dict,
-    regime,
-    preservation_active: bool,
-    config: dict,
-    portfolio_id: str | None,
-    proposed_actions: list,
-    info_cache: dict,
-    mode: str = "full",
-) -> tuple[list, dict]:
-    """
-    Step 2 (enhanced path): Layer 2 Opportunity Management + Layer 3 Composition.
-
-    Pre-warms info + social signals from the watchlist, runs OpportunityLayer to
-    score candidates and propose buys, then CompositionLayer to filter for sector
-    overlap and add rebalancing/rotation sells. Returns the updated
-    `proposed_actions` list (BUYs are replaced with the Layer 3 filtered set;
-    SELLs from rebalance/rotation are appended) and the info_cache.
-
-    Capital preservation mode (Bug #8): rotation BUYs are blocked when
-    preservation_active is True so we don't open new high-risk legs while in
-    drawdown protection — but the rotation SELL side still executes.
-    """
-    # sells_only: skip Layers 2/3 entirely; Layer 1 sells in proposed_actions are
-    # sufficient and the assemble step will filter anything else.
-    if mode == "sells_only":
-        return proposed_actions, info_cache
-
-    print("\nRunning Layer 2: Opportunity Management...")
-    layer2 = OpportunityLayer(config)
-
-    social_signals: dict = {}
-    try:
-        from watchlist_manager import WatchlistManager
-        _wm = WatchlistManager(portfolio_id=portfolio_id)
-        _wl_entries = _wm._load_watchlist()
-        _wl_tickers = [e.ticker for e in _wl_entries if e.status == "ACTIVE"]
-        if _wl_tickers:
-            try:
-                # Dead on the live path (all desks are ai_driven and return at
-                # the _run_ai_driven_analysis early return), but kept in step
-                # with the live call site so the two can't drift.
-                info_cache = prewarm_info_for_tickers(_wl_tickers, config=config)
-            except Exception as e:
-                _diag.warning("Info pre-warm failed (non-fatal): %s", e)
-            if not os.environ.get("DISABLE_SOCIAL"):
-                try:
-                    from social_sentiment import SocialSentimentProvider
-                    provider = SocialSentimentProvider(portfolio_id=portfolio_id)
-                    social_signals = provider.get_signals(_wl_tickers)
-                except Exception as e:
-                    _diag.warning("Social sentiment fetch failed (non-fatal): %s", e)
-    except Exception as e:
-        _diag.warning("Watchlist pre-warm failed (non-fatal): %s", e)
-
-    layer2_output = layer2.process(state, layer1_output, social_signals=social_signals, info_cache=info_cache)
-
-    stop_loss_pct = config.get("default_stop_loss_pct", 8.0)
-    take_profit_pct = config.get("default_take_profit_pct", 20.0)
-
-    for buy_proposal in layer2_output["buy_proposals"]:
-        conviction = buy_proposal.conviction_score
-        proposed_actions.append(ProposedAction(
-            action_type="BUY",
-            ticker=buy_proposal.ticker,
-            shares=buy_proposal.shares,
-            price=buy_proposal.price,
-            stop_loss=buy_proposal.price * (1 - stop_loss_pct / 100),
-            take_profit=buy_proposal.price * (1 + take_profit_pct / 100),
-            quant_score=conviction.composite_score,
-            factor_scores=conviction.factors,
-            regime=regime.value,
-            reason=buy_proposal.rationale,
-            reentry_context=buy_proposal.reentry_context,
-        ))
-        patterns_str = ", ".join([p.pattern_type.value for p in conviction.patterns_detected]) if conviction.patterns_detected else "none"
-        print(f"  💡 {buy_proposal.ticker}: Conviction {conviction.final_conviction:.1f} ({conviction.conviction_level.value}), {buy_proposal.shares} shares @ ${buy_proposal.price:.2f} = ${buy_proposal.total_value:.2f} ({buy_proposal.position_size_pct:.1f}% of portfolio) - patterns: {patterns_str}")
-
-    if mode == "buys_only":
-        # Drop rotation pairs — rotation buys assume cash from rotation sells,
-        # which we're not executing. Pure buy_proposals only.
-        layer2_output["rotation_sells"] = []
-        layer2_output["rotation_buys"] = []
-
-    if layer2_output.get("rotation_sells"):
-        print(f"\n  🔄 Portfolio Rotation: {len(layer2_output['rotation_sells'])} swap(s) proposed")
-        for sell, buy in zip(layer2_output["rotation_sells"], layer2_output["rotation_buys"]):
-            print(f"     SELL {sell.ticker} → BUY {buy.ticker} ({sell.reason})")
-
-    rotation_buy_tickers = {b.ticker for b in layer2_output.get("rotation_buys", [])}
-    all_buys = layer2_output["buy_proposals"] + layer2_output.get("rotation_buys", [])
-    layer2_for_l3 = {**layer2_output, "buy_proposals": all_buys}
-
-    l3_sector_map = _build_sector_map(state)
-    print("\nRunning Layer 3: Portfolio Composition...")
-    layer3 = CompositionLayer(config)
-    layer3_output = layer3.process(state, layer1_output, layer2_for_l3, sector_map=l3_sector_map)
-
-    # Replace BUYs with Layer-3-filtered set
-    proposed_actions = [a for a in proposed_actions if a.action_type != "BUY"]
-    for buy_proposal in layer3_output["filtered_buys"]:
-        is_rotation_buy = buy_proposal.ticker in rotation_buy_tickers
-        if preservation_active and is_rotation_buy:
-            print(f"  🛡️  Blocked rotation BUY {buy_proposal.ticker}: capital preservation mode active (rotation SELL side still executes)")
-            continue
-        conviction = buy_proposal.conviction_score
-        proposed_actions.append(ProposedAction(
-            action_type="BUY",
-            ticker=buy_proposal.ticker,
-            shares=buy_proposal.shares,
-            price=buy_proposal.price,
-            stop_loss=buy_proposal.price * (1 - stop_loss_pct / 100),
-            take_profit=buy_proposal.price * (1 + take_profit_pct / 100),
-            quant_score=conviction.composite_score,
-            factor_scores=conviction.factors,
-            regime=regime.value,
-            reason=buy_proposal.rationale,
-            reentry_context=buy_proposal.reentry_context,
-        ))
-
-    for rebalance_sell in layer3_output["rebalance_sells"]:
-        proposed_actions.append(ProposedAction(
-            action_type="SELL",
-            ticker=rebalance_sell.ticker,
-            shares=rebalance_sell.shares,
-            price=rebalance_sell.current_price,
-            reason=rebalance_sell.reason,
-            stop_loss=0.0,
-            take_profit=0.0,
-            quant_score=0,
-            factor_scores={},
-            regime=regime.value,
-        ))
-
-    for sell_proposal in layer2_output.get("rotation_sells", []):
-        proposed_actions.append(ProposedAction(
-            action_type="SELL",
-            ticker=sell_proposal.ticker,
-            shares=sell_proposal.shares,
-            price=sell_proposal.current_price,
-            stop_loss=sell_proposal.stop_loss,
-            take_profit=sell_proposal.take_profit,
-            quant_score=0,
-            factor_scores={},
-            regime=regime.value,
-            reason=sell_proposal.reason,
-            source_proposal=sell_proposal,
-        ))
-
-    for warning in layer3_output["warnings"]:
-        print(f"  ⚠️  {warning}")
-    for blocked in layer3_output["blocked_buys"]:
-        violation = next((v for v in layer3_output["violations"] if v.ticker == blocked.ticker), None)
-        if violation:
-            print(f"  🚫 Blocked {blocked.ticker}: {violation.description}")
-
-    num_buys = len([a for a in proposed_actions if a.action_type == "BUY"])
-    print(f"  Found {num_buys} buy candidate(s)")
-    print()
-    return proposed_actions, info_cache
-
-
-def _run_fallback_scoring_step2(
-    state,
-    regime,
-    preservation_active: bool,
-    config: dict,
-    position_multiplier: float,
-    proposed_actions: list,
-    mode: str = "full",
-) -> list:
-    """
-    Step 2 (fallback path): basic StockScorer scoring when enhanced layers are
-    disabled. Skips buying entirely under BEAR regime, preservation mode, or at
-    max positions. Otherwise scores the watchlist (filtered to non-held tickers),
-    takes top candidates with composite >= 60, sizes by risk_per_trade_pct *
-    position_multiplier, caps to remaining cash.
-    """
-    # sells_only: don't score the watchlist at all. Layer 1 sells already
-    # in proposed_actions stay; assemble step will filter buys (none added here).
-    if mode == "sells_only":
-        return proposed_actions
-
-    print("Scoring watchlist candidates...")
-
-    if regime == MarketRegime.BEAR:
-        print("  ⚠️  Bear market - skipping new buys")
-        return proposed_actions
-    if preservation_active:
-        print("  ⚠️  Preservation mode - skipping new buys")
-        return proposed_actions
-    if state.num_positions >= config.get("max_positions", 15):
-        print(f"  ⚠️  At max positions ({state.num_positions}) - skipping new buys")
-        return proposed_actions
-
-    watchlist = load_watchlist(portfolio_id=state.portfolio_id)
-    current_tickers = set(state.positions["ticker"].tolist()) if not state.positions.empty else set()
-    candidates = [t for t in watchlist if t not in current_tickers]
-    if not candidates:
-        return proposed_actions
-
-    scorer = StockScorer(config=config)
-    scored_results = scorer.score_watchlist(candidates, bars=_store_scoring_bars(candidates))
-    scored = []
-    for s in scored_results:
-        if s:
-            scored.append({
-                "ticker": s.ticker,
-                "composite_score": s.composite_score,
-                "current_price": s.current_price,
-                "factor_scores": {
-                    "price_momentum": s.price_momentum_score,
-                    "earnings_growth": s.earnings_growth_score,
-                    "quality": s.quality_score,
-                    "value_timing": s.value_timing_score,
-                    "volume": s.volume_score,
-                    "volatility": s.volatility_score,
-                },
-                "data_completeness": s.data_completeness,
-            })
-
-    top_candidates = [s for s in scored if s.get("composite_score", 0) >= 60]
-    top_candidates = sorted(top_candidates, key=lambda x: x.get("composite_score", 0), reverse=True)
-
-    risk_per_trade = config.get("risk_per_trade_pct", 10.0) / 100
-    max_position_value = state.total_equity * risk_per_trade * position_multiplier
-    stop_loss_pct = config.get("default_stop_loss_pct", 8.0) / 100
-    take_profit_pct = config.get("default_take_profit_pct", 20.0) / 100
-
-    slots_available = config.get("max_positions", 15) - state.num_positions
-    remaining_cash = state.cash
-
-    for i, candidate in enumerate(top_candidates[:slots_available]):
-        ticker = candidate["ticker"]
-        price = candidate.get("current_price", 0)
-        score = candidate.get("composite_score", 0)
-        factor_scores = candidate.get("factor_scores", {})
-        if price <= 0:
-            continue
-        position_value = min(max_position_value, remaining_cash)
-        shares = int(position_value / price)
-        if shares < 1:
-            print(f"  ⏸️ Skipping {ticker} - insufficient cash (${remaining_cash:.0f} remaining)")
-            continue
-        actual_cost = shares * price
-        if actual_cost > remaining_cash:
-            shares = int(remaining_cash / price)
-            if shares < 1:
-                continue
-            actual_cost = shares * price
-        stop_loss = round(price * (1 - stop_loss_pct), 2)
-        take_profit = round(price * (1 + take_profit_pct), 2)
-        proposed_actions.append(ProposedAction(
-            action_type="BUY",
-            ticker=ticker,
-            shares=shares,
-            price=price,
-            stop_loss=stop_loss,
-            take_profit=take_profit,
-            quant_score=score,
-            factor_scores=factor_scores,
-            regime=regime.value,
-            reason=f"Quant score {score:.0f}/100 - Rank #{i+1}",
-        ))
-        remaining_cash -= actual_cost
-        print(f"  📈 {ticker}: Score {score:.0f}, {shares} shares @ ${price:.2f} (${actual_cost:.0f}, ${remaining_cash:.0f} remaining)")
-
-    return proposed_actions
-
-
 def _run_layer1_risk(config: dict, state, regime, trace=None) -> tuple[list, dict]:
     """
     Step 1 of the analysis pipeline: run RiskLayer to surface stop/target
@@ -1274,161 +995,16 @@ def _run_layer1_risk(config: dict, state, regime, trace=None) -> tuple[list, dic
     return proposed, layer1_output
 
 
-def _assemble_analysis_result(
-    proposed_actions: list,
-    reviewed_actions: list,
-    portfolio_context: dict,
-    stale_positions: dict,
-    regime,
-    mode: str = "full",
-) -> dict:
-    """
-    Build the final result dict for run_unified_analysis (mechanical paths
-    only — the AI-driven path constructs its result inside _run_ai_driven_analysis).
-
-    Includes the modified-BUY micro-position floor filter so the AI can't
-    accidentally cap a buy down to 1 share @ $12 and have execute later quietly
-    drop it. We surface the drop here at review time.
-    """
-    # Mode enforcement — final guard. Drop the off-side from every list
-    # before computing approved/modified/vetoed splits.
-    if mode == "buys_only":
-        proposed_actions = [a for a in proposed_actions if a.action_type == "BUY"]
-        reviewed_actions = [r for r in reviewed_actions if r.original.action_type == "BUY"]
-    elif mode == "sells_only":
-        proposed_actions = [a for a in proposed_actions if a.action_type == "SELL"]
-        reviewed_actions = [r for r in reviewed_actions if r.original.action_type == "SELL"]
-
-    approved = [r for r in reviewed_actions if r.decision == ReviewDecision.APPROVE]
-    modified = [r for r in reviewed_actions if r.decision == ReviewDecision.MODIFY]
-    vetoed = [r for r in reviewed_actions if r.decision == ReviewDecision.VETO]
-
-    def _above_min_notional(r: ReviewedAction) -> bool:
-        if r.original.action_type != "BUY":
-            return True
-        shares = r.modified_shares or r.original.shares
-        price = r.original.price
-        min_notional = max(price * 5, 250.0)
-        return shares * price >= min_notional
-
-    modified = [r for r in modified if _above_min_notional(r)]
-
-    return {
-        "proposed_actions": proposed_actions,
-        "reviewed_actions": reviewed_actions,
-        "approved": approved,
-        "modified": modified,
-        "vetoed": vetoed,
-        "summary": {
-            "total_proposed": len(proposed_actions),
-            "approved": len(approved),
-            "modified": len(modified),
-            "vetoed": len(vetoed),
-            "can_execute": len(approved) + len(modified) > 0,
-        },
-        "portfolio_context": portfolio_context,
-        "regime": regime.value,
-        "timestamp": datetime.now().isoformat(),
-        "stale_positions": stale_positions,
-        "ai_mode": "mechanical",
-        "mode": mode,
-    }
-
-
-def _build_portfolio_context(
-    state,
-    proposed_actions: list,
-    regime,
-) -> tuple[dict, dict]:
-    """
-    Build the portfolio_context dict that goes to AI review, plus the
-    stale_positions dict surfaced separately on the result.
-
-    Pure data transform: takes already-loaded state + proposed_actions and
-    returns the structured context Claude needs (positions, projected sector
-    allocation, win rate, stale-price note). Early warnings are operator
-    telemetry and are not part of it (2026-10-23). Extracted from the
-    middle of `run_unified_analysis` (was ~90 lines inline) so the parent
-    function reads as orchestration rather than data plumbing (Fix 16).
-    """
-    sector_map = _build_sector_map(state)
-
-    # Compute projected sector breakdown after proposed buys
-    projected_sectors: dict = {}
-    projected_equity = state.total_equity
-    if not state.positions.empty:
-        for _, pos in state.positions.iterrows():
-            ticker = pos["ticker"]
-            pos_sector = str(pos.get("sector", "")).strip() if "sector" in pos.index else ""
-            sec = pos_sector if pos_sector and pos_sector not in ("nan", "Unknown", "") \
-                else sector_map.get(ticker, "Unknown")
-            projected_sectors[sec] = projected_sectors.get(sec, 0.0) + pos["market_value"]
-    buy_proposals = [a for a in proposed_actions if a.action_type == "BUY"]
-    for action in buy_proposals:
-        sec = sector_map.get(action.ticker, "Unknown")
-        projected_sectors[sec] = projected_sectors.get(sec, 0.0) + (action.shares * action.price)
-        projected_equity += action.shares * action.price
-    projected_sector_pct = {
-        sec: round(val / projected_equity * 100, 1)
-        for sec, val in projected_sectors.items()
-    } if projected_equity > 0 else {}
-
-    stale_positions = state.stale_alerts
-    if stale_positions:
-        print(f"\n  ⚠️  {len(stale_positions)} position(s) have repeated quote failures (2+ consecutive refreshes):")
-        for ticker, failures in stale_positions.items():
-            print(f"     {ticker}: {failures} consecutive failed price refresh(es)")
-
-    stale_note = (
-        f"Note: the following positions have stale prices and may not reflect current market "
-        f"values (consecutive failed refreshes): "
-        + ", ".join(f"{t} ({n}x)" for t, n in stale_positions.items())
-    ) if stale_positions else ""
-
-    try:
-        _trade_analyzer = TradeAnalyzer()
-        _trade_stats = _trade_analyzer.calculate_trade_stats()
-        _min_trades_for_win_rate = 5
-        if _trade_stats is not None and _trade_stats.total_trades >= _min_trades_for_win_rate:
-            win_rate = _trade_stats.win_rate_pct / 100.0
-        else:
-            win_rate = 0.5
-    except Exception as e:
-        _diag.warning("Win rate calculation failed: %s", e)
-        win_rate = 0.5
-
-    portfolio_context = {
-        "total_equity": state.total_equity,
-        "cash": state.cash,
-        "num_positions": state.num_positions,
-        "regime": regime.value,
-        "win_rate": win_rate,
-        "positions": [
-            {
-                "ticker": pos["ticker"],
-                "sector": sector_map.get(pos["ticker"], "Unknown"),
-                "shares": pos["shares"],
-                "pnl_pct": pos.get("unrealized_pnl_pct", 0),
-                "weight": (pos["market_value"] / state.total_equity * 100) if state.total_equity > 0 else 0,
-            }
-            for _, pos in state.positions.iterrows()
-        ] if not state.positions.empty else [],
-        "projected_sector_allocation": projected_sector_pct,
-        "sector_map": sector_map,
-        "stale_positions_note": stale_note,
-    }
-    return portfolio_context, stale_positions
-
-
 def run_unified_analysis(dry_run: bool = True, portfolio_id: str = None, mode: str = "full") -> dict:
     """
-    Run the complete unified analysis pipeline.
+    Run the unified analysis pipeline for one AI-driven desk.
 
     Steps:
-    1. Check stop loss / take profit triggers (sells)
-    2. Score watchlist candidates (potential buys)
-    3. AI reviews all proposed actions
-    4. Return unified recommendations
+    1. Layer 1 risk management surfaces stop / take-profit sells (mechanical safety)
+    2. The PM model allocates buys and sells in a single call
+    3. The constraint engine validates the proposals
+
+    MCR only runs AI-driven desks. A desk without ``ai_driven: true`` raises.
 
     Args:
         dry_run: If True, don't execute - just return recommendations
@@ -1467,6 +1043,11 @@ def run_unified_analysis(dry_run: bool = True, portfolio_id: str = None, mode: s
     except Exception:
         pass
     config = state.config
+    if not config.get("ai_driven"):
+        raise ValueError(
+            f"Portfolio {state.portfolio_id!r} is not ai_driven; MCR only runs "
+            "AI-driven desks (the rule-based trading layers were removed)."
+        )
     regime = state.regime
     position_multiplier = get_position_size_multiplier(regime)
 
@@ -1474,15 +1055,13 @@ def run_unified_analysis(dry_run: bool = True, portfolio_id: str = None, mode: s
     print(f"Market Regime: {regime.value} | Position Multiplier: {position_multiplier:.0%}")
     print()
 
-    # Initialise decision trace. All AI-driven portfolios get full instrumentation;
-    # the (currently dead) mechanical branch still creates a trace but populates
-    # only regime + layer1 + assemble steps.
+    # Initialise decision trace. Every desk is AI-driven and gets full instrumentation.
     from decision_trace import new_trace as _new_trace, RegimeDetectionStep as _RDStep
     trace = _new_trace(
         portfolio_id=state.portfolio_id,
         portfolio_name=str(config.get("strategy", {}).get("name", state.portfolio_id)),
         mode=mode,
-        branch="ai_driven" if config.get("ai_driven") else "mechanical",
+        branch="ai_driven",
         config=config,
     )
     try:
@@ -1506,196 +1085,30 @@ def run_unified_analysis(dry_run: bool = True, portfolio_id: str = None, mode: s
         cache_hit=True,  # _get_cached_regime_analysis path; cold-fetch is rare
     ))
 
-    # Check preservation mode
-    try:
-        preservation = get_preservation_status(state.portfolio_id)
-        preservation_active = preservation.active
-        if preservation_active:
-            print("⚠️  CAPITAL PRESERVATION MODE ACTIVE - No new buys")
-    except Exception as e:
-        print(f"  [WARN] Capital preservation check failed: {e}")
-        print(f"  [WARN] Defaulting to preservation_active=True (safe default)")
-        preservation_active = True  # Fail safe: halt buys on error
-
-    info_cache: dict = {}  # Pre-warmed fundamental data for scoring and AI review
-
     # Step 1: Layer 1 risk management (mechanical sell triggers).
     proposed_actions, layer1_output = _run_layer1_risk(config, state, regime, trace=trace)
 
-    # ─── AI-Driven Mode Branch ────────────────────────────────────────────────
-    # For AI-driven portfolios, Layers 2-4 and AI review are replaced by a
-    # single Claude allocation call. Layer 1 always runs as mechanical safety.
-    if config.get("ai_driven"):
-        print("=" * 60)
-        print("AI-DRIVEN MODE — Claude replaces Layers 2-4")
-        print("=" * 60)
-        return _run_ai_driven_analysis(
-            state=state,
-            regime=regime,
-            stale_positions=state.stale_alerts,
-            layer1_sell_actions=proposed_actions,  # contains Layer 1 sells only at this point
-            mode=mode,
-            trace=trace,
-            # RiskLayer computes recommended_stop = max(fixed, trailing,
-            # volatility, regime) per position, then this was historically
-            # dropped on the floor. The model was shown positions.csv's FIXED
-            # stop — the LOOSEST of the four — while the system enforces the
-            # tightest. Every stop-related decision was made against a stop
-            # that would never fire. Thread it through so the prompt and the
-            # phantom-breach guard both use the operative stop.
-            effective_stops=layer1_output.get("updated_stops") or {},
-        )
-
-    # ─── Step 2: Score Watchlist Candidates ───────────────────────────────────
-    # Two paths: enhanced layers (Opportunity + Composition) when configured,
-    # otherwise the basic StockScorer fallback. Both extracted to helpers (Fix 16).
-    if config.get("enhanced_trading", {}).get("enable_layers", False):
-        proposed_actions, info_cache = _run_enhanced_layers_step2(
-            state=state,
-            layer1_output=layer1_output,
-            regime=regime,
-            preservation_active=preservation_active,
-            config=config,
-            portfolio_id=portfolio_id,
-            proposed_actions=proposed_actions,
-            info_cache=info_cache,
-            mode=mode,
-        )
-    else:
-        proposed_actions = _run_fallback_scoring_step2(
-            state=state,
-            regime=regime,
-            preservation_active=preservation_active,
-            config=config,
-            position_multiplier=position_multiplier,
-            proposed_actions=proposed_actions,
-            mode=mode,
-        )
-        num_buys = len([a for a in proposed_actions if a.action_type == "BUY"])
-        print(f"  Found {num_buys} buy candidate(s)")
-        print()
-
-    # ─── Run Layer 4: Execution Sequencer (if layers enabled) ────────────────
-    if config.get("enhanced_trading", {}).get("enable_layers", False):
-        print("\nRunning Layer 4: Execution Sequencer...")
-        sequencer = ExecutionSequencer(config)
-        execution_plan = sequencer.process(state, proposed_actions)
-
-        # Display execution plan
-        if execution_plan.sequenced_actions:
-            print(f"\n  📋 Execution Plan ({len(execution_plan.sequenced_actions)} actions):")
-            for paction in execution_plan.sequenced_actions:
-                action = paction.action
-                priority_badge = f"[{paction.priority}]"
-                action_str = f"{action.action_type} {action.ticker}"
-                print(f"  {paction.execution_order}. {priority_badge} {action_str} - {paction.priority_reason}")
-
-        # Display skipped actions
-        if execution_plan.skipped_actions:
-            print(f"\n  ⏭️  Skipped {len(execution_plan.skipped_actions)} action(s):")
-            for skipped in execution_plan.skipped_actions:
-                action = skipped["action"]
-                print(f"  - {action.action_type} {action.ticker}: {skipped['reason']}")
-
-        # Update proposed_actions to only include sequenced actions
-        proposed_actions = [pa.action for pa in execution_plan.sequenced_actions]
-
-    # ─── Price refresh: fetch live prices for all proposed BUY tickers ────────
-    # Scoring uses a 4hr disk cache, so proposed prices can be stale. Refresh
-    # just the handful of proposed tickers so the Actions tab and AI review
-    # both see current market prices. Uses the same rescaling logic as execute time.
-    buy_tickers = [a.ticker for a in proposed_actions if a.action_type == "BUY"]
-    if buy_tickers:
-        try:
-            from data_freshness import market_status as _proposal_market_status
-            _proposal_session = _proposal_market_status()
-            if _proposal_session in {"PRE_MARKET", "AFTER_HOURS"}:
-                live_prices, _, _ = fetch_extended_hours_prices(
-                    buy_tickers, session_status=_proposal_session,
-                )
-            else:
-                live_prices, _, _, _ = fetch_prices_batch(buy_tickers)
-            for action in proposed_actions:
-                if action.action_type != "BUY":
-                    continue
-                fresh = live_prices.get(action.ticker)
-                if not fresh or fresh <= 0:
-                    continue
-                old_price = action.price
-                if abs(fresh - old_price) / max(old_price, 0.01) < 0.001:
-                    continue
-                stop_pct = (old_price - action.stop_loss) / old_price if old_price > 0 else 0.08
-                target_pct = (action.take_profit - old_price) / old_price if old_price > 0 else 0.20
-                old_dollar_value = action.shares * old_price
-                action.price = round(fresh, 4)
-                action.shares = max(1, int(old_dollar_value / fresh))
-                action.stop_loss = round(fresh * (1 - stop_pct), 2)
-                action.take_profit = round(fresh * (1 + target_pct), 2)
-                print(f"  🔄 {action.ticker}: refreshed price ${old_price:.2f} → ${fresh:.2f}")
-        except Exception as e:
-            print(f"  ⚠️  Price refresh failed (using scorer prices): {e}")
-
-    # ─── Same-run reentry veto ────────────────────────────────────────────────
-    # If a ticker appears as both SELL and BUY in the same run, veto the BUY
-    # when buy_price >= avg_cost_basis of the position being sold. Buying at or
-    # above cost basis in the same run is a no-op trade cycle. Buying below cost
-    # basis (lowering avg cost on a dip) is legitimate and allowed.
-    # Only applies in full mode — single-sided modes have only one side present.
-    if mode == "full" and not state.positions.empty:
-        sell_cost_basis = {}
-        for action in proposed_actions:
-            if action.action_type == "SELL":
-                matching = state.positions[state.positions["ticker"] == action.ticker]
-                if not matching.empty:
-                    sell_cost_basis[action.ticker] = float(matching.iloc[0]["avg_cost_basis"])
-        if sell_cost_basis:
-            vetoed, kept = [], []
-            for action in proposed_actions:
-                if (action.action_type == "BUY"
-                        and action.ticker in sell_cost_basis
-                        and action.price >= sell_cost_basis[action.ticker]):
-                    logging.info(
-                        "Same-run reentry veto: %s buy@%.2f >= avg_cost_basis %.2f",
-                        action.ticker, action.price, sell_cost_basis[action.ticker],
-                    )
-                    vetoed.append(action.ticker)
-                else:
-                    kept.append(action)
-            if vetoed:
-                print(f"  🚫 Same-run reentry vetoed for {vetoed}: buy price >= avg cost basis")
-            proposed_actions = kept
-
-    # ─── Step 3: AI Review ────────────────────────────────────────────────────
-    print("AI reviewing proposed actions...")
-
-    portfolio_context, stale_positions = _build_portfolio_context(
-        state, proposed_actions, regime,
-    )
-
-    reviewed_actions = review_proposed_actions(proposed_actions, portfolio_context, info_cache=info_cache)
-    print(format_review_summary(reviewed_actions))
-
-    result = _assemble_analysis_result(
-        proposed_actions=proposed_actions,
-        reviewed_actions=reviewed_actions,
-        portfolio_context=portfolio_context,
-        stale_positions=stale_positions,
+    # The PM model allocates buys and sells in a single call. Layer 1 always
+    # runs first as mechanical safety.
+    print("=" * 60)
+    print("AI-DRIVEN MODE — Claude allocates")
+    print("=" * 60)
+    return _run_ai_driven_analysis(
+        state=state,
         regime=regime,
+        stale_positions=state.stale_alerts,
+        layer1_sell_actions=proposed_actions,  # contains Layer 1 sells only at this point
         mode=mode,
+        trace=trace,
+        # RiskLayer computes recommended_stop = max(fixed, trailing,
+        # volatility, regime) per position, then this was historically
+        # dropped on the floor. The model was shown positions.csv's FIXED
+        # stop — the LOOSEST of the four — while the system enforces the
+        # tightest. Every stop-related decision was made against a stop
+        # that would never fire. Thread it through so the prompt and the
+        # phantom-breach guard both use the operative stop.
+        effective_stops=layer1_output.get("updated_stops") or {},
     )
-
-    # Save trace (mechanical branch — minimal instrumentation: just regime + layer1).
-    # All 7 active portfolios are AI-driven so this branch is dead in production,
-    # but if it ever runs we still record the basic shape.
-    try:
-        from decision_trace import save_trace as _save_trace
-        trace.final_summary = result.get("summary", {})
-        _save_trace(trace)
-        result["trace_id"] = trace.trace_id
-    except Exception as _trace_err:
-        print(f"  [Trace] Failed to save decision trace (non-fatal): {_trace_err}")
-
-    return result
 
 
 def _normalize_reviewed_action(r):

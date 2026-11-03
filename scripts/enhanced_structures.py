@@ -1,21 +1,16 @@
 #!/usr/bin/env python3
 """
-Enhanced data structures for 4-layer trading system.
+Data structures shared by the risk layer and the AI-driven pipeline.
 
-Defines dataclasses for:
-- Sell proposals with urgency scoring
-- Buy proposals with conviction scoring
-- Pattern signals
-- Portfolio constraints
-- Execution priorities
+Defines the dataclasses for:
+- Sell proposals with urgency scoring and pattern / deterioration signals
+- The canonical ProposedAction every proposal travels as
+- Dynamic stop levels
 """
 
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, TYPE_CHECKING
+from typing import List, Optional
 from enum import Enum
-
-if TYPE_CHECKING:
-    from social_sentiment import SocialSignal
 
 
 class UrgencyLevel(Enum):
@@ -24,14 +19,6 @@ class UrgencyLevel(Enum):
     HIGH = "HIGH"  # 70-89: Pattern break + deterioration
     MEDIUM = "MEDIUM"  # 50-69: Score drop significant
     LOW = "LOW"  # <50: Monitoring only
-
-
-class ConvictionLevel(Enum):
-    """Conviction levels for buy signals."""
-    EXCEPTIONAL = "EXCEPTIONAL"  # 90+
-    STRONG = "STRONG"  # 80-89
-    GOOD = "GOOD"  # 70-79
-    ACCEPTABLE = "ACCEPTABLE"  # 60-69
 
 
 class PatternType(Enum):
@@ -82,70 +69,12 @@ class SellProposal:
 
 
 @dataclass
-class ConvictionScore:
-    """Conviction scoring for buy candidates."""
-    ticker: str
-    composite_score: float  # Base 6-factor score
-    conviction_multiplier: float  # 0.75-2.0
-    final_conviction: float  # composite * multiplier (capped at 100)
-    conviction_level: ConvictionLevel
-    patterns_detected: List[PatternSignal] = field(default_factory=list)
-    factors: Dict[str, float] = field(default_factory=dict)
-    atr_pct: float = 0.0
-
-
-@dataclass
-class BuyProposal:
-    """Buy proposal from Layer 2."""
-    ticker: str
-    shares: int
-    price: float
-    total_value: float
-    conviction_score: ConvictionScore
-    position_size_pct: float  # % of portfolio
-    rationale: str  # Human-readable explanation
-    social_signal: Optional["SocialSignal"] = None  # populated by unified_analysis
-    reentry_context: Optional[dict] = None  # reentry context from OpportunityLayer
-
-
-@dataclass
-class CompositionViolation:
-    """Portfolio composition limit violation."""
-    ticker: str
-    violation_type: str  # "SECTOR", "CORRELATION", "TOP3"
-    current_value: float
-    limit_value: float
-    description: str
-
-
-@dataclass
-class RebalanceTrigger:
-    """Rebalancing action trigger."""
-    ticker: str
-    current_pct: float  # % of portfolio
-    target_pct: float
-    trim_amount: float  # Dollar amount to trim
-    reason: str
-
-
-@dataclass
-class PortfolioConstraint:
-    """Portfolio composition constraint violation."""
-    constraint_type: str  # "sector_limit", "correlation_cluster", "position_overgrowth"
-    severity: str  # "VETO", "REDUCE", "WARNING"
-    description: str
-    affected_ticker: str
-    suggested_action: Optional[str] = None
-
-
-@dataclass
 class ProposedAction:
     """
     A proposed action from the quant system or layer outputs.
 
     This is the canonical action representation used across:
-    - AI review workflow (ai_review.py)
-    - Layer 4 execution sequencing (execution_sequencer.py)
+    - AI review types (ai_review.py)
     - Unified analysis pipeline (unified_analysis.py)
     """
     action_type: str  # "BUY", "SELL", or "HOLD"
@@ -158,7 +87,7 @@ class ProposedAction:
     factor_scores: dict  # Dict[str, float] but use dict for compatibility
     regime: str
     reason: str
-    # Optional: Link back to original typed proposal (SellProposal or BuyProposal)
+    # Optional: Link back to original typed proposal (SellProposal)
     source_proposal: Optional[object] = None
     reentry_context: Optional[dict] = None  # reentry context through mechanical trading path
     # Stable per-analyze-cycle ID. Set by the analyze pipeline at proposal time.
@@ -168,25 +97,6 @@ class ProposedAction:
     # Grounding contract for AI-driven BUYs. The model quotes a real DNA
     # requirement and cites only evidence fields supplied in its prompt.
     mandate_fit: Optional[dict] = None
-
-
-@dataclass
-class PrioritizedAction:
-    """Action with assigned priority for execution sequencing."""
-    action: ProposedAction
-    priority: int  # 0-100
-    priority_reason: str
-    execution_order: int  # Assigned during sequencing
-
-
-@dataclass
-class ExecutionPlan:
-    """Final sequenced execution plan."""
-    sequenced_actions: List[PrioritizedAction]
-    initial_cash: float
-    final_cash_estimate: float
-    skipped_actions: List[Dict] = field(default_factory=list)
-    execution_notes: List[str] = field(default_factory=list)
 
 
 @dataclass

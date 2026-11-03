@@ -9,7 +9,7 @@ free disk lookup even though the answer was already on disk. On max2 that left
 
 Stage 1 removes the cap from local resolution behind `metadata.hydrate_all`
 (default OFF): every interactive path — scan/discovery, watchlist rebuild, AI
-prewarm, CompositionLayer — resolves `.info` metadata from the local caches and
+prewarm, sector lookup — resolves `.info` metadata from the local caches and
 performs ZERO interactive `.info` fetches. The unresolved remainder is reported,
 not fetched; refreshing the caches belongs exclusively to the nightly
 `ingest_daily.fundamentals_slice()` job. There is no "network residual" and no
@@ -474,9 +474,9 @@ def test_watchlist_backfill_still_fetches_when_flag_off(isolated):
     assert entries[0].sector == "Industrials"
 
 
-# ── CompositionLayer (reached during Analyze): zero network ────────────────
+# ── Sector lookup on a decision path: zero network ─────────────────────────
 
-def test_composition_layer_sector_lookup_is_local_only_when_flag_on(isolated):
+def test_sector_lookup_is_local_only_when_flag_on(isolated):
     """get_sector's yfinance fallback — and its whole-map JSON write — had no
     business on a decision path."""
     import sector_mapper
@@ -487,10 +487,10 @@ def test_composition_layer_sector_lookup_is_local_only_when_flag_on(isolated):
         assert sector_mapper.get_sector(
             "NOPE", mapping={}, config={"metadata": {"hydrate_all": True}}) == "Unknown"
     assert ticker_mock.call_count == 0, (
-        f"CompositionLayer made {ticker_mock.call_count} network call(s)")
+        f"get_sector made {ticker_mock.call_count} network call(s)")
 
 
-def test_composition_layer_sector_lookup_writes_nothing_when_flag_on(isolated):
+def test_sector_lookup_writes_nothing_when_flag_on(isolated):
     import sector_mapper
 
     mc.save_sector_mapping({"AAA": "Technology"})
@@ -500,181 +500,6 @@ def test_composition_layer_sector_lookup_writes_nothing_when_flag_on(isolated):
                                  config={"metadata": {"hydrate_all": True}})
     assert ticker_mock.call_count == 0
     assert mc.sector_map_file().read_bytes() == before
-
-
-def _state_with_positions(rows):
-    """Minimal PortfolioState stand-in for CompositionLayer.
-
-    Carries the columns process() touches (`_check_top3_limit` reads shares and
-    current_price), defaulted so callers only specify what the test is about.
-    """
-    import pandas as pd
-    from types import SimpleNamespace
-    filled = []
-    for r in rows:
-        row = {"shares": 1, "current_price": float(r.get("market_value", 0.0))}
-        row.update(r)
-        filled.append(row)
-    df = pd.DataFrame(filled)
-    return SimpleNamespace(positions=df,
-                           total_equity=float(df["market_value"].sum()))
-
-
-def test_composition_layer_held_position_lookup_is_local_only(isolated):
-    """CALLER-level (#1): drive CompositionLayer itself with a held position
-    whose sector is missing. Testing sector_mapper.get_sector directly misses
-    this — _analyze_sectors had its own call site that never passed config."""
-    from composition_layer import CompositionLayer
-
-    cl = CompositionLayer(config={"metadata": {"hydrate_all": True}})
-    state = _state_with_positions([
-        {"ticker": "HELD1", "market_value": 1000.0, "sector": ""},
-        {"ticker": "HELD2", "market_value": 500.0, "sector": "nan"},
-        {"ticker": "HELD3", "market_value": 500.0, "sector": "Technology"},
-    ])
-    mc.save_sector_mapping({"HELD1": "Healthcare"})
-    before = mc.sector_map_file().read_bytes()
-
-    with patch("yfinance.Ticker") as ticker_mock:
-        out = cl._analyze_sectors(state)
-
-    assert ticker_mock.call_count == 0, (
-        f"held-position sector lookup made {ticker_mock.call_count} network call(s)")
-    assert mc.sector_map_file().read_bytes() == before, \
-        "a live decision path rewrote the sector map"
-    assert out["Healthcare"] == pytest.approx(50.0)   # HELD1 resolved locally
-    assert out["Technology"] == pytest.approx(25.0)   # stored sector honoured
-    assert out["Unknown"] == pytest.approx(25.0)      # HELD2 genuinely unknown
-
-
-def test_composition_layer_held_position_uses_stale_sector_provisionally(isolated):
-    from composition_layer import CompositionLayer
-
-    mc.save_info_cache(_seed_cache(n_fresh=0, n_stale=1, prefix="H"))
-    cl = CompositionLayer(config={"metadata": {"hydrate_all": True}})
-    state = _state_with_positions([
-        {"ticker": "H0000", "market_value": 1000.0, "sector": ""},
-    ])
-    with patch("yfinance.Ticker") as ticker_mock:
-        out = cl._analyze_sectors(state)
-    assert ticker_mock.call_count == 0
-    assert out["Utilities"] == pytest.approx(100.0)
-
-
-def _buy_proposal(ticker, total_value=100.0):
-    """A minimal, valid BuyProposal for driving CompositionLayer.process()."""
-    from enhanced_structures import (BuyProposal, ConvictionScore,
-                                     ConvictionLevel)
-    conviction = ConvictionScore(
-        ticker=ticker, composite_score=70.0, conviction_multiplier=1.0,
-        final_conviction=70.0, conviction_level=ConvictionLevel.GOOD)
-    return BuyProposal(ticker=ticker, shares=10, price=total_value / 10.0,
-                       total_value=total_value, conviction_score=conviction,
-                       position_size_pct=1.0, rationale="test")
-
-
-def test_composition_process_resolves_proposal_sector_from_the_pkl(isolated):
-    """#1, at the CALLER: a buy proposal known ONLY through
-    stock_info_cache.pkl must get its real sector in process().
-
-    Reproduction of the gap: metadata_cache.resolve(["CACHED"]) returned
-    Healthcare while CompositionLayer._resolve_sector("CACHED", {}) returned
-    Unknown, because it fell through to get_sector() — which only ever reads
-    sector_mapping.json. Every such name collapsed into one phantom "Unknown"
-    bucket, distorting the sector limit that gates real money."""
-    from composition_layer import CompositionLayer
-
-    now = time.time()
-    mc.save_info_cache({"CACHED": ({"sector": "Healthcare", "marketCap": 1e8},
-                                   now - FRESH_AGE)})
-    assert mc.resolve(["CACHED"]).resolved == {"CACHED": "Healthcare"}
-
-    # Discriminating setup: the desk already holds 900 of Healthcare and the
-    # sector limit is 40%. If CACHED resolves to Healthcare the buy takes the
-    # sector to 100% and MUST be blocked; if it wrongly resolves to "Unknown"
-    # it lands in a phantom bucket and sails through. The outcome therefore
-    # observes the resolution rather than restating it.
-    state = _state_with_positions([
-        {"ticker": "HELD", "market_value": 900.0, "sector": "Healthcare"},
-    ])
-    cache_before = mc.info_cache_file().read_bytes()
-    map_before = (mc.sector_map_file().read_bytes()
-                  if mc.sector_map_file().exists() else None)
-
-    cl = CompositionLayer(config={"metadata": {"hydrate_all": True}})
-    cl.enabled = True
-    with patch("yfinance.Ticker") as ticker_mock:
-        out = cl.process(state, {}, {"buy_proposals": [_buy_proposal("CACHED", 100.0)]},
-                         sector_map=None)
-
-    assert ticker_mock.call_count == 0, (
-        f"proposal sector resolution made {ticker_mock.call_count} network call(s)")
-    assert mc.info_cache_file().read_bytes() == cache_before, "cache was written"
-    after_map = (mc.sector_map_file().read_bytes()
-                 if mc.sector_map_file().exists() else None)
-    assert after_map == map_before, "sector map was written from a decision path"
-
-    assert len(out["blocked_buys"]) == 1, (
-        "the proposal was NOT classified as Healthcare — it fell into the "
-        "phantom Unknown bucket and bypassed the sector limit")
-    assert out["violations"][0].violation_type == "SECTOR"
-
-    # A/B against flag OFF, which cannot see the pickle: same inputs, the
-    # proposal lands in a DIFFERENT sector bucket, so the Healthcare limit does
-    # not bind and any block comes from another rule. Proves the assertion
-    # above is driven by the new resolution path, not by the setup.
-    class _T:
-        def __init__(self, sym):
-            pass
-
-        @property
-        def info(self):
-            return {"sector": "Basic Materials"}
-
-    cl_off = CompositionLayer(config={})
-    cl_off.enabled = True
-    with patch("yfinance.Ticker", _T):
-        out_off = cl_off.process(
-            state, {}, {"buy_proposals": [_buy_proposal("CACHED", 100.0)]},
-            sector_map=None)
-    off_types = {v.violation_type for v in out_off["violations"]}
-    assert "SECTOR" not in off_types, (
-        "flag-off hit the Healthcare sector limit too — the A/B does not "
-        "isolate the pickle-backed resolution")
-
-
-def test_composition_process_bulk_resolves_proposals_once(isolated):
-    """Not once per proposal — the pickle is ~33 MB."""
-    from composition_layer import CompositionLayer
-
-    cl = CompositionLayer(config={"metadata": {"hydrate_all": True}})
-    cl.enabled = True
-    proposals = [_buy_proposal(f"Q{i:03d}", total_value=1.0) for i in range(30)]
-    state = _state_with_positions([
-        {"ticker": "HELD", "market_value": 10_000.0, "sector": "Technology"},
-    ])
-    with patch.object(mc, "load_info_cache", wraps=mc.load_info_cache) as loader, \
-         patch("yfinance.Ticker") as ticker_mock:
-        cl.process(state, {}, {"buy_proposals": proposals}, sector_map=None)
-    assert ticker_mock.call_count == 0
-    assert loader.call_count <= 1, \
-        f"loaded the .info cache {loader.call_count}x for 30 proposals"
-
-
-def test_composition_layer_resolves_all_held_positions_in_one_bulk_call(isolated):
-    """Not once per ticker: the 33 MB pickle must be read once for the batch."""
-    from composition_layer import CompositionLayer
-
-    cl = CompositionLayer(config={"metadata": {"hydrate_all": True}})
-    state = _state_with_positions([
-        {"ticker": f"P{i:03d}", "market_value": 100.0, "sector": ""} for i in range(25)
-    ])
-    with patch.object(mc, "load_info_cache", wraps=mc.load_info_cache) as loader, \
-         patch("yfinance.Ticker") as ticker_mock:
-        cl._analyze_sectors(state)
-    assert ticker_mock.call_count == 0
-    assert loader.call_count <= 1, (
-        f"loaded the .info cache {loader.call_count}x for 25 held positions")
 
 
 def test_sector_lookup_still_fetches_when_flag_off(isolated):
