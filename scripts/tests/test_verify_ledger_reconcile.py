@@ -66,12 +66,9 @@ def test_ledger_without_positions_file_reports_every_holding(tmp_path, monkeypat
     ]
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "Latent inconsistency found in phase 2 (2026-11-02): cash (portfolio_state."
-    "calculate_cash) and validate_transaction treat TRIM as a sell and ADD as a "
-    "buy, but derive_holdings replays only BUY/SELL. No current writer emits "
-    "TRIM/ADD, so nothing live diverges today"))
 def test_trim_and_add_rows_replay_like_sells_and_buys(tmp_path, monkeypatch):
+    """Matches portfolio_state.calculate_cash, which treats TRIM as a sale and
+    ADD as a buy. No current writer emits them; the checker must still agree."""
     pid = _desk(tmp_path, monkeypatch,
                 transactions=BOUGHT + [("AAA", "TRIM", 40), ("BBB", "ADD", 10)],
                 positions=[("AAA", 60), ("BBB", 40)])

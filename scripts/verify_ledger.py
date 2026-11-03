@@ -28,11 +28,19 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = REPO_ROOT / "data"
 
 
+# Same action vocabulary as portfolio_state.calculate_cash: ADD is a buy and
+# TRIM a sale. Replaying only BUY/SELL would report a false divergence for any
+# book the cash ledger treats as consistent.
+_ADDS_SHARES = {"BUY", "ADD"}
+_REMOVES_SHARES = {"SELL", "TRIM"}
+
+
 def derive_holdings(tx: pd.DataFrame) -> dict:
     """Replay the ledger into {ticker: shares}, dropping zeroed positions."""
     derived: dict[str, int] = {}
     for _, row in tx.iterrows():
-        delta = 1 if row["action"] == "BUY" else -1 if row["action"] == "SELL" else 0
+        action = row["action"]
+        delta = 1 if action in _ADDS_SHARES else -1 if action in _REMOVES_SHARES else 0
         if delta:
             t = row["ticker"]
             derived[t] = derived.get(t, 0) + delta * int(row["shares"])
