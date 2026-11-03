@@ -395,7 +395,15 @@ Current operational edges:
 
 ## Private hosting and development (verified 2026-10-23)
 
-The private OVH VPS is authoritative on the approved immutable v36 release `v36-2390e26312bd`,
+The private OVH VPS is authoritative on the approved immutable v37 release `v37-79e77cdbb9c7`,
+deployed 2026-11-03 14:48-14:54 ET from main `f46beba94`. It started mid-window with 11m43s clear before the 15:00
+tick; the rule is 8+ clear minutes before the next tick, not "wait for a tick". Harness 503, health green, all
+timers active, all 7 desks load. v37 is review phase 6: three opt-in per-desk Risk controls (sector and top-3
+limits, crash-day stop sales, stop sales past the 2% drift check), all OFF on every desk, plus removal of a dead
+PM-output position-count check. Rollback caution: v36 refuses a config with the sector or top-3 limit on.
+CI now fetches the last 50 commits instead of the 2.2 GB full history, so a backend run takes about 2 minutes.
+
+Before v37, v36 was the release: `v36-2390e26312bd`,
 deployed 2026-11-03 13:32-13:38 ET (right after the 13:30 tick) from main `64b0f3152`. Materials are in
 `~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v36-20261103/`; harness 503, health green, every
 timer active. v36 is review phase 5: the config loader reports ignored keys, new desks are born without
