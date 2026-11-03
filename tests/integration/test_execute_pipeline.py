@@ -17,7 +17,6 @@ from unittest.mock import patch
 import pandas as pd
 import pytest
 
-from fixtures.seed_portfolio import PIPELINE_STATUS_DIR
 
 
 # ── builders for the analysis_result input shape ─────────────────────────────
@@ -589,7 +588,7 @@ def test_sell_without_live_price_is_blocked(
     analysis = _analysis_result([_proposed_sell("MSFT", 50, 300.0, reason="STOP_LOSS")])
 
     from unified_analysis import execute_approved_actions
-    result = execute_approved_actions(analysis, portfolio_id=sp.portfolio_id)
+    execute_approved_actions(analysis, portfolio_id=sp.portfolio_id)
 
     txns = pd.read_csv(sp.transactions_path())
     sells = txns[txns["action"] == "SELL"]

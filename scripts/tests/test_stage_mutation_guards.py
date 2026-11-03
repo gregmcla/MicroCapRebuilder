@@ -11,13 +11,11 @@ Every mutation is applied with `monkeypatch` and reverted automatically.
 """
 import random
 import sys
-import time
 from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import pytest
 
 import fundamentals_debt as fd
 import name_screen

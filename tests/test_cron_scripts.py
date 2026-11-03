@@ -61,7 +61,6 @@ def test_watchdog_exits_cleanly_when_api_healthy():
     Assumes the API is running (integration test — skip if port 8001 not listening).
     """
     import socket
-    import time
 
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     api_up = sock.connect_ex(("localhost", 8001)) == 0

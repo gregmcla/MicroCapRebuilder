@@ -10,7 +10,6 @@ Test 17: failure-recovery test — execute fails partway through, no half-
 import json
 
 import pandas as pd
-import pytest
 
 from fixtures.mock_responses import ai_allocator_buy_basket
 
@@ -135,7 +134,6 @@ def test_full_round_trip_with_failure_recovery(
     inspect both CSVs and verify they don't disagree.
     """
     from unittest.mock import patch
-    import portfolio_state
 
     mock_yfinance.prices = {"AAPL": 150.0, "MSFT": 300.0}
     mock_public_com.prices = {"AAPL": 150.0, "MSFT": 300.0}
@@ -160,8 +158,6 @@ def test_full_round_trip_with_failure_recovery(
         "modified": [],
         "ai_mode": "claude",
     }
-
-    real_save = portfolio_state.save_positions
 
     def _broken_save(state, *args, **kwargs):
         raise IOError("simulated mid-flight save failure")

@@ -1,6 +1,4 @@
 """Tests for scripts/log_parser.py — parse cron log files into structured data."""
-import csv
-import pytest
 from pathlib import Path
 
 FIXTURES = Path(__file__).parent / "fixtures" / "cron_logs"

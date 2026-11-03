@@ -1,7 +1,6 @@
 """Whole-state restore exercises canonical readers and ledger semantics offline."""
 import importlib.util
 import json
-import os
 from pathlib import Path
 
 

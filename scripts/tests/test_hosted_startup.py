@@ -1,6 +1,5 @@
 """Synthetic root-approval protocol; no services or provider calls are made."""
 import json
-from pathlib import Path
 import pytest
 import hosted_startup as boot
 

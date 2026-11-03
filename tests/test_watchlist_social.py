@@ -1,5 +1,4 @@
 # tests/test_watchlist_social.py
-import pytest
 import sys
 sys.path.insert(0, "scripts")
 from watchlist_manager import WatchlistEntry

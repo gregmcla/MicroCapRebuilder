@@ -11,7 +11,6 @@ retries instead of a flat 5s.
 import sys
 import time
 from pathlib import Path
-from unittest.mock import patch
 
 import pandas as pd
 

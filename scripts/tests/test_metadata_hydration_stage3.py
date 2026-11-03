@@ -15,10 +15,8 @@ and mints the day's backup as a side effect of the first save — so it moves
 below the gate. The write barrier is what keeps that true when someone later
 adds a step in the wrong place.
 """
-import hashlib
 import json
 import sys
-import time
 from dataclasses import asdict
 from pathlib import Path
 from unittest.mock import patch

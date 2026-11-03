@@ -1,8 +1,6 @@
 # scripts/tests/test_score_store.py
 import json
-import pytest
 from datetime import date, timedelta
-from pathlib import Path
 from score_store import ScoreStore
 
 
@@ -57,7 +55,6 @@ def test_delta_computed_across_two_days(tmp_path):
     """Delta is today's score minus yesterday's score."""
     store = ScoreStore("test-port", data_dir=tmp_path)
     yesterday = (date.today() - timedelta(days=1)).isoformat()
-    today = date.today().isoformat()
 
     # Write yesterday manually
     line = json.dumps({"date": yesterday, "ticker": "AAPL", "composite": 60.0,

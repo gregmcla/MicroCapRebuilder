@@ -15,7 +15,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import pytest
 
-import metadata_cache as mc
 import name_screen
 import resolution_audit as ra
 

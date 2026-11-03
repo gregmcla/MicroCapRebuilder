@@ -196,7 +196,7 @@ def test_book_cap_and_pressure_preserve_completed_copies(store,tmp_path,monkeypa
     (data/'portfolios.json').write_text('{"portfolios":{"desk":{}}}')
     for name in ('positions.csv','transactions.csv'):(desk/name).write_text('synthetic')
     record=produce(store)
-    monkeypatch.setattr(shutil:=__import__('shutil'),'disk_usage',lambda path:type('Disk',(),{'free':0})())
+    monkeypatch.setattr(__import__('shutil'),'disk_usage',lambda path:type('Disk',(),{'free':0})())
     with store.lock(),pytest.raises(ValueError,match='headroom'):
         create_book(store,data,('positions.csv','transactions.csv'),(), 'desk')
     assert record.exists()

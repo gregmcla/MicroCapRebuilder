@@ -18,7 +18,6 @@ by sleeping and hoping.
 """
 import fcntl
 
-import os
 import subprocess
 import sys
 import textwrap

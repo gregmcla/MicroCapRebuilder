@@ -1,4 +1,4 @@
-from dataclasses import asdict, replace
+from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 
 import pytest
@@ -302,7 +302,7 @@ def test_freeze_rejects_empty_unknown_or_open_cycle_discovery(tmp_path):
             [], hypothesis_id="h", discovery_event_ids=[], metric="alpha_pct"
         )
 
-    discovery = _append_closed_observation(path, 0, "2026-06-01")
+    _append_closed_observation(path, 0, "2026-06-01")
     with pytest.raises(LedgerError, match="unknown"):
         freeze_hypothesis_from_ledger(
             path,

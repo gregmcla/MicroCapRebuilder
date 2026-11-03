@@ -1,9 +1,7 @@
 # scripts/tests/test_score_first_watchlist.py
 """Tests for score-first watchlist architecture."""
 import json
-import pytest
 from dataclasses import asdict
-from pathlib import Path
 from unittest.mock import patch
 from watchlist_manager import WatchlistEntry
 
@@ -48,8 +46,6 @@ def test_watchlist_entry_loads_from_old_jsonl_without_score_delta(tmp_path):
 
 def test_watchlist_api_includes_score_delta(tmp_path):
     """GET /watchlist response includes score_delta field for each candidate."""
-    import json
-    from pathlib import Path
     from watchlist_manager import WatchlistEntry
     from dataclasses import asdict
 
@@ -139,7 +135,6 @@ def test_update_watchlist_does_not_inject_cross_portfolio_candidates(tmp_path):
     itself deleted in the 2026-07-09 convergence cleanup). This test verifies
     foreign tickers never appear in the rebuilt watchlist.
     """
-    import json
     import os
     from unittest.mock import MagicMock, patch
     from watchlist_manager import WatchlistManager
@@ -185,7 +180,6 @@ def test_update_watchlist_does_not_inject_cross_portfolio_candidates(tmp_path):
 
 def test_score_all_uses_portfolio_config_weights():
     """_score_all_universe() passes portfolio config to StockScorer, not defaults."""
-    from unittest.mock import patch, MagicMock, call
     from stock_discovery import StockDiscovery
     from stock_scorer import StockScorer
 

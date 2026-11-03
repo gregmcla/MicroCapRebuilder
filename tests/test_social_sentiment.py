@@ -3,9 +3,8 @@ import json
 import os
 import sys
 from pathlib import Path
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch
 
-import pytest
 
 sys.path.insert(0, "scripts")
 
@@ -137,7 +136,6 @@ def test_providers_follow_a_data_dir_move_within_one_process(tmp_path, monkeypat
     abandoned root is never written again, and the two providers do not share a
     file.
     """
-    import social_sentiment as ss
 
     root_a, root_b = tmp_path / "a", tmp_path / "b"
     root_a.mkdir()

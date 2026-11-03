@@ -38,7 +38,7 @@ def test_position_prices_cannot_overlap_cached_download(monkeypatch):
 
 def test_quarantined_download_also_blocks_position_prices(monkeypatch):
     monkeypatch.setattr(yfs,'_CACHED_DOWNLOAD_TIMEOUT_SECONDS',.02)
-    release=threading.Event();done=threading.Event();calls=[]
+    release=threading.Event();calls=[]
     def provider(tickers, **kwargs):
         calls.append(tickers)
         if tickers=='AAA':assert release.wait(3)

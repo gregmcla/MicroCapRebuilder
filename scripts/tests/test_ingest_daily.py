@@ -562,7 +562,7 @@ def test_cached_partial_day_bar_served_after_cutoff_is_not_stored(tmp_path, monk
     entry written before the most recent final-bar cutoff as expired."""
     import yf_session as yfs
     from unittest.mock import patch
-    import os, time
+    import os
     monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
     cache_dir = tmp_path / "yf_cache"
     monkeypatch.setattr(yfs, "_CACHE_DIR", cache_dir)

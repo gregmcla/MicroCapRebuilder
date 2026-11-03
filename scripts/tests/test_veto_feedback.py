@@ -139,7 +139,6 @@ def test_block_asks_for_reasoning_on_a_repeat():
 def test_drop_record_captures_shares_and_price():
     """unified_analysis discarded shares/price when writing the audit drop, so
     all 18 live records read $0 notional and the cost was unquantifiable."""
-    import ast
     src = (Path(__file__).resolve().parent.parent / "unified_analysis.py").read_text()
     i = src.index("for rej in user_rejected_proposals:")
     block = src[i:i + 900]

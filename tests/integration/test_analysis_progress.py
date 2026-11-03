@@ -445,7 +445,6 @@ def test_stale_heartbeat_orphans_even_a_live_pid(tmp_path, monkeypatch):
 def test_orphan_check_never_masks_a_finished_run(tmp_path, monkeypatch):
     """complete/failed docs pass through untouched, however old."""
     import os
-    import analysis_progress
     from analysis_progress import read_progress
 
     p = _write_running_doc(tmp_path, monkeypatch, pid=_dead_pid(), age_s=86_400)
@@ -475,7 +474,6 @@ def test_emitter_records_its_pid(tmp_path, monkeypatch):
 def test_orphaned_run_clears_the_fleet_analyzing_flag(tmp_path, monkeypatch):
     """The second consumer: fleet_status.analyzing feeds the desk tiles and
     the Control Room button state through the same read seam."""
-    import analysis_progress
     from fleet_status import _running_analyses
 
     _write_running_doc(tmp_path, monkeypatch, pid=_dead_pid())

@@ -205,7 +205,6 @@ def test_holes_finds_a_missing_session(tmp_path, monkeypatch):
     # AAA is missing its last 3 sessions.
     partial = _bars("AAA", 27)
     ms.write_bars(partial)
-    import datetime as dt
     h = ms.holes(["AAA"], as_of=ms.sessions()[-1])
     assert len(h) == 3 and set(h["ticker"]) == {"AAA"}
 

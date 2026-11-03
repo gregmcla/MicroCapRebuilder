@@ -14,9 +14,13 @@ Strategy:
 import os
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 from unittest.mock import MagicMock, patch
 
 import pytest
+
+if TYPE_CHECKING:  # the annotation on make_bars_df; pandas is imported per fixture
+    import pandas as pd
 
 # Ensure scripts/ + tests/integration are on the import path
 REPO_ROOT = Path(__file__).resolve().parents[2]

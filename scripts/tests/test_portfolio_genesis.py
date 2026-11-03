@@ -1,17 +1,13 @@
 import json
 import sys
 from pathlib import Path
-import pytest
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 
 def test_create_portfolio_saves_curated_tickers(tmp_path):
     """When ai_config includes curated_tickers, they're saved to portfolio dir."""
-    # Write a base config.json that create_portfolio clones
-    base_config = Path(__file__).parent.parent.parent / "data" / "config.json"
-
     # Narrowly-focused resolver overrides. The old form patched module
     # constants that no longer exist — production resolves both paths per
     # call now, so a patched constant would have isolated nothing.

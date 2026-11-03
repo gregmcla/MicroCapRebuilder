@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Tests for risk_adjustments log + drift detector."""
 import sys
-import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))

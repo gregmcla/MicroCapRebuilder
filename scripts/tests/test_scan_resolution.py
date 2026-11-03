@@ -12,7 +12,6 @@ The guarantees pinned here:
 """
 import random
 import sys
-import time
 from pathlib import Path
 from unittest.mock import patch
 
@@ -213,7 +212,6 @@ def test_degraded_ticker_produces_no_score_row_and_no_candidate():
     one healthy ticker, and asserts the degraded one contributes NOTHING to
     ScoreStore — not a low row, not a neutral row, nothing.
     """
-    import stock_discovery as sdm
 
     sd = _discovery({"discovery": {"min_discovery_score": 0}},
                     info_cache={"GOOD": dict(ALL7), "BAD": {}},
@@ -260,7 +258,6 @@ def test_degraded_ticker_produces_no_score_row_and_no_candidate():
 
 def test_reconciliation_accounts_for_prescreen_rejects():
     """The 26-of-531 gap: a pre-screen reject must be counted, not vanish."""
-    import stock_discovery as sdm
     import pandas as pd
 
     sd = _discovery({"discovery": {"min_discovery_score": 0}},

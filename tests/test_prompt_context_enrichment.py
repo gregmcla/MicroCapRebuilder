@@ -63,7 +63,6 @@ def test_portfolio_analytics_benchmark_uses_config():
 
         pa = PortfolioAnalytics(portfolio_id="adjacent-supporters-of-ai")
 
-        import yfinance as yf
         with patch("yfinance.download", return_value=MagicMock(empty=True)) as mock_dl:
             pa.fetch_benchmark_data("2026-01-01", "2026-03-25")
             # First call should use ^GSPC (from config), not ^RUT

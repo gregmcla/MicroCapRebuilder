@@ -1,7 +1,5 @@
 import json
-from pathlib import Path
 import pandas as pd
-import pytest
 from recent_trades import get_recent_trade_details
 
 

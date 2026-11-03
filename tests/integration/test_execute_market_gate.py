@@ -197,7 +197,7 @@ def test_lone_public_quote_is_not_trusted(seed_portfolio, mock_public_com):
         return {}, list(tickers), {}, {}
     from unified_analysis import execute_approved_actions
     with patch("unified_analysis.fetch_prices_batch", side_effect=_empty):
-        result = execute_approved_actions(analysis, portfolio_id=sp.portfolio_id)
+        execute_approved_actions(analysis, portfolio_id=sp.portfolio_id)
     import pandas as pd
     txns = pd.read_csv(sp.transactions_path()) if sp.transactions_path().exists() else pd.DataFrame()
     assert txns.empty or "AAPL" not in set(txns.get("ticker", [])), "lone Public quote should not fill"
@@ -215,7 +215,7 @@ def test_decision_drift_guard_is_on_by_default(seed_portfolio,
                         config_overrides={"ai_driven": True})
     analysis = _analysis([_proposed_buy("AAPL", 10, 150.0, 138.0, 180.0)])
     from unified_analysis import execute_approved_actions
-    result = execute_approved_actions(analysis, portfolio_id=sp.portfolio_id)
+    execute_approved_actions(analysis, portfolio_id=sp.portfolio_id)
     txns = pd.read_csv(sp.transactions_path()) if sp.transactions_path().exists() else pd.DataFrame()
     assert txns.empty or "AAPL" not in set(txns.get("ticker", [])), "drifted trade should defer"
 

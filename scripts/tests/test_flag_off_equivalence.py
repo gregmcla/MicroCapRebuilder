@@ -11,7 +11,6 @@ would not contain — 5,539 real company names against a substring filter, the
 real fleet config, the real desk roster.
 """
 import sys
-import time
 from pathlib import Path
 from unittest.mock import patch
 

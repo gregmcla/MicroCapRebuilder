@@ -1,7 +1,6 @@
 import json
 import sys
 from pathlib import Path
-import pytest
 from unittest.mock import patch, MagicMock
 
 # Ensure scripts dir is on path

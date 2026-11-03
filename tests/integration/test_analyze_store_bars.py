@@ -8,7 +8,6 @@ sell signals); the caller hands it store frames, the same seam the scan uses,
 and market_store.current_frames() is the one rule set both callers apply.
 """
 import pandas as pd
-import pytest
 
 import market_store as ms
 from stock_scorer import StockScorer

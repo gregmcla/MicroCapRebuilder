@@ -5,7 +5,6 @@ import logging
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-import pytest
 
 from cache_layer import (
     TTL,

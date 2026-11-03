@@ -11,7 +11,6 @@ DEPLOY=Path(__file__).resolve().parents[2]/'deploy/private-hosted'
 
 @pytest.fixture
 def receipt(tmp_path,monkeypatch):
-    import sys
     monkeypatch.syspath_prepend(str(DEPLOY))
     spec=importlib.util.spec_from_file_location('health_fixture',DEPLOY/'health_receipt.py')
     m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)

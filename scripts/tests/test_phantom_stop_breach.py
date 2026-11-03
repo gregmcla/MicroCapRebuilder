@@ -292,7 +292,7 @@ def test_guard_allows_a_real_breach_of_the_operative_stop():
     (185/239) exit above the fixed stop, overwhelmingly trailing-stop exits
     banking winners. Blocking those would have broken the strategy.
     """
-    between = {**BRO, "current_price": 63.50}   # > fixed 62.41, < operative 64.54
+    # 63.50: above the fixed stop 62.41, below the operative stop 64.54.
     sells = _validate_allocation(
         {"allocation_plan": [], "sells": [{
             "ticker": "BRO", "shares": 11523, "price": 63.50,

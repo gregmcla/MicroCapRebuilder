@@ -7,7 +7,6 @@ halted print — which then scored as a screaming buy. No losses = RSI 100.
 """
 import sys
 from pathlib import Path
-import numpy as np
 import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from stock_scorer import StockScorer  # noqa: E402

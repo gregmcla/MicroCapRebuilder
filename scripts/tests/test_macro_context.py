@@ -71,7 +71,6 @@ def test_get_indicator_snapshots_handles_fetch_failure():
     assert result == []
 
 
-import tempfile
 import os
 
 
