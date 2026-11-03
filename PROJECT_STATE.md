@@ -411,9 +411,11 @@ summaries requested as "detailed" (gpt-6.1-terra sends none under "auto"), the d
 left of Trade Review, the PM's thesis at the top of the review dock (from `/decisions/latest-call`,
 only when its trace matches the batch), and a one-line session notice with the fill rules collapsed.
 CI (GitHub Actions) has run on every push to main since 2026-11-02. Review status: Stage 4
-phases 1-3 are done (CI, tests, neutral fixes); next is phase 4, dead code: the unused modules,
-the old rule layers (Greg: no non-AI desks ever) and Telegram, removed entirely after any
-Telegram-only alert has a dashboard home. The order and Greg's calls are in
+phases 1-4 are done on main (CI, tests, neutral fixes, dead code: unused modules and dashboard
+files, the old rule layers, the retired rule-based CLI scripts and Telegram), shipping in v35;
+the live server (v34) still has the old code until then. `run_unified_analysis` now raises for a
+desk that is not `ai_driven`. The three alerts that went only to Telegram are on the dashboard
+(`scripts/execution_alerts.py`). Next is phase 5, dead settings. The order and Greg's calls are in
 `docs/review/2026-11-stage2-decisions.md`.
 
 Before v34, v33 (`v33-d0c0e1b18fef`) was deployed 2026-11-02 15:48-15:53 ET from main `9a1365f90`; materials are in
