@@ -37,6 +37,10 @@ from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
+from logging_setup import get_logger as _get_diag_logger
+
+_diag = _get_diag_logger(__name__)
+
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 PORTFOLIOS_DIR = DATA_DIR / "portfolios"
 
@@ -222,7 +226,8 @@ def _refresh_watchlist_if_stale(portfolio_id: str) -> bool:
         )
         return True
     except Exception as e:
-        print(f"[analyze] watchlist refresh failed (continuing on existing): {e}")
+        _diag.warning("analyze %s: watchlist refresh failed, continuing on the "
+                      "existing watchlist: %s", portfolio_id, e)
         emit_stage("scan_failed", error=str(e)[:200])
         return False
 
@@ -326,10 +331,10 @@ def _record_superseded_slot(portfolio_id: str, mode: str) -> None:
                 disposition="SUPERSEDED",
             )
         except Exception as evaluation_exc:
-            print("  [evaluation] EVALUATION TELEMETRY FAILURE while marking "
-                  f"superseded cycle (non-fatal): {evaluation_exc}")
+            _diag.warning("EVALUATION TELEMETRY FAILURE for %s while marking a "
+                          "superseded cycle: %s", portfolio_id, evaluation_exc)
     except Exception as e:
-        print(f"  [journal] supersede bookkeeping skipped (non-fatal): {e}")
+        _diag.warning("journal supersede bookkeeping for %s skipped: %s", portfolio_id, e)
 
 
 def _retry_pending_finalizations(portfolio_id: str) -> None:
@@ -339,7 +344,8 @@ def _retry_pending_finalizations(portfolio_id: str) -> None:
         schedule_pending(portfolio_id)
         return
     except Exception as e:
-        print(f"  [journal] pending finalization retry skipped (non-fatal): {e}")
+        _diag.warning("journal pending-finalization retry for %s skipped: %s",
+                      portfolio_id, e)
 
 
 def _commit_resolved_cycle(portfolio_id: str, serialized: dict) -> None:
@@ -379,10 +385,10 @@ def _commit_resolved_cycle(portfolio_id: str, serialized: dict) -> None:
                     disposition="INCUBATING_RESEARCH",
                 )
             except Exception as evaluation_exc:
-                print("  [evaluation] EVALUATION TELEMETRY FAILURE while closing "
-                      f"incubating cycle (non-fatal): {evaluation_exc}")
+                _diag.warning("EVALUATION TELEMETRY FAILURE for %s while closing an "
+                              "incubating cycle: %s", portfolio_id, evaluation_exc)
     except Exception as e:
-        print(f"  [journal] resolved-cycle commit skipped (non-fatal): {e}")
+        _diag.warning("journal resolved-cycle commit for %s skipped: %s", portfolio_id, e)
 
 
 def analyze(
@@ -432,8 +438,10 @@ def analyze(
                         cached_result = json.load(fh)
                     emitter.done(cached=True, trace_id=cached_result.get("trace_id"))
                     return cached_result
-                except Exception:
-                    pass  # unreadable cache → fall through to fresh run
+                except Exception as cache_exc:
+                    # Unreadable cache → fall through to a fresh run.
+                    _diag.warning("analyze %s: recent result unreadable, running "
+                                  "fresh: %s", portfolio_id, cache_exc)
 
         if refresh_watchlist:
             from data_freshness import watchlist_is_stale, watchlist_age_seconds
@@ -480,7 +488,9 @@ def analyze(
                         "reason": str(_orig.get("reason") or "")[:160],
                         "bucket": _bucket,
                     })
-        except Exception:
+        except Exception as actions_exc:
+            _diag.warning("analyze %s: progress action summary failed: %s",
+                          portfolio_id, actions_exc)
             _actions = []
         emitter.done(
             trace_id=serialized.get("trace_id"),
@@ -736,10 +746,8 @@ def execute_slot(
                     retryable_ids,
                 )
             except Exception as decisions_exc:
-                print(
-                    "[decisions] retry-sidecar pruning failed (non-fatal): "
-                    f"{decisions_exc}"
-                )
+                _diag.warning("execute %s: retry decisions sidecar not pruned: %s",
+                              portfolio_id, decisions_exc)
             print(
                 f"  ↩️  Execution retryable — retained {len(retryable_ids)} "
                 "unfilled proposal(s); completed fills cannot replay"
@@ -753,7 +761,8 @@ def execute_slot(
         try:
             clear_decisions(portfolio_id, mode, expected_trace_id=str(last_analysis.get("trace_id") or ""))
         except Exception as decisions_exc:
-            print(f"[decisions] sidecar cleanup failed (non-fatal): {decisions_exc}")
+            _diag.warning("execute %s: decisions sidecar not cleared: %s",
+                          portfolio_id, decisions_exc)
         return serializer(result)
     except Exception:
         # Restore the slot so the user can retry after fixing the issue
@@ -761,7 +770,9 @@ def execute_slot(
             if claim_owned:
                 _return_claim(executing_file, analysis_file)
         except Exception as restore_exc:
-            print(f"[execute] Could not restore analysis file after failure: {restore_exc}")
+            # The proposals stay claimed, so the operator cannot simply retry.
+            _diag.error("execute %s: the analysis slot could not be restored after "
+                        "a failed execute: %s", portfolio_id, restore_exc)
         raise
 
 
@@ -792,8 +803,10 @@ def _read_decisions_file(portfolio_id: str, mode: str) -> Optional[dict]:
         with open(path) as fh:
             doc = json.load(fh)
         return doc if isinstance(doc, dict) else None
-    except Exception:
-        return None  # unreadable sidecar == no recorded decisions
+    except (OSError, ValueError) as exc:
+        # Unreadable sidecar == no recorded decisions.
+        _diag.warning("decisions sidecar %s unreadable, treated as none: %s", path, exc)
+        return None
 
 
 def record_decisions(portfolio_id: str, decisions: dict, mode: str = "full") -> dict:
@@ -940,7 +953,7 @@ def _clear_stale_decisions(portfolio_id: str, mode: str, new_trace_id) -> None:
         if str(existing.get("trace_id") or "") != str(new_trace_id or ""):
             clear_decisions(portfolio_id, mode)
     except Exception as e:
-        print(f"[decisions] stale-sidecar cleanup skipped (non-fatal): {e}")
+        _diag.warning("decisions stale-sidecar cleanup for %s skipped: %s", portfolio_id, e)
 
 
 def _actionable_slot_entries(slot: dict) -> list[tuple[str, dict]]:
@@ -1151,5 +1164,6 @@ def pending_proposals(portfolio_id: str, mode: str = "full") -> Optional[dict]:
     try:
         with open(f) as fh:
             return json.load(fh)
-    except Exception:
+    except (OSError, ValueError) as exc:
+        _diag.warning("pending slot %s unreadable, treated as none: %s", f, exc)
         return None

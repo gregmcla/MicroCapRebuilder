@@ -6,6 +6,7 @@ the mcr CLI and cron (P1, 2026-07-05 roadmap). This module only
 maps HTTP to service calls and service exceptions to status codes.
 """
 
+import logging
 from typing import Optional
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
@@ -13,6 +14,8 @@ from pydantic import BaseModel, ConfigDict
 from api.deps import validate_portfolio_id
 
 import analysis_service
+
+_log = logging.getLogger(__name__)
 
 
 class RejectedProposal(BaseModel):
@@ -102,6 +105,8 @@ def analyze(
     except HTTPException:
         raise
     except Exception as e:
+        # A 500 carries only the message; keep the traceback in the server log.
+        _log.exception("analyze failed for %s", portfolio_id)
         raise HTTPException(status_code=500, detail=str(e))
 
 
@@ -164,6 +169,8 @@ def record_decisions(
     except HTTPException:
         raise
     except Exception as e:
+        # A 500 carries only the message; keep the traceback in the server log.
+        _log.exception("record_decisions failed for %s", portfolio_id)
         raise HTTPException(status_code=500, detail=str(e))
 
 
@@ -183,6 +190,8 @@ def get_decisions(
     except HTTPException:
         raise
     except Exception as e:
+        # A 500 carries only the message; keep the traceback in the server log.
+        _log.exception("get_decisions failed for %s", portfolio_id)
         raise HTTPException(status_code=500, detail=str(e))
 
 
@@ -214,6 +223,8 @@ def execute_preview(
     except HTTPException:
         raise
     except Exception as e:
+        # A 500 carries only the message; keep the traceback in the server log.
+        _log.exception("execute_preview failed for %s", portfolio_id)
         raise HTTPException(status_code=500, detail=str(e))
 
 
@@ -246,4 +257,6 @@ def execute(
     except HTTPException:
         raise
     except Exception as e:
+        # A 500 carries only the message; keep the traceback in the server log.
+        _log.exception("execute failed for %s", portfolio_id)
         raise HTTPException(status_code=500, detail=str(e))

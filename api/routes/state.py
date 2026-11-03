@@ -1,5 +1,6 @@
 """Portfolio state endpoints."""
 
+import logging
 import threading
 from hosted_runtime import tracked_thread
 import time
@@ -599,7 +600,6 @@ def get_equity_intraday(portfolio_id: str = Depends(validate_portfolio_id)):
     during the day shows from the open. Holdings with no intraday bars keep
     their stored price and are listed in `missing`.
     """
-    import logging
     from yf_session import cached_download
 
     state = load_portfolio_state(fetch_prices=False, portfolio_id=portfolio_id)
@@ -669,6 +669,8 @@ def post_state_fetch(portfolio_id: str = Depends(validate_portfolio_id)):
     try:
         update_positions.main(portfolio_id=portfolio_id)
     except Exception as e:
+        # A 500 carries only the message; keep the traceback in the server log.
+        logging.getLogger(__name__).exception("books update failed for %s", portfolio_id)
         raise HTTPException(status_code=500, detail=f"books update failed: {e}")
     state = load_portfolio_state(fetch_prices=False, portfolio_id=portfolio_id)
     return _serialize_state(state)

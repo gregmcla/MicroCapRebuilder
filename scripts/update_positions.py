@@ -11,11 +11,14 @@ Usage: python scripts/update_positions.py
 
 from datetime import date
 
+from logging_setup import get_logger as _get_diag_logger
 from portfolio_state import (
     load_portfolio_state,
     save_positions,
     save_snapshot,
 )
+
+_diag = _get_diag_logger(__name__)
 
 
 def persist_operative_stops(state) -> int:
@@ -66,7 +69,7 @@ def main(portfolio_id: str = None):
         from backup_books import ensure_daily_backup
         ensure_daily_backup()
     except Exception as bk_exc:
-        print(f"[backup] daily snapshot failed: {bk_exc}")
+        _diag.warning("update %s: daily book backup failed: %s", portfolio_id, bk_exc)
 
     # Hold the portfolio lock across the FULL load→save cycle. This cron runs
     # while the API is live; an unlocked load→save here overwrote positions
@@ -101,7 +104,9 @@ def main(portfolio_id: str = None):
             try:
                 persist_operative_stops(state)
             except Exception as stop_exc:
-                print(f"  [operative-stop] compute skipped (non-fatal): {stop_exc}")
+                # Write-guard: the stored operative stops are kept as they were.
+                _diag.warning("update %s: operative stops not recomputed, keeping the "
+                              "stored ones: %s", portfolio_id, stop_exc)
 
         # Save updated positions
         print("Step 2: Saving positions...")

@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from typing import Optional
 from datetime import date, datetime
+import logging
 
 from api.deps import validate_portfolio_id
 from data_files import load_config
@@ -33,6 +34,7 @@ class BuyRequest(BaseModel):
     take_profit_pct: Optional[float] = None
 
 router = APIRouter(prefix="/api/{portfolio_id}")
+_log = logging.getLogger(__name__)
 
 # A person is waiting on a manual buy, so its heat / market-cap lookup gets less
 # time than an execute run's.
@@ -112,7 +114,8 @@ def sell_position(
                                                 "UNKNOWN", avg_cost=avg_cost)  # audit 11.5
                     save_post_mortem(pm, portfolio_id=portfolio_id)
             except Exception as e:
-                print(f"Failed to generate post-mortem for {ticker}: {e}")
+                _log.warning("manual sell %s %s: post-mortem not generated: %s",
+                             portfolio_id, ticker, e)
 
     label = f"Sold {sell_shares} of {total_shares} shares" if is_partial else f"Sold {sell_shares} shares"
     return {
@@ -192,12 +195,15 @@ def close_all(portfolio_id: str = Depends(validate_portfolio_id)):
                 try:  # weighted-average cost, not last-buy price (audit 11.5)
                     _sh = buy_txns["shares"].astype(float)
                     _avg = float((_sh * buy_txns["price"].astype(float)).sum() / _sh.sum()) if _sh.sum() > 0 else None
-                except Exception:
+                except Exception as avg_exc:
+                    _log.warning("close-all %s %s: average cost unavailable for the "
+                                 "post-mortem: %s", portfolio_id, pos_info["ticker"], avg_exc)
                     _avg = None
                 pm = analyzer.analyze_trade(tx, buy_txns.iloc[-1].to_dict(), "UNKNOWN", avg_cost=_avg)
                 save_post_mortem(pm, portfolio_id=portfolio_id)
         except Exception as e:
-            print(f"Failed to generate post-mortem for {pos_info['ticker']}: {e}")
+            _log.warning("close-all %s %s: post-mortem not generated: %s",
+                         portfolio_id, pos_info["ticker"], e)
 
     total_value = sum(p["total_value"] for p in closed_positions)
     total_pnl = sum(p["unrealized_pnl"] for p in closed_positions)
