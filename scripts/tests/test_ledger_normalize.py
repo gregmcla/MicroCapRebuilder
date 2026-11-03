@@ -1,7 +1,6 @@
 """`mcr ledger normalize`: add the declared columns a ledger lacks, safely."""
 import csv
 import io
-import os
 import stat
 import sys
 from contextlib import contextmanager
