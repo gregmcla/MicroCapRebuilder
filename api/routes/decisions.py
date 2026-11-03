@@ -5,14 +5,13 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from api.deps import serialize, validate_portfolio_id
+from api.deps import validate_portfolio_id
 
 from decision_trace import (
     latest_call,
     list_recent,
     list_by_ticker,
     find_trace_id_by_proposal,
-    load_trace,
 )
 
 

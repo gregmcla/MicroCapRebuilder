@@ -8,7 +8,6 @@ import hashlib
 import hmac
 import json
 import os
-import shutil
 import stat
 import uuid
 from contextlib import contextmanager

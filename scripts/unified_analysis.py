@@ -29,7 +29,6 @@ from datetime import date, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from schema import Action, Reason
 from stock_scorer import StockScorer
 from market_regime import get_position_size_multiplier
 from enhanced_structures import ProposedAction

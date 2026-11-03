@@ -16,7 +16,6 @@ execute retried later).  Reusing an ID for different facts remains an error.
 from __future__ import annotations
 
 import hashlib
-import json
 import logging
 import math
 import os

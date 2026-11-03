@@ -28,13 +28,11 @@ Configuration in config.json:
 """
 
 import json
-import time
 import os
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Optional, Dict, Tuple, List
+from typing import Optional, Dict, List
 from dataclasses import dataclass
-from functools import lru_cache
 import hashlib
 
 import pandas as pd

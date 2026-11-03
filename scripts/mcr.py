@@ -990,8 +990,6 @@ def cmd_factors(args) -> int:
     """Which factors still predict? Measured IC vs forward benchmark-relative
     returns. INVERTED means high scorers on that factor underperformed low ones,
     and any candidate gate on it is suspended until it recovers."""
-    import json as _json
-    from pathlib import Path as _Path
     from factor_efficacy import compute_efficacy, load_efficacy
 
     if args.portfolio:

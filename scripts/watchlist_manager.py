@@ -22,7 +22,7 @@ import math
 import os
 import threading
 import traceback
-from dataclasses import dataclass, asdict, field
+from dataclasses import dataclass, asdict
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Dict, List, Optional, Set
@@ -116,7 +116,6 @@ from data_files import (
     get_watchlist_file, get_core_watchlist_file,
     get_transactions_file as get_transactions_file_for_portfolio,
     load_config as load_config_from_files,
-    _resolve_data_dir,
 )
 
 
@@ -959,7 +958,6 @@ class WatchlistManager:
             return {"degraded": True, "reasons": [flag_error]}
 
         try:
-            import scan_resolution
             if reconciliation is None:
                 verdict["reasons"].append(
                     "deterministic resolution produced no reconciliation "

@@ -20,7 +20,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts'))
 from hosted_runtime import control_dir, writer_lease, enabled, profile, admission_ready, service_authorized
-from native_backup import create, retention_preview, usage_bytes
+from native_backup import create, usage_bytes
 
 UNITS = ('mcr-api.service', 'mcr-bot.service', 'mcr-scan.service', 'mcr-update.service',
          'mcr-ingest.service', 'mcr-catchup.service')

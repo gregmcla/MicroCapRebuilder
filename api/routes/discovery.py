@@ -9,8 +9,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict
 
-from fastapi import APIRouter, Depends, HTTPException
-from api.deps import serialize, validate_portfolio_id
+from fastapi import APIRouter, Depends
+from api.deps import validate_portfolio_id
 
 logger = logging.getLogger(__name__)
 
@@ -147,7 +147,6 @@ def _watchlist_last_scanned(portfolio_id: str) -> str | None:
     try:
         wl = Path(__file__).parent.parent.parent / "data" / "portfolios" / portfolio_id / "watchlist.jsonl"
         if wl.exists():
-            import time as _time
             mtime = wl.stat().st_mtime
             return datetime.fromtimestamp(mtime, tz=timezone.utc).isoformat()
     except Exception:

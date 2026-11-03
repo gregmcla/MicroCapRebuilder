@@ -12,7 +12,6 @@ from datetime import datetime
 import os
 import socket
 import subprocess
-import sys
 from pathlib import Path
 
 ALLOWED_UNITS = {'mcr-api.service', 'mcr-bot.service', 'mcr-scan.timer', 'mcr-update.timer',

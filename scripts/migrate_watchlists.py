@@ -14,7 +14,6 @@ will use the new score-first flow and rebuild the watchlist from scratch.
 
 import argparse
 import json
-import sys
 from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).parent

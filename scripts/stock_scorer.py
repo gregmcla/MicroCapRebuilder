@@ -23,14 +23,13 @@ Usage:
 
 import json
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 import pandas as pd
-import yfinance as yf
 from yf_session import cached_download
 
 # Import MarketRegime if available (avoid circular import)

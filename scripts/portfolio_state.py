@@ -19,7 +19,6 @@ import json
 import math
 import os
 import tempfile
-import threading
 import time
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
@@ -27,7 +26,9 @@ from pathlib import Path
 from typing import Optional
 
 import pandas as pd
-import yfinance as yf
+# Patch target: verify_system's price-failure check and tests patch
+# portfolio_state.yf.download.
+import yfinance as yf  # noqa: F401
 from zoneinfo import ZoneInfo
 
 from data_files import (
@@ -48,7 +49,6 @@ from market_regime import (
     MarketRegime,
     RegimeAnalysis,
     get_regime_analysis as _fetch_regime_analysis,
-    get_position_size_multiplier,
 )
 
 

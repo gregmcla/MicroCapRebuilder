@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import os
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -115,7 +115,7 @@ def test_catchup_targets_only_the_stale_desks(tmp_path):
 def test_recent_degraded_scan_is_cooled_down_instead_of_retried_every_tick(tmp_path):
     now = _now(10)
     _desk(tmp_path, "desk", watchlist_age_s=3 * 3600, snapshot=True,
-          degraded=True, health_finished_at=now - mc.timedelta(minutes=15))
+          degraded=True, health_finished_at=now - timedelta(minutes=15))
     _ingest(tmp_path, "2026-07-29T17:30:00")
 
     assert [t.name for t in mc.plan(now, tmp_path, ["desk"])] == ["backup"]
@@ -125,7 +125,7 @@ def test_degraded_scan_becomes_retryable_after_cooldown(tmp_path):
     now = _now(10)
     _desk(tmp_path, "desk", watchlist_age_s=3 * 3600, snapshot=True,
           degraded=True,
-          health_finished_at=now - mc.timedelta(
+          health_finished_at=now - timedelta(
               seconds=mc.FAILED_SCAN_RETRY_SECONDS + 1))
     _ingest(tmp_path, "2026-07-29T17:30:00")
 

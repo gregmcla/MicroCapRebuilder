@@ -1,7 +1,6 @@
 """DNA Genome endpoints (Feature #16) — stated vs measured strategy DNA,
 plus cross-portfolio PCA cluster map."""
 
-from pathlib import Path
 
 from fastapi import APIRouter, Depends, Query
 

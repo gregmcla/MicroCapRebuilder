@@ -20,7 +20,6 @@ from enum import Enum
 import json
 
 from logging_setup import get_logger as _get_diag_logger
-from market_regime import get_market_regime, MarketRegime
 from risk_scoreboard import get_risk_scoreboard
 
 _diag = _get_diag_logger(__name__)

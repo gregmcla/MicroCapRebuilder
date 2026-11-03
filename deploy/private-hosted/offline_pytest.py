@@ -4,7 +4,6 @@ Run via verify.py, before collection. Never enabled by production services.
 """
 import os
 import socket
-import sys
 from pathlib import Path
 
 import pytest

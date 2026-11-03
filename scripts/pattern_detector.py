@@ -13,7 +13,7 @@ Generates alerts when patterns are detected.
 
 import json
 from dataclasses import dataclass, field
-from typing import List, Dict, Optional
+from typing import List, Dict
 from pathlib import Path
 from datetime import date, datetime, timedelta
 from enum import Enum

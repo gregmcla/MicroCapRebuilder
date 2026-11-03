@@ -15,10 +15,10 @@ Usage:
 
 import json
 import warnings
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Dict, List, Optional, Set
+from typing import Dict, List, Set
 
 import yfinance as yf
 

@@ -20,14 +20,13 @@ import os
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from dataclasses import dataclass, asdict
-from datetime import date, datetime, timedelta
+from dataclasses import dataclass
+from datetime import date
 from enum import Enum
 from pathlib import Path
 from typing import Dict, List, Optional, Set
 import warnings
 
-import logging
 import numpy as np
 import pandas as pd
 import yfinance as yf

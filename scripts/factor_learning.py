@@ -12,10 +12,10 @@ This enables the system to learn from its trading history.
 """
 
 import json
-from dataclasses import dataclass, field, asdict
-from typing import List, Dict, Optional, Tuple
+from dataclasses import dataclass, asdict
+from typing import List, Dict
 from pathlib import Path
-from datetime import date, datetime, timedelta
+from datetime import date
 from enum import Enum
 
 import pandas as pd

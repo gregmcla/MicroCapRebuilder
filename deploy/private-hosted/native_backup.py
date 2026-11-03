@@ -7,7 +7,6 @@ use an explicitly marked synthetic tree. Failed captures remain incomplete.
 import argparse
 import fcntl
 import hashlib
-import io
 import json
 import os
 import shutil

@@ -1,11 +1,9 @@
 """Portfolio Intelligence Brief endpoints — aggregate data, AI audit, and chat."""
 
-import json
 import logging
 import math
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from pathlib import Path
-from typing import Optional
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel

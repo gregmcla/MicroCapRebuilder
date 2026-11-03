@@ -10,7 +10,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel, field_validator
-from api.deps import serialize, validate_portfolio_id
+from api.deps import validate_portfolio_id
 
 from portfolio_registry import (
     list_portfolios, create_portfolio,

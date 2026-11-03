@@ -10,13 +10,13 @@ import json
 import math
 from datetime import date, datetime
 from pathlib import Path
-from typing import List, Dict, Optional
+from typing import Dict, Optional
 
 import pandas as pd
 
 from enhanced_structures import (
     SellProposal, DeteriorationSignal, UrgencyLevel,
-    PatternSignal, PatternType, StopLevels
+    StopLevels
 )
 from stock_scorer import StockScorer
 from portfolio_state import PortfolioState

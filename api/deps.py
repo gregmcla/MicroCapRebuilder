@@ -6,12 +6,7 @@ from the existing trading system.
 
 import sys
 from pathlib import Path
-from dataclasses import asdict, fields
-from datetime import datetime, date
-import math
 
-import numpy as np
-import pandas as pd
 from fastapi import HTTPException, Path as FPath
 
 # Make scripts/ importable

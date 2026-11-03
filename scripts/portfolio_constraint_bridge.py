@@ -14,7 +14,6 @@ import math
 from typing import Mapping, Optional, Sequence
 
 from ai_review import ReviewedAction
-from enhanced_structures import ProposedAction
 from portfolio_constraints import (
     Action,
     BookSnapshot,

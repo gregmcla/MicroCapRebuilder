@@ -160,7 +160,6 @@ def _newest_backup_mtime(portfolio_id: str) -> float:
     """Newest backup mtime FOR ONE DESK across all snapshot dirs (0.0 if none)."""
     from managed_backups import enabled as managed_enabled, public_policy
     if managed_enabled():
-        from datetime import timezone
         policy = public_policy()
         times = []
         for folder in (Path(policy["root"]) / "books").iterdir():

@@ -2,7 +2,6 @@
 
 from fastapi import APIRouter
 from typing import Optional
-from datetime import datetime, timedelta
 import yfinance as yf
 import pandas as pd
 

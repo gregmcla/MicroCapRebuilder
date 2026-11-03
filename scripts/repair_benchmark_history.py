@@ -89,7 +89,6 @@ def disagrees_with_reference(value, reference: Optional[float]) -> bool:
 def _closes(symbol: str, start: str, end: str):
     """Daily closes for an index over [start, end], from the guarded path."""
     from yf_session import cached_download
-    import pandas as pd
 
     df = cached_download(symbol, period="1y", interval="1d", progress=False)
     if df is None or getattr(df, "empty", True):

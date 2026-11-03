@@ -1,7 +1,6 @@
 """Portfolio state endpoints."""
 
 import logging
-import threading
 from hosted_runtime import tracked_thread
 import time
 from datetime import date
@@ -102,7 +101,6 @@ def _compute_position_alphas(positions_df, config) -> dict:
         return {}
     try:
         import pandas as pd
-        from datetime import date as _date
         from yf_session import cached_download
 
         benchmark = str(config.get("benchmark_symbol", "^GSPC"))
