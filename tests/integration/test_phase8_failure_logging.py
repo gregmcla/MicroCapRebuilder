@@ -168,3 +168,16 @@ def test_malformed_pm_sell_is_dropped_with_an_error(caplog):
         )
     assert kept == []
     assert _records(caplog, logging.ERROR, "PM sell MSFT dropped", "'all of it'")
+
+
+def test_torn_watchlist_lines_are_counted_not_silent(seed_portfolio, caplog):
+    from portfolio_state import load_watchlist
+
+    sp = seed_portfolio(starting_capital=10_000.0)
+    (sp.portfolio_dir / "watchlist.jsonl").write_text(
+        json.dumps({"ticker": "AAA"}) + "\n{torn\n" + json.dumps({"ticker": "BBB"}) + "\n")
+    with caplog.at_level(logging.WARNING):
+        rows = load_watchlist(sp.portfolio_id)
+    assert rows == ["AAA", "BBB"]
+    assert _records(caplog, logging.WARNING, "1 unreadable line(s) skipped, 2 kept")
+

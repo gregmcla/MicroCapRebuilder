@@ -25,6 +25,10 @@ from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
+from logging_setup import get_logger as _get_diag_logger
+
+_diag = _get_diag_logger(__name__)
+
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 
 BOOK_FILES = (
@@ -94,7 +98,8 @@ def backup_books(portfolio_id: Optional[str] = None) -> Optional[Path]:
                     raise ValueError(reply["error"])
                 return Path(reply["path"]) if reply.get("path") else None
         except (OSError, ValueError) as error:
-            print(f"[backup] managed book backup failed: {error}")
+            _diag.warning("managed book backup failed for %s: %s",
+                          portfolio_id or "all desks", error)
             return None  # Existing backup failure semantics remain unchanged.
     pids = [portfolio_id] if portfolio_id else _portfolio_ids()
     if not pids:
@@ -126,7 +131,7 @@ def backup_books(portfolio_id: Optional[str] = None) -> Optional[Path]:
                         shutil.copy2(f, dest / name)
                     copied += 1
                 except OSError as e:
-                    print(f"[backup] warn: could not copy {f}: {e}")
+                    _diag.warning("book backup %s: could not copy %s: %s", stamp, f, e)
 
     # Shared learning evidence has the same no-git-history risk as each desk's
     # governed learning and evaluation directories. Include it in both fleet
@@ -141,7 +146,7 @@ def backup_books(portfolio_id: Optional[str] = None) -> Optional[Path]:
             shutil.copy2(source, shared_dest / name)
             copied += 1
         except OSError as e:
-            print(f"[backup] warn: could not copy {source}: {e}")
+            _diag.warning("book backup %s: could not copy %s: %s", stamp, source, e)
 
     if copied == 0:
         shutil.rmtree(dest_root, ignore_errors=True)

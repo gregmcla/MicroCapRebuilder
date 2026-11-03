@@ -18,6 +18,7 @@ from __future__ import annotations
 import fcntl
 import hashlib
 import json
+import logging
 import math
 import os
 import sys
@@ -1453,7 +1454,11 @@ def extract_trace_events(trace: Mapping[str, Any]) -> TraceExtraction:
             from shadow_bench import parse_shown_candidates
 
             shown = parse_shown_candidates(str(prompt.get("prompt_text") or ""))
-        except Exception:
+        except Exception as exc:
+            logging.getLogger(__name__).warning(
+                "trace %s: shown candidates not parsed from the PM prompt: %s",
+                trace_id, exc,
+            )
             shown = []
         members = []
         for rank, item in enumerate(shown, 1):

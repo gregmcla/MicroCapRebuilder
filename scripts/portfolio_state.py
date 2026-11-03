@@ -723,7 +723,8 @@ def fetch_prices_batch(tickers: list, crash_sink: Optional[dict] = None) -> tupl
                     else:
                         failures.append(ticker)
     except Exception as e:
-        print(f"  [warn] Batch price fetch failed: {e}")
+        _diag.warning("batch price fetch failed for %d tickers, falling back to "
+                      "one-by-one fetches: %s", len(tickers), e)
         # Fall back to individual fetches
         for ticker in tickers:
             try:
@@ -1480,7 +1481,8 @@ def save_positions(state: PortfolioState) -> None:
             from risk_adjustments import detect_and_log_drift
             detect_and_log_drift(state.portfolio_id, state.positions)
         except Exception as _drift_err:
-            print(f"  [risk_adjustments] drift detector failed (non-fatal): {_drift_err}")
+            _diag.warning("save_positions %s: drift detector failed (positions are "
+                          "still saved): %s", state.portfolio_id, _drift_err)
         try:
             state.positions.to_csv(tmp_file, index=False)
             tmp_file.replace(positions_file)
@@ -1610,6 +1612,7 @@ def load_watchlist(portfolio_id: str = "") -> list:
         return []
 
     watchlist = []
+    skipped = 0
     with open(watchlist_path, "r") as f:
         for line in f:
             line = line.strip()
@@ -1618,7 +1621,12 @@ def load_watchlist(portfolio_id: str = "") -> list:
             try:
                 watchlist.append(json.loads(line))
             except json.JSONDecodeError:
+                skipped += 1
                 continue
+    if skipped:
+        # A torn file reads as a shorter watchlist, which looks like a real one.
+        _diag.warning("watchlist %s: %d unreadable line(s) skipped, %d kept",
+                      watchlist_path, skipped, len(watchlist))
 
     return [item["ticker"] for item in watchlist]
 

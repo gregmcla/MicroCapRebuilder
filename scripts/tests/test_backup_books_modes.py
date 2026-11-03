@@ -64,7 +64,7 @@ def test_empty_registry_backs_up_nothing(books):
     assert backup_books.backup_books() is None
 
 
-def test_one_unreadable_file_does_not_stop_the_rest(books, monkeypatch, capsys):
+def test_one_unreadable_file_does_not_stop_the_rest(books, monkeypatch, caplog):
     real = shutil.copy2
 
     def flaky(source, target, *args, **kwargs):
@@ -76,7 +76,7 @@ def test_one_unreadable_file_does_not_stop_the_rest(books, monkeypatch, capsys):
     dest = backup_books.backup_books()
     assert (dest / "p1" / "transactions.csv").exists()
     assert not (dest / "p1" / "positions.csv").exists()
-    assert "could not copy" in capsys.readouterr().out
+    assert "could not copy" in caplog.text
 
 
 def test_nothing_copied_leaves_no_empty_snapshot(books, monkeypatch):
@@ -191,10 +191,10 @@ def test_managed_backup_asks_the_broker_and_returns_its_path(managed, books):
     b"x" * 70000,               # oversized response
     ConnectionRefusedError("no broker"),
 ], ids=["broker-error", "closed", "oversized", "unreachable"])
-def test_managed_backup_failure_never_raises_into_the_trade(managed, reply, capsys):
+def test_managed_backup_failure_never_raises_into_the_trade(managed, reply, caplog):
     managed(reply)
     assert backup_books.backup_books("p1") is None
-    assert "managed book backup failed" in capsys.readouterr().out
+    assert "managed book backup failed" in caplog.text
 
 
 def test_managed_reply_without_a_path_is_nothing_backed_up(managed):
