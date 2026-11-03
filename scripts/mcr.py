@@ -921,6 +921,57 @@ def cmd_config(args) -> int:
     return 0
 
 
+def cmd_ledger(args) -> int:
+    """Add the declared columns a desk's transactions.csv lacks (dry run unless --apply)."""
+    from ledger_normalize import NormalizeRefused, normalize_desk, plan_normalize
+    from portfolio_registry import get_portfolio_dir
+    from schema import TRANSACTION_COLUMNS
+
+    if bool(args.desk) == bool(args.all):
+        print("✗ give exactly one of --desk ID or --all")
+        return 2
+    if args.all and args.apply:
+        print("✗ --all is a dry run only; apply one desk at a time with --desk ID --apply")
+        return 2
+    if args.all:
+        from portfolio_registry import list_portfolios
+        desks = [p.id for p in list_portfolios(active_only=False)]
+    else:
+        desks = [args.desk]
+
+    refused = 0
+    for desk in desks:
+        # The same root as the desk lock (MCR_DATA_DIR, resolved per call).
+        path = get_portfolio_dir(desk) / "transactions.csv"
+        if not path.is_file():
+            print(f"{desk}: no transactions.csv")
+            continue
+        try:
+            plan, backup = (normalize_desk(desk, path, apply=True) if args.apply
+                            else (plan_normalize(desk, path), None))
+        except NormalizeRefused as exc:
+            print(f"✗ {exc}")
+            refused += 1
+            continue
+        if not plan.changes:
+            order = ("" if [c for c in plan.columns_before if c in TRANSACTION_COLUMNS]
+                     == [c for c in TRANSACTION_COLUMNS if c in plan.columns_before]
+                     else "; column order differs from the declared order, which is harmless and left alone")
+            print(f"{desk}: nothing to add — all {len(TRANSACTION_COLUMNS)} declared columns present "
+                  f"({plan.rows} rows){order}")
+            continue
+        verb = "added" if args.apply else "would add"
+        print(f"{desk}: {verb} {len(plan.columns_to_add)} column(s) to {plan.rows} row(s): "
+              + ", ".join(plan.columns_to_add))
+        for check in plan.checks:
+            print(f"    ✓ {check}")
+        if args.apply:
+            print(f"    ✓ rewritten atomically under the desk lock; backup copy: {backup}")
+    if not args.apply:
+        print("dry run: nothing was written. Re-run with --desk ID --apply to make the change.")
+    return 1 if refused else 0
+
+
 def cmd_bench(args) -> int:
     """Shadow bench: grade menus, PM picks, and the unbought board vs SPY."""
     import json as _json
@@ -1090,6 +1141,15 @@ def build_parser() -> argparse.ArgumentParser:
                     help="rewrite the config (locked, backed up, atomic); default is a dry run")
     cp.add_argument("--from-file", help="dry run against a copy of a config file instead of the desk's own")
     cp.set_defaults(fn=cmd_config)
+
+    lg = sub.add_parser("ledger", help="transactions.csv upkeep")
+    lgsub = lg.add_subparsers(dest="ledger_cmd", required=True)
+    ln = lgsub.add_parser("normalize", help="add the declared columns a ledger lacks (dry run unless --apply)")
+    ln.add_argument("--desk")
+    ln.add_argument("--all", action="store_true", help="dry-run every desk in the registry")
+    ln.add_argument("--apply", action="store_true",
+                    help="rewrite the ledger (locked, backed up, atomic, verified); needs --desk")
+    ln.set_defaults(fn=cmd_ledger)
 
     c = sub.add_parser("create", help="hire a PM: mandate → interview → atomic birth")
     c.add_argument("id", help="portfolio id (kebab-case)")
