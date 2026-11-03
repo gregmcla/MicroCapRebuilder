@@ -137,7 +137,7 @@ class PatternDetector:
             alerts.append(PatternAlert(
                 pattern_type="stop_loss_cluster",
                 alert_level=threshold["level"].value,
-                title=f"Stop Loss Cluster Detected",
+                title="Stop Loss Cluster Detected",
                 description=f"{len(recent_stops)} stop losses triggered in last {lookback_days} days",
                 detected_date=date.today().isoformat(),
                 details={

@@ -201,7 +201,6 @@ def _serialize_state(state):
     # `day_pnl` here means *regular-session* P&L; after-hours is reported separately.
     regular_session_pnl = 0.0
     regular_session_pnl_pct = 0.0
-    starting_equity_for_pct = None
 
     # Audit 1.1: the day-P&L headline is the MARKET MOVE — the live sum of each
     # position's regular_session_change — NOT the snapshot's day_pnl. The
@@ -216,7 +215,6 @@ def _serialize_state(state):
         prior_equity = state.total_equity - regular_session_pnl
         if prior_equity > 0:
             regular_session_pnl_pct = round((regular_session_pnl / prior_equity) * 100, 2)
-        starting_equity_for_pct = prior_equity
         _used_live_session = True
 
     # Fallback: snapshot-derived figure only when no live per-position data exists
@@ -227,12 +225,6 @@ def _serialize_state(state):
         if snapshot_date.startswith(today.isoformat()):
             regular_session_pnl = float(last.get("day_pnl", 0) or 0)
             regular_session_pnl_pct = float(last.get("day_pnl_pct", 0) or 0)
-            try:
-                _eq = float(last.get("total_equity", 0) or 0)
-                if _eq > 0 and regular_session_pnl != 0:
-                    starting_equity_for_pct = _eq - regular_session_pnl
-            except Exception:
-                pass
 
     # Extended-hours P&L: sum of after-hours moves on still-held positions.
     # Only meaningful in after_hours / pre_market windows.

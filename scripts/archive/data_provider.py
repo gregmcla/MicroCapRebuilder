@@ -302,7 +302,6 @@ class AlphaVantageProvider:
 
         try:
             price = float(quote.get("05. price", 0))
-            prev_close = float(quote.get("08. previous close", price))
             change = float(quote.get("09. change", 0))
             change_pct = float(quote.get("10. change percent", "0%").rstrip("%"))
             volume = int(quote.get("06. volume", 0))

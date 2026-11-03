@@ -176,6 +176,6 @@ class ExchangeUniverseProvider:
                     "tickers": tickers,
                 }, f)
             tmp.replace(self._cache_file)
-        except Exception as e:
+        except Exception:
             tmp.unlink(missing_ok=True)
             raise

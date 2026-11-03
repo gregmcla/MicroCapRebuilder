@@ -1648,7 +1648,7 @@ if __name__ == "__main__":
     print(f"  Timestamp:  {state.timestamp.isoformat()}")
 
     if not state.positions.empty:
-        print(f"\n  Holdings:")
+        print("\n  Holdings:")
         for _, row in state.positions.iterrows():
             pnl_pct = row.get("unrealized_pnl_pct", 0)
             print(f"    {row['ticker']:6s}  {int(row['shares']):3d} shares  ${row['market_value']:>8.2f}  ({pnl_pct:+.1f}%)")

@@ -189,7 +189,7 @@ def format_observations_block(observations: List[Dict[str, Any]], regime: str,
         s_matches.sort(key=lambda o: -(o.get("sample_size") or 0))
         s_take = s_matches[:SHARED_IN_PROMPT]
         if s_take:
-            lines.append(f"\nCROSS-PORTFOLIO OBSERVATIONS (pooled from other portfolios' evidence):")
+            lines.append("\nCROSS-PORTFOLIO OBSERVATIONS (pooled from other portfolios' evidence):")
             for o in s_take:
                 src = ", ".join(o.get("portfolios", [])) or "?"
                 lines.append(

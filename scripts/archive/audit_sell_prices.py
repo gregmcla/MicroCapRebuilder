@@ -263,7 +263,7 @@ def audit_portfolio(portfolio_id: str) -> list[dict]:
         if pos_changed:
             backup_file(pos_path)
             write_csv(pos_path, pos_fields, pos_rows)
-            print(f"  [SAVE] positions.csv updated")
+            print("  [SAVE] positions.csv updated")
 
     # --- Update daily_snapshots.csv for affected dates ---
     if snap_path.exists():
@@ -310,7 +310,7 @@ def audit_portfolio(portfolio_id: str) -> list[dict]:
         if snap_changed:
             backup_file(snap_path)
             write_csv(snap_path, snap_fields, snap_rows)
-            print(f"  [SAVE] daily_snapshots.csv updated")
+            print("  [SAVE] daily_snapshots.csv updated")
 
     return corrections
 
@@ -355,7 +355,7 @@ def main():
 
     print(f"\n  Total corrections : {len(all_corrections)}")
     print(f"  Net value delta   : {total_delta:+.2f}  (across all affected portfolios)")
-    print(f"\nDone.")
+    print("\nDone.")
 
 
 if __name__ == "__main__":

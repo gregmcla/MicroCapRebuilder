@@ -133,8 +133,8 @@ def main():
     print(f"  Portfolios processed: {len(migrated)}")
     print(f"  Total watchlist entries cleared: {total_wiped}")
     print(f"  CORE tickers preserved: {total_core}")
-    print(f"\nNext step: run a scan for each portfolio to rebuild watchlists.")
-    print(f"  python3 scripts/watchlist_manager.py --update --portfolio <id>")
+    print("\nNext step: run a scan for each portfolio to rebuild watchlists.")
+    print("  python3 scripts/watchlist_manager.py --update --portfolio <id>")
 
 
 if __name__ == "__main__":

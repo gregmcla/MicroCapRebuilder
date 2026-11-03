@@ -46,7 +46,6 @@ def generate_report(portfolio_id: str | None = None) -> str:
     config = state.config
     positions_df = state.positions
     transactions_df = state.transactions
-    snapshots_df = state.snapshots
     cash = state.cash
     positions_value = state.positions_value
     total_equity = state.total_equity
@@ -112,7 +111,7 @@ def generate_report(portfolio_id: str | None = None) -> str:
             lines.append("Recommendations:")
             for rec in risk.recommended_actions[:3]:
                 lines.append(f"  - {rec}")
-    except Exception as e:
+    except Exception:
         lines.append("  Risk calculation unavailable")
     lines.append("")
 
@@ -145,7 +144,7 @@ def generate_report(portfolio_id: str | None = None) -> str:
                 lines.append(f"Summary: {attribution.narrative}")
         else:
             lines.append("  No performance data for attribution")
-    except Exception as e:
+    except Exception:
         lines.append("  Attribution calculation unavailable")
     lines.append("")
 
@@ -173,7 +172,7 @@ def generate_report(portfolio_id: str | None = None) -> str:
         lines.append(f"Avg Loss:         {trade_stats.avg_loss_pct:>+7.2f}%")
         lines.append(f"Realized P&L:     ${trade_stats.total_realized_pnl:>+10,.2f}")
     else:
-        lines.append(f"  No completed trades yet")
+        lines.append("  No completed trades yet")
         lines.append(f"  Open positions: {trade_stats.open_positions if trade_stats else len(positions_df)}")
     lines.append("")
 
@@ -202,7 +201,7 @@ def generate_report(portfolio_id: str | None = None) -> str:
                     lines.append(f"  {name}: {s.current_weight:.0%} -> {s.suggested_weight:.0%} ({s.change_pct:+.1f}%) [{s.confidence}]")
         else:
             lines.append("  Insufficient closed trades for factor analysis")
-    except Exception as e:
+    except Exception:
         lines.append("  Learning analysis unavailable")
     lines.append("")
 

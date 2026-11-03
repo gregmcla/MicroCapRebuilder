@@ -214,12 +214,10 @@ class RiskLayer:
         # Use the historical high as the anchor; fall back to current price
         anchor = price_high if (price_high and price_high > 0) else current_price
 
-        preservation_note = ""
         if preservation_active:
             # Tighten trigger: normal 10% → 8% (×0.8); tighten distance by 30%
             trigger_pct = trigger_pct * 0.8
             distance_pct = distance_pct * 0.7
-            preservation_note = " [preservation-tightened]"  # surfaced in stop_type label if needed
 
         gain_pct = (anchor - entry_price) / entry_price
 

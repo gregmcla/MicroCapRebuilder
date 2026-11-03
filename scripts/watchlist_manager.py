@@ -279,7 +279,7 @@ class WatchlistManager:
                     for entry in entries:
                         f.write(json.dumps(asdict(entry)) + "\n")
                 tmp_path.replace(self._watchlist_file)
-            except Exception as e:
+            except Exception:
                 tmp_path.unlink(missing_ok=True)
                 raise
 
@@ -336,7 +336,6 @@ class WatchlistManager:
         """
         entries = self._load_watchlist()
         existing_tickers = {e.ticker for e in entries}
-        core_tickers = self._load_core_watchlist()
 
         added_count = 0
 

@@ -136,13 +136,13 @@ class EarlyWarningSystem:
                 warnings.append(Warning(
                     id="bear_market_active",
                     title="Bear Market Active",
-                    description=f"Benchmark below both 50-day and 200-day SMAs. Defensive positioning recommended.",
+                    description="Benchmark below both 50-day and 200-day SMAs. Defensive positioning recommended.",
                     severity=WarningSeverity.HIGH,
                     category="regime",
                     action_suggestion="Consider reducing exposure and tightening stops",
                 ))
 
-        except Exception as e:
+        except Exception:
             pass  # Silently skip if regime check fails
 
         return warnings
@@ -203,7 +203,6 @@ class EarlyWarningSystem:
 
         # Check for losing streak by looking at recent stop losses
         recent_sells = sells.head(10)
-        stop_losses = recent_sells[recent_sells["reason"] == "STOP_LOSS"]
 
         consecutive_losses = 0
         for _, sell in recent_sells.iterrows():

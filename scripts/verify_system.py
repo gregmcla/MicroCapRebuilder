@@ -123,19 +123,27 @@ def main() -> int:
     print("-" * len(header))
 
     all_ok = True
+    failures: list[str] = []
     for pid in pids:
         cells = []
-        for _, fn in _CHECKS:
+        for name, fn in _CHECKS:
             try:
                 ok, detail = fn(pid)
             except Exception as e:
                 ok, detail = False, f"EXC {e}"
             if not ok:
                 all_ok = False
+                failures.append(f"{pid} {name}: {detail}")
             mark = "ok " if ok else "FAIL"
             cells.append(f"{mark}".ljust(18))
         print(pid.ljust(width) + "  " + "  ".join(cells))
 
+    # The table shows only ok/FAIL; the reason (often an exception) was
+    # computed and then dropped, so a failure could not be diagnosed.
+    if failures:
+        print()
+        for line in failures:
+            print("  FAIL " + line)
     print()
     print("RESULT:", "ALL GREEN" if all_ok else "FAILURES ABOVE")
     return 0 if all_ok else 1

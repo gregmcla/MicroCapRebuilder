@@ -1056,13 +1056,13 @@ def _held_position_evidence(state, *, evaluated_at: datetime) -> dict[str, list[
             1,
         )
         facts = []
-        for field, value in (
+        for field_name, value in (
             ("held_shares", shares),
             ("held_unrealized_pnl_pct", pnl_pct),
             ("held_weight_pct", weight_pct),
         ):
             facts.append(evidence_fact_to_dict(EvidenceFact(
-                field=field, value=value, kind=EvidenceKind.RAW_VALUE,
+                field=field_name, value=value, kind=EvidenceKind.RAW_VALUE,
                 semantics=frozenset({EvidenceSemantic.MARKET_BEHAVIOR}),
                 source="portfolio_state", as_of=evaluated_at, age_days=0.0,
                 status=EvidenceStatus.CURRENT,

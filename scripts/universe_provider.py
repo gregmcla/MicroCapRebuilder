@@ -474,26 +474,26 @@ if __name__ == "__main__":
     provider = UniverseProvider()
     stats = provider.get_stats()
 
-    print(f"\nUniverse Statistics:")
+    print("\nUniverse Statistics:")
     print(f"  Enabled: {stats['enabled']}")
     print(f"  Core Tier: {stats['core_count']} tickers (daily)")
     print(f"  Extended Tier: {stats['extended_count']} tickers (3-day rotation)")
     print(f"  Total Universe: {stats['total_count']} tickers")
     print(f"  Today's Scan: {stats['todays_scan_count']} tickers")
 
-    print(f"\nSources:")
+    print("\nSources:")
     for source, count in sorted(stats['sources'].items()):
         print(f"  {source}: {count}")
 
-    print(f"\nCore Tickers (first 20):")
+    print("\nCore Tickers (first 20):")
     for ticker in provider.get_core_tickers()[:20]:
         print(f"  {ticker}")
 
-    print(f"\nToday's Extended Batch (first 20):")
+    print("\nToday's Extended Batch (first 20):")
     for ticker in provider.get_todays_extended_batch()[:20]:
         print(f"  {ticker}")
 
-    print(f"\nToday's Full Scan Universe (first 30):")
+    print("\nToday's Full Scan Universe (first 30):")
     for ticker in provider.get_todays_scan_universe()[:30]:
         info = provider.get_ticker_info(ticker)
         tier = "Core" if info and info.tier == 1 else "Extended"

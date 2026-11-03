@@ -305,7 +305,7 @@ def get_intelligence_brief(portfolio_id: str = Depends(validate_portfolio_id)):
     try:
         metrics = PortfolioAnalytics(portfolio_id=portfolio_id).calculate_all_metrics()
         metrics_data = serialize(metrics)
-    except Exception as e:
+    except Exception:
         metrics_data = None
 
     # Learning
@@ -339,7 +339,7 @@ def get_intelligence_brief(portfolio_id: str = Depends(validate_portfolio_id)):
 
     try:
         warnings_data = serialize(get_warnings(portfolio_id=portfolio_id))
-    except Exception as e:
+    except Exception:
         warnings_data = []
 
     # Computed composition stats

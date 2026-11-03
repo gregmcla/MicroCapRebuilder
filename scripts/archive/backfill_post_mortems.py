@@ -43,7 +43,7 @@ def main():
             existing_tickers_dates.add((pm.ticker, pm.close_date))
         print(f"  Existing post-mortems: {len(existing)}")
     else:
-        print(f"  Existing post-mortems: 0")
+        print("  Existing post-mortems: 0")
 
     # Generate post-mortems
     analyzer = PostMortemAnalyzer()

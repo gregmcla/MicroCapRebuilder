@@ -340,7 +340,7 @@ def _trigger_scan(portfolio_id: str):
         if str(scripts_dir) not in sys.path:
             sys.path.insert(0, str(scripts_dir))
         from watchlist_manager import WatchlistManager
-        state = load_portfolio_state(fetch_prices=False, portfolio_id=portfolio_id)
+        load_portfolio_state(fetch_prices=False, portfolio_id=portfolio_id)
         mgr = WatchlistManager(portfolio_id=portfolio_id)
         mgr.update_watchlist(run_discovery=True)
     except Exception as e:
