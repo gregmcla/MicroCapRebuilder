@@ -847,12 +847,11 @@ def _build_claim_set(allocation_data: dict, ai_actions: list) -> list:
 def _alert_ai_bypass(portfolio_id, reason: str, n_mech_sells: int, trace=None) -> None:
     """H2 (2026-07-05 audit): the AI-bypass fallback was SILENT — an expired
     key or Opus outage put every portfolio in unmonitored sells-only mode
-    indefinitely, a directional behavior change nobody saw. Alert the operator
-    and record it in the decision trace. Never raises.
+    indefinitely, a directional behavior change nobody saw. Log it and record
+    it in the decision trace, which the dashboard reads. Never raises.
     """
-    # Never alert for a test/scratch portfolio (defense in depth alongside the
-    # pytest guard in _send_message) — a leftover _test_pipeline_* / test-* desk
-    # analyzed outside pytest must not page the operator.
+    # Never alert for a test/scratch portfolio — a leftover _test_pipeline_* /
+    # test-* desk analyzed outside pytest must not raise a fleet alarm.
     _pid = str(portfolio_id or "")
     if _pid.startswith("_test") or _pid.startswith("test-") or _pid.startswith("_scratch"):
         print(f"  [AI Allocator] bypass alert suppressed for test portfolio {_pid}")
@@ -860,11 +859,9 @@ def _alert_ai_bypass(portfolio_id, reason: str, n_mech_sells: int, trace=None) -
     msg = (f"[{portfolio_id}] AI allocator BYPASSED — {reason}\n"
            f"All buys dropped; {n_mech_sells} mechanical stop-loss sell(s) only. "
            f"Fix the AI path or the portfolio trades sells-only until then.")
-    try:
-        from telegram_notifier import send_alert
-        send_alert(msg)
-    except Exception as alert_exc:
-        print(f"  [AI Allocator] alert delivery failed: {alert_exc}")
+    # The dashboard shows this from the trace step recorded below (desk
+    # exception + dock obligation); the log line is for the cron/service logs.
+    print(f"  [AI Allocator] {msg}")
     if trace is not None:
         try:
             # A registered step type, NOT a bare BaseStep. BaseStep is absent

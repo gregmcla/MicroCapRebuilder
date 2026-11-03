@@ -7,6 +7,15 @@ import { isHot, stopDistance } from "../lib/derive";
 import { useObligations } from "../lib/hooks";
 import type { DeskStatus, Obligation } from "../lib/types";
 
+/** Obligation kinds that mean something is wrong with a desk (not a task). */
+export const PROBLEM_KINDS: ReadonlyArray<Obligation["kind"]> = [
+  "frozen_quotes",
+  "over_cap",
+  "ai_bypassed",
+  "ledger_divergence",
+  "blocked_sell",
+];
+
 const WEEKDAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 /** The last full trading session in a desk's daily snapshots (weekend
@@ -96,7 +105,7 @@ export function deskSignal(
   if (status?.analyzing || obligations.some((o) => o.kind === "analysis_running" && o.portfolio_id === pid))
     return { tone: "running", text: "Analyzing now" };
   const problem = obligations.find(
-    (o) => (o.kind === "frozen_quotes" || o.kind === "over_cap") && o.portfolio_id === pid,
+    (o) => PROBLEM_KINDS.includes(o.kind) && o.portfolio_id === pid,
   );
   if (problem) return { tone: "problem", text: problem.headline };
   const hot = (state?.positions ?? [])

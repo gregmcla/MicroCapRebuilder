@@ -1890,15 +1890,12 @@ def execute_approved_actions(
     skipped = before - len(actions_to_execute)
     if skipped:
         print(f"  ⛔ Dropped {skipped} action(s) with no confirmed live price")
+    # Surfaced on the desk's dashboard exception + dock; an execute with no
+    # blocked sell clears it.
+    from execution_alerts import set_alert as _set_alert, BLOCKED_SELL as _BLOCKED_SELL
+    _set_alert(portfolio_id, _BLOCKED_SELL, blocked_sells)
     if blocked_sells:
-        try:
-            from telegram_notifier import send_alert
-            send_alert(
-                f"[{portfolio_id}] SELL(s) BLOCKED on price validation — handle manually if protective:\n"
-                + "\n".join(blocked_sells)
-            )
-        except Exception as _alert_exc:
-            print(f"  [alert] delivery failed: {_alert_exc}")
+        print(f"  ⚠ SELL(s) BLOCKED on price validation — handle manually if protective: {blocked_sells}")
 
     # ── Critical section: the FULL read-modify-write cycle runs under the
     # portfolio lock. Loading state before the lock and saving after it was
@@ -2273,14 +2270,10 @@ def execute_approved_actions(
         _problems = _verify_portfolio(portfolio_id) if portfolio_id else []
         if _problems:
             print(f"  🚨 LEDGER DIVERGENCE after execute: {_problems}")
-            try:
-                from telegram_notifier import send_alert
-                send_alert(
-                    f"[{portfolio_id}] LEDGER DIVERGENCE detected right after execute — "
-                    f"books need manual reconciliation:\n" + "\n".join(_problems[:10])
-                )
-            except Exception as _alert_exc:
-                print(f"  [alert] delivery failed: {_alert_exc}")
+        # Surfaced on the desk's dashboard exception + dock until a later
+        # execute verifies clean.
+        from execution_alerts import set_alert as _set_alert, LEDGER_DIVERGENCE as _LEDGER_DIVERGENCE
+        _set_alert(portfolio_id, _LEDGER_DIVERGENCE, _problems)
     except Exception as _verify_exc:
         print(f"  [verify] post-execute reconciliation failed to run: {_verify_exc}")
 

@@ -8,7 +8,10 @@ two read-only payloads:
     LED, pending-batch count/age, analyzing flag, exception badges, and the
     fleet-wide single pulse (the oldest pending batch).
   * ``fleet_obligations()`` — the dock queue: pending batches (oldest first),
-    running analyses, degraded scans, frozen quotes, over-cap desks.
+    running analyses, degraded scans, frozen quotes, over-cap desks, a desk
+    whose AI was bypassed, protective sells blocked on price validation and a
+    ledger divergence found after a fill (the last two are written by
+    ``execution_alerts``).
 
 Contract semantics:
   * READ-ONLY. This module never writes, renames, or mkdirs anything — it must
@@ -21,8 +24,9 @@ Contract semantics:
   * Exception copy must describe the underlying operational condition in
     plain language. The stale-price counter measures consecutive refresh
     failures, not trading sessions.
-  * LED mapping: paused/retired → "off"; FALLBACK present → "fault"; any other
-    non-info exception → "warn"; incubating (clean) → "info"; else "ok".
+  * LED mapping: paused/retired → "off"; FALLBACK or LEDGER_DIVERGENCE present
+    → "fault"; any other non-info exception → "warn"; incubating (clean) →
+    "info"; else "ok".
 
 Every per-desk probe is individually fault-isolated: one desk's unreadable
 sidecar degrades that one signal, never the whole vector.
@@ -39,6 +43,8 @@ EXC_OVER_CAP = "OVER_CAP"
 EXC_FROZEN_QUOTES = "FROZEN_QUOTES"
 EXC_INCUBATING = "INCUBATING"
 EXC_FALLBACK = "FALLBACK"
+EXC_BLOCKED_SELL = "BLOCKED_SELL"
+EXC_LEDGER_DIVERGENCE = "LEDGER_DIVERGENCE"
 
 # Holdings with at least this many consecutive failed refreshes are stale
 # (same threshold as portfolio_state's stale alerts).
@@ -245,6 +251,19 @@ def _latest_trace_is_fallback(portfolio_id: str) -> bool:
         return False
 
 
+def _execution_alert(portfolio_id: str, kind: str) -> Optional[dict]:
+    """The desk's latest execute alert of ``kind`` ({age_s, lines}), or None."""
+    try:
+        import execution_alerts
+        alert = execution_alerts.read_alert(portfolio_id, kind)
+        if not alert:
+            return None
+        return {"age_s": _age_seconds(alert.get("at")), "lines": alert["lines"]}
+    except Exception as e:
+        logging.debug("fleet_status: %s probe failed for %s: %s", kind, portfolio_id, e)
+        return None
+
+
 # ── assembly ──────────────────────────────────────────────────────────────────
 
 
@@ -270,6 +289,22 @@ def _desk_status(meta) -> dict:
         exceptions.append({
             "code": EXC_FALLBACK,
             "text": "⚠ AI BYPASSED — MECHANICAL FALLBACK",
+            "info": False,
+        })
+
+    ledger = _execution_alert(meta.id, "ledger_divergence")
+    if ledger:
+        exceptions.append({
+            "code": EXC_LEDGER_DIVERGENCE,
+            "text": "⚠ LEDGER DIVERGENCE — RECONCILE THE BOOKS",
+            "info": False,
+        })
+
+    blocked = _execution_alert(meta.id, "blocked_sell")
+    if blocked:
+        exceptions.append({
+            "code": EXC_BLOCKED_SELL,
+            "text": f"⚠ {len(blocked['lines'])} SELL BLOCKED ON PRICE CHECK",
             "info": False,
         })
 
@@ -318,7 +353,7 @@ def _desk_status(meta) -> dict:
 
     codes = {e["code"] for e in exceptions}
     warn_codes = {e["code"] for e in exceptions if not e["info"]}
-    if EXC_FALLBACK in codes:
+    if EXC_FALLBACK in codes or EXC_LEDGER_DIVERGENCE in codes:
         desk["led"] = "fault"
     elif warn_codes:
         desk["led"] = "warn"
@@ -402,6 +437,38 @@ def fleet_obligations() -> dict:
                     f"mode {run['mode']}"
                     + (f" · stage {run['stage']}" if run.get("stage") else "")
                 ),
+            })
+
+        if _latest_trace_is_fallback(meta.id):
+            items.append({
+                "kind": "ai_bypassed",
+                "portfolio_id": meta.id,
+                "name": meta.name,
+                "age_s": 0.0,
+                "headline": "AI BYPASSED — MECHANICAL FALLBACK",
+                "detail": "Buys were dropped; only stop-loss sells ran. Fix the AI path.",
+            })
+
+        ledger = _execution_alert(meta.id, "ledger_divergence")
+        if ledger:
+            items.append({
+                "kind": "ledger_divergence",
+                "portfolio_id": meta.id,
+                "name": meta.name,
+                "age_s": ledger["age_s"],
+                "headline": "LEDGER DIVERGENCE AFTER A FILL",
+                "detail": "Books need manual reconciliation: " + "; ".join(ledger["lines"][:3]),
+            })
+
+        blocked = _execution_alert(meta.id, "blocked_sell")
+        if blocked:
+            items.append({
+                "kind": "blocked_sell",
+                "portfolio_id": meta.id,
+                "name": meta.name,
+                "age_s": blocked["age_s"],
+                "headline": f"{len(blocked['lines'])} SELL BLOCKED ON PRICE CHECK",
+                "detail": "Handle manually if protective: " + "; ".join(blocked["lines"][:3]),
             })
 
         scan = _scan_degradation(meta.id)

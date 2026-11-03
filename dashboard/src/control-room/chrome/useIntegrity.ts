@@ -18,6 +18,7 @@ export function useIntegrity(): IntegrityLight[] {
   const { data: obligations } = useObligations();
   const desks = vector?.desks ?? [];
   const frozen = (obligations?.items ?? []).filter((o) => o.kind === "frozen_quotes");
+  const diverged = (obligations?.items ?? []).filter((o) => o.kind === "ledger_divergence");
   const degraded = desks.filter((d) => d.exceptions.some((e) => e.code === "SCAN_DEGRADED"));
   const scanOk = Math.max(0, desks.filter((d) => d.status === "active").length - degraded.length);
   const faulted = desks.filter((d) => d.led === "fault");
@@ -47,9 +48,11 @@ export function useIntegrity(): IntegrityLight[] {
     },
     {
       key: "ledgers",
-      led: "ok",
-      label: "LEDGERS ✓",
-      detail: ["Not checked live by the dashboard; mcr verify reconciles the books."],
+      led: diverged.length ? "fault" : "ok",
+      label: diverged.length ? "LEDGERS ⚠" : "LEDGERS ✓",
+      detail: diverged.length
+        ? diverged.map((o) => `${o.name}: ${o.headline} — ${o.detail}`)
+        : ["No divergence found after the last fill; mcr verify reconciles the books on demand."],
     },
   ];
 }

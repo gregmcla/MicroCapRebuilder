@@ -44,7 +44,15 @@ export interface ObligationBatch {
 }
 
 export interface Obligation {
-  kind: "pending_batch" | "analysis_running" | "degraded_scan" | "frozen_quotes" | "over_cap";
+  kind:
+    | "pending_batch"
+    | "analysis_running"
+    | "degraded_scan"
+    | "frozen_quotes"
+    | "over_cap"
+    | "ai_bypassed"
+    | "ledger_divergence"
+    | "blocked_sell";
   portfolio_id: string;
   name: string;
   age_s: number | null;

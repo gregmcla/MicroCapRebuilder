@@ -6,7 +6,7 @@ import { useQueries } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import type { OverviewData, PortfolioState, PortfolioSummary } from "../../lib/types";
 import { useFleetHeadline } from "../fleet/useFleetHeadline";
-import { DESK_HUES } from "../fleet/homeModel";
+import { DESK_HUES, PROBLEM_KINDS } from "../fleet/homeModel";
 import { crApi } from "../lib/api";
 import { pct, sgn, usd } from "../lib/format";
 import { useDigest, useObligations, useOverview } from "../lib/hooks";
@@ -73,7 +73,7 @@ export function PhoneHomeView({
   const nameOf = (id: string) => desks.find((d) => d.id === id)?.name ?? id;
   const running = obligations.filter((o) => o.kind === "analysis_running");
   const batches = obligations.filter((o) => o.kind === "pending_batch");
-  const problems = obligations.filter((o) => o.kind === "frozen_quotes" || o.kind === "over_cap");
+  const problems = obligations.filter((o) => PROBLEM_KINDS.includes(o.kind));
   const near = desks
     .flatMap((d) => (stateById.get(d.id)?.positions ?? []).map((p) => ({ desk: d, p })))
     .filter(({ p }) => p.stop_distance_pct != null && p.stop_distance_pct < NEAR_STOP)
