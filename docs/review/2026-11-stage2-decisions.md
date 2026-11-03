@@ -439,6 +439,11 @@ Column order doesn't need fixing, because everything reads columns by name.
 **Greg's call:** Accepted the recommendation (2026-11-02). Fill the two columns at execution, which records more data
 and doesn't change trading.
 
+**Done (phase 7, on main, for v38).** New BUY rows record both columns, fetched before the desk lock with a
+deadline; unknown is blank; sells get neither. `mcr ledger normalize` repairs a ledger's header (dry run by
+default; backup, lock, atomic write, verify on `--apply`). Past rows are not backfilled: that would be
+look-ahead without point-in-time data.
+
 ## 10. Book writes without a lock
 
 **Today.** Two maintenance scripts rewrite ledger files without taking the

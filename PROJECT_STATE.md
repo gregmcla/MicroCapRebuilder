@@ -463,7 +463,17 @@ whose execution price is at or below the analysis-time stop (`portfolio_context.
 §7f needed no switch: the miscounting PM-output count cap had no live caller since 2026-07-29 and
 was removed; the constraint engine already counts only new names. Rollback caution: v36 code refuses
 a desk config with a limit switch at `"hard"`, so switch it off before rolling back. The order and
-Greg's calls are in `docs/review/2026-11-stage2-decisions.md`.
+Greg's calls are in `docs/review/2026-11-stage2-decisions.md`. Phase 7, the ledger columns (§9), is on main
+(not deployed; for v38). A BUY row now records `heat_at_entry` (ApeWisdom rank at the buy: SPIKING <=10,
+HOT <=50, WARM <=100, else COLD) and `market_cap_at_entry_m` (Yahoo `marketCap` / 1e6), both fetched in
+`scripts/entry_signals.py` before the desk lock on daemon threads sharing a 10 s deadline (manual buy from
+the dashboard: 4 s); anything not known is written blank, never guessed, and the trade never waits on it.
+SELL rows get neither column. `DISABLE_SOCIAL` leaves heat blank. `mcr ledger normalize --desk X [--apply]` /
+`--all` (dry run only) adds the declared columns a ledger lacks at the END of the header with blank cells
+(locked, backup `transactions.csv.pre-normalize-<stamp>`, atomic, then `verify_ledger`; refuses any file it
+could not rewrite cell-for-cell). Only `agenteconomy` lacks them; the other four with a different column
+order are left alone. Not backfilled: old rows stay blank (a correct backfill needs point-in-time market cap
+and ApeWisdom rank, which Yahoo and ApeWisdom do not serve for past dates).
 
 Before v34, v33 (`v33-d0c0e1b18fef`) was deployed 2026-11-02 15:48-15:53 ET from main `9a1365f90`; materials are in
 `~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v33-20261102/`; harness 504, health green.
