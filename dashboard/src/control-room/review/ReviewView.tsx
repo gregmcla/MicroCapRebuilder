@@ -859,7 +859,7 @@ function ResultPanel({
   if (body.blocked) {
     return (
       <div className="statebanner calm">
-        <b>⏸ Execution blocked — {body.market_status ?? "market closed"}</b>
+        <b>⏸ Execution blocked — {body.blocked_reason ?? body.market_status ?? "market closed"}</b>
         {body.message ?? "The batch was restored; your decisions are saved and will be waiting."}
       </div>
     );

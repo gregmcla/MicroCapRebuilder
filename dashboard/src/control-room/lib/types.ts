@@ -211,6 +211,8 @@ export interface ExecuteResult {
   executed: number;
   completed?: number;
   blocked?: boolean;
+  /** Why execution was refused when it was not the market gate. */
+  blocked_reason?: string;
   retryable?: boolean;
   terminal?: boolean;
   retryable_proposal_ids?: string[];

@@ -876,6 +876,10 @@ def _run_ai_driven_analysis(
             _diag.error("analyze %s: decision trace %s could not be saved; the "
                         "result has no trace_id: %s", state.portfolio_id,
                         trace.trace_id, _trace_err)
+            # Execute refuses this result (Greg, 2026-11-03): without the
+            # record it cannot guard against filling a proposal twice.
+            result["decision_record_error"] = (
+                f"{type(_trace_err).__name__}: {str(_trace_err)[:200]}")
 
     # A cycle with no executable proposal is normally resolved at analyze time;
     # there is no human/execute step to wait for. Incubating desks are the one
@@ -1561,6 +1565,22 @@ def execute_approved_actions(
         finalize_cycle_journal(analysis_result, portfolio_id,
                                transactions=[], drops=[])
         return {"executed": 0, "message": "No actions to execute"}
+
+    # ── Decision-record gate (review phase 8, Greg 2026-11-03) ──────────────
+    # An analysis whose decision trace failed to save carries no trace_id, so
+    # the replay guard below (filled proposal IDs for this trace) cannot run.
+    # Refuse rather than fill without it; nothing is written.
+    _record_error = analysis_result.get("decision_record_error")
+    if actions_to_execute and _record_error:
+        msg = (
+            "Execution BLOCKED: this analysis has no saved decision record, so the "
+            "guard against filling the same proposal twice cannot run. Nothing was "
+            f"written. Re-run Analyze, then approve again. ({_record_error})"
+        )
+        _diag.error("execute %s: refused, the decision record is missing: %s",
+                    portfolio_id, _record_error)
+        return {"executed": 0, "blocked": True, "blocked_reason": "DECISION RECORD MISSING",
+                "message": msg}
 
     # ── Market-status gate (audit 0.1, hardened after CBZ 2026-07-29) ────────
     # Regular hours use the cross-validated Public/yfinance path below.
