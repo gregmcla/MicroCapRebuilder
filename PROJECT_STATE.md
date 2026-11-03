@@ -438,12 +438,12 @@ phases 1-4 are done on main (CI, tests, neutral fixes, dead code: unused modules
 files, the old rule layers, the retired rule-based CLI scripts and Telegram), live in v35
 (deployed 2026-11-03). `run_unified_analysis` now raises for a
 desk that is not `ai_driven`. The three alerts that went only to Telegram are on the dashboard
-(`scripts/execution_alerts.py`). Phase 5, dead settings, is on main (not yet deployed): the list of
+(`scripts/execution_alerts.py`). Phase 5, dead settings, is live in v36: the list of
 ignored keys is `scripts/config_keys.py`; loading a desk config logs them once (never refuses);
 new desks are born without them (stripped in `create_portfolio`, because on the server the template
 is a separate file in `/var/lib/mcr/data`); `mcr config ignored` lists them and
 `mcr config prune --desk X [--apply]` removes them from one desk (dry run by default, locked,
-backed up; `--all` plans every desk first and writes nothing unless all pass; MAX is treated like any desk since Greg lifted its protection). No live desk file has been pruned. The order and Greg's calls are in
+backed up; `--all` plans every desk first and writes nothing unless all pass; MAX is treated like any desk since Greg lifted its protection). The prune was applied to all 7 desks on 2026-11-03. Next is phase 6, the opt-in trading fixes. The order and Greg's calls are in
 `docs/review/2026-11-stage2-decisions.md`.
 
 Before v34, v33 (`v33-d0c0e1b18fef`) was deployed 2026-11-02 15:48-15:53 ET from main `9a1365f90`; materials are in
