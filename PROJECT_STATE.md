@@ -395,12 +395,20 @@ Current operational edges:
 
 ## Private hosting and development (verified 2026-10-23)
 
-v35 (review phase 4: dead code removal and the end of Telegram) failed on 2026-11-03 at 12:01 ET and rolled
-back: the 12:00 update tick fired mid-deploy. The server was recovered at 12:08 (fence moved aside, startup
-re-run, health green). Main holds v35's code, which is not deployed. Retry only right after a quarter-hour tick.
+The private OVH VPS is authoritative on the approved immutable v35 release `v35-59ef74d2aeaf`,
+deployed 2026-11-03 12:15-12:21 ET (run r3, started right after the quarter-hour tick) from main
+`9a7172fe2`. Materials are in `~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v35-20261103/`;
+harness 503, health green, every timer active including mcr-email. v35 is review phase 4: about 9,400
+lines of dead code removed, Telegram removed (the masked mcr-bot unit, hostctl's bot job, the activation
+entry and the email allowlist are still there to retire later, together), the old rule layers gone (a
+non-ai_driven desk now errors), and three former Telegram-only alerts now on the dashboard
+(`scripts/execution_alerts.py`). Two attempts failed first. r1 refused because requirements.txt differed:
+the venv is shared, so python-telegram-bot stays listed until a venv rebuild. r2 started mid-window, the
+12:00 mcr-update tick fired inside it, the state-parity check failed and the server was left fenced; it
+was recovered at 12:08 by stopping services, moving the fence aside, re-running mcr-startup and
+restarting mcr-email.timer. Always start a deploy right after a quarter-hour tick.
 
-The private OVH VPS is authoritative on the approved immutable v34 release
-`v34-240729ec15fb`, deployed 2026-11-03 10:45-10:51 ET (market hours, no tick wait) from main
+Before v35, v34 was the release: `v34-240729ec15fb`, deployed 2026-11-03 10:45-10:51 ET (market hours, no tick wait) from main
 `72788868c`; materials are in
 `~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v34-20261103/`; harness 504, health green,
 all 7 job timers active. v34 is the first release from the codebase review
