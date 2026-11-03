@@ -57,24 +57,19 @@ class ConstraintEnforcement(BaseModel):
 
 
 class Layer3Config(BaseModel):
-    """Typed legacy composition declaration.
+    """Typed sector and top-three limit declarations.
 
-    The active AI path does not call the legacy CompositionLayer. The values
-    remain available for observation, while ``constraint_enforcement`` states
-    honestly that they are not part of the canonical hard policy.
+    The active AI path does not call the removed composition layer. The two
+    values are kept because review phase 6 makes the sector and top-three limits
+    switchable per desk; ``constraint_enforcement`` states honestly that they are
+    not part of the canonical hard policy today. Every other layer-3 key is
+    ignored (see ``config_keys.IGNORED_KEYS``) and passes through as an extra.
     """
 
     model_config = ConfigDict(extra="allow", strict=True)
 
-    enable_composition: bool = True
     sector_limit_pct: float = Field(default=40.0, gt=0.0, le=100.0)
-    correlation_threshold: float = Field(default=0.7, ge=0.0, le=1.0)
-    max_correlated_positions: int = Field(default=3, ge=1, le=100)
     top3_limit_pct: float = Field(default=45.0, gt=0.0, le=100.0)
-    correlation_lookback_days: int = Field(default=60, ge=10, le=756)
-    enable_rebalancing: bool = True
-    rebalance_trigger_pct: float = Field(default=20.0, ge=0.0, le=100.0)
-    rebalance_target_pct: float = Field(default=15.0, gt=0.0, le=100.0)
 
 
 class EnhancedTradingConfig(BaseModel):
@@ -96,21 +91,20 @@ class LearningPromotionConfig(BaseModel):
 
 
 class LearningConfig(BaseModel):
-    """Legacy analytics settings plus the authoritative learning lifecycle."""
+    """The learning settings that are read, plus the authoritative lifecycle.
+
+    The old analytics blocks (``auto_tuning``, ``conviction_calibration``,
+    ``fast_pattern_learning``, ``stop_optimization``, ``confidence_*``,
+    ``review_period_trades``) are not declared: nothing reads them, and a
+    declared field is written back with its default on every save. A desk file
+    that still has them passes through as extras.
+    """
 
     model_config = ConfigDict(extra="allow", strict=True)
 
     enabled: bool = True
-    review_period_trades: int = Field(default=30, ge=1)
     max_weight_change_pct: float = Field(default=5.0, gt=0.0, le=100.0)
     min_trades_for_adjustment: int = Field(default=10, ge=0)
-    confidence_multiplier_enabled: bool = True
-    confidence_min: float = Field(default=0.5, gt=0.0)
-    confidence_max: float = Field(default=1.5, gt=0.0)
-    fast_pattern_learning: dict[str, Any] = Field(default_factory=dict)
-    conviction_calibration: dict[str, Any] = Field(default_factory=dict)
-    stop_optimization: dict[str, Any] = Field(default_factory=dict)
-    auto_tuning: dict[str, Any] = Field(default_factory=dict)
     weight_cap: float = Field(default=0.40, gt=0.0, le=1.0)
     weight_floor: float = Field(default=0.05, ge=0.0, lt=1.0)
     mode: Literal["shadow"] = "shadow"
@@ -313,6 +307,11 @@ def _normalized_in_original_order(config: dict, model: PortfolioConfigV5) -> dic
             else:
                 ordered[key] = dump.pop(key)
     ordered.update(dump)
+    # The correlation limit is not offered. The field stays accepted so files
+    # that carry it keep validating, but a file without it must not gain it.
+    authored = config.get("constraint_enforcement")
+    if isinstance(authored, dict) and "max_correlated_positions" not in authored:
+        ordered.get("constraint_enforcement", {}).pop("max_correlated_positions", None)
     return ordered
 
 
@@ -467,11 +466,18 @@ def constraint_policy_from_config(raw: dict) -> ConstraintPolicy:
     )
 
 
-def atomic_write_config(path: Path, config: dict, *, migrate: bool = False) -> dict:
-    """Validate and atomically replace one config on the same filesystem."""
-    normalized = (
+def atomic_write_config(
+    path: Path, config: dict, *, migrate: bool = False, normalize: bool = True,
+) -> dict:
+    """Validate and atomically replace one config on the same filesystem.
+
+    ``normalize=False`` validates but writes ``config`` exactly as given, so a
+    caller that only removes keys changes nothing else in the file.
+    """
+    validated = (
         migrate_config_document(config) if migrate else validate_config_document(config)
     )
+    normalized = validated if normalize else config
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     temp_path: Path | None = None

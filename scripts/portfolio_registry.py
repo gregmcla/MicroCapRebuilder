@@ -15,6 +15,8 @@ from pathlib import Path
 from typing import Optional
 import shutil
 
+from config_keys import strip_ignored_keys
+
 # ─── Paths ────────────────────────────────────────────────────────────────────
 #
 # Resolved PER CALL from `MCR_DATA_DIR`. These were import-time constants bound
@@ -639,6 +641,11 @@ def create_portfolio(
     # falsely claim ownership of the global fundamentals catch-up process.
     config.pop("fundamentals_catchup", None)
 
+    # The template (data/config.json) still carries settings nothing reads. A new
+    # desk starts without them. On the server the template is a separate file
+    # under /var/lib/mcr/data, so this must not depend on the template itself.
+    config = strip_ignored_keys(config)
+
     # --- Layer 1: Universe preset (cap size) ---
     preset = UNIVERSE_PRESETS[universe]
     config["starting_capital"] = starting_capital
@@ -775,9 +782,6 @@ def create_portfolio(
                 config["enhanced_trading"] = {}
             config["enhanced_trading"]["reentry_guard"] = {
                 "enabled": True,
-                "stop_loss_cooldown_days": int(
-                    ai_config["reentry_guard"].get("stop_loss_cooldown_days", 7)
-                ),
                 "lookback_days": int(
                     ai_config["reentry_guard"].get("lookback_days", 30)
                 ),
@@ -853,7 +857,6 @@ def create_portfolio(
     _constraint_status["min_cash_pct"] = "hard"
     _constraint_status.setdefault("sector_limit_pct", "disabled")
     _constraint_status.setdefault("top3_limit_pct", "disabled")
-    _constraint_status.setdefault("max_correlated_positions", "disabled")
     _constraint_status["evidence_mode"] = "observe"
 
     # Write config

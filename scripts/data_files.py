@@ -11,6 +11,7 @@ import json
 from pathlib import Path
 from typing import Optional
 
+from config_keys import note_ignored_keys
 from portfolio_config import atomic_write_config, migrate_config_document
 
 # ─── Base Paths ───────────────────────────────────────────────────────────────
@@ -27,11 +28,17 @@ def _resolve_data_dir(portfolio_id: Optional[str] = None) -> Path:
 
 
 def load_config(portfolio_id: Optional[str] = None) -> dict:
-    """Load and validate configuration, upgrading legacy documents in memory."""
+    """Load and validate configuration, upgrading legacy documents in memory.
+
+    Settings that nothing reads are reported (an info log line, once per
+    process); they never stop a load.
+    """
     config_path = _resolve_data_dir(portfolio_id) / "config.json"
     if config_path.exists():
         with open(config_path) as f:
-            return migrate_config_document(json.load(f))
+            config = migrate_config_document(json.load(f))
+        note_ignored_keys(portfolio_id, config)
+        return config
     if portfolio_id is not None:
         raise FileNotFoundError(f"portfolio config not found: {config_path}")
     return migrate_config_document({"starting_capital": 50000.0})

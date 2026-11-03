@@ -42,7 +42,6 @@ Return a JSON object with exactly these fields:
   "max_position_pct": <number 5-95>,
   "max_positions": <integer 1-20>,
   "reentry_guard": {{
-    "stop_loss_cooldown_days": <integer 1-14>,
     "lookback_days": <integer 5-90>,
     "meaningful_change_threshold_pts": <integer 5-20>
   }},
@@ -148,7 +147,6 @@ def suggest_config_for_dna(strategy_dna: str, starting_capital: float) -> dict:
     rg = data.get("reentry_guard", {})
     reentry_guard_config = {
         "enabled": True,
-        "stop_loss_cooldown_days": int(rg.get("stop_loss_cooldown_days", 7)),
         "lookback_days": int(rg.get("lookback_days", 30)),
         "meaningful_change_threshold_pts": float(rg.get("meaningful_change_threshold_pts", 10)),
     }
