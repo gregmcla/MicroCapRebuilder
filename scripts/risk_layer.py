@@ -7,6 +7,7 @@ manages dynamic stops, proposes sells based on urgency.
 """
 
 import json
+import math
 from datetime import date, datetime
 from pathlib import Path
 from typing import List, Dict, Optional
@@ -37,12 +38,22 @@ def evaluate_stop(effective_stop: float, live_price) -> str:
     Audit E1b: the old code fell back to the last CSV price on a fetch miss and
     tested `stale_price <= stop`, silently passing a real breach as "not
     breached". A missing live price must be 'no_data', never a silent pass.
+
+    NaN is missing, not a number: a blank CSV stop loads as NaN, and every
+    comparison against NaN is False, so it used to fall through to 'ok'.
     """
-    if not effective_stop or effective_stop <= 0:
+    if not _is_real_number(effective_stop) or effective_stop <= 0:
         return "no_stop"
-    if live_price is None:
+    if not _is_real_number(live_price):
         return "no_data"
     return "breach" if live_price <= effective_stop else "ok"
+
+
+def _is_real_number(value) -> bool:
+    try:
+        return value is not None and math.isfinite(float(value))
+    except (TypeError, ValueError):
+        return False
 
 
 def load_config() -> dict:

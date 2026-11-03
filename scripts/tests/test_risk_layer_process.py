@@ -392,17 +392,13 @@ def test_evaluate_stop_classifies_every_defined_input(stop, price, verdict):
     assert evaluate_stop(stop, price) == verdict
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "§7h docs/review/2026-11-stage2-decisions.md: a blank (NaN) stop reads as "
-    "'ok' instead of 'no_stop'; phase 3 fixes it"))
 def test_blank_nan_stop_is_no_stop():
+    """§7h: a blank stop is "no stop", not "ok"."""
     assert evaluate_stop(float("nan"), 95.0) == "no_stop"
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "§7h docs/review/2026-11-stage2-decisions.md: a NaN live price reads as "
-    "'ok' instead of 'no_data'; phase 3 fixes it"))
 def test_nan_live_price_is_no_data():
+    """§7h: a NaN price is "no data", not "ok"."""
     assert evaluate_stop(90.0, float("nan")) == "no_data"
 
 
