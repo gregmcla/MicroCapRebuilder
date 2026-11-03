@@ -26,12 +26,6 @@ jobs:
       PYTHONDONTWRITEBYTECODE: "1"
     steps:
       - uses: actions/checkout@v7.0.1
-        with:
-          # The changed-lines lint needs the push's base commit. Full history
-          # (fetch-depth: 0) is about 2.2 GB and sometimes took 12+ minutes to
-          # clone; the last 50 commits cover any push, and the lint falls back
-          # to HEAD~1 if the base is older than that.
-          fetch-depth: 50
 
       - uses: actions/setup-python@v7.0.0
         with:
@@ -44,15 +38,11 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt ruff==0.17.3
 
-      - name: Lint changed Python lines (new problems only)
-        env:
-          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
-        run: |
-          base="$BASE_SHA"
-          if [ -z "$base" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
-            base="$(git rev-parse HEAD~1)"
-          fi
-          python .github/scripts/ruff_changed_lines.py "$base"
+      # ruff.toml selects F (undefined names, unused imports/variables,
+      # redefinitions) and E9 (syntax errors). The old backlog was cleared in
+      # review phase 8, so a finding anywhere in the repository fails the run.
+      - name: Lint Python (whole repo)
+        run: ruff check --no-cache --output-format github .
 
       # The hosted-observer tests refuse state directories with a group- or
       # world-writable parent, so they cannot run under the shared /tmp

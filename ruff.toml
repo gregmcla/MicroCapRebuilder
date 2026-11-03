@@ -1,0 +1,12 @@
+# Python lint scope for CI and local runs: real defects only.
+# F = pyflakes (undefined names, unused imports/variables, redefinitions),
+# E9 = syntax errors. Style rules are deliberately not selected.
+# The backlog was cleared in review phase 8 (2026-11-03); CI checks the
+# whole repository, so any finding fails the run.
+
+# Not application code: article-final-audit holds prose excerpts (not
+# runnable), and .claude holds vendored Claude Code skill scripts.
+extend-exclude = ["article-final-audit", ".claude"]
+
+[lint]
+select = ["F", "E9"]
