@@ -195,14 +195,18 @@ reasonably assume a setting in the file does something.
 **Cost and risk.** Low if it's done in this order:
 1. Clean the template `data/config.json`, so new desks start clean.
 2. Have the config loader say "ignored" for these keys.
-3. Clean existing desk files only one at a time, with Greg's OK. **MAX's file
-   is never touched.**
+3. Clean existing desk files one at a time, with Greg's OK. (Later Greg
+   pre-approved all 7 desks, MAX included; see below.)
 
 Removing a key no code reads cannot change behaviour, but each desk file is
 live state on the server.
 
 **Recommendation: Change later** (after CI and dead code): template first,
-then the per-desk cleanups Greg approves, with MAX excluded.
+then the per-desk cleanups Greg approves.
+
+**Update 2026-11-03:** Greg lifted MAX's protection ("max doesnt need to be protected")
+and pre-approved the prune for all 7 desks, MAX included ("approve all"). It runs after
+phase 5 ships, with a backup of each file first, and only removes keys nothing reads.
 
 **Greg's call:** Accepted the recommendation (2026-11-02). Sector and concentration limits stay
 **off on every desk**, but desk Settings gains a switch to turn the **sector**
@@ -569,8 +573,8 @@ any storage work. For those, CI results should be visible before they land.
 
 Each phase is its own small set of commits, verified by CI, and deployed only
 when Greg says so. Phases 1–4 change no trading behaviour. Anything later that
-changes behaviour is opt-in per desk, off by default, and never touches MAX's
-DNA or config.
+changes behaviour is opt-in per desk and off by default. Since 2026-11-03 MAX is
+handled like any other desk.
 
 1. **CI.** Add automatic backend tests, dashboard lint, typecheck and tests,
    and a `ruff` check on new code. In the same phase, fix the 13 failing tests,
@@ -585,8 +589,8 @@ DNA or config.
    notifier, after re-homing any Telegram-only alerts in the dashboard). Remove the old
    rule layers (Greg confirmed there will be no non-AI desks).
 5. **Settings that do nothing.** Clean the template first. Then make the
-   loader report ignored keys. Then clean desk files one at a time with Greg's
-   OK, never MAX.
+   loader report ignored keys. Then prune the desk files; Greg pre-approved all 7,
+   MAX included.
 6. **Opt-in trading fixes.** These are the Settings switches for sector and
    top-3 limits (§4), crash-day protective sells (§7a),
    retryable protective sells under the drift guard (§7c), and the slot count
