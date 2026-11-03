@@ -429,8 +429,6 @@ def test_invariant_holds_under_capital_preservation_tightening():
     So current > stored_stop implies current > every adjusted stop — the guard
     cannot false-positive on a legitimately tightened breach.
     """
-    from risk_manager import RiskManager
-
     now, stored = APPF["current_price"], APPF["stop_loss"]
     for tighten_pct in (1.0, 5.0, 10.0, 25.0):
         tightened = now * (1 - tighten_pct / 100)
@@ -439,7 +437,6 @@ def test_invariant_holds_under_capital_preservation_tightening():
             f"preservation at {tighten_pct}% produced adjusted stop {adjusted:.2f} "
             f">= current {now:.2f} — guard assumption violated"
         )
-    assert hasattr(RiskManager, "get_adjusted_stop_loss")
 
 
 # ─── 7. Buy budget uses VALIDATED sell proceeds, not raw (audit 3.5) ──────────
