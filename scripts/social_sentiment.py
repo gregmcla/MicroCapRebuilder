@@ -105,6 +105,26 @@ def classify_heat(ape_rank: Optional[int], _st_bullish_pct: Optional[float] = No
     return "COLD"
 
 
+def fetch_ape_rank_map() -> dict[str, dict]:
+    """One ApeWisdom call: {ticker: {rank, mentions, upvotes}} for the top 100.
+
+    Raises on any HTTP or parse failure, so a caller never mistakes a failed
+    fetch for "nothing is trending".
+    """
+    resp = requests.get(APE_URL, timeout=APE_TIMEOUT)
+    resp.raise_for_status()
+    results = resp.json().get("results", [])
+    return {
+        r["ticker"].upper(): {
+            "rank": r["rank"],
+            "mentions": r.get("mentions", 0),
+            "upvotes": r.get("upvotes", 0),
+        }
+        for r in results
+        if r.get("ticker")
+    }
+
+
 class SocialSentimentProvider:
     """Fetches and caches social sentiment signals for a portfolio's watchlist."""
 
@@ -163,18 +183,7 @@ class SocialSentimentProvider:
 
     def _fetch_apewisdom(self) -> dict[str, dict]:
         """One call — returns rank map for all top-100 tickers."""
-        resp = requests.get(APE_URL, timeout=APE_TIMEOUT)
-        resp.raise_for_status()
-        results = resp.json().get("results", [])
-        return {
-            r["ticker"].upper(): {
-                "rank": r["rank"],
-                "mentions": r.get("mentions", 0),
-                "upvotes": r.get("upvotes", 0),
-            }
-            for r in results
-            if r.get("ticker")
-        }
+        return fetch_ape_rank_map()
 
     # ── Cache helpers ─────────────────────────────────────────────────────────
 

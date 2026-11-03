@@ -27,9 +27,11 @@ TRANSACTION_COLUMNS = [
     # Decision Trace linkage (Feature #9)
     "source_proposal_id",  # uuid4 hex (32 chars since 2026-07-27; older rows are 8-char). Matches ProposedAction.proposal_id from the analyze cycle that produced this trade, and is the key journal reconciliation joins on — never re-derive or truncate it.
     "source_trace_id",     # full trace_id (portfolio_yyyymmdd_HHMMSS_xxxx); permits direct trace lookup from a transaction row
-    # DNA Genome catalyst-hunting signals (Feature #16); empty on legacy rows until backfilled
-    "heat_at_entry",          # social sentiment classification at buy time: COLD/WARM/HOT/SPIKING
-    "market_cap_at_entry_m",  # market cap in $M at buy time (for micro/small-cap detection)
+    # DNA Genome catalyst-hunting signals (Feature #16). Filled on BUY rows at execution
+    # (scripts/entry_signals.py); blank when unknown, always blank on SELL rows, and blank
+    # on rows booked before 2026-11 unless the one-off backfill stamped them.
+    "heat_at_entry",          # ApeWisdom retail-attention rank at the buy: SPIKING <=10, HOT <=50, WARM <=100, else COLD
+    "market_cap_at_entry_m",  # Yahoo marketCap / 1e6 at the buy (for micro/small-cap detection)
 ]
 
 # ─── Current Positions Schema ─────────────────────────────────────────────────

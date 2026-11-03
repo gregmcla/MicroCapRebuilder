@@ -78,11 +78,14 @@ def test_lookup_runs_before_the_trade_reaches_the_ledger(desk, monkeypatch):
     assert _position_sector(desk) == "Industrials"
 
 
-def test_known_sector_is_not_looked_up(desk, monkeypatch):
-    def refuse(symbol):
-        raise AssertionError(f"looked up {symbol} although the analysis knew its sector")
+def test_known_sector_is_kept_over_the_lookup(desk, monkeypatch):
+    # The buy still gets one lookup (for the market cap recorded on its row),
+    # but a sector the analysis already knew is never replaced by Yahoo's.
+    class Ticker:
+        def __init__(self, symbol):
+            self.info = {"sector": "Industrials", "marketCap": 250_000_000}
 
-    monkeypatch.setattr(yfinance, "Ticker", refuse)
+    monkeypatch.setattr(yfinance, "Ticker", Ticker)
     _execute(desk, sector_map={"ZZZT": "Energy"})
     assert _position_sector(desk) == "Energy"
 
@@ -118,8 +121,7 @@ def test_hung_lookup_never_delays_the_trade_past_the_deadline(desk, monkeypatch)
             return {"sector": "Too Late"}
 
     monkeypatch.setattr(yfinance, "Ticker", Ticker)
-    monkeypatch.setattr(unified_analysis, "_SECTOR_LOOKUP_DEADLINE_S", 0.2)
-    monkeypatch.setattr(unified_analysis._lookup_blank_sectors, "__defaults__", (0.2,))
+    monkeypatch.setattr(unified_analysis, "_BUY_LOOKUP_DEADLINE_S", 0.2)
     started = time.monotonic()
     try:
         result = _execute(desk)

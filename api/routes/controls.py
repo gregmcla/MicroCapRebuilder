@@ -9,6 +9,7 @@ from datetime import date, datetime
 
 from api.deps import validate_portfolio_id
 from data_files import load_config
+from entry_signals import entry_columns, fetch_buy_facts
 from portfolio_state import (
     load_portfolio_state,
     save_transactions_batch,
@@ -32,6 +33,10 @@ class BuyRequest(BaseModel):
     take_profit_pct: Optional[float] = None
 
 router = APIRouter(prefix="/api/{portfolio_id}")
+
+# A person is waiting on a manual buy, so its heat / market-cap lookup gets less
+# time than an execute run's.
+_ENTRY_LOOKUP_DEADLINE_S = 4.0
 
 
 @router.post("/sell/{ticker}")
@@ -277,6 +282,10 @@ def buy_position(body: BuyRequest, portfolio_id: str = Depends(validate_portfoli
     stop_loss = round(price * (1 - stop_pct / 100), 2)
     take_profit = round(price * (1 + take_pct / 100), 2)
 
+    # Heat and market cap for the BUY row, fetched before the lock with a short
+    # deadline: a blank is recorded rather than making the buy wait.
+    facts = fetch_buy_facts([body.ticker], deadline_s=_ENTRY_LOOKUP_DEADLINE_S)
+
     # Audit 1.16: cash check + write under one lock, so a concurrent trade can't
     # invalidate the cash check between load and save.
     with portfolio_lock(portfolio_id):
@@ -297,6 +306,7 @@ def buy_position(body: BuyRequest, portfolio_id: str = Depends(validate_portfoli
             "reason": "MANUAL",
             "factor_scores": "{}",
             "regime_at_entry": "",
+            **entry_columns(body.ticker, facts),
         }
 
         state = save_transactions_batch(state, [transaction])

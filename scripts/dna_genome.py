@@ -446,8 +446,9 @@ def _measured_catalyst_hunting(pid: str, days: Optional[int]) -> tuple[float, fl
       1. Avg market_cap_at_entry_m of BUYs (smaller = catalyst-hunting). <500M → +40, 500-5000M → +20, >5000M → +0
       2. Share of BUYs with heat_at_entry in {HOT, SPIKING}. 0% → +5, 50%+ → +50
 
-    Both columns are populated by Phase 2 (write hook + backfill). Rows with
-    empty values contribute 0 to their component (graceful degradation).
+    Both columns are filled on BUY rows at execution (entry_signals.py); older
+    rows were stamped by the backfill or are blank. Rows with empty values
+    contribute 0 to their component (graceful degradation).
     """
     try:
         from data_files import get_transactions_file

@@ -1158,54 +1158,11 @@ def _normalize_reviewed_action(r):
     return r  # already a ReviewedAction dataclass
 
 
-_SECTOR_LOOKUP_DEADLINE_S = 10.0
+_BUY_LOOKUP_DEADLINE_S = 10.0
 
 
 def _sector_is_blank(sector) -> bool:
     return not sector or str(sector) in ("Unknown", "nan", "None")
-
-
-def _lookup_blank_sectors(tickers: list[str], deadline_s: float = _SECTOR_LOOKUP_DEADLINE_S) -> dict[str, str]:
-    """Resolve sectors for buys the analysis didn't know, before the book write.
-
-    Manual buys and presses of held winners can be absent from the candidate
-    sector_map; without a lookup the position stays sectorless forever. Each
-    ticker gets one yfinance `.info` call on a daemon thread, all sharing one
-    deadline. Python cannot cancel a running call, so a slow one is abandoned
-    rather than waited on. Daemon threads never hold the process open, and the
-    trade never waits past the deadline. A failed or late ticker is simply
-    absent from the result.
-    """
-    import threading
-
-    resolved: dict[str, str] = {}
-
-    def lookup(ticker: str) -> None:
-        try:
-            import yfinance as _yf
-            info = _yf.Ticker(ticker).info or {}
-            sector = (info.get("sector") or "").strip()
-            if sector:
-                resolved[ticker] = sector
-            elif (info.get("quoteType") or "").upper() == "ETF":
-                # ETFs/SPACs don't carry a GICS sector — stamp explicitly so
-                # the field isn't empty.
-                resolved[ticker] = "ETF"
-        except Exception as exc:
-            _diag.warning("sector lookup failed for %s: %s", ticker, exc)
-
-    threads = [threading.Thread(target=lookup, args=(t,), daemon=True, name=f"sector-{t}")
-               for t in tickers]
-    for thread in threads:
-        thread.start()
-    deadline = time.monotonic() + deadline_s
-    for thread in threads:
-        thread.join(max(0.0, deadline - time.monotonic()))
-    late = [thread.name.removeprefix("sector-") for thread in threads if thread.is_alive()]
-    if late:
-        _diag.warning("sector lookup timed out after %.0fs for %s; recorded blank",
-                      deadline_s, ", ".join(late))
-    return {ticker: resolved[ticker] for ticker in tickers if ticker in resolved and ticker not in late}
 
 
 @contextmanager
@@ -2014,15 +1971,24 @@ def execute_approved_actions(
     # batch-refreshes held-position prices) must happen inside it so cash
     # and held-share validation run against the true current books.
     #
-    # A buy whose sector the analysis didn't know gets one Yahoo lookup. It
-    # runs here, before the lock, with a deadline: it used to run inside the
-    # book write, between the ledger row and positions.csv, with no timeout.
+    # Everything a buy needs from the network is fetched here, before the lock,
+    # on daemon threads sharing one deadline (see entry_signals): the sector for
+    # a buy the analysis didn't know (it used to be looked up inside the book
+    # write, between the ledger row and positions.csv, with no timeout), and the
+    # heat and market cap recorded on the BUY row. A failed or late answer is
+    # blank; the trade neither waits for it nor fails on it.
+    from entry_signals import entry_columns, fetch_buy_facts, sector_from_info
     _buy_sector_map = (analysis_result.get("portfolio_context", {}) or {}).get("sector_map", {}) or {}
-    _prefetched_sectors = _lookup_blank_sectors(sorted({
-        r.original.ticker for r in actions_to_execute
-        if r.original.action_type == "BUY"
-        and _sector_is_blank(_buy_sector_map.get(r.original.ticker, ""))
-    }))
+    _buy_tickers = sorted({
+        r.original.ticker for r in actions_to_execute if r.original.action_type == "BUY"
+    })
+    _buy_facts = fetch_buy_facts(_buy_tickers, _BUY_LOOKUP_DEADLINE_S)
+    _prefetched_sectors = {
+        ticker: sector
+        for ticker in _buy_tickers
+        if _sector_is_blank(_buy_sector_map.get(ticker, ""))
+        and (sector := sector_from_info(_buy_facts.info.get(ticker.upper())))
+    }
     from portfolio_lock import portfolio_lock
     with portfolio_lock(portfolio_id):
         state = load_portfolio_state(fetch_prices=True, portfolio_id=portfolio_id)
@@ -2276,6 +2242,10 @@ def execute_approved_actions(
                 "source_proposal_id": action.proposal_id or "",
                 "source_trace_id": _trace_id,
             }
+            if action.action_type == "BUY":
+                # Heat and market cap as fetched just before the lock; blank when
+                # unknown. Sells keep today's shape (neither column).
+                tx.update(entry_columns(action.ticker, _buy_facts))
             validated.append((reviewed, tx))
 
         # Filter out sells for tickers not actually held (prevents phantom cash)
@@ -2319,7 +2289,7 @@ def execute_approved_actions(
                 if action.action_type == "BUY":
                     ticker_sector = _buy_sector_map.get(action.ticker, "")
                     # Blank sectors were resolved before the lock (see
-                    # _lookup_blank_sectors); a failed or slow lookup keeps the
+                    # fetch_buy_facts); a failed or slow lookup keeps the
                     # blank, exactly as the old inline fallback did.
                     if _sector_is_blank(ticker_sector):
                         ticker_sector = _prefetched_sectors.get(action.ticker, ticker_sector)
