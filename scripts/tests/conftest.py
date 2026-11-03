@@ -78,6 +78,17 @@ def _isolate_data_dir(tmp_path, monkeypatch):
     monkeypatch.setattr(StockDiscovery, "_disk_cache_signature", None)
     monkeypatch.setattr(score_store, "DEFAULT_DATA_DIR", tmp_path / "data")
 
+    # data_files is the canonical path authority (positions, transactions,
+    # post-mortems, configs). Left unbridged, tests that seed books under
+    # tmp_path were read back from the real tree: test_position_lineage saw
+    # live SPCX history and test_dna_genome read no post-mortems at all
+    # (mis-diagnosed as expired fixture dates). Same bridge as
+    # tests/integration/conftest.py and the hosted runner.
+    import data_files
+    monkeypatch.setattr(data_files, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(data_files, "PORTFOLIOS_DIR", tmp_path / "portfolios")
+    monkeypatch.setattr(data_files, "CONFIG_FILE", tmp_path / "config.json")
+
     monkeypatch.setattr(analysis_service, "DATA_DIR", tmp_path)
     monkeypatch.setattr(analysis_service, "PORTFOLIOS_DIR", tmp_path / "portfolios")
     monkeypatch.setattr(decision_trace, "_DATA_DIR", tmp_path / "portfolios")

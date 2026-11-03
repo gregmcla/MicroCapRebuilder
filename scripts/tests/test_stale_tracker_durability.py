@@ -86,6 +86,16 @@ def test_state_load_survives_a_corrupt_tracker(tracker_file, tmp_path, monkeypat
     (desk_dir / "config.json").write_text(json.dumps({"starting_capital": 50000.0}))
     monkeypatch.setattr(data_files, "PORTFOLIOS_DIR", tmp_path / "portfolios")
 
+    # Regime detection is unrelated to the tracker and would fetch benchmark
+    # bars from Yahoo once the global config resolves to the isolated tree.
+    import market_regime
+    stub = market_regime.RegimeAnalysis(
+        regime=market_regime.MarketRegime.UNKNOWN, benchmark_symbol="N/A",
+        current_price=0, sma_50=0, sma_200=0, above_50=False, above_200=False,
+        regime_strength="unknown",
+    )
+    monkeypatch.setattr(ps, "_get_cached_regime_analysis", lambda config=None: stub)
+
     tracker_file.write_text('{"AAA": 3}}')
     monkeypatch.setattr(ps, "_get_stale_tracker_file", lambda portfolio_id="": tracker_file)
 

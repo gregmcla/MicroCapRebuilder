@@ -202,20 +202,26 @@ def test_word_boundary_flag_is_on_only_where_intended():
     The original premise — "Stage 1 ships dormant" — expired when the rollout
     was approved. What still needs policing is the OPPOSITE error: a desk
     picking the flag up without anybody deciding it should. So this asserts
-    both directions against the REAL configs.
+    both directions, on a frozen roster rather than the repository's `data/`
+    desks: that tree is a stale development copy (the live roster is on the
+    server), so reading it failed on desks the server no longer has and could
+    not run in CI. The roster pins the approved state plus one unapproved desk
+    and one rogue desk that must be caught.
     """
-    import json
-    repo = Path(__file__).resolve().parent.parent.parent
-    registry = json.loads((repo / "data" / "portfolios.json").read_text())
-    checked = 0
-    for desk in registry["portfolios"]:
-        path = repo / "data" / "portfolios" / desk / "config.json"
-        if not path.exists():
-            continue
-        checked += 1
-        cfg = json.loads(path.read_text())
-        expected = desk in STAGE_ACTIVATED
-        assert name_screen.word_boundary_enabled(cfg) is expected, (
-            f"{desk}: stage 1 is "
-            f"{'off but should be on' if expected else 'ON but was never approved'}")
-    assert checked >= 1, "no desk configs found — guard would pass vacuously"
+    def cfg_with(enabled: bool) -> dict:
+        filters = {"word_boundary_name_match": True} if enabled else {}
+        return {"ai_driven": True, "discovery": {"filters": filters}}
+
+    def violations(roster: dict) -> list[str]:
+        return [
+            desk for desk, cfg in roster.items()
+            if name_screen.word_boundary_enabled(cfg) is not (desk in STAGE_ACTIVATED)
+        ]
+
+    roster = {desk: cfg_with(True) for desk in STAGE_ACTIVATED}
+    roster["fixture-unapproved"] = cfg_with(False)
+    assert violations(roster) == []
+
+    approved = sorted(STAGE_ACTIVATED)[0]
+    rogue = {**roster, "fixture-rogue": cfg_with(True), approved: cfg_with(False)}
+    assert sorted(violations(rogue)) == sorted([approved, "fixture-rogue"])

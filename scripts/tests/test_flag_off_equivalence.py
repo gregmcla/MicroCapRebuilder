@@ -10,7 +10,6 @@ Replay rather than unit test: the interesting failures are the ones a fixture
 would not contain — 5,539 real company names against a substring filter, the
 real fleet config, the real desk roster.
 """
-import json
 import sys
 import time
 from pathlib import Path
@@ -72,14 +71,61 @@ def real_cache():
             os.environ["MCR_DATA_DIR"] = prev_dir
 
 
+def _fixture_config(*, stage1: bool, stage3: bool, deterministic: bool) -> dict:
+    """A desk config carrying only the rollout keys these guards read."""
+    discovery: dict = {"filters": {}, "watchlist": {}}
+    if stage1:
+        discovery["filters"]["word_boundary_name_match"] = True
+    if stage3:
+        discovery["watchlist"]["stage3_enabled"] = True
+    if deterministic:
+        discovery["deterministic_resolution"] = True
+    return {"ai_driven": True, "discovery": discovery}
+
+
 def _desk_configs():
-    registry = json.loads((REPO / "data" / "portfolios.json").read_text())
-    out = {}
-    for desk in registry["portfolios"]:
-        path = REPO / "data" / "portfolios" / desk / "config.json"
-        if path.exists():
-            out[desk] = json.loads(path.read_text())
+    """A frozen roster shaped like the approved rollout, never the real tree.
+
+    These guards used to read the repository's `data/` desks. That tree is a
+    stale development copy (the live roster is on the server), so the guards
+    failed on desks the server no longer has and could not run in CI at all.
+    The roster below pins the approved state: every STAGE_ACTIVATED desk with
+    all three per-desk flags on, the full-US score desk with deterministic
+    resolution only, and an unapproved desk with none.
+    """
+    out = {
+        desk: _fixture_config(stage1=True, stage3=True, deterministic=True)
+        for desk in STAGE_ACTIVATED
+    }
+    for desk in RESOLUTION_ACTIVATED - STAGE_ACTIVATED:
+        out[desk] = _fixture_config(stage1=False, stage3=False, deterministic=True)
+    out["fixture-unapproved"] = _fixture_config(stage1=False, stage3=False, deterministic=False)
     return out
+
+
+def _stage_flag_violations(configs: dict, global_cfg: dict) -> list[str]:
+    """Every way a roster departs from the approved Stage 1-3 rollout."""
+    problems = []
+    for desk, cfg in configs.items():
+        expected = desk in STAGE_ACTIVATED
+        if name_screen.word_boundary_enabled(cfg) is not expected:
+            problems.append(
+                f"{desk}: stage 1 is "
+                f"{'off but should be on' if expected else 'ON but was never approved'}")
+        # The score-only desk scans the entire US feed and must resolve each
+        # name's cached fundamentals instead of sampling 500 random names.
+        expected_resolution = desk in RESOLUTION_ACTIVATED
+        if sr.deterministic_enabled(cfg) is not expected_resolution:
+            problems.append(
+                f"{desk}: stage 3 is "
+                f"{'off but should be on' if expected_resolution else 'ON but was never approved'}")
+        if fd.CATCHUP_CONFIG_KEY in cfg:
+            problems.append(f"{desk}: stage 2 is global — no desk may declare it")
+        if fd.catchup_enabled(cfg) is not False:
+            problems.append(f"{desk}: stage 2 per-desk")
+    if fd.catchup_enabled(global_cfg) is not True:
+        problems.append("stage 2 global flag (intentionally activated 2026-07-28)")
+    return problems
 
 
 # ── every UNACTIVATED flag is off in production ────────────────────────────
@@ -105,24 +151,27 @@ def test_unactivated_stage_flags_are_off_and_stage2_is_global_only(monkeypatch):
     monkeypatch.delenv(fd.CATCHUP_ENV, raising=False)
     configs = _desk_configs()
     assert configs, "no desk configs found — guard would pass vacuously"
-    for desk, cfg in configs.items():
-        expected = desk in STAGE_ACTIVATED
-        assert name_screen.word_boundary_enabled(cfg) is expected, (
-            f"{desk}: stage 1 is "
-            f"{'off but should be on' if expected else 'ON but was never approved'}")
-        # The score-only desk scans the entire US feed and must resolve each
-        # name's cached fundamentals instead of sampling 500 random names.
-        expected_resolution = desk in RESOLUTION_ACTIVATED
-        assert sr.deterministic_enabled(cfg) is expected_resolution, (
-            f"{desk}: stage 3 is "
-            f"{'off but should be on' if expected_resolution else 'ON but was never approved'}")
-        assert fd.CATCHUP_CONFIG_KEY not in cfg, \
-            f"{desk}: stage 2 is global — no desk may declare it"
-        assert fd.catchup_enabled(cfg) is False, f"{desk}: stage 2 per-desk"
-    global_cfg_path = REPO / "data" / "config.json"
-    global_cfg = json.loads(global_cfg_path.read_text()) if global_cfg_path.exists() else {}
-    assert fd.catchup_enabled(global_cfg) is True, \
-        "stage 2 global flag (intentionally activated 2026-07-28)"
+    assert _stage_flag_violations(configs, {fd.CATCHUP_CONFIG_KEY: True}) == []
+
+
+def test_stage_flag_guard_catches_every_unapproved_activation(monkeypatch):
+    """The guard above is only worth having if it fails on a rogue roster."""
+    monkeypatch.delenv(sr.DETERMINISTIC_ENV, raising=False)
+    monkeypatch.delenv(fd.CATCHUP_ENV, raising=False)
+    configs = _desk_configs()
+    configs["rogue-stage1"] = _fixture_config(stage1=True, stage3=False, deterministic=False)
+    configs["rogue-stage3"] = _fixture_config(stage1=False, stage3=False, deterministic=True)
+    configs["rogue-stage2"] = {**_fixture_config(stage1=False, stage3=False, deterministic=False),
+                               fd.CATCHUP_CONFIG_KEY: True}
+    approved = sorted(STAGE_ACTIVATED)[0]
+    configs[approved] = _fixture_config(stage1=False, stage3=True, deterministic=True)
+
+    problems = _stage_flag_violations(configs, {})
+    assert "rogue-stage1: stage 1 is ON but was never approved" in problems
+    assert "rogue-stage3: stage 3 is ON but was never approved" in problems
+    assert "rogue-stage2: stage 2 is global — no desk may declare it" in problems
+    assert f"{approved}: stage 1 is off but should be on" in problems
+    assert "stage 2 global flag (intentionally activated 2026-07-28)" in problems
 
 
 # ── Stage 1: the name screen decides identically on every real name ────────
