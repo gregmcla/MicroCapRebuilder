@@ -1739,6 +1739,56 @@ def _normalize_reviewed_action(r):
     return r  # already a ReviewedAction dataclass
 
 
+_SECTOR_LOOKUP_DEADLINE_S = 10.0
+
+
+def _sector_is_blank(sector) -> bool:
+    return not sector or str(sector) in ("Unknown", "nan", "None")
+
+
+def _lookup_blank_sectors(tickers: list[str], deadline_s: float = _SECTOR_LOOKUP_DEADLINE_S) -> dict[str, str]:
+    """Resolve sectors for buys the analysis didn't know, before the book write.
+
+    Manual buys and presses of held winners can be absent from the candidate
+    sector_map; without a lookup the position stays sectorless forever. Each
+    ticker gets one yfinance `.info` call on a daemon thread, all sharing one
+    deadline. Python cannot cancel a running call, so a slow one is abandoned
+    rather than waited on. Daemon threads never hold the process open, and the
+    trade never waits past the deadline. A failed or late ticker is simply
+    absent from the result.
+    """
+    import threading
+
+    resolved: dict[str, str] = {}
+
+    def lookup(ticker: str) -> None:
+        try:
+            import yfinance as _yf
+            info = _yf.Ticker(ticker).info or {}
+            sector = (info.get("sector") or "").strip()
+            if sector:
+                resolved[ticker] = sector
+            elif (info.get("quoteType") or "").upper() == "ETF":
+                # ETFs/SPACs don't carry a GICS sector — stamp explicitly so
+                # the field isn't empty.
+                resolved[ticker] = "ETF"
+        except Exception as exc:
+            _diag.warning("sector lookup failed for %s: %s", ticker, exc)
+
+    threads = [threading.Thread(target=lookup, args=(t,), daemon=True, name=f"sector-{t}")
+               for t in tickers]
+    for thread in threads:
+        thread.start()
+    deadline = time.monotonic() + deadline_s
+    for thread in threads:
+        thread.join(max(0.0, deadline - time.monotonic()))
+    late = [thread.name.removeprefix("sector-") for thread in threads if thread.is_alive()]
+    if late:
+        _diag.warning("sector lookup timed out after %.0fs for %s; recorded blank",
+                      deadline_s, ", ".join(late))
+    return {ticker: resolved[ticker] for ticker in tickers if ticker in resolved and ticker not in late}
+
+
 @contextmanager
 def _atomic_state_writes(portfolio_id: str | None):
     """
@@ -2444,6 +2494,16 @@ def execute_approved_actions(
     # fetches above stay OUTSIDE the lock — but the state load (which also
     # batch-refreshes held-position prices) must happen inside it so cash
     # and held-share validation run against the true current books.
+    #
+    # A buy whose sector the analysis didn't know gets one Yahoo lookup. It
+    # runs here, before the lock, with a deadline: it used to run inside the
+    # book write, between the ledger row and positions.csv, with no timeout.
+    _buy_sector_map = (analysis_result.get("portfolio_context", {}) or {}).get("sector_map", {}) or {}
+    _prefetched_sectors = _lookup_blank_sectors(sorted({
+        r.original.ticker for r in actions_to_execute
+        if r.original.action_type == "BUY"
+        and _sector_is_blank(_buy_sector_map.get(r.original.ticker, ""))
+    }))
     from portfolio_lock import portfolio_lock
     with portfolio_lock(portfolio_id):
         state = load_portfolio_state(fetch_prices=True, portfolio_id=portfolio_id)
@@ -2728,30 +2788,12 @@ def execute_approved_actions(
                 shares = tx["shares"]
 
                 if action.action_type == "BUY":
-                    ticker_sector = analysis_result.get("portfolio_context", {}).get(
-                        "sector_map", {}
-                    ).get(action.ticker, "")
-                    # Last-mile fallback: if sector_map returned blank (ticker
-                    # wasn't in watchlist — happens on manual buys + "press an
-                    # existing winner" presses where the held ticker isn't in
-                    # the candidate list), try a fresh yfinance lookup. ~1-3s
-                    # per blank-sector buy; rare enough to be tolerable, and
-                    # without it the position stays sectorless forever (no
-                    # mechanism healed it after this point).
-                    if not ticker_sector or ticker_sector in ("Unknown", "nan", "None"):
-                        try:
-                            import yfinance as _yf
-                            _info = _yf.Ticker(action.ticker).info or {}
-                            _resolved = (_info.get("sector") or "").strip()
-                            if _resolved:
-                                ticker_sector = _resolved
-                            elif (_info.get("quoteType") or "").upper() == "ETF":
-                                # ETFs/SPACs don't carry a GICS sector — stamp
-                                # explicitly so the field isn't empty.
-                                ticker_sector = "ETF"
-                        except Exception as _se:
-                            _diag.warning("inline sector lookup failed for %s: %s",
-                                          action.ticker, _se)
+                    ticker_sector = _buy_sector_map.get(action.ticker, "")
+                    # Blank sectors were resolved before the lock (see
+                    # _lookup_blank_sectors); a failed or slow lookup keeps the
+                    # blank, exactly as the old inline fallback did.
+                    if _sector_is_blank(ticker_sector):
+                        ticker_sector = _prefetched_sectors.get(action.ticker, ticker_sector)
                     state = update_position(state, action.ticker, shares, action.price,
                                             tx["stop_loss"], tx["take_profit"],
                                             sector=ticker_sector)
