@@ -395,7 +395,18 @@ Current operational edges:
 
 ## Private hosting and development (verified 2026-10-23)
 
-The private OVH VPS is authoritative on the approved immutable v35 release `v35-59ef74d2aeaf`,
+The private OVH VPS is authoritative on the approved immutable v36 release `v36-2390e26312bd`,
+deployed 2026-11-03 13:32-13:38 ET (right after the 13:30 tick) from main `64b0f3152`. Materials are in
+`~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v36-20261103/`; harness 503, health green, every
+timer active. v36 is review phase 5: the config loader reports ignored keys, new desks are born without
+them, and there is `mcr config ignored` / `mcr config prune [--desk X|--all] [--apply]`. At 13:39 ET the
+prune was applied to all 7 desks, MAX included (Greg pre-approved; MAX's protection was lifted). It removed
+87-96 settings per desk, and every value that is read was verified unchanged. Every desk loads through the
+API and health is green. Backups: `config.json.pre-prune-20261103T183930Z` in each desk folder, plus copies in
+`/var/lib/mcr-prune-20261103/`. To run mcr CLI commands on the server, use systemd-run as User=mcr with
+runtime.env, and `hostctl.py run cli ...`.
+
+Before v36, v35 was the release: `v35-59ef74d2aeaf`,
 deployed 2026-11-03 12:15-12:21 ET (run r3, started right after the quarter-hour tick) from main
 `9a7172fe2`. Materials are in `~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v35-20261103/`;
 harness 503, health green, every timer active including mcr-email. v35 is review phase 4: about 9,400
