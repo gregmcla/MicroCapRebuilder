@@ -1976,9 +1976,9 @@ def execute_approved_actions(
             policy=constraint_policy_from_config(_limit_cfg),
             state=state,
             actions=actions_to_execute,
-            sector_map=(analysis_result.get("portfolio_context", {}) or {}).get(
-                "sector_map", {}
-            ),
+            # Sectors looked up just before the lock fill the analysis gaps, so
+            # a switched-on sector limit judges the best evidence available.
+            sector_map={**_buy_sector_map, **_prefetched_sectors},
             execution_recheck=True,
         )
         temporarily_unpriced_sells = [

@@ -152,11 +152,20 @@ def test_derived_loss_limit_cannot_drift_from_its_inputs():
         validate_config_document(config)
 
 
-def test_generic_observation_controls_cannot_claim_to_be_hard():
+def test_correlation_limit_cannot_claim_to_be_hard():
+    config = migrate_config_document(_legacy())
+    config["constraint_enforcement"]["max_correlated_positions"] = "hard"
+    with pytest.raises(ConfigContractError, match="correlation limit is not offered"):
+        validate_config_document(config)
+
+
+def test_sector_and_top3_switches_validate_when_hard():
     config = migrate_config_document(_legacy())
     config["constraint_enforcement"]["sector_limit_pct"] = "hard"
-    with pytest.raises(ConfigContractError, match="observe-only"):
-        validate_config_document(config)
+    config["constraint_enforcement"]["top3_limit_pct"] = "hard"
+    validated = validate_config_document(config)
+    assert validated["constraint_enforcement"]["sector_limit_pct"] == "hard"
+    assert validated["constraint_enforcement"]["top3_limit_pct"] == "hard"
 
 
 def test_learning_migrates_to_shadow_only_with_explicit_promotion_gate():

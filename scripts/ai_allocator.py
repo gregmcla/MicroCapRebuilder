@@ -1467,6 +1467,21 @@ def _build_allocation_prompt(
         if _enforcement.get("max_invested_pct") == "hard"
         else ""
     )
+    # Sector and top-three limits are per-desk opt-in switches (review phase
+    # 6); the lines appear only when the desk has switched them on.
+    _layer3 = ((state.config.get("enhanced_trading") or {}).get("layer3") or {})
+    _sector_line = (
+        f"  - Maximum in any one sector: {float(_layer3.get('sector_limit_pct', 40.0)):.1f}% "
+        "of equity (enforced on buys; a name with unknown sector is not counted).\n"
+        if _enforcement.get("sector_limit_pct") == "hard"
+        else ""
+    )
+    _top3_line = (
+        f"  - Maximum in the three largest positions combined: "
+        f"{float(_layer3.get('top3_limit_pct', 45.0)):.1f}% of equity (enforced on buys).\n"
+        if _enforcement.get("top3_limit_pct") == "hard"
+        else ""
+    )
     _exit_review = state.config.get("exit_review", {}) or {}
     _review_sessions = int(_exit_review.get("minimum_sessions", 0) or 0)
     _review_line = (
@@ -1482,6 +1497,8 @@ def _build_allocation_prompt(
         f"{_count_line}"
         f"{_loss_line}"
         f"{_invested_line}"
+        f"{_sector_line}"
+        f"{_top3_line}"
         f"{_review_line}"
         "  - There is NO per-cycle deployment quota. Cash is a valid position when the "
         "shown evidence does not support a DNA-fit trade.\n"

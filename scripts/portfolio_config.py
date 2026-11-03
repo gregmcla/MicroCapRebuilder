@@ -59,10 +59,9 @@ class ConstraintEnforcement(BaseModel):
 class Layer3Config(BaseModel):
     """Typed sector and top-three limit declarations.
 
-    The active AI path does not call the removed composition layer. The two
-    values are kept because review phase 6 makes the sector and top-three limits
-    switchable per desk; ``constraint_enforcement`` states honestly that they are
-    not part of the canonical hard policy today. Every other layer-3 key is
+    These are the limit values for the per-desk sector and top-three switches
+    (``constraint_enforcement.sector_limit_pct`` / ``top3_limit_pct``). They are
+    enforced only when that switch is "hard". Every other layer-3 key is
     ignored (see ``config_keys.IGNORED_KEYS``) and passes through as an extra.
     """
 
@@ -267,17 +266,23 @@ class PortfolioConfigV5(BaseModel):
                 "canonical hard controls must be labeled 'hard': "
                 + ", ".join(sorted(required_hard))
             )
-        generic_controls = {
+        # The sector and top-three limits are per-desk opt-in switches (review
+        # phase 6): "hard" enforces enhanced_trading.layer3's value, "disabled"
+        # (the default) leaves it unenforced. The correlation limit is not offered.
+        switchable = {
             name: getattr(self.constraint_enforcement, name)
-            for name in (
-                "sector_limit_pct", "top3_limit_pct", "max_correlated_positions",
-            )
-            if getattr(self.constraint_enforcement, name) != "disabled"
+            for name in ("sector_limit_pct", "top3_limit_pct")
+            if getattr(self.constraint_enforcement, name) not in ("hard", "disabled")
         }
-        if generic_controls:
+        if switchable:
             raise ValueError(
-                "generic composition controls remain observe-only and must be disabled: "
-                + ", ".join(sorted(generic_controls))
+                "sector and top-three limits must be 'hard' or 'disabled': "
+                + ", ".join(sorted(switchable))
+            )
+        if self.constraint_enforcement.max_correlated_positions != "disabled":
+            raise ValueError(
+                "the correlation limit is not offered and must be disabled: "
+                "max_correlated_positions"
             )
         if self.max_loss_at_stop_source == "derived_legacy_allocation_x_stop":
             expected = round(
@@ -435,12 +440,20 @@ def validate_config_document(raw: dict) -> dict:
 def constraint_policy_from_config(raw: dict) -> ConstraintPolicy:
     """Project a validated config into the pure canonical hard-risk policy.
 
-    Legacy layer-3 sector, top-three, and correlation declarations are
-    intentionally not projected. They remain disabled and their evidence mode
-    remains observational until desk-specific limits are separately validated.
+    The sector and top-three limits are projected only when their switch is
+    "hard"; the limit values come from ``enhanced_trading.layer3``. The
+    correlation limit is never projected.
+
+    Evidence mode stays OBSERVE, which decides what an unknown sector does: a
+    buy whose sector is unknown is not blocked by the sector limit, and a
+    holding whose sector is unknown counts toward no sector. The engine records
+    a ``SECTOR_EVIDENCE_*`` reason on that decision so it is visible. Blocking
+    instead would let one unclassified holding stop every buy on the desk.
     """
     config = validate_config_document(raw)
     enforcement = config["constraint_enforcement"]
+    layer3 = (config.get("enhanced_trading") or {}).get("layer3") or {}
+    layer3_defaults = Layer3Config()
     return ConstraintPolicy(
         enforcement_mode=EnforcementMode.OBSERVE,
         max_positions=(
@@ -458,8 +471,16 @@ def constraint_policy_from_config(raw: dict) -> ConstraintPolicy:
         ),
         max_loss_at_stop_pct=config["max_loss_at_stop_pct"],
         max_invested_pct=config["max_invested_pct"],
-        max_sector_pct=None,
-        max_top3_pct=None,
+        max_sector_pct=(
+            float(layer3.get("sector_limit_pct", layer3_defaults.sector_limit_pct))
+            if enforcement["sector_limit_pct"] == "hard"
+            else None
+        ),
+        max_top3_pct=(
+            float(layer3.get("top3_limit_pct", layer3_defaults.top3_limit_pct))
+            if enforcement["top3_limit_pct"] == "hard"
+            else None
+        ),
         min_cash_pct=config["min_cash_pct"],
         correlation_threshold=None,
         max_correlated_positions=None,

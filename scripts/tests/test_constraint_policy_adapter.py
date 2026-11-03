@@ -73,7 +73,7 @@ def test_adapter_projects_only_the_canonical_hard_controls():
     assert policy.max_correlated_positions is None
 
 
-def test_generic_layer3_numbers_cannot_leak_into_the_hard_policy():
+def test_layer3_numbers_do_not_leak_into_the_policy_while_switched_off():
     config = migrate_config_document(_legacy())
     first = constraint_policy_from_config(config)
     mutated = deepcopy(config)
@@ -112,15 +112,59 @@ def test_adapter_rejects_a_canonical_limit_mislabeled_non_hard(field):
         constraint_policy_from_config(config)
 
 
-@pytest.mark.parametrize(
-    "field",
-    ["sector_limit_pct", "top3_limit_pct", "max_correlated_positions"],
-)
-def test_adapter_rejects_a_generic_limit_mislabeled_hard(field):
+def test_correlation_limit_cannot_be_switched_on():
     config = migrate_config_document(_legacy())
-    config["constraint_enforcement"][field] = "hard"
-    with pytest.raises(ConfigContractError, match="observe-only"):
+    config["constraint_enforcement"]["max_correlated_positions"] = "hard"
+    with pytest.raises(ConfigContractError, match="correlation limit is not offered"):
         constraint_policy_from_config(config)
+
+
+@pytest.mark.parametrize("field", ["sector_limit_pct", "top3_limit_pct"])
+@pytest.mark.parametrize("status", ["advisory", "display_only", "deprecated"])
+def test_sector_and_top3_switches_are_only_hard_or_disabled(field, status):
+    config = migrate_config_document(_legacy())
+    config["constraint_enforcement"][field] = status
+    with pytest.raises(ConfigContractError, match="'hard' or 'disabled'"):
+        constraint_policy_from_config(config)
+
+
+# Review phase 6: the sector and top-three switches (off by default).
+
+def test_sector_switch_on_projects_the_layer3_sector_limit():
+    config = migrate_config_document(_legacy())
+    config["constraint_enforcement"]["sector_limit_pct"] = "hard"
+    policy = constraint_policy_from_config(config)
+    assert policy.max_sector_pct == 19.0
+    assert policy.max_top3_pct is None
+    assert policy.correlation_threshold is None
+    assert policy.enforcement_mode is EnforcementMode.OBSERVE
+
+
+def test_top3_switch_on_projects_the_layer3_top3_limit():
+    config = migrate_config_document(_legacy())
+    config["constraint_enforcement"]["top3_limit_pct"] = "hard"
+    policy = constraint_policy_from_config(config)
+    assert policy.max_top3_pct == 37.0
+    assert policy.max_sector_pct is None
+
+
+def test_switch_on_without_layer3_values_uses_the_documented_defaults():
+    config = migrate_config_document(_legacy(enhanced_trading={}))
+    config["constraint_enforcement"]["sector_limit_pct"] = "hard"
+    config["constraint_enforcement"]["top3_limit_pct"] = "hard"
+    policy = constraint_policy_from_config(config)
+    assert policy.max_sector_pct == 40.0
+    assert policy.max_top3_pct == 45.0
+
+
+def test_switching_on_changes_only_the_switched_limit():
+    from dataclasses import replace
+    config = migrate_config_document(_legacy())
+    off = constraint_policy_from_config(config)
+    config["constraint_enforcement"]["sector_limit_pct"] = "hard"
+    config["constraint_enforcement"]["top3_limit_pct"] = "hard"
+    on = constraint_policy_from_config(config)
+    assert replace(on, max_sector_pct=None, max_top3_pct=None) == off
 
 
 def test_unbounded_count_is_disabled_in_the_policy():
