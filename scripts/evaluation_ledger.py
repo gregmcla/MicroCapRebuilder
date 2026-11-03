@@ -20,6 +20,7 @@ import hashlib
 import json
 import math
 import os
+import sys
 import uuid
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
@@ -1299,7 +1300,14 @@ def append_events(
                 next_sequence += 1
 
             combined = [*existing, *new_events]
-            appended = "".join(
+            # A write torn exactly before its final "\n" leaves a complete,
+            # parsed last event with no line break. Appending straight after it
+            # would glue two events onto one line and make the whole ledger
+            # unreadable. Restore the separator in the same locked write: the
+            # hash covers each event's content, never the newline, and the
+            # combined bytes are verified below before anything is written.
+            separator = b"\n" if data and not data.endswith(b"\n") else b""
+            appended = separator + "".join(
                 _canonical_json(asdict(event)) + "\n" for event in new_events
             ).encode("utf-8")
             combined_verification = _verify_file(target, data + appended, combined)
@@ -1319,6 +1327,9 @@ def append_events(
                 handle.write(appended)
                 handle.flush()
                 os.fsync(handle.fileno())
+                if separator:
+                    print(f"[evaluation_ledger] restored a missing final newline in {target} "
+                          "before appending (no event content changed)", file=sys.stderr)
             return tuple(results)
         finally:
             fcntl.flock(handle.fileno(), fcntl.LOCK_UN)

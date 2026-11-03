@@ -139,21 +139,29 @@ def test_ledger_without_a_final_newline_is_never_memoised(tmp_path):
     assert str(path.resolve()) not in evaluation_ledger._VERIFIED_PREFIX
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "New finding in phase 2 (2026-11-02): when the last line has lost its "
-    "trailing newline (e.g. a write torn exactly before it), append_events "
-    "writes the next event onto the same line and the ledger becomes "
-    "unreadable; the pre-append check verifies parsed events, not the bytes "
-    "it is about to write"))
-def test_append_after_a_missing_final_newline_keeps_the_ledger_readable(tmp_path):
+def test_append_after_a_missing_final_newline_keeps_the_ledger_readable(tmp_path, capsys):
+    """Found in phase 2: the append glued the new event onto the last line and
+    the ledger became unreadable. The separator is now restored in the same
+    locked write; no recorded event changes."""
+    path = _ledger(tmp_path, count=2)
+    original = path.read_bytes()
+    path.write_bytes(original.rstrip(b"\n"))
+    append_event(_draft(2, event_id="event-2"), path)
+    assert "restored a missing final newline" in capsys.readouterr().err
+
+    data = path.read_bytes()
+    assert data.startswith(original) and data.endswith(b"\n")
+    evaluation_ledger._VERIFIED_PREFIX.clear()
+    result = verify_ledger(path)
+    assert result.ok and result.event_count == 3
+
+
+def test_idempotent_retry_on_a_missing_newline_writes_nothing(tmp_path):
     path = _ledger(tmp_path, count=2)
     path.write_bytes(path.read_bytes().rstrip(b"\n"))
-    try:
-        append_event(_draft(2, event_id="event-2"), path)
-    except LedgerError:
-        pass  # refusing is also acceptable; corrupting is not
-    evaluation_ledger._VERIFIED_PREFIX.clear()
-    assert verify_ledger(path).ok
+    before = path.read_bytes()
+    append_event(_draft(1, event_id="event-1"), path)  # already recorded
+    assert path.read_bytes() == before
 
 
 # ─── The verified-prefix memo ────────────────────────────────────────────────
