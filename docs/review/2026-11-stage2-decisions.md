@@ -287,13 +287,20 @@ not yet hit a held position.*
 - **Fix:** a narrower rule for protective sells. It changes behaviour, so it is
   opt-in per desk.
 
-**b. Off-session stops are judged on yesterday's close.** *Confirmed.*
-- **What happens:** before the open and after the close, names with no fresh
-  extended-hours quote keep the daily close in the price list. The stop check
-  treats that as a live price (`portfolio_state.py:150` with
-  `risk_layer.py:470`).
-- **Why it matters:** a real after-hours breach can read "ok".
-- **Fix:** make the stop check honour the stale list it is already given.
+**b. Off-session stops are judged on the last close.** *Closed as intended
+behaviour (Greg, 2026-11-03); no code change.*
+- **What happens:** before the open and after the close, a name with no fresh
+  extended-hours quote is priced at its last regular close (today's 4pm close
+  after hours, the previous session's close before the open). The stop check
+  judges on that price (`portfolio_state.py:150` with `risk_layer.py:470`).
+- **Why it was raised:** a breach that happens only in after-hours trading,
+  with no print in the last five minutes, reads "ok".
+- **Greg's call:** "It should be whatever it was when it last closed or if
+  the afterhours price is available it should use that". That is exactly the
+  existing behaviour. Blocking the last close would also have removed the
+  after-hours stop proposal for a holding that closed below its stop. Phase 3
+  replaced the two xfail tests with ordinary tests that pin this rule
+  (`scripts/tests/test_risk_layer_process.py`).
 
 **c. A 2% price move cancels a stop sale.** *Confirmed; intended design, with
 a side effect.*
@@ -359,7 +366,8 @@ ordering issue. The constraint engine already rejects sales of unheld names
 before cash is counted (`portfolio_constraints.py:394`).
 
 **Recommendation.**
-- **Change now** (phase 3, behaviour-neutral fixes): d, e, b, h.
+- **Change now** (phase 3, behaviour-neutral fixes): d, e, h. (b was closed as
+  intended behaviour on 2026-11-03.)
 - **Change later, opt-in per desk:** a, c, f.
 - **Change later, display only:** g.
 - **Keep, with a note in code:** i.
@@ -570,9 +578,9 @@ DNA or config.
 2. **Tests only.** Add tests for the stop-loss step, ledger verification and
    backups.
 3. **Behaviour-neutral fixes.** These are §7d (move the sector lookup out of
-   the write), §7e (cap before writing), §7b (honour the stale-price list in
-   the stop check), §7h (NaN stop), and locks on the two maintenance scripts
-   (§10).
+   the write), §7e (cap before writing), §7h (NaN stop), and locks on the two
+   maintenance scripts (§10). §7b was closed as intended behaviour (Greg,
+   2026-11-03).
 4. **Dead code.** Remove the unused modules, `engine.ts` and Telegram (bot and
    notifier, after re-homing any Telegram-only alerts in the dashboard). Remove the old
    rule layers (Greg confirmed there will be no non-AI desks).

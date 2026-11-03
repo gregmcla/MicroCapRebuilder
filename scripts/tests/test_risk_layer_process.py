@@ -5,12 +5,11 @@ Pins what the stop step does today, on hand-built states with every outside
 input stubbed: scoring (ATR and composite scores), capital preservation, and
 bar downloads. Nothing touches `data/` or the network.
 
-Two confirmed defects from the 2026-11 review are pinned as strict xfails that
-state the CORRECT behaviour (docs/review/2026-11-stage2-decisions.md):
-  §7b  off-session, a name with no fresh quote keeps the daily close in
-       price_cache and the stop is judged on it;
-  §7h  a blank (NaN) stop or a NaN price reads as "ok".
-Phase 3 fixes them; the xfails then pass and strict mode forces their removal.
+Two findings from the 2026-11 review (docs/review/2026-11-stage2-decisions.md):
+  §7h  a blank (NaN) stop or price read as "ok"; fixed in phase 3, now pinned.
+  §7b  off-session pricing: the owner's rule (2026-11-03) is that a stop is
+       judged on the after-hours price when one exists, otherwise on the last
+       regular close. That is the existing behaviour; it is pinned below.
 """
 import math
 import sys
@@ -450,21 +449,38 @@ def test_closed_market_prices_from_the_daily_bars_only(session_prices):
     assert prices == {"AAA": 100.0} and failures == ["BBB"]
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "§7b docs/review/2026-11-stage2-decisions.md: off-session the stop is judged "
-    "on a daily close the price fetch already reported stale; phase 3 makes the "
-    "stop step honour price_failures"))
-@pytest.mark.parametrize("stale_close", [85.0, 100.0], ids=["false-breach", "missed-breach"])
-def test_off_session_stale_close_is_not_judged(scores, preservation, stale_close):
-    # 85 would fire a stop sale from yesterday's price; 100 would read "ok"
-    # while the real after-hours price may already be below the stop. Either
-    # way the correct verdict is "no live price".
+# The owner's rule for off-session stops (§7b, 2026-11-03): "whatever it was
+# when it last closed, or if the after-hours price is available, use that".
+# The operative stop in these cases is 92 (position stop 90; volatility and
+# regime stops 92).
+
+@pytest.mark.parametrize("session,daily,extended,judged_on", [
+    ("AFTER_HOURS", 95.0, 91.0, 91.0),   # an after-hours print wins
+    ("AFTER_HOURS", 85.0, 95.0, 95.0),   # ...in both directions
+    ("AFTER_HOURS", 91.0, None, 91.0),   # no print: today's 4pm close
+    ("AFTER_HOURS", 95.0, None, 95.0),
+    ("PRE_MARKET", 91.0, None, 91.0),    # no print: the previous session's close
+    ("PRE_MARKET", 85.0, 95.0, 95.0),    # a pre-market print wins
+], ids=["ah-quote-breach", "ah-quote-ok", "ah-close-breach", "ah-close-ok",
+        "pm-prev-close-breach", "pm-quote-ok"])
+def test_off_session_stop_uses_the_extended_quote_else_the_last_close(
+        scores, preservation, session_prices, session, daily, extended, judged_on):
+    prices, failures, _, _ = session_prices(
+        session, daily={"AAA": daily, "BBB": 50.0},
+        extended={"AAA": extended} if extended is not None else {})
+    assert prices["AAA"] == judged_on
+    assert ("AAA" in failures) is (extended is None)  # the fetch still reports it
+
     scores["AAA"] = (70.0, 2.5)
-    out = _run(_state([_position()], prices={"AAA": stale_close}, failures=["AAA"]))
-    assert out["no_live_price"] == ["AAA"]
-    assert out["sell_proposals"] == []
+    out = _run(_state([_position()], prices=prices, failures=failures))
+    assert out["no_live_price"] == []  # judged, never skipped
+    if judged_on <= 92.0:
+        [sell] = out["sell_proposals"]
+        assert sell.reason == f"STOP LOSS (volatility) triggered: ${judged_on:.2f} <= $92.00"
+    else:
+        assert out["sell_proposals"] == []
 
 
 def test_nan_guard_sanity():
-    # The xfails above depend on NaN comparing false, not on an exception.
+    # The §7h tests above depend on NaN comparing false, not on an exception.
     assert not (math.nan <= 90.0) and not (math.nan > 0)
