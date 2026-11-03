@@ -548,7 +548,6 @@ def test_validate_allocation_buys_only_drops_sells_even_if_claude_returns_them()
                             "factor_scores": {}, "data_completeness": 6}],
         held_tickers={"MSFT"},
         held_shares_map={"MSFT": 5},
-        max_positions=None,
         mode="buys_only",
     )
     assert len(valid_buys) == 1
@@ -573,7 +572,6 @@ def test_validate_allocation_sells_only_drops_buys_even_if_claude_returns_them()
         scored_candidates=[],
         held_tickers={"MSFT"},
         held_shares_map={"MSFT": 5},
-        max_positions=None,
         mode="sells_only",
     )
     assert valid_buys == [], "sells_only mode must drop all buys"
@@ -599,7 +597,6 @@ def test_validate_allocation_full_mode_keeps_both_sides_unchanged():
                             "factor_scores": {}, "data_completeness": 6}],
         held_tickers={"MSFT"},
         held_shares_map={"MSFT": 5},
-        max_positions=None,
         mode="full",
     )
     assert len(valid_buys) == 1

@@ -288,8 +288,9 @@ def test_ai_allocator_caps_buys_to_max_positions(
     max_positions=8 received 10 BUYs from Claude through analyze + execute,
     opening 10 positions over the configured cap.
 
-    With the fix in place: Claude proposes 10 BUYs, _validate_allocation drops
-    the marginal extras so only `max_positions - held` BUYs reach reviewed.
+    With the fix in place: Claude proposes 10 BUYs, and the canonical
+    constraint engine rejects the extras so only `max_positions - held` BUYs
+    reach reviewed.
     """
     mock_yfinance.prices = {"AAA": 50.0, "BBB": 50.0, "CCC": 50.0, "DDD": 50.0, "EEE": 50.0, "FFF": 50.0, "GGG": 50.0, "HHH": 50.0, "III": 50.0, "JJJ": 50.0}
     mock_public_com.prices = {"AAA": 50.0, "BBB": 50.0, "CCC": 50.0, "DDD": 50.0, "EEE": 50.0, "FFF": 50.0, "GGG": 50.0, "HHH": 50.0, "III": 50.0, "JJJ": 50.0}

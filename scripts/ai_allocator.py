@@ -603,10 +603,7 @@ def run_ai_allocation(
             held_stop_map={**held_stop_map, **effective_stop_map},
             triggered_stop_tickers=triggered_stop_tickers,
             # Position-count and all other portfolio math is owned by the
-            # canonical engine immediately below.  Passing the old count cap
-            # here would double-enforce its known-bad partial-sell/press math
-            # and could discard a proposal before the real engine sees it.
-            max_positions=None,
+            # canonical engine immediately below.
             max_position_pct=state.config.get("max_position_pct"),
             min_cash_pct=state.config.get("min_cash_pct", 0.0),
             strategy_dna=strategy_dna,
@@ -2116,7 +2113,6 @@ def _validate_allocation(
     held_price_map: dict | None = None,
     held_stop_map: dict | None = None,
     triggered_stop_tickers: set | None = None,
-    max_positions: int | None = None,
     max_position_pct: float | None = None,
     min_cash_pct: float = 0.0,
     strategy_dna: str = "",
@@ -2129,20 +2125,11 @@ def _validate_allocation(
     """
     Enforce hard constraints on AI allocation output.
 
-    Args:
-        max_positions: Optional total-position cap resolved from the validated
-            config contract. When provided, new BUYs are truncated so
-            `held_after_sells + new_buys <= max_positions`. Without this cap,
-            prompt prose is not treated as a position-count rule. Before this
-            deterministic cap existed Claude routinely proposed more BUYs than
-            the config allowed (live bug 2026-05-06:
-            cluster-ignition with max_positions=8 received 10 BUYs through
-            execute, opening positions over the configured cap).
-
-            Schema v5 requires a finite cap to be marked hard-enforced and an
-            unbounded desk to use ``None`` with the control disabled. The caller
-            passes only the contract-resolved cap; this helper does not infer
-            policy from legacy booleans or model text.
+    The position count is not checked here. The canonical constraint engine
+    that runs right after this owns it, and counts only new names: adding to
+    a holding uses no slot and a partial trim frees none. This helper used to
+    carry a second count cap that got both wrong; the only caller had passed
+    it no limit since 2026-07-29, and it was removed in review phase 6.
 
     Returns:
         (valid_buys, ai_sells) — filtered and capped lists
@@ -2395,27 +2382,6 @@ def _validate_allocation(
         })
 
     # (ai_sells was validated above, before the buy budget was computed.)
-
-    # ── Total position-count cap ────────────────────────────────────────────
-    # Claude's prompt mentions max_positions but Claude doesn't always honor it.
-    # After Claude's own sells execute, the held count drops by however many
-    # held positions Claude is selling. The remaining slot budget is the cap on
-    # NEW buys. Trim from the end of valid_buys so we keep Claude's preferred
-    # ordering (highest-conviction first) and drop the marginal extras.
-    if max_positions is not None and max_positions >= 0:
-        held_after_sells = len(held_tickers) - sum(
-            1 for s in ai_sells if s["ticker"] in held_tickers
-        )
-        slot_budget = max(0, max_positions - held_after_sells)
-        if len(valid_buys) > slot_budget:
-            dropped = valid_buys[slot_budget:]
-            valid_buys = valid_buys[:slot_budget]
-            for d in dropped:
-                print(
-                    f"  [Validate] Dropping BUY {d['ticker']}: would exceed "
-                    f"max_positions={max_positions} "
-                    f"(held_after_sells={held_after_sells}, slots={slot_budget})"
-                )
 
     return valid_buys, ai_sells
 
