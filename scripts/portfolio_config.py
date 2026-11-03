@@ -33,6 +33,11 @@ CONFIG_SCHEMA_VERSION = 5
 FORBIDDEN_DESK_KEYS = frozenset({
     "active", "status", "incubating", "mode", "paper_trading",
 })
+# execution.* switches added in review phase 6; off (false) by default.
+PROTECTIVE_SELL_SWITCHES = (
+    "protective_sells_on_crash_days",
+    "protective_sells_skip_drift_guard",
+)
 ControlStatus = Literal["hard", "advisory", "display_only", "deprecated", "disabled"]
 
 
@@ -210,6 +215,16 @@ class PortfolioConfigV5(BaseModel):
                 "journal_ai_model or ai_model is required when "
                 "journal_ai_provider=openai"
             )
+
+        # Review phase 6 opt-in switches for protective sells. Optional and
+        # off when absent; a present value must be a real boolean so a typo
+        # like "true" cannot read as off on one path and on on another.
+        execution = value.get("execution")
+        if execution is not None and not isinstance(execution, dict):
+            raise ValueError("execution must be an object")
+        for key in PROTECTIVE_SELL_SWITCHES:
+            if key in (execution or {}) and not isinstance(execution[key], bool):
+                raise ValueError(f"execution.{key} must be true or false")
 
         forbidden_secrets = {
             "api_key", "openai_api_key", "anthropic_api_key", "llm_api_key"

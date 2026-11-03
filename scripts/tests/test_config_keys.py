@@ -79,6 +79,7 @@ def test_kept_keys_are_never_listed():
         "constraint_enforcement.evidence_mode", "constraint_enforcement.sector_limit_pct",
         "constraint_enforcement.top3_limit_pct",
         "enhanced_trading.layer3.sector_limit_pct", "enhanced_trading.layer3.top3_limit_pct",
+        "execution",
     )
     for path, _ in IGNORED_KEYS:
         assert not path.startswith(kept_prefixes), path
@@ -213,3 +214,21 @@ def test_a_new_desk_starts_without_ignored_keys(tmp_path):
         "enabled", "lookback_days", "meaningful_change_threshold_pts",
     }
     assert born["constraint_enforcement"]["sector_limit_pct"] == "disabled"
+    assert born["constraint_enforcement"]["top3_limit_pct"] == "disabled"
+    # Review phase 6 protective-sell switches: written, and written off.
+    assert born["execution"]["protective_sells_on_crash_days"] is False
+    assert born["execution"]["protective_sells_skip_drift_guard"] is False
+
+
+def test_phase6_switches_are_never_reported_as_ignored():
+    config = migrate_config_document({
+        "starting_capital": 1000.0, "ai_driven": True,
+        "execution": {"protective_sells_on_crash_days": True,
+                      "protective_sells_skip_drift_guard": True},
+        "enhanced_trading": {"layer3": {"sector_limit_pct": 30.0, "top3_limit_pct": 50.0}},
+    })
+    config["constraint_enforcement"]["sector_limit_pct"] = "hard"
+    config["constraint_enforcement"]["top3_limit_pct"] = "hard"
+    config["constraint_enforcement"].pop("max_correlated_positions")  # ignored, as listed
+    assert find_ignored_keys(config) == []
+    assert strip_ignored_keys(config) == config

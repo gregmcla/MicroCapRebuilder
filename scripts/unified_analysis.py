@@ -51,6 +51,9 @@ from portfolio_state import (
     remove_position,
     save_positions,
     fetch_prices_batch,
+    crash_move_is_plausible,
+    crash_quote_confirmed,
+    protective_sells_on_crash_days,
     fetch_extended_hours_prices,
     fetch_last_observed_prices,
 )
@@ -791,6 +794,9 @@ def _run_ai_driven_analysis(
             for _, pos in state.positions.iterrows()
         ] if not state.positions.empty else [],
         "sector_map": sector_map,
+        # Read by execution to tell a protective sell (price at or below this
+        # stop) from an ordinary one; see _is_protective_sell.
+        "operative_stops": _operative_stops(state, effective_stops),
         "stale_positions_note": "",
     }
 
@@ -1247,6 +1253,53 @@ def _atomic_state_writes(portfolio_id: str | None):
             raise
 
 
+def protective_sells_skip_drift_guard(config: dict | None) -> bool:
+    """The desk's drift-guard exemption switch for protective sells; missing means off."""
+    return ((config or {}).get("execution") or {}).get("protective_sells_skip_drift_guard") is True
+
+
+def _is_protective_sell(action, fresh: float | None, operative_stops: dict) -> bool:
+    """A SELL of a holding whose execution price is at or below its operative stop.
+
+    The operative stop is the one the risk layer judged at analysis (recorded in
+    ``portfolio_context.operative_stops``). Deciding this from prices rather
+    than from the PM's wording means a sale only counts as protective while the
+    stop is actually breached. A slot without recorded stops has no protective
+    sells, so it keeps the ordinary rules.
+    """
+    if getattr(action, "action_type", None) != "SELL" or not fresh or fresh <= 0:
+        return False
+    try:
+        stop = float(operative_stops.get(action.ticker))
+    except (TypeError, ValueError):
+        return False
+    return math.isfinite(stop) and stop > 0 and fresh <= stop
+
+
+def _operative_stops(state, effective_stops: dict | None) -> dict:
+    """Ticker -> the stop the risk layer enforces: its recommended stop, else the stored stop."""
+    stops: dict = {}
+    if not state.positions.empty and "stop_loss" in state.positions.columns:
+        for ticker, stop in zip(state.positions["ticker"], state.positions["stop_loss"]):
+            try:
+                value = float(stop)
+            except (TypeError, ValueError):
+                continue
+            if math.isfinite(value) and value > 0:
+                stops[str(ticker)] = value
+    for ticker, levels in (effective_stops or {}).items():
+        recommended = getattr(levels, "recommended_stop", None)
+        if recommended is None and isinstance(levels, dict):
+            recommended = levels.get("recommended_stop")
+        try:
+            value = float(recommended)
+        except (TypeError, ValueError):
+            continue
+        if math.isfinite(value) and value > 0:
+            stops[str(ticker)] = value
+    return stops
+
+
 def _open_gap_defer(ratio: float, ogg_cfg: dict, now_et=None) -> bool:
     """True when a SELL should be deferred by the open-gap guard.
 
@@ -1646,6 +1699,20 @@ def execute_approved_actions(
         # fetch_live_quotes unguarded and was protected only by the blanket
         # market block. Now that off-session fills are permitted, the guard has
         # to exist here too, or opening the gate re-opens that incident.
+        try:
+            from data_files import load_config as _dd_load
+            _exec_cfg = _dd_load(portfolio_id) or {}
+        except Exception:
+            _exec_cfg = {}
+        # Review phase 6 switches, both off by default. A protective sell is a
+        # SELL whose execution price is at or below the analysis-time stop.
+        _crash_sells_on = protective_sells_on_crash_days(_exec_cfg)
+        _drift_exempt_on = protective_sells_skip_drift_guard(_exec_cfg)
+        _stops_at_analysis = (
+            (analysis_result.get("portfolio_context") or {}).get("operative_stops") or {}
+        )
+        # SELL tickers whose Yahoo and Public.com quotes agree (crash rule).
+        crash_confirmed: set[str] = set()
         live_prices: dict = {}
         if _off_session:
             # The daily bars are a sanity baseline only. Never promote them to
@@ -1697,7 +1764,29 @@ def execute_approved_actions(
             pub_prices: dict = {}
             if public_api_configured():
                 pub_prices, _ = fetch_live_quotes(all_tickers)
-            yf_prices, _, prev_closes, _ = fetch_prices_batch(all_tickers)
+            if not _crash_sells_on:
+                yf_prices, _, prev_closes, _ = fetch_prices_batch(all_tickers)
+            else:
+                _crash_sink: dict = {}
+                yf_prices, _, prev_closes, _ = fetch_prices_batch(
+                    all_tickers, crash_sink=_crash_sink,
+                )
+                _sell_tickers = {
+                    r.original.ticker for r in actions_to_execute
+                    if r.original.action_type == "SELL"
+                }
+                # A fall the Yahoo filter threw out comes back only for a sale
+                # and only when Public.com quotes the same price.
+                for ticker, (crash_price, crash_prev) in _crash_sink.items():
+                    if ticker in _sell_tickers and crash_quote_confirmed(
+                        crash_price, pub_prices.get(ticker)
+                    ):
+                        yf_prices[ticker] = crash_price
+                        prev_closes[ticker] = crash_prev
+                crash_confirmed = {
+                    ticker for ticker in _sell_tickers
+                    if crash_quote_confirmed(yf_prices.get(ticker), pub_prices.get(ticker))
+                }
 
             # Build live_prices: prefer Public.com when it agrees with
             # yfinance, otherwise trust yfinance (verifiable via prev_close).
@@ -1727,11 +1816,6 @@ def execute_approved_actions(
         # decision price is DEFERRED for re-review rather than silently rescaled
         # (APPF was decided at $167.84 and executed at $175 — 4.3% — and the
         # decision premise was even more stale by fill time).
-        try:
-            from data_files import load_config as _dd_load
-            _exec_cfg = _dd_load(portfolio_id) or {}
-        except Exception:
-            _exec_cfg = {}
         _drift_pct = float(_exec_cfg.get("decision_drift_pct", 0.02) or 0.02)
         # Extended-hours decisions always get the guard. A model may have seen
         # a quote minutes earlier; silently filling after a >2% move changes the
@@ -1775,7 +1859,26 @@ def execute_approved_actions(
             prev = prev_closes.get(action.ticker)
             if prev and prev > 0:
                 ratio = fresh / prev
-                if ratio > 1.30 or ratio < 0.70:
+                _crash_sale = (
+                    ratio < 0.70 and _crash_sells_on
+                    and _is_protective_sell(action, fresh, _stops_at_analysis)
+                )
+                if _crash_sale and action.ticker in crash_confirmed and crash_move_is_plausible(ratio):
+                    # Crash-day switch: a real crash, confirmed by two
+                    # sources, must not block the stop sale it triggered.
+                    print(f"  ⚠ {action.ticker}: live price ${fresh:.2f} is {ratio:.2f}× prev_close "
+                          f"${prev:.2f}, confirmed by two sources — protective sell allowed")
+                elif _crash_sale:
+                    reason = (
+                        "crash-day protective sell awaiting a confirmed quote "
+                        f"({ratio:.2f}× prev_close; needs Yahoo and Public.com to agree)"
+                    )
+                    print(f"  ⏸ {action.ticker}: {reason} — sell retained for retry")
+                    bad_data_tickers.add(action.ticker)
+                    price_rejection_reason[proposal_id] = reason
+                    temporary_price_ids.add(proposal_id)
+                    continue
+                elif ratio > 1.30 or ratio < 0.70:
                     print(f"  ⛔ {action.ticker}: live price ${fresh:.2f} is {ratio:.2f}× prev_close ${prev:.2f} — bad data, {action.action_type.lower()} skipped")
                     bad_data_tickers.add(action.ticker)
                     # Also tracked below in the "no confirmed live price" sweep,
@@ -1811,7 +1914,13 @@ def execute_approved_actions(
             if _drift > _drift_pct:
                 print(f"  ⚠ {action.ticker}: price drifted {_drift*100:.1f}% since decision "
                       f"(${old_price:.2f} → ${fresh:.2f})")
-                if _drift_guard_on:
+                if (_drift_guard_on and _drift_exempt_on
+                        and _is_protective_sell(action, fresh, _stops_at_analysis)):
+                    # Drift-guard switch: the stop is still breached at this
+                    # price, so the sale's premise holds; fill at the fresh price.
+                    print(f"  ↪ {action.ticker}: protective sell still at or below its stop "
+                          f"— exempt from the drift guard")
+                elif _drift_guard_on:
                     print(f"  ⏸ {action.ticker}: deferred — decision drift {_drift*100:.1f}% "
                           f"exceeds {_drift_pct*100:.0f}% (guard_decision_drift). Re-analyze/approve.")
                     bad_data_tickers.add(action.ticker)

@@ -88,6 +88,7 @@ def _fetch_current_prices(
     tickers: list,
     portfolio_id: str,
     bypass_cache: bool = False,
+    crash_protection: bool = False,
 ) -> tuple[dict, list, dict, dict]:
     """
     Fetch current prices for a list of position tickers.
@@ -95,6 +96,11 @@ def _fetch_current_prices(
     Tries Public.com API first (real-time), falls back to yfinance.
     Results are cached per portfolio for _PRICE_CACHE_TTL seconds to avoid
     hammering the API on repeated state loads.
+
+    ``crash_protection`` is the desk's crash-day protective-sell switch. In the
+    regular session it lets a held position's fall to half its prior close or
+    less through, when Public.com confirms the Yahoo price, so the stop check
+    sees the crash. Other sessions have no second source and keep the filter.
 
     Returns:
         (price_cache, failures, prev_close_cache, today_close_cache)
@@ -160,9 +166,24 @@ def _fetch_current_prices(
         # Always fetch yfinance for prev_closes (needed for day_change) and
         # cross-validate public.com prices — divergence >15% means bad data.
         yf_tickers = list(set(tickers) | set(pub_failures))
-        yf_prices, yf_failures, prev_closes, today_closes = fetch_prices_batch(yf_tickers)
+        crash_sink: dict = {}
+        if crash_protection:
+            yf_prices, yf_failures, prev_closes, today_closes = fetch_prices_batch(
+                yf_tickers, crash_sink=crash_sink,
+            )
+        else:
+            yf_prices, yf_failures, prev_closes, today_closes = fetch_prices_batch(yf_tickers)
         validated: dict = {}
         uncrossed: list = []
+        for ticker, (crash_price, crash_prev) in crash_sink.items():
+            pub = pub_prices.get(ticker)
+            if ticker in tickers and crash_quote_confirmed(crash_price, pub):
+                print(f"  [price] {ticker}: ${crash_price:.2f} is "
+                      f"{crash_price / crash_prev:.2f}x prev_close ${crash_prev:.2f}, "
+                      f"confirmed by public.com ${pub:.2f} — crash accepted")
+                yf_prices[ticker] = crash_price
+                prev_closes[ticker] = crash_prev
+                yf_failures = [t for t in yf_failures if t != ticker]
         for ticker in tickers:
             pub = pub_prices.get(ticker)
             yf = yf_prices.get(ticker)
@@ -301,7 +322,12 @@ def load_portfolio_state(fetch_prices: bool = True, portfolio_id: str | None = N
     stale_alerts = _stale_alerts_for_active_tickers(stale_tracker, tickers)
 
     if fetch_prices and not positions.empty:
-        price_cache, price_failures, prev_close_cache, today_close_cache = _fetch_current_prices(tickers, portfolio_id)
+        if protective_sells_on_crash_days(config):
+            price_cache, price_failures, prev_close_cache, today_close_cache = _fetch_current_prices(
+                tickers, portfolio_id, crash_protection=True,
+            )
+        else:
+            price_cache, price_failures, prev_close_cache, today_close_cache = _fetch_current_prices(tickers, portfolio_id)
 
         # Update positions with fetched prices and day change
         positions = _update_positions_with_prices(positions, price_cache, prev_close_cache, today_close_cache)
@@ -538,12 +564,54 @@ def flatten_yf_close(df: pd.DataFrame) -> pd.Series:
 
 # ─── Price Fetching ──────────────────────────────────────────────────────────
 
-def fetch_prices_batch(tickers: list) -> tuple[dict, list, dict, dict]:
+# Crash-day protective sells (review phase 6, per-desk switch
+# ``execution.protective_sells_on_crash_days``, off by default). The bad-data
+# filters below throw out any move to half the prior close or less. With the
+# switch on, a fall that deep is accepted for a held position only when it
+# passes ``crash_move_is_plausible`` AND a second, independent source quotes
+# the same price (``crash_quote_confirmed``). Broken quotes rarely survive
+# both: a bad Yahoo tick or a stale Public.com quote disagree with each other,
+# and an unadjusted forward split lands on an exact split ratio. Up-moves and
+# buys keep the old filters.
+CRASH_FLOOR_RATIO = 0.05          # a fall of more than 95% is treated as broken
+CRASH_CONFIRM_TOLERANCE = 0.05    # the two sources must agree within 5%
+_SPLIT_RATIOS = (1 / 2, 1 / 3, 1 / 4, 1 / 5, 1 / 10)
+_SPLIT_RATIO_TOLERANCE = 0.015    # within 1.5% of 1/N reads as an unadjusted split
+
+
+def crash_move_is_plausible(ratio: float) -> bool:
+    """True when ``price / prior close`` can be a real fall, not a broken quote."""
+    if not (isinstance(ratio, (int, float)) and math.isfinite(ratio)):
+        return False
+    if not CRASH_FLOOR_RATIO <= ratio < 1.0:
+        return False
+    return not any(abs(ratio - split) <= split * _SPLIT_RATIO_TOLERANCE
+                   for split in _SPLIT_RATIOS)
+
+
+def crash_quote_confirmed(price: float, second_source: Optional[float]) -> bool:
+    """True when an independent quote agrees with ``price`` within tolerance."""
+    if not price or price <= 0 or not second_source or second_source <= 0:
+        return False
+    return abs(second_source - price) / price <= CRASH_CONFIRM_TOLERANCE
+
+
+def protective_sells_on_crash_days(config: Optional[dict]) -> bool:
+    """The desk's crash-day protective-sell switch; missing means off."""
+    return ((config or {}).get("execution") or {}).get("protective_sells_on_crash_days") is True
+
+
+def fetch_prices_batch(tickers: list, crash_sink: Optional[dict] = None) -> tuple[dict, list, dict, dict]:
     """
     Fetch current and previous close prices for multiple tickers in a single yfinance call.
 
     Args:
         tickers: List of ticker symbols.
+        crash_sink: Only for the crash-day protective-sell switch. When given,
+            a fall the bad-data filter rejects but ``crash_move_is_plausible``
+            accepts is recorded here as ``{ticker: (price, prev_close)}``. The
+            ticker still counts as a failure; the caller must confirm it with
+            a second source before using the price.
 
     Returns:
         Tuple of (price_cache dict, failed_tickers list, prev_close_cache dict, today_close_cache dict).
@@ -594,6 +662,8 @@ def fetch_prices_batch(tickers: list) -> tuple[dict, list, dict, dict]:
                     "rejected implausible price for %s: $%.2f is %.2fx prev_close $%.2f — bad data, dropped",
                     ticker, current, ratio, prev,
                 )
+                if crash_sink is not None and crash_move_is_plausible(ratio):
+                    crash_sink[ticker] = (current, prev)
                 return None, None
         return current, prev
 
@@ -1507,9 +1577,14 @@ def refresh_prices(state: PortfolioState) -> PortfolioState:
     # the break stayed latent. today_close_cache is what splits day_change
     # into its regular-session and extended-hours halves; dropping it would
     # silently zero extended_hours_change on every refreshed position.
-    price_cache, price_failures, prev_close_cache, today_close_cache = _fetch_current_prices(
-        tickers, state.portfolio_id, bypass_cache=True
-    )
+    if protective_sells_on_crash_days(state.config):
+        price_cache, price_failures, prev_close_cache, today_close_cache = _fetch_current_prices(
+            tickers, state.portfolio_id, bypass_cache=True, crash_protection=True,
+        )
+    else:
+        price_cache, price_failures, prev_close_cache, today_close_cache = _fetch_current_prices(
+            tickers, state.portfolio_id, bypass_cache=True
+        )
     positions = _update_positions_with_prices(
         state.positions, price_cache, prev_close_cache, today_close_cache
     )

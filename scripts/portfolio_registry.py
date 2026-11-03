@@ -857,6 +857,12 @@ def create_portfolio(
     _constraint_status["min_cash_pct"] = "hard"
     _constraint_status.setdefault("sector_limit_pct", "disabled")
     _constraint_status.setdefault("top3_limit_pct", "disabled")
+    # Review phase 6 protective-sell switches: written explicitly off so a new
+    # desk's file shows them; a fork keeps its parent's choice.
+    from portfolio_config import PROTECTIVE_SELL_SWITCHES
+    _execution = config.setdefault("execution", {})
+    for _switch in PROTECTIVE_SELL_SWITCHES:
+        _execution.setdefault(_switch, False)
     _constraint_status["evidence_mode"] = "observe"
 
     # Write config

@@ -275,12 +275,25 @@ def mock_yfinance():
     holder.prev_closes = {}
     holder.today_closes = {}
     holder.failures = []
+    # Opt-in: apply the real fetch's bad-data filter (moves to <0.5x or >2x
+    # the prior close are dropped, and offered to a crash_sink when given).
+    holder.apply_daily_filter = False
 
-    def _fetch(tickers):
+    def _fetch(tickers, crash_sink=None):
         prices = {t: holder.prices.get(t, 50.0) for t in tickers}
         prev = {t: holder.prev_closes.get(t, holder.prices.get(t, 50.0)) for t in tickers}
         today = {t: holder.today_closes.get(t, prices[t]) for t in tickers}
-        return prices, list(holder.failures), prev, today
+        failures = list(holder.failures)
+        if holder.apply_daily_filter:
+            from portfolio_state import crash_move_is_plausible
+            for t in list(prices):
+                ratio = prices[t] / prev[t] if prev[t] else 1.0
+                if ratio < 0.5 or ratio > 2.0:
+                    if crash_sink is not None and crash_move_is_plausible(ratio):
+                        crash_sink[t] = (prices[t], prev[t])
+                    del prices[t], prev[t], today[t]
+                    failures.append(t)
+        return prices, failures, prev, today
 
     # Patch every consumer reference. `from portfolio_state import fetch_prices_batch`
     # rebinds the name at import time, so patching only the source module misses
