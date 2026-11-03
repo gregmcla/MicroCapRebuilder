@@ -22,7 +22,10 @@ from stock_scorer import StockScorer
 from portfolio_state import PortfolioState
 from market_regime import MarketRegime
 from capital_preservation import get_preservation_status
+from logging_setup import get_logger as _get_diag_logger
 from yf_session import cached_download
+
+_diag = _get_diag_logger(__name__)
 
 
 DATA_DIR = Path(__file__).parent.parent / "data"
@@ -115,7 +118,8 @@ class RiskLayer:
         try:
             preservation = get_preservation_status(state.portfolio_id)
         except Exception as e:
-            print(f"Warning: failed to get preservation status: {e}")
+            _diag.error("stops %s: capital-preservation status unavailable, so stops "
+                        "are not tightened this run: %s", state.portfolio_id, e)
             preservation = None
         preservation_active = preservation is not None and preservation.active
 
@@ -293,7 +297,8 @@ class RiskLayer:
             else:
                 entry_date = raw_entry
         except Exception as e:
-            print(f"Warning: stagnation check failed to parse entry_date for {pos.get('ticker')}: {e}")
+            _diag.warning("stagnation check skipped for %s: entry_date %r unparsable: %s",
+                          pos.get("ticker"), raw_entry, e)
             return None
 
         days_held = (date.today() - entry_date).days
@@ -369,7 +374,7 @@ class RiskLayer:
                     take_profit=take_profit,
                 )
         except Exception as e:
-            print(f"Warning: liquidity drop check failed for {ticker}: {e}")
+            _diag.warning("liquidity-drop check failed for %s: %s", ticker, e)
 
         return None
 
@@ -422,7 +427,7 @@ class RiskLayer:
                     take_profit=take_profit,
                 )
         except Exception as e:
-            print(f"Warning: momentum fade check failed for {ticker}: {e}")
+            _diag.warning("momentum-fade check failed for %s: %s", ticker, e)
 
         return None
 
@@ -463,7 +468,8 @@ class RiskLayer:
         try:
             pres_status = get_preservation_status(state.portfolio_id)
         except Exception as e:
-            print(f"Warning: failed to get preservation status: {e}")
+            _diag.error("risk %s: capital-preservation status unavailable for the "
+                        "sell proposals this run: %s", state.portfolio_id, e)
             pres_status = None
         pres_active = pres_status is not None and pres_status.active
 

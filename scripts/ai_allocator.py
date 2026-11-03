@@ -238,7 +238,10 @@ def run_ai_allocation(
         # and halted the whole fleet on one desk's drawdown (2026-07-22).
         _pres = _get_pres(state.portfolio_id)
     except Exception as _pres_exc:
-        print(f"  [preservation] status unavailable (non-fatal): {_pres_exc}")
+        logging.error(
+            "analyze %s: capital-preservation status unavailable, so its buy halt "
+            "and size cut are not applied this run: %s", state.portfolio_id, _pres_exc,
+        )
         _pres = None
     _pres_active = bool(_pres and getattr(_pres, "active", False))
     _halt_buys = bool(_pres_active and getattr(_pres, "halt_new_buys", False))
@@ -375,7 +378,9 @@ def run_ai_allocation(
                         candidates=len(scored_candidates),
                         model=model,
                         effort=effort or "off")
-        except Exception:
+        except Exception as _emit_exc:
+            logging.warning("analyze %s: PM progress stream unavailable: %s",
+                            state.portfolio_id, _emit_exc)
             def _emit_thinking(_): pass
             def _emit_out(_): pass
 
@@ -584,8 +589,9 @@ def run_ai_allocation(
                                        (allocation_data.get("sells") or [])][:12],
                          thesis=str(allocation_data.get("portfolio_thesis") or "")[:400],
                          output_tokens=getattr(getattr(response, "usage", None), "output_tokens", None))
-        except Exception:
-            pass
+        except Exception as _emit_exc:
+            logging.warning("analyze %s: PM-decided progress update failed: %s",
+                            state.portfolio_id, _emit_exc)
 
         # Pass REAL cash — _validate_allocation now validates sells first and
         # adds only the VALIDATED proceeds to the buy budget (audit 3.5). The old
@@ -876,7 +882,8 @@ def _alert_ai_bypass(portfolio_id, reason: str, n_mech_sells: int, trace=None) -
                 mechanical_sells=n_mech_sells,
             ))
         except Exception as trace_exc:
-            print(f"  [AI Allocator] fallback trace failed: {trace_exc}")
+            logging.warning("analyze %s: AI-bypass step not recorded in the decision "
+                            "trace: %s", portfolio_id, trace_exc)
 
 
 # ─── Prompt Builder ────────────────────────────────────────────────────────────
@@ -1153,7 +1160,8 @@ def _build_allocation_prompt(
                     days = (date.today() - pd.to_datetime(entry_date_val).date()).days
                     days_held = f" ({days}d held)"
             except Exception as e:
-                print(f"  [days_held] {ticker}: {e}")
+                logging.warning("analyze %s: days held unavailable for %s: %s",
+                                portfolio_id, ticker, e)
 
             # 2026-07-22 incident: the old format was
             #   "{shares} shares @ ${current_price}, P&L -6.6%, ... stop $X"
@@ -1617,7 +1625,8 @@ def _build_allocation_prompt(
             from factor_efficacy import format_efficacy_block, load_efficacy
             _efficacy_block = format_efficacy_block(load_efficacy(portfolio_id))
         except Exception as e:
-            print(f"  [AI Allocator] Factor efficacy load failed (non-fatal): {e}")
+            logging.warning("analyze %s: factor-efficacy block left out of the PM "
+                            "prompt: %s", portfolio_id, e)
 
     # OPERATOR VETOES (2026-07-23). Proposals the operator unchecked before
     # EXECUTE were recorded in the trace and shown in the UI, but never reached
@@ -1636,7 +1645,8 @@ def _build_allocation_prompt(
                 _held = {str(t).upper() for t in _pos_df["ticker"].tolist() if t}
             _veto_block = veto_block_for(portfolio_id, held_tickers=_held)
         except Exception as e:
-            print(f"  [AI Allocator] Veto feedback load failed (non-fatal): {e}")
+            logging.warning("analyze %s: operator-veto block left out of the PM "
+                            "prompt: %s", portfolio_id, e)
 
     _trade_history_block = ""
     if memory_enabled and portfolio_id:
@@ -1646,7 +1656,8 @@ def _build_allocation_prompt(
             if len(trades) >= 3:
                 _trade_history_block = format_trade_history_block(trades)
         except Exception as e:
-            print(f"  [AI Allocator] Trade history load failed (non-fatal): {e}")
+            logging.warning("analyze %s: trade-history block left out of the PM "
+                            "prompt: %s", portfolio_id, e)
 
     _clustered_history_block = ""
     if memory_enabled and portfolio_id:
@@ -1656,7 +1667,8 @@ def _build_allocation_prompt(
             if len(_clus_trades) >= 3:
                 _clustered_history_block = format_clustered_history_block(_clus_trades)
         except Exception as e:
-            print(f"  [AI Allocator] Clustered history load failed (non-fatal): {e}")
+            logging.warning("analyze %s: clustered-history block left out of the PM "
+                            "prompt: %s", portfolio_id, e)
 
     _observations_block = ""
     if memory_enabled and portfolio_id:
@@ -1672,7 +1684,8 @@ def _build_allocation_prompt(
                 allow_cross_dna=False,
             )
         except Exception as e:
-            print(f"  [AI Allocator] Observations load failed (non-fatal): {e}")
+            logging.warning("analyze %s: observations block left out of the PM "
+                            "prompt: %s", portfolio_id, e)
 
     # ─── Macro context block (data only — no policy) ────────────────────────────
     held_for_news: list[str] = []
@@ -1690,7 +1703,8 @@ def _build_allocation_prompt(
     try:
         macro_block = get_macro_context(news_tickers)
     except Exception as e:
-        print(f"  [AI Allocator] macro_context failed (non-fatal): {e}")
+        logging.warning("analyze %s: macro context left out of the PM prompt: %s",
+                        portfolio_id, e)
         macro_block = ""
 
     # ─── Journal block (P2: persistent PM memory) ────────────────────────────────
@@ -1711,7 +1725,8 @@ def _build_allocation_prompt(
             from recent_trades import track_record
             _track = track_record(portfolio_id)
         except Exception as _tr_exc:
-            print(f"  [AI Allocator] track record unavailable (non-fatal): {_tr_exc}")
+            logging.warning("analyze %s: track record unavailable to the PM: %s",
+                            portfolio_id, _tr_exc)
 
     # An incubating desk's executes are refused outright (409 at
     # analysis_service.py:274). Nothing in this prompt used to say so, and
@@ -1732,7 +1747,8 @@ def _build_allocation_prompt(
                 "will read back next session as fact.\n"
             )
     except Exception as _inc_exc:
-        print(f"  [AI Allocator] incubation check skipped (non-fatal): {_inc_exc}")
+        logging.warning("analyze %s: incubation note left out of the PM prompt: %s",
+                        portfolio_id, _inc_exc)
 
     _no_record_block = ""
     if memory_enabled and not _track.get("has_own_evidence", True):
@@ -1767,7 +1783,8 @@ def _build_allocation_prompt(
             _strategy_change_block = dna_change.strategy_change_block(
                 state.config, _history_path(portfolio_id))
         except Exception as _sc_exc:
-            print(f"  [AI Allocator] strategy-change note skipped (non-fatal): {_sc_exc}")
+            logging.warning("analyze %s: strategy-change note left out of the PM "
+                            "prompt: %s", portfolio_id, _sc_exc)
 
     _journal_block = ""
     try:
@@ -1833,14 +1850,16 @@ def _build_allocation_prompt(
                             "the ledger proved, kill what it refuted.\n"
                         )
             except Exception as _acc_exc:
-                print(f"  [AI Allocator] journal accountability skipped (non-fatal): {_acc_exc}")
+                logging.warning("analyze %s: journal accountability left out of the "
+                                "PM prompt: %s", portfolio_id, _acc_exc)
         elif journal_enabled and memory_enabled:
             _journal_block = (
                 "\nPORTFOLIO JOURNAL: (empty — this is your first journaled "
                 "session; record hypotheses in decision_notes)\n"
             )
     except Exception as e:
-        print(f"  [AI Allocator] journal read failed (non-fatal): {e}")
+        logging.warning("analyze %s: journal left out of the PM prompt: %s",
+                        portfolio_id, e)
 
     # Cycles that executed but whose write-up failed. Ledger-derived, no model
     # call — this is what stops a failed finalization from costing the PM its
@@ -1858,7 +1877,9 @@ def _build_allocation_prompt(
                     "your journal):\n" + _unrec + "\n"
                 )
         except Exception as _ur_exc:
-            print(f"  [AI Allocator] unreconciled block skipped (non-fatal): {_ur_exc}")
+            # Without it the PM can read an unexecuted plan in its journal as done.
+            logging.error("analyze %s: UNRECONCILED CYCLES block left out of the PM "
+                          "prompt: %s", portfolio_id, _ur_exc)
 
     _journal_instructions = (
         "\nDECISION NOTES: Target at most 300 words and never exceed 400 words total "
@@ -2039,6 +2060,8 @@ def _validate_ai_sells(
             shares = int(float(sell.get("shares", 0)))
             price = float(sell.get("price", 0))
         except (TypeError, ValueError):
+            logging.error("PM sell %s dropped: shares %r / price %r are not numbers",
+                          ticker, sell.get("shares"), sell.get("price"))
             continue
         if shares < 1 or price <= 0:
             continue

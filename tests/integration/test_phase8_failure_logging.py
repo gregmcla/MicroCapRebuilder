@@ -138,3 +138,33 @@ def test_corrupt_alert_payload_is_shown(seed_portfolio):
     (sp.portfolio_dir / f".alert_{ea.BLOCKED_SELL}.json").write_text(json.dumps(["x"]))
     assert ea.read_alert(sp.portfolio_id, ea.BLOCKED_SELL)["lines"] == [
         "alert file could not be read: AttributeError"]
+
+
+def test_unreadable_drawdown_is_an_error_naming_the_desk(monkeypatch, caplog):
+    """Drawdown that cannot be read is judged 0%: preservation cannot fire."""
+    import capital_preservation
+
+    def _boom(portfolio_id=None):
+        raise OSError("snapshots unreadable")
+
+    monkeypatch.setattr(capital_preservation, "get_risk_scoreboard", _boom)
+    manager = capital_preservation.CapitalPreservationManager("desk-x")
+    with caplog.at_level(logging.ERROR):
+        assert manager._get_current_drawdown() == 0.0
+        assert manager._get_risk_score() is None
+    assert _records(caplog, logging.ERROR, "preservation desk-x: drawdown unreadable")
+    assert _records(caplog, logging.ERROR, "preservation desk-x: risk score unreadable")
+
+
+def test_malformed_pm_sell_is_dropped_with_an_error(caplog):
+    from ai_allocator import _validate_ai_sells
+
+    with caplog.at_level(logging.ERROR):
+        kept = _validate_ai_sells(
+            {"sells": [{"ticker": "MSFT", "shares": "all of it", "price": 300.0}]},
+            held_tickers={"MSFT"}, held_shares_map={"MSFT": 5},
+            held_price_map={"MSFT": 300.0}, held_stop_map={},
+            triggered_stop_tickers=set(),
+        )
+    assert kept == []
+    assert _records(caplog, logging.ERROR, "PM sell MSFT dropped", "'all of it'")

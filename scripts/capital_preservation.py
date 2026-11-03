@@ -19,8 +19,11 @@ from pathlib import Path
 from enum import Enum
 import json
 
+from logging_setup import get_logger as _get_diag_logger
 from market_regime import get_market_regime, MarketRegime
 from risk_scoreboard import get_risk_scoreboard
+
+_diag = _get_diag_logger(__name__)
 
 # ─── Paths ───
 SCRIPT_DIR = Path(__file__).parent
@@ -196,7 +199,8 @@ class CapitalPreservationManager:
                     return c.value  # This is the drawdown percentage
             return 0.0
         except Exception as e:
-            print(f"Warning: failed to get drawdown from scoreboard: {e}")
+            _diag.error("preservation %s: drawdown unreadable, judged as 0%% (so "
+                        "preservation cannot trigger on drawdown): %s", self.portfolio_id, e)
             return 0.0
 
     def _get_risk_score(self) -> Optional[float]:
@@ -205,7 +209,8 @@ class CapitalPreservationManager:
             scoreboard = get_risk_scoreboard(portfolio_id=self.portfolio_id)
             return scoreboard.overall_score
         except Exception as e:
-            print(f"Warning: failed to get risk score from scoreboard: {e}")
+            _diag.error("preservation %s: risk score unreadable, so preservation "
+                        "cannot trigger on it: %s", self.portfolio_id, e)
             return None
 
     def get_adjusted_stop_loss(self, current_price: float, original_stop: float) -> float:
