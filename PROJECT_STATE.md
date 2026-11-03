@@ -443,8 +443,19 @@ ignored keys is `scripts/config_keys.py`; loading a desk config logs them once (
 new desks are born without them (stripped in `create_portfolio`, because on the server the template
 is a separate file in `/var/lib/mcr/data`); `mcr config ignored` lists them and
 `mcr config prune --desk X [--apply]` removes them from one desk (dry run by default, locked,
-backed up; `--all` plans every desk first and writes nothing unless all pass; MAX is treated like any desk since Greg lifted its protection). The prune was applied to all 7 desks on 2026-11-03. Next is phase 6, the opt-in trading fixes. The order and Greg's calls are in
-`docs/review/2026-11-stage2-decisions.md`.
+backed up; `--all` plans every desk first and writes nothing unless all pass; MAX is treated like any desk since Greg lifted its protection). The prune was applied to all 7 desks on 2026-11-03. Phase 6, the
+opt-in trading fixes, is on main (not deployed; for v37). Three per-desk switches, all off on every
+desk, each in desk Settings under "Risk controls": the sector and top-3 limits
+(`constraint_enforcement.sector_limit_pct` / `top3_limit_pct` = `"hard"`, values from
+`enhanced_trading.layer3`; an unknown sector is not blocked and counts toward no sector), stop sales
+on crash days (`execution.protective_sells_on_crash_days`: a stop sale gets past the 0.5x price filter
+and the 30% band when Yahoo and Public.com agree within 5%, else it stays retryable) and stop sales
+past the drift guard (`execution.protective_sells_skip_drift_guard`). A "protective sell" is a SELL
+whose execution price is at or below the analysis-time stop (`portfolio_context.operative_stops`).
+§7f needed no switch: the miscounting PM-output count cap had no live caller since 2026-07-29 and
+was removed; the constraint engine already counts only new names. Rollback caution: v36 code refuses
+a desk config with a limit switch at `"hard"`, so switch it off before rolling back. The order and
+Greg's calls are in `docs/review/2026-11-stage2-decisions.md`.
 
 Before v34, v33 (`v33-d0c0e1b18fef`) was deployed 2026-11-02 15:48-15:53 ET from main `9a1365f90`; materials are in
 `~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v33-20261102/`; harness 504, health green.

@@ -345,6 +345,10 @@ a hard `max_positions`.*
   this check already dropped.
 - **Fix:** count only new tickers. This changes which buys survive, so it is
   opt-in per desk.
+- **Correction (phase 6, 2026-11-03):** not live after all. The analyze path
+  has passed this check `max_positions=None` since 2026-07-29 (`e04de2f59`), so
+  only the constraint engine counts, and it already counts only new tickers.
+  The dead check was removed; no switch was needed.
 
 **g. Holidays write the wrong "today" change.** *Confirmed in code; latent.*
 - **What happens:** any weekday after 9:30 is treated as a trading day, and a
@@ -595,6 +599,11 @@ handled like any other desk.
    top-3 limits (§4), crash-day protective sells (§7a),
    retryable protective sells under the drift guard (§7c), and the slot count
    (§7f). Each sits behind a per-desk setting that is off by default.
+   *Done on main 2026-11-03, for v37; every switch is off on every desk.* §7c
+   chose "exempt" over "retryable": a stop sale still at or below its stop
+   fills at the new price. §7f needed no switch: since 2026-07-29 the
+   PM-output count cap had no live caller (the constraint engine, which
+   counts correctly, owns the count), so the dead cap was removed instead.
 7. **Ledger columns.** Fill or drop the two columns, then do the one-time
    locked, backed-up header normalisation on the server (§9).
 8. **Old lint backlog and the money-path silent catches** (§11).
