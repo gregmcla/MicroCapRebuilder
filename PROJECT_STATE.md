@@ -395,8 +395,28 @@ Current operational edges:
 
 ## Private hosting and development (verified 2026-10-23)
 
-The private OVH VPS is authoritative on the approved immutable v33 release
-`v33-d0c0e1b18fef`, deployed 2026-11-02 15:48-15:53 ET from main `9a1365f90`; materials are in
+The private OVH VPS is authoritative on the approved immutable v34 release
+`v34-240729ec15fb`, deployed 2026-11-03 10:45-10:51 ET (market hours, no tick wait) from main
+`72788868c`; materials are in
+`~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v34-20261103/`; harness 504, health green,
+all 7 job timers active. v34 is the first release from the codebase review
+(`docs/review/`): phase 3 money-path fixes that change no trading. In detail: the unknown-sector
+lookup for a new buy runs before the book write, outside the lock, with a 10s deadline; a sale is
+capped to the shares held before its ledger row is written; a blank stop or price reads as missing,
+not "ok"; `backfill_dna_signals.py` and `repair_benchmark_history.py` take the desk lock; the
+evaluation ledger repairs a lost final newline before appending (logged); `verify_ledger` replays
+TRIM/ADD rows. §7b, off-session stops, was closed as intended: Greg's rule is to use the
+pre-market/after-hours price when one exists, else the last close. v34 also carries OpenAI reasoning
+summaries requested as "detailed" (gpt-6.1-terra sends none under "auto"), the desk view on the
+left of Trade Review, the PM's thesis at the top of the review dock (from `/decisions/latest-call`,
+only when its trace matches the batch), and a one-line session notice with the fill rules collapsed.
+CI (GitHub Actions) has run on every push to main since 2026-11-02. Review status: Stage 4
+phases 1-3 are done (CI, tests, neutral fixes); next is phase 4, dead code: the unused modules,
+the old rule layers (Greg: no non-AI desks ever) and Telegram, removed entirely after any
+Telegram-only alert has a dashboard home. The order and Greg's calls are in
+`docs/review/2026-11-stage2-decisions.md`.
+
+Before v34, v33 (`v33-d0c0e1b18fef`) was deployed 2026-11-02 15:48-15:53 ET from main `9a1365f90`; materials are in
 `~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v33-20261102/`; harness 504, health green.
 v33 adds the PM model dropdown at desk creation and in desk Settings (list in
 `scripts/pm_models.py`, served by `GET /api/portfolios/pm-models`; Opus 5.5, Sonnet 5.5, Opus 5,
