@@ -18,6 +18,13 @@ live Yahoo downloads in the real `data/`, and every test still passed.
      are refused, and a test that attempted either fails at teardown even if
      the code under test swallowed the error. Stub the provider seam
      (`yf_session.cached_download`, `yf.download`, `yf.Ticker`) instead.
+  3. Per-test model-provider guard: DNS lookups of *.anthropic.com and
+     *.openai.com are refused the same way. The suites blank the API keys,
+     but ai_review, strategy_generator and telegram_notifier reload .env with
+     override=True on first import, which can restore a real key mid-test
+     (2026-11-03: post-execute reflection reached api.anthropic.com from a
+     test run on a machine with a .env). Patch `get_ai_client` /
+     `get_openai_client` or use the mock_anthropic fixture instead.
 
 Loaded when pytest runs from the repository root, as every documented gate
 does: with no ini file the rootdir is the invocation directory, and conftest
@@ -125,6 +132,39 @@ def _no_live_yahoo(monkeypatch):
     if attempts:
         pytest.fail(
             "test reached live Yahoo (blocked by the root conftest):\n  "
+            + "\n  ".join(dict.fromkeys(attempts)),
+            pytrace=False,
+        )
+
+
+_MODEL_PROVIDER_DOMAINS = ("anthropic.com", "openai.com")
+
+
+def _is_model_provider_host(host) -> bool:
+    if isinstance(host, bytes):
+        host = host.decode("ascii", "ignore")
+    if not isinstance(host, str):
+        return False
+    host = host.rstrip(".").lower()
+    return any(host == domain or host.endswith("." + domain) for domain in _MODEL_PROVIDER_DOMAINS)
+
+
+@pytest.fixture(autouse=True)
+def _no_live_model_providers(monkeypatch, _no_live_yahoo):
+    attempts: list[str] = []
+    yahoo_guarded_getaddrinfo = socket.getaddrinfo  # chain onto the Yahoo guard
+
+    def guarded_getaddrinfo(host, *args, **kwargs):
+        if _is_model_provider_host(host):
+            attempts.append(f"DNS lookup {host}")
+            raise socket.gaierror(socket.EAI_NONAME, "live model providers are blocked in tests")
+        return yahoo_guarded_getaddrinfo(host, *args, **kwargs)
+
+    monkeypatch.setattr(socket, "getaddrinfo", guarded_getaddrinfo)
+    yield
+    if attempts:
+        pytest.fail(
+            "test reached a live model provider (blocked by the root conftest):\n  "
             + "\n  ".join(dict.fromkeys(attempts)),
             pytrace=False,
         )
