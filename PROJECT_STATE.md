@@ -395,7 +395,16 @@ Current operational edges:
 
 ## Private hosting and development (verified 2026-10-23)
 
-The private OVH VPS is authoritative on the approved immutable v37 release `v37-79e77cdbb9c7`,
+The private OVH VPS is authoritative on the approved immutable v38 release `v38-f364e36f7024`,
+deployed 2026-11-03 15:33-15:40 ET (11 min clear before the 15:45 tick) from main `3b9cf8267`. Harness 503, health
+green, all timers active. v38 is review phase 7: new BUY rows record `heat_at_entry` (ApeWisdom rank bucket) and
+`market_cap_at_entry_m`, fetched before the desk lock under a deadline and left blank when unknown. It also adds
+`mcr ledger normalize`. At 15:40 ET agenteconomy's ledger was normalized: 2 columns added to 13 rows, all 234
+existing cells identical, verify reconciles, and the schema-drift warning is gone. Backups are
+`transactions.csv.pre-normalize-20261103T204040Z` and `/var/lib/mcr-normalize-20261103/`. Older rows'
+heat and market-cap values came from a one-off backfill using later-dated data, so they are look-ahead.
+
+Before v38, v37 was the release: `v37-79e77cdbb9c7`,
 deployed 2026-11-03 14:48-14:54 ET from main `f46beba94`. It started mid-window with 11m43s clear before the 15:00
 tick; the rule is 8+ clear minutes before the next tick, not "wait for a tick". Harness 503, health green, all
 timers active, all 7 desks load. v37 is review phase 6: three opt-in per-desk Risk controls (sector and top-3
