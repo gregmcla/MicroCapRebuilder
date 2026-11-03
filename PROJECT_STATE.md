@@ -483,6 +483,18 @@ SELL rows get neither column. `DISABLE_SOCIAL` leaves heat blank. `mcr ledger no
 could not rewrite cell-for-cell). Only `agenteconomy` lacks them; the other four with a different column
 order are left alone. Not backfilled: old rows stay blank (a correct backfill needs point-in-time market cap
 and ApeWisdom rank, which Yahoo and ApeWisdom do not serve for past dates).
+Phase 8, swallowed errors and the lint backlog (§11), is on main (not deployed; for v39). In the money
+paths (execute, book/ledger writes and backups, pricing, the PM call, risk/stops/preservation, constraints,
+and the analyze/execute/update routes) every catch-all or silent catch was reviewed: survived failures now
+log a warning or error with the desk and ticker on the module logger (stderr, `journalctl -u mcr-api`), and
+the API routes log the traceback before returning a 500. Three cases now raise a desk alert instead of
+leaving the desk looking clean: a post-execute ledger check that cannot run, a rollback that cannot restore a
+book file, and an alert file that cannot be read (all as `ledger_divergence`/its own kind in
+`execution_alerts`). No trading outcome changed. Known fail-open cases left as they were, now logged as
+errors: capital-preservation status unavailable (its buy halt, size cut and stop tightening do not apply that
+run) and a decision trace that cannot be saved (the result then has no `trace_id`, so execute's replay guard
+and journal/evaluation links do not apply). The Python lint backlog (ruff `F`/`E9`) is clear and CI checks the
+whole repository against `ruff.toml`; `mcr verify` now prints each failed check's reason.
 
 Before v34, v33 (`v33-d0c0e1b18fef`) was deployed 2026-11-02 15:48-15:53 ET from main `9a1365f90`; materials are in
 `~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v33-20261102/`; harness 504, health green.
