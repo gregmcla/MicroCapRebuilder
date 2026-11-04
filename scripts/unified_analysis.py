@@ -1600,6 +1600,19 @@ def _market_gate(actions_to_execute: list, portfolio_id: str | None,
     return _market_status, _off_session, None
 
 
+def _backup_books_before_execute(portfolio_id: str | None) -> None:
+    """Snapshot the books; a failure is logged and never blocks the trade."""
+    # Pre-trade snapshot (P0, 2026-07-05): the book CSVs are gitignored — this
+    # backup is the only pre-state we'll have if this execute goes wrong.
+    # backup_books never raises; a failed backup must not block a trade.
+    try:
+        from backup_books import backup_books as _backup_books
+        _backup_books(portfolio_id)
+    except Exception as _bk_exc:
+        _diag.warning("execute %s: pre-execute book backup failed; continuing "
+                      "without it: %s", portfolio_id, _bk_exc)
+
+
 def execute_approved_actions(
     analysis_result: dict,
     portfolio_id: str = None,
@@ -1673,15 +1686,7 @@ def execute_approved_actions(
     if _refusal:
         return _refusal
 
-    # Pre-trade snapshot (P0, 2026-07-05): the book CSVs are gitignored — this
-    # backup is the only pre-state we'll have if this execute goes wrong.
-    # backup_books never raises; a failed backup must not block a trade.
-    try:
-        from backup_books import backup_books as _backup_books
-        _backup_books(portfolio_id)
-    except Exception as _bk_exc:
-        _diag.warning("execute %s: pre-execute book backup failed; continuing "
-                      "without it: %s", portfolio_id, _bk_exc)
+    _backup_books_before_execute(portfolio_id)
 
     proposed_buys = len([r for r in actions_to_execute if r.original.action_type == "BUY"])
     proposed_sells = len([r for r in actions_to_execute if r.original.action_type == "SELL"])
