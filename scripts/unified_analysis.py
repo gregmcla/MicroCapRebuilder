@@ -2628,6 +2628,68 @@ def _write_pipeline_status(*, portfolio_id: str | None, analysis_result: dict, p
         _diag.warning("pipeline status for %s not written: %s", portfolio_id, e)
 
 
+def _attach_execute_trace(*, portfolio_id: str | None, _trace_id: str, transactions: list,
+                          quotes: _FillQuotes, _off_session: bool, _current_approved: list,
+                          _exec_started_at: str, _exec_start: float, dropped_actions: list,
+                          terminal_drops: list, retryable: bool) -> None:
+    """Add this attempt to the analyze trace. A failure is logged."""
+    quote_times, quote_sources = quotes.quote_times, quotes.quote_sources
+    public_tickers = quotes.public_tickers
+    # Decision Trace continuity: attach the ExecuteStep to the originating
+    # analyze trace. Non-fatal if the trace file is missing (e.g. legacy
+    # .last_analysis.json predates tracing) — execute proceeds normally.
+    if _trace_id and portfolio_id:
+        try:
+            from decision_trace import (
+                attach_execute_step as _attach_exec,
+                ExecuteStep as _ExecStep,
+            )
+            _txns_written = [
+                {
+                    "proposal_id": tx.get("source_proposal_id") or "",
+                    "transaction_id": tx.get("transaction_id"),
+                    "ticker": tx.get("ticker"),
+                    "action": tx.get("action"),
+                    "shares": tx.get("shares"),
+                    "price": tx.get("price"),
+                    "decision_price": tx.get("decision_price"),
+                    "fill_price_source": (
+                        quote_sources.get(tx.get("ticker"), "") if _off_session else
+                        "public.com" if tx.get("ticker") in public_tickers else
+                        "yfinance"
+                    ),
+                    "fill_quote_at": (
+                        quote_times.get(tx.get("ticker"), "") if _off_session else ""
+                    ),
+                    "quote_provenance": tx.get("quote_provenance"),
+                }
+                for tx in transactions
+            ]
+            _proposal_ids = [
+                proposal["proposal_id"] for proposal in _current_approved
+                if proposal.get("proposal_id")
+            ]
+            _attach_exec(
+                portfolio_id=portfolio_id,
+                trace_id=_trace_id,
+                step=_ExecStep(
+                    step_name="execute",
+                    started_at=_exec_started_at,
+                    duration_ms=int((time.time() - _exec_start) * 1000),
+                    proposal_ids_processed=_proposal_ids,
+                    transactions_written=_txns_written,
+                    # While a retry is pending, top-level drops describe the
+                    # current attempt. At terminal resolution they become the
+                    # cumulative permanent drops; historical temporary misses
+                    # remain available in ``attempts`` only.
+                    drops=dropped_actions if retryable else terminal_drops,
+                ),
+            )
+        except Exception as _trace_err:
+            _diag.warning("execute %s: decision trace %s is missing its execute step: %s",
+                          portfolio_id, _trace_id, _trace_err)
+
+
 def execute_approved_actions(
     analysis_result: dict,
     portfolio_id: str = None,
@@ -2872,59 +2934,12 @@ def execute_approved_actions(
         retryable_proposal_ids=retryable_proposal_ids,
     )
 
-    # Decision Trace continuity: attach the ExecuteStep to the originating
-    # analyze trace. Non-fatal if the trace file is missing (e.g. legacy
-    # .last_analysis.json predates tracing) — execute proceeds normally.
-    if _trace_id and portfolio_id:
-        try:
-            from decision_trace import (
-                attach_execute_step as _attach_exec,
-                ExecuteStep as _ExecStep,
-            )
-            _txns_written = [
-                {
-                    "proposal_id": tx.get("source_proposal_id") or "",
-                    "transaction_id": tx.get("transaction_id"),
-                    "ticker": tx.get("ticker"),
-                    "action": tx.get("action"),
-                    "shares": tx.get("shares"),
-                    "price": tx.get("price"),
-                    "decision_price": tx.get("decision_price"),
-                    "fill_price_source": (
-                        quote_sources.get(tx.get("ticker"), "") if _off_session else
-                        "public.com" if tx.get("ticker") in public_tickers else
-                        "yfinance"
-                    ),
-                    "fill_quote_at": (
-                        quote_times.get(tx.get("ticker"), "") if _off_session else ""
-                    ),
-                    "quote_provenance": tx.get("quote_provenance"),
-                }
-                for tx in transactions
-            ]
-            _proposal_ids = [
-                proposal["proposal_id"] for proposal in _current_approved
-                if proposal.get("proposal_id")
-            ]
-            _attach_exec(
-                portfolio_id=portfolio_id,
-                trace_id=_trace_id,
-                step=_ExecStep(
-                    step_name="execute",
-                    started_at=_exec_started_at,
-                    duration_ms=int((time.time() - _exec_start) * 1000),
-                    proposal_ids_processed=_proposal_ids,
-                    transactions_written=_txns_written,
-                    # While a retry is pending, top-level drops describe the
-                    # current attempt. At terminal resolution they become the
-                    # cumulative permanent drops; historical temporary misses
-                    # remain available in ``attempts`` only.
-                    drops=dropped_actions if retryable else terminal_drops,
-                ),
-            )
-        except Exception as _trace_err:
-            _diag.warning("execute %s: decision trace %s is missing its execute step: %s",
-                          portfolio_id, _trace_id, _trace_err)
+    _attach_execute_trace(
+        portfolio_id=portfolio_id, _trace_id=_trace_id, transactions=transactions, quotes=quotes,
+        _off_session=_off_session, _current_approved=_current_approved,
+        _exec_started_at=_exec_started_at, _exec_start=_exec_start,
+        dropped_actions=dropped_actions, terminal_drops=terminal_drops, retryable=retryable,
+    )
 
     # Evaluation execution facts and cycle closure are terminal-only. A partial
     # retry cannot emit a DROP now and a FILL later under the same stable event
