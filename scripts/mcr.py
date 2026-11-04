@@ -378,6 +378,7 @@ def correct_history(snapshots, shares: int, price: float, when: datetime, closes
     only the difference in proceeds. Rows before the sale are untouched, and
     day P&L moves by exactly the change in the two rows it spans.
     """
+    from pandas_compat import set_cell
     proceeds = round(shares * price, 2)
     sale_day = when.date().isoformat()
     out = snapshots.copy()
@@ -400,13 +401,13 @@ def correct_history(snapshots, shares: int, price: float, when: datetime, closes
     for (i, row), (d_cash, d_pos, d_eq) in zip(out.iterrows(), deltas):
         new_equity = round(float(row["total_equity"]) + d_eq, 2)
         if d_eq or d_cash or prev_delta:
-            out.at[i, "cash"] = round(float(row["cash"]) + d_cash, 2)
-            out.at[i, "positions_value"] = round(float(row["positions_value"]) + d_pos, 2)
-            out.at[i, "total_equity"] = new_equity
+            set_cell(out, i, "cash", round(float(row["cash"]) + d_cash, 2))
+            set_cell(out, i, "positions_value", round(float(row["positions_value"]) + d_pos, 2))
+            set_cell(out, i, "total_equity", new_equity)
             day_pnl = round(float(row["day_pnl"]) + d_eq - prev_delta, 2)
-            out.at[i, "day_pnl"] = day_pnl
+            set_cell(out, i, "day_pnl", day_pnl)
             if prev_equity:
-                out.at[i, "day_pnl_pct"] = round(day_pnl / prev_equity * 100, 2)
+                set_cell(out, i, "day_pnl_pct", round(day_pnl / prev_equity * 100, 2))
             changes.append((str(row["date"])[:10], float(row["total_equity"]), new_equity, day_pnl))
         prev_delta, prev_equity = d_eq, new_equity
     return out, changes
@@ -437,6 +438,7 @@ def cmd_correct(args) -> int:
     """
     import shutil
     import pandas as pd
+    from pandas_compat import set_cell
     from data_files import get_daily_snapshots_file, get_transactions_file
     from portfolio_lock import portfolio_lock
     from portfolio_state import (
@@ -544,7 +546,8 @@ def cmd_correct(args) -> int:
             ledger = pd.read_csv(tx_file)
             [row] = ledger.index[ledger["transaction_id"].astype(str) == args.replaces]
             reason = f"CORRECTION (was {str(old['date'])[:19]} @ {float(old['price']):.2f}): {args.note.strip()}"
-            ledger.loc[row, ["date", "price", "total_value", "reason"]] = [at, round(price, 2), value, reason]
+            for column, cell in (("date", at), ("price", round(price, 2)), ("total_value", value), ("reason", reason)):
+                set_cell(ledger, row, column, cell)
             _write_atomic_csv(ledger, tx_file)
             transaction = ledger.loc[row].to_dict()
             cash = calculate_cash_for(pid)

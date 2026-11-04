@@ -80,6 +80,24 @@ def _write_lock():
 def period_to_sessions(period: str) -> int:
     return _SESSIONS.get(period, 63)
 
+def _arrow_table(frame: pd.DataFrame) -> pa.Table:
+    """Keep the column types the store has always held: string and timestamp[ns].
+
+    pandas 3 hands Arrow large_string and timestamp[us]. A dataset takes its
+    schema from its first file, so a new oldest partition of those types could
+    stop an older file reading: its nanosecond times do not cast to microseconds.
+    """
+    table = pa.Table.from_pandas(frame, preserve_index=False)
+    fields = []
+    for field in table.schema:
+        if pa.types.is_large_string(field.type):
+            field = field.with_type(pa.string())
+        elif pa.types.is_timestamp(field.type):
+            field = field.with_type(pa.timestamp("ns"))
+        fields.append(field)
+    return table.cast(pa.schema(fields, metadata=table.schema.metadata))
+
+
 def write_bars(df: pd.DataFrame) -> dict:
     if df is None or df.empty:
         return {"rows": 0, "tickers": 0, "partitions": []}
@@ -100,7 +118,7 @@ def write_bars(df: pd.DataFrame) -> dict:
                         .drop_duplicates(["ticker", "date"], keep="last")
                         .sort_values(["ticker", "date"]))
             tmp = pdir / "part-0.parquet.tmp"
-            pq.write_table(pa.Table.from_pandas(combined[_COLS], preserve_index=False),
+            pq.write_table(_arrow_table(combined[_COLS]),
                            tmp, compression="zstd", compression_level=3,
                            use_dictionary=["ticker"])
             os.replace(tmp, target)

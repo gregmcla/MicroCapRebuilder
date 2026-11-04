@@ -83,7 +83,7 @@ from price_sanity import (  # noqa: F401 - names other modules and tests import 
     crash_quote_confirmed,
     mark_sources_agree,
 )
-from pandas_compat import concat_rows
+from pandas_compat import concat_rows, set_cell
 from cache_layer import get_logger as _cl_get_logger
 _regime_log = _cl_get_logger("regime")
 _price_log = _cl_get_logger("position_prices")
@@ -454,14 +454,14 @@ def _update_positions_with_prices(
         unrealized_pnl = market_value - cost_value
         unrealized_pnl_pct = (unrealized_pnl / cost_value * 100) if cost_value > 0 else 0
 
-        df.at[idx, "current_price"] = round(current_price, 2)
-        df.at[idx, "market_value"] = round(market_value, 2)
-        df.at[idx, "unrealized_pnl"] = round(unrealized_pnl, 2)
-        df.at[idx, "unrealized_pnl_pct"] = round(unrealized_pnl_pct, 2)
+        set_cell(df, idx, "current_price", round(current_price, 2))
+        set_cell(df, idx, "market_value", round(market_value, 2))
+        set_cell(df, idx, "unrealized_pnl", round(unrealized_pnl, 2))
+        set_cell(df, idx, "unrealized_pnl_pct", round(unrealized_pnl_pct, 2))
 
         # Update high watermark — never decreases
         existing_high = float(row.get("price_high", 0) or 0)
-        df.at[idx, "price_high"] = round(max(current_price, existing_high), 2)
+        set_cell(df, idx, "price_high", round(max(current_price, existing_high), 2))
 
         # Day change: for positions entered today, use avg_cost as baseline
         # (we didn't own it at yesterday's close, so prev_close is misleading)
@@ -483,12 +483,12 @@ def _update_positions_with_prices(
             reg_change, reg_change_pct, ah_change, ah_change_pct = change
             day_change = reg_change + ah_change
             day_change_pct = reg_change_pct + ah_change_pct
-            df.at[idx, "regular_session_change"] = round(reg_change, 2)
-            df.at[idx, "regular_session_change_pct"] = round(reg_change_pct, 2)
-            df.at[idx, "extended_hours_change"] = round(ah_change, 2)
-            df.at[idx, "extended_hours_change_pct"] = round(ah_change_pct, 2)
-            df.at[idx, "day_change"] = round(day_change, 2)
-            df.at[idx, "day_change_pct"] = round(day_change_pct, 2)
+            set_cell(df, idx, "regular_session_change", round(reg_change, 2))
+            set_cell(df, idx, "regular_session_change_pct", round(reg_change_pct, 2))
+            set_cell(df, idx, "extended_hours_change", round(ah_change, 2))
+            set_cell(df, idx, "extended_hours_change_pct", round(ah_change_pct, 2))
+            set_cell(df, idx, "day_change", round(day_change, 2))
+            set_cell(df, idx, "day_change_pct", round(day_change_pct, 2))
 
     return df
 
@@ -895,21 +895,21 @@ def update_position(
         new_shares = existing_shares + shares
         new_cost = ((existing_shares * existing_cost) + (shares * price)) / new_shares
 
-        df.at[idx, "shares"] = new_shares
-        df.at[idx, "avg_cost_basis"] = round(new_cost, 2)
-        df.at[idx, "current_price"] = price
-        df.at[idx, "market_value"] = round(new_shares * price, 2)
-        df.at[idx, "unrealized_pnl"] = round(new_shares * price - new_shares * new_cost, 2)
-        df.at[idx, "unrealized_pnl_pct"] = round(
+        set_cell(df, idx, "shares", new_shares)
+        set_cell(df, idx, "avg_cost_basis", round(new_cost, 2))
+        set_cell(df, idx, "current_price", price)
+        set_cell(df, idx, "market_value", round(new_shares * price, 2))
+        set_cell(df, idx, "unrealized_pnl", round(new_shares * price - new_shares * new_cost, 2))
+        set_cell(df, idx, "unrealized_pnl_pct", round(
             (price - new_cost) / new_cost * 100 if new_cost > 0 else 0, 2
-        )
-        df.at[idx, "stop_loss"] = stop_loss
-        df.at[idx, "take_profit"] = take_profit
+        ))
+        set_cell(df, idx, "stop_loss", stop_loss)
+        set_cell(df, idx, "take_profit", take_profit)
         # Update sector if we now have one and didn't before
         if sector and ("sector" not in df.columns or not df.at[idx, "sector"]):
             if "sector" not in df.columns:
                 df["sector"] = ""
-            df.at[idx, "sector"] = sector
+            set_cell(df, idx, "sector", sector)
     else:
         # Add new position
         new_row = {
@@ -958,9 +958,9 @@ def reduce_position(state: PortfolioState, ticker: str, sell_shares: int) -> Por
     remaining = current_shares - sell_shares
     price = float(df.at[i, "current_price"])
     avg_cost = float(df.at[i, "avg_cost_basis"])
-    df.at[i, "shares"] = remaining
-    df.at[i, "market_value"] = round(remaining * price, 2)
-    df.at[i, "unrealized_pnl"] = round(remaining * (price - avg_cost), 2)
+    set_cell(df, i, "shares", remaining)
+    set_cell(df, i, "market_value", round(remaining * price, 2))
+    set_cell(df, i, "unrealized_pnl", round(remaining * (price - avg_cost), 2))
 
     positions_value = float(df["market_value"].sum())
     return replace(

@@ -991,6 +991,7 @@ def _preview_price_snapshot(state, context: dict):
     with a subsequently traded book. Old slots without a snapshot retain the
     existing persisted-book preview behavior.
     """
+    from pandas_compat import set_cell
     if not {"positions", "cash", "total_equity"}.issubset(context):
         return state, "persisted"
     try:
@@ -1015,8 +1016,8 @@ def _preview_price_snapshot(state, context: dict):
             shares = float(row["shares"])
             if not math.isfinite(value) or value <= 0 or shares <= 0:
                 raise ValueError("invalid snapshot position value")
-            frame.at[index, "current_price"] = value / shares
-            frame.at[index, "market_value"] = value
+            set_cell(frame, index, "current_price", value / shares)
+            set_cell(frame, index, "market_value", value)
         positions_value = float(frame["market_value"].sum())
         if not math.isclose(positions_value + cash, equity, abs_tol=0.05, rel_tol=0):
             raise ValueError("snapshot values do not reconcile")

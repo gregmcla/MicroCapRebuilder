@@ -309,7 +309,7 @@ class RiskScoreboardCalculator:
 
         # Calculate daily returns
         equity = snapshots_df["total_equity"]
-        returns = equity.pct_change().dropna()
+        returns = equity.ffill().pct_change().dropna()
 
         if len(returns) < 2:
             return RiskComponent(

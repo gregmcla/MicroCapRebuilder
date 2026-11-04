@@ -77,7 +77,7 @@ class PortfolioAnalytics:
 
     def calculate_returns(self, equity_series: pd.Series) -> pd.Series:
         """Calculate daily returns from equity series."""
-        return equity_series.pct_change().dropna()
+        return equity_series.ffill().pct_change().dropna()
 
     def calculate_sharpe_ratio(self, returns: pd.Series) -> float:
         """
@@ -262,7 +262,7 @@ class PortfolioAnalytics:
                     data = live_bars(ticker, period=None, start=start_date,
                                      end=end_date, progress=False)
                     if not data.empty and "Close" in data.columns:
-                        return data["Close"].pct_change().dropna()
+                        return data["Close"].ffill().pct_change().dropna()
                 except Exception as e:
                     print(f"Warning: benchmark download failed for {ticker}: {e}")
                     continue

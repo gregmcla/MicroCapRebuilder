@@ -75,6 +75,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 from logging_setup import get_logger as _get_diag_logger
+from pandas_compat import as_text, set_cell
 _diag = _get_diag_logger(__name__)
 from risk_layer import RiskLayer
 from stock_discovery import prewarm_info_for_tickers
@@ -1077,7 +1078,7 @@ def run_unified_analysis(dry_run: bool = True, portfolio_id: str = None, mode: s
               equity=round(state.total_equity, 2),
               cash=round(state.cash, 2),
               price_failures=len(state.price_failures or []),
-              held=sorted(state.positions["ticker"].astype(str).tolist())[:60]
+              held=sorted(as_text(state.positions["ticker"]).tolist())[:60]
               if state.num_positions else [])
     except Exception as _emit_exc:
         _diag.warning("analyze %s: books progress update failed: %s",
@@ -2450,11 +2451,11 @@ def _apply_sell_to_positions(state, action, shares: int, dropped_actions: list) 
         idx = df[df["ticker"] == action.ticker].index[0]
         remaining = held_shares - shares
         cost = df.at[idx, "avg_cost_basis"]
-        df.at[idx, "shares"] = remaining
-        df.at[idx, "market_value"] = round(remaining * action.price, 2)
-        df.at[idx, "current_price"] = action.price
-        df.at[idx, "unrealized_pnl"] = round(remaining * (action.price - cost), 2)
-        df.at[idx, "unrealized_pnl_pct"] = round((action.price - cost) / cost * 100 if cost > 0 else 0, 2)
+        set_cell(df, idx, "shares", remaining)
+        set_cell(df, idx, "market_value", round(remaining * action.price, 2))
+        set_cell(df, idx, "current_price", action.price)
+        set_cell(df, idx, "unrealized_pnl", round(remaining * (action.price - cost), 2))
+        set_cell(df, idx, "unrealized_pnl_pct", round((action.price - cost) / cost * 100 if cost > 0 else 0, 2))
         positions_value = float(df["market_value"].sum())
         from dataclasses import replace as _replace
         state = _replace(state, positions=df, positions_value=positions_value,

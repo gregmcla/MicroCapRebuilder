@@ -108,6 +108,7 @@ def repair_desk(portfolio_id: str, dry_run: bool = False) -> dict:
     snapshot written while the fetch ran is never lost.
     """
     import pandas as pd
+    from pandas_compat import set_cell
 
     pdir = DATA_DIR / "portfolios" / portfolio_id
     snap_file = pdir / "daily_snapshots.csv"
@@ -152,7 +153,7 @@ def repair_desk(portfolio_id: str, dry_run: bool = False) -> dict:
             if ref is None:
                 missed += 1
                 continue
-            df.at[i, "benchmark_value"] = round(ref, 2)
+            set_cell(df, i, "benchmark_value", round(ref, 2))
             fixed += 1
 
         result["corrupt"] = corrupt
