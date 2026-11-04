@@ -2564,6 +2564,41 @@ def _write_post_mortems(state, sell_pairs: list, analysis_result: dict,
             _diag.warning("post-mortem generation failed for %s: %s", portfolio_id, e)
 
 
+def _learn_weights_after_execute(state, sell_pairs: list, portfolio_id: str | None) -> None:
+    """Re-evaluate factor weights when there are new sales. A failure is logged."""
+    # ─── Periodic Factor Weight Learning ─────────────────────────────────────
+    # Apply learned weight adjustments to config after executing trades.
+    # Only triggers when there are enough completed trades (threshold enforced
+    # inside apply_weight_adjustments → suggest_weight_adjustments → min_trades).
+    try:
+        if (state.config.get("memory_enabled", True)
+                and (state.config.get("learning", {}) or {}).get("enabled", True)
+                and sell_pairs):
+            # New sells create new post-mortems — good time to re-evaluate weights
+            _apply_weight_adjustments(portfolio_id=portfolio_id)
+    except Exception as e:
+        _diag.warning("factor learning for %s skipped after execute: %s", portfolio_id, e)
+
+
+def _reflect_after_execute(state, transactions: list, portfolio_id: str | None) -> None:
+    """Refresh the desk's observation memory after trades. A failure is logged."""
+    # ─── Post-Execute Opus Reflection (self-curating observation memory) ──────
+    try:
+        if portfolio_id and state.config.get("memory_enabled", True) and transactions:
+            from reflection import run_reflection
+            from recent_trades import get_recent_trade_details
+            _refl_regime = ""
+            for _t in transactions:
+                _refl_regime = _t.get("regime_at_entry") or ""
+                if _refl_regime:
+                    break
+            _recent = get_recent_trade_details(portfolio_id, limit=15)
+            if _recent:
+                run_reflection(portfolio_id, _refl_regime or "UNKNOWN", _recent)
+    except Exception as e:
+        _diag.warning("reflection for %s skipped after execute: %s", portfolio_id, e)
+
+
 def execute_approved_actions(
     analysis_result: dict,
     portfolio_id: str = None,
@@ -2794,34 +2829,9 @@ def execute_approved_actions(
     else:
         print("\n⚠️  Zero actions executed")
 
-    # ─── Periodic Factor Weight Learning ─────────────────────────────────────
-    # Apply learned weight adjustments to config after executing trades.
-    # Only triggers when there are enough completed trades (threshold enforced
-    # inside apply_weight_adjustments → suggest_weight_adjustments → min_trades).
-    try:
-        if (state.config.get("memory_enabled", True)
-                and (state.config.get("learning", {}) or {}).get("enabled", True)
-                and sell_pairs):
-            # New sells create new post-mortems — good time to re-evaluate weights
-            _apply_weight_adjustments(portfolio_id=portfolio_id)
-    except Exception as e:
-        _diag.warning("factor learning for %s skipped after execute: %s", portfolio_id, e)
+    _learn_weights_after_execute(state, sell_pairs, portfolio_id)
 
-    # ─── Post-Execute Opus Reflection (self-curating observation memory) ──────
-    try:
-        if portfolio_id and state.config.get("memory_enabled", True) and transactions:
-            from reflection import run_reflection
-            from recent_trades import get_recent_trade_details
-            _refl_regime = ""
-            for _t in transactions:
-                _refl_regime = _t.get("regime_at_entry") or ""
-                if _refl_regime:
-                    break
-            _recent = get_recent_trade_details(portfolio_id, limit=15)
-            if _recent:
-                run_reflection(portfolio_id, _refl_regime or "UNKNOWN", _recent)
-    except Exception as e:
-        _diag.warning("reflection for %s skipped after execute: %s", portfolio_id, e)
+    _reflect_after_execute(state, transactions, portfolio_id)
 
     executed_buys = len([t for t in transactions if t["action"] == "BUY"])
     executed_sells = len([t for t in transactions if t["action"] == "SELL"])
