@@ -47,7 +47,7 @@ def test_get_indicator_snapshots_returns_one_dict_per_indicator():
         "Close": [100.0, 95.0],  # yesterday, today
     }, index=pd.date_range("2026-04-07", periods=2))
 
-    with patch("macro_context.cached_download", return_value=fake_df):
+    with patch("macro_context.daily_bars", return_value=fake_df):
         from macro_context import get_indicator_snapshots
         result = get_indicator_snapshots()
 
@@ -64,7 +64,7 @@ def test_get_indicator_snapshots_returns_one_dict_per_indicator():
 
 
 def test_get_indicator_snapshots_handles_fetch_failure():
-    with patch("macro_context.cached_download", side_effect=Exception("network err")):
+    with patch("macro_context.daily_bars", side_effect=Exception("network err")):
         from macro_context import get_indicator_snapshots
         result = get_indicator_snapshots()
     # Failure mode: empty list, no crash
@@ -221,7 +221,7 @@ def test_get_macro_context_orchestrator_returns_block_string(tmp_path, monkeypat
     fake_df = pd.DataFrame(
         {"Close": [100.0, 95.0]}, index=pd.date_range("2026-04-07", periods=2)
     )
-    with patch("macro_context.cached_download", return_value=fake_df), \
+    with patch("macro_context.daily_bars", return_value=fake_df), \
          patch("macro_context.yf.Ticker") as mock_ticker:
         mock_ticker.return_value = type("T", (), {"news": []})()
         from macro_context import get_macro_context
@@ -232,7 +232,7 @@ def test_get_macro_context_orchestrator_returns_block_string(tmp_path, monkeypat
 
 def test_get_macro_context_returns_empty_string_on_total_failure(tmp_path, monkeypatch):
     monkeypatch.setattr("macro_context.news_cache_dir", lambda: tmp_path)
-    with patch("macro_context.cached_download", side_effect=Exception("boom")), \
+    with patch("macro_context.daily_bars", side_effect=Exception("boom")), \
          patch("macro_context.yf.Ticker", side_effect=Exception("boom")):
         from macro_context import get_macro_context
         block = get_macro_context(["AAPL"])

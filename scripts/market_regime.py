@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Optional
 
 import pandas as pd
-from yf_session import cached_download
+from price_layer import daily_bars
 
 # ─── Paths ────────────────────────────────────────────────────────────────────
 DATA_DIR = Path(__file__).parent.parent / "data"
@@ -65,7 +65,7 @@ def load_config() -> dict:
 def fetch_benchmark_data(symbol: str, period: str = "1y") -> Optional[pd.DataFrame]:
     """Fetch benchmark historical data."""
     try:
-        df = cached_download(symbol, period=period, progress=False, auto_adjust=True)
+        df = daily_bars(symbol, period=period, progress=False, auto_adjust=True)
         if df.empty:
             return None
         return df

@@ -4,7 +4,7 @@ Macro context provider for the AI allocator prompt.
 
 Two responsibilities:
   1. Snapshot key macro indicators (oil, gold, dxy, vix, 10y, spy) — current
-     price + day % change. Reuses yf_session disk cache.
+     price + day % change. Reuses the price_layer bars cache.
   2. Fetch recent headlines for each held position via yfinance Ticker.news,
      cached to disk for 60 minutes.
 
@@ -22,7 +22,7 @@ from typing import Optional
 
 import yfinance as yf
 
-from yf_session import cached_download
+from price_layer import daily_bars
 from cache_layer import get_logger as _get_cache_logger
 
 _cache_log = _get_cache_logger("news")
@@ -81,7 +81,7 @@ def get_indicator_snapshots() -> list[dict]:
         results: list[dict] = []
         for ind in INDICATORS:
             try:
-                df = cached_download(ind["symbol"], period="5d", progress=False)
+                df = daily_bars(ind["symbol"], period="5d", progress=False)
                 if df is None or df.empty or "Close" not in df.columns:
                     continue
                 closes = df["Close"].dropna()

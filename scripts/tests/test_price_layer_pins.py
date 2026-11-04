@@ -371,3 +371,27 @@ def test_prewarm_info_for_tickers(ticker_info):
     assert sd.prewarm_info_for_tickers(["AAA"], config={}) == {"AAA": {"sector": "Technology"}}
     ticker_info.error = OSError("down")
     assert sd.prewarm_info_for_tickers(["AAA"], config={}) == {"AAA": {}}
+
+
+# ── Analysis inputs: regime and macro ───────────────────────────────────────
+
+def test_regime_benchmark_data(yahoo):
+    import market_regime
+
+    frame = market_regime.fetch_benchmark_data("^RUT", period="1y")
+
+    assert yahoo.calls == [("^RUT", {"period": "1y", "progress": False, "auto_adjust": True})]
+    assert frame["Close"].tolist() == [10.0, 11.0, 12.0, 13.0]
+
+    yahoo.frame = pd.DataFrame()
+    assert market_regime.fetch_benchmark_data("^GSPC", period="1y") is None
+
+
+def test_macro_indicators_ask_for_five_days_of_each_symbol(yahoo):
+    import macro_context
+
+    snapshots = macro_context.get_indicator_snapshots()
+
+    assert [call[0] for call in yahoo.calls] == [i["symbol"] for i in macro_context.INDICATORS]
+    assert all(call[1] == {"period": "5d", "progress": False} for call in yahoo.calls)
+    assert len(snapshots) == len(macro_context.INDICATORS)
