@@ -49,14 +49,24 @@ from portfolio_state import (
     update_position,
     remove_position,
     save_positions,
-    fetch_prices_batch,
-    crash_move_is_plausible,
-    crash_quote_confirmed,
     protective_sells_on_crash_days,
+)
+from price_layer import (
     fetch_extended_hours_prices,
     fetch_last_observed_prices,
+    fetch_prices_batch,
+    live_quotes,
+    live_quotes_available,
 )
-from public_quotes import fetch_live_quotes, is_configured as public_api_configured
+from price_sanity import (
+    FILL_CROSS_SOURCE_TOLERANCE,
+    crash_move_is_plausible,
+    crash_quote_confirmed,
+    fill_move_below_band,
+    fill_move_out_of_band,
+    fill_source_disagreement,
+    fill_sources_agree,
+)
 
 from logging_setup import get_logger as _get_diag_logger
 _diag = _get_diag_logger(__name__)
@@ -356,7 +366,8 @@ def _refresh_ai_candidate_prices(scored_candidates: list) -> list:
         with ThreadPoolExecutor(max_workers=2) as pool:
             yf_future = pool.submit(fetch_prices_batch, tickers)
             pub_future = (
-                pool.submit(fetch_live_quotes, tickers) if public_api_configured() else None
+                pool.submit(live_quotes, tickers, session_status=status)
+                if live_quotes_available(status) else None
             )
             yf_prices, _, _, _ = yf_future.result()
             if pub_future is not None:
@@ -366,8 +377,7 @@ def _refresh_ai_candidate_prices(scored_candidates: list) -> list:
             pub_price = pub_prices.get(ticker)
             if yf_price and yf_price > 0:
                 if pub_price and pub_price > 0:
-                    disagreement = abs(pub_price - yf_price) / yf_price
-                    if disagreement <= 0.02:
+                    if fill_sources_agree(pub_price, yf_price):
                         trusted[ticker] = pub_price
                         source[ticker] = "public.com+yfinance"
                     else:
@@ -1714,7 +1724,7 @@ def execute_approved_actions(
         # portfolio_state.py:117 — the DISPLAY path — while execute called
         # fetch_live_quotes unguarded and was protected only by the blanket
         # market block. Now that off-session fills are permitted, the guard has
-        # to exist here too, or opening the gate re-opens that incident.
+        # to exist here too (live_quotes), or opening the gate re-opens that incident.
         try:
             from data_files import load_config as _dd_load
             _exec_cfg = _dd_load(portfolio_id) or {}
@@ -1782,8 +1792,8 @@ def execute_approved_actions(
                 )
         else:
             pub_prices: dict = {}
-            if public_api_configured():
-                pub_prices, _ = fetch_live_quotes(all_tickers)
+            if live_quotes_available(_market_status):
+                pub_prices, _ = live_quotes(all_tickers, session_status=_market_status)
             if not _crash_sells_on:
                 yf_prices, _, prev_closes, _ = fetch_prices_batch(all_tickers)
             else:
@@ -1810,13 +1820,12 @@ def execute_approved_actions(
 
             # Build live_prices: prefer Public.com when it agrees with
             # yfinance, otherwise trust yfinance (verifiable via prev_close).
-            CROSS_SOURCE_TOLERANCE = 0.02
             for ticker in all_tickers:
                 pub = pub_prices.get(ticker)
                 yf = yf_prices.get(ticker)
                 if pub and yf and pub > 0 and yf > 0:
-                    disagreement = abs(pub - yf) / yf
-                    if disagreement > CROSS_SOURCE_TOLERANCE:
+                    disagreement = fill_source_disagreement(pub, yf)
+                    if disagreement > FILL_CROSS_SOURCE_TOLERANCE:
                         print(f"  ⚠ {ticker}: Public.com ${pub:.2f} vs yfinance ${yf:.2f} disagree by {disagreement*100:.1f}% — using yfinance")
                         live_prices[ticker] = yf
                     else:
@@ -1880,7 +1889,7 @@ def execute_approved_actions(
             if prev and prev > 0:
                 ratio = fresh / prev
                 _crash_sale = (
-                    ratio < 0.70 and _crash_sells_on
+                    fill_move_below_band(ratio) and _crash_sells_on
                     and _is_protective_sell(action, fresh, _stops_at_analysis)
                 )
                 if _crash_sale and action.ticker in crash_confirmed and crash_move_is_plausible(ratio):
@@ -1898,7 +1907,7 @@ def execute_approved_actions(
                     price_rejection_reason[proposal_id] = reason
                     temporary_price_ids.add(proposal_id)
                     continue
-                elif ratio > 1.30 or ratio < 0.70:
+                elif fill_move_out_of_band(ratio):
                     print(f"  ⛔ {action.ticker}: live price ${fresh:.2f} is {ratio:.2f}× prev_close ${prev:.2f} — bad data, {action.action_type.lower()} skipped")
                     bad_data_tickers.add(action.ticker)
                     # Also tracked below in the "no confirmed live price" sweep,

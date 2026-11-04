@@ -78,7 +78,7 @@ def test_open_session_refreshes_price_and_drops_unpriced_candidates():
     with patch("data_freshness.market_status", return_value="OPEN"), \
          patch("unified_analysis.fetch_prices_batch",
                return_value=({"AAA": 101.0}, ["BBB"], {}, {})), \
-         patch("unified_analysis.public_api_configured", return_value=False):
+         patch("public_quotes.is_configured", return_value=False):
         out = _refresh_ai_candidate_prices(candidates)
     assert [c["ticker"] for c in out] == ["AAA"]
     assert out[0]["current_price"] == 101.0
