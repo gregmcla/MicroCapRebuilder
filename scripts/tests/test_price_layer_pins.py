@@ -395,3 +395,183 @@ def test_macro_indicators_ask_for_five_days_of_each_symbol(yahoo):
     assert [call[0] for call in yahoo.calls] == [i["symbol"] for i in macro_context.INDICATORS]
     assert all(call[1] == {"period": "5d", "progress": False} for call in yahoo.calls)
     assert len(snapshots) == len(macro_context.INDICATORS)
+
+
+# ── Live daily prices: the input to marks, stops and fills ──────────────────
+
+@pytest.mark.parametrize("prior, close, priced", [
+    (100.0, 200.0, True), (100.0, 200.01, False), (100.0, 50.0, True), (100.0, 49.99, False),
+])
+def test_daily_price_bad_tick_band_edges(yahoo, prior, close, priced):
+    from portfolio_state import fetch_prices_batch
+
+    yahoo.frame = _bars((prior, close))
+    prices, failures, _, _ = fetch_prices_batch(["AAA"])
+
+    assert yahoo.calls == [(["AAA"], {"period": "5d", "progress": False, "auto_adjust": True})]
+    assert prices == ({"AAA": close} if priced else {})
+    assert failures == ([] if priced else ["AAA"])
+
+
+def test_daily_price_crash_sink_offers_only_a_plausible_fall(yahoo):
+    from portfolio_state import fetch_prices_batch
+
+    yahoo.frame = _bars((100.0, 40.0))
+    sink: dict = {}
+    assert fetch_prices_batch(["AAA"], crash_sink=sink)[0] == {}
+    assert sink == {"AAA": (40.0, 100.0)}
+
+    yahoo.frame = _bars((100.0, 50.0 / 2))  # lands on 1/4: an unadjusted split
+    sink = {}
+    assert fetch_prices_batch(["AAA"], crash_sink=sink)[0] == {}
+    assert sink == {}
+
+
+def test_daily_price_failures_partition_the_request(yahoo):
+    from portfolio_state import fetch_prices_batch
+
+    columns = pd.MultiIndex.from_product([["Close"], ["AAA", "BBB"]])
+    yahoo.frame = pd.DataFrame([[10.0, 20.0], [11.0, None]], columns=columns, index=DATES[-2:])
+    yahoo.frame.loc[DATES[-2], ("Close", "BBB")] = None
+
+    prices, failures, _, _ = fetch_prices_batch(["AAA", "BBB"])
+
+    assert prices == {"AAA": 11.0} and failures == ["BBB"]
+
+
+def test_daily_price_outage_marks_everything_failed(yahoo):
+    from portfolio_state import fetch_prices_batch
+
+    yahoo.frame = pd.DataFrame()
+    assert fetch_prices_batch(["AAA", "BBB"]) == ({}, ["AAA", "BBB"], {}, {})
+
+
+def test_daily_price_refuses_a_frame_labelled_for_another_ticker(yahoo):
+    from portfolio_state import fetch_prices_batch
+
+    columns = pd.MultiIndex.from_product([["Close"], ["MNDY"]])
+    yahoo.frame = pd.DataFrame([[10.0], [11.0]], columns=columns, index=DATES[-2:])
+
+    assert fetch_prices_batch(["HUT"]) == ({}, ["HUT"], {}, {})
+
+
+CFG = {"benchmark_symbol": "^GSPC"}
+
+
+def test_benchmark_value_asks_the_guarded_path_for_the_index_only(yahoo):
+    import portfolio_state as state
+
+    yahoo.frame = _bars((7400.0, 7407.46))
+    assert state.fetch_benchmark_value(CFG) == 7407.46
+    assert yahoo.calls == [("^GSPC", {"period": "5d", "interval": "1d", "progress": False})]
+
+
+@pytest.mark.parametrize("level, last_good, value", [
+    (999.99, None, None),            # a stock price in the index column
+    (1000.0, None, 1000.0),
+    (7500.0, 6000.0, 7500.0),        # exactly +25%
+    (7500.01, 6000.0, None),         # past the widest plausible session
+    (4500.0, 6000.0, 4500.0),        # exactly -25%
+    (float("nan"), None, None),
+])
+def test_benchmark_value_guards(yahoo, level, last_good, value):
+    import portfolio_state as state
+
+    yahoo.frame = _bars((level,))
+    assert state.fetch_benchmark_value(CFG, last_good=last_good) == value
+
+
+def test_benchmark_value_is_none_on_no_rows(yahoo):
+    import portfolio_state as state
+
+    yahoo.frame = pd.DataFrame()
+    assert state.fetch_benchmark_value(CFG) is None
+
+
+# ── State loader: Public.com only in session, cross-checked ─────────────────
+
+@pytest.fixture
+def state_prices(monkeypatch):
+    """_fetch_current_prices with a fixed session and stubbed Yahoo and Public.com."""
+    import data_freshness
+    import portfolio_state as state
+    import public_quotes
+
+    knobs = SimpleNamespace(status="OPEN", public={}, configured=True, public_calls=[], yahoo=[])
+    monkeypatch.setattr(state, "_price_cache", {})
+    monkeypatch.setattr(data_freshness, "market_status", lambda *a, **k: knobs.status)
+    monkeypatch.setattr(public_quotes, "is_configured", lambda: knobs.configured)
+
+    def fetch_public(tickers):
+        knobs.public_calls.append(list(tickers))
+        return dict(knobs.public), [t for t in tickers if t not in knobs.public]
+
+    def fetch_yahoo(tickers, crash_sink=None):
+        return dict(knobs.yahoo_prices), [t for t in tickers if t not in knobs.yahoo_prices], {}, {}
+
+    monkeypatch.setattr(public_quotes, "fetch_live_quotes", fetch_public)
+    monkeypatch.setattr(state, "fetch_prices_batch", fetch_yahoo)
+    knobs.yahoo_prices = {}
+    knobs.call = lambda tickers: state._fetch_current_prices(tickers, "p", bypass_cache=True)
+    return knobs
+
+
+@pytest.mark.parametrize("public, chosen", [
+    (85.0, 85.0), (84.99, 100.0), (115.0, 115.0), (115.01, 100.0),
+])
+def test_state_mark_cross_source_band_edges(state_prices, public, chosen):
+    state_prices.public = {"AAA": public}
+    state_prices.yahoo_prices = {"AAA": 100.0}
+
+    assert state_prices.call(["AAA"])[0] == {"AAA": chosen}
+
+
+def test_state_drops_a_public_quote_with_no_yahoo_cross_check(state_prices):
+    state_prices.public = {"AAA": 56.0}
+
+    prices, failures, _, _ = state_prices.call(["AAA"])
+
+    assert prices == {} and failures == ["AAA"]
+
+
+@pytest.mark.parametrize("status", ["CLOSED", "WEEKEND"])
+def test_state_never_asks_public_when_the_market_is_closed(state_prices, status):
+    state_prices.status = status
+    state_prices.public = {"AAA": 56.0}
+    state_prices.yahoo_prices = {"AAA": 100.0}
+
+    assert state_prices.call(["AAA"])[0] == {"AAA": 100.0}
+    assert state_prices.public_calls == []
+
+
+def test_state_skips_public_when_it_is_not_configured(state_prices):
+    state_prices.configured = False
+    state_prices.public = {"AAA": 101.0}
+    state_prices.yahoo_prices = {"AAA": 100.0}
+
+    assert state_prices.call(["AAA"])[0] == {"AAA": 100.0}
+    assert state_prices.public_calls == []
+
+
+def test_state_day_change_columns_are_kept_when_prev_close_is_missing():
+    import portfolio_state as state
+
+    row = {"ticker": "AAA", "shares": 10, "avg_cost_basis": 50.0, "current_price": 50.0,
+           "market_value": 500.0, "unrealized_pnl": 0.0, "unrealized_pnl_pct": 0.0,
+           "stop_loss": 40.0, "take_profit": 80.0, "entry_date": "2026-01-01",
+           "day_change": 7.0, "day_change_pct": 1.5,
+           "regular_session_change": 7.0, "regular_session_change_pct": 1.5,
+           "extended_hours_change": 0.0, "extended_hours_change_pct": 0.0, "price_high": 60.0}
+    positions = pd.DataFrame([row])
+
+    kept = state._update_positions_with_prices(positions, {"AAA": 55.0}, {}, {})
+    assert kept.iloc[0]["day_change"] == 7.0 and kept.iloc[0]["regular_session_change_pct"] == 1.5
+
+    written = state._update_positions_with_prices(positions, {"AAA": 55.0}, {"AAA": 50.0}, {})
+    assert written.iloc[0]["day_change"] == 50.0
+    assert written.iloc[0]["regular_session_change_pct"] == 10.0
+
+    split = state._update_positions_with_prices(
+        positions, {"AAA": 55.0}, {"AAA": 50.0}, {"AAA": 52.0})
+    assert split.iloc[0]["regular_session_change"] == 20.0
+    assert split.iloc[0]["extended_hours_change"] == 30.0
