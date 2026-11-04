@@ -221,7 +221,7 @@ def close_all(portfolio_id: str = Depends(validate_portfolio_id)):
 def get_quote(ticker: str, portfolio_id: str = Depends(validate_portfolio_id)):
     """Get live price + portfolio risk defaults for a ticker."""
     from portfolio_state import fetch_prices_batch
-    import yfinance as yf
+    from price_layer import company_info
     from hosted_runtime import tracked_thread as Thread
 
     prices, failures, prev_closes, _ = fetch_prices_batch([ticker])
@@ -234,7 +234,7 @@ def get_quote(ticker: str, portfolio_id: str = Depends(validate_portfolio_id)):
     info_result = {}
     def fetch_info():
         try:
-            data = yf.Ticker(ticker).info
+            data = company_info(ticker)
             info_result["name"] = data.get("shortName", data.get("longName", ticker))
             info_result["sector"] = data.get("sector", "")
         except Exception:

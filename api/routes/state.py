@@ -25,7 +25,7 @@ def _compute_benchmark_comparison(snapshots, total_return_pct: float) -> dict:
     """Compute since-inception returns for SPX, NDX, RUT and alpha vs portfolio."""
     try:
         import pandas as pd
-        from yf_session import cached_download
+        from price_layer import daily_bars
     except ImportError:
         return {}
 
@@ -44,7 +44,7 @@ def _compute_benchmark_comparison(snapshots, total_return_pct: float) -> dict:
         label, symbol = label_symbol
         r = {f"{label}_return_pct": None, f"{label}_alpha": None}
         try:
-            df = cached_download(symbol, start=inception_date, progress=False, auto_adjust=True)
+            df = daily_bars(symbol, start=inception_date, progress=False, auto_adjust=True)
             if df.empty:
                 return r
             if isinstance(df.columns, pd.MultiIndex):
@@ -101,7 +101,7 @@ def _compute_position_alphas(positions_df, config) -> dict:
         return {}
     try:
         import pandas as pd
-        from yf_session import cached_download
+        from price_layer import daily_bars
 
         benchmark = str(config.get("benchmark_symbol", "^GSPC"))
         fallback = str(config.get("fallback_benchmark", "SPY"))
@@ -111,9 +111,9 @@ def _compute_position_alphas(positions_df, config) -> dict:
             return {}
         earliest = min(dates)
 
-        df = cached_download(benchmark, start=earliest, progress=False, auto_adjust=True)
+        df = daily_bars(benchmark, start=earliest, progress=False, auto_adjust=True)
         if df is None or (hasattr(df, "empty") and df.empty):
-            df = cached_download(fallback, start=earliest, progress=False, auto_adjust=True)
+            df = daily_bars(fallback, start=earliest, progress=False, auto_adjust=True)
         if df is None or (hasattr(df, "empty") and df.empty):
             return {}
 
@@ -451,9 +451,9 @@ def get_ticker_info(ticker: str, portfolio_id: str = Depends(validate_portfolio_
 
     def fetch():
         try:
-            import yfinance as yf
+            from price_layer import company_info
             import math
-            info = yf.Ticker(ticker).info
+            info = company_info(ticker)
 
             def _safe(v, default=None):
                 try:
@@ -590,7 +590,7 @@ def get_equity_intraday(portfolio_id: str = Depends(validate_portfolio_id)):
     during the day shows from the open. Holdings with no intraday bars keep
     their stored price and are listed in `missing`.
     """
-    from yf_session import cached_download
+    from price_layer import interval_bars
 
     state = load_portfolio_state(fetch_prices=False, portfolio_id=portfolio_id)
     positions = state.positions
@@ -602,7 +602,7 @@ def get_equity_intraday(portfolio_id: str = Depends(validate_portfolio_id)):
     for ticker in shares:
         try:
             series = _close_series(
-                cached_download(ticker, period="1d", interval="5m", progress=False), ticker
+                interval_bars(ticker, period="1d", interval="5m", progress=False), ticker
             )
         except Exception as exc:
             logging.getLogger(__name__).warning(
