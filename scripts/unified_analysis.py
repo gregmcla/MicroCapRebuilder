@@ -2208,6 +2208,166 @@ def _recheck_constraints(state, actions_to_execute: list, all_reviewed: list, *,
     return actions_to_execute, temporarily_unpriced_sells
 
 
+def _build_cash_checked_rows(state, actions_to_execute: list, *, quotes: _FillQuotes,
+                             decision_prices: dict, temporarily_unpriced_sells: list,
+                             dropped_actions: list, retryable_proposal_ids: set,
+                             _buy_facts, _market_status: str, _off_session: bool,
+                             _slippage_bps: float, _trace_id: str) -> list:
+    """Sells first, then buys against running cash: a (reviewed, ledger row) pair for each that fits."""
+    quote_times, quote_sources = quotes.quote_times, quotes.quote_sources
+    quote_provenance, public_tickers = quotes.quote_provenance, quotes.public_tickers
+    # Sort: sells first so freed cash is available for transaction writes.
+    actions_to_execute.sort(key=lambda r: 0 if r.original.action_type == "SELL" else 1)
+
+    # Build transactions with running cash validation — one clean pass
+    available_cash = state.cash
+    validated = []  # list of (reviewed, tx) pairs that passed cash check
+
+    for reviewed in actions_to_execute:
+        action = reviewed.original
+        shares = reviewed.modified_shares or action.shares
+        stop_loss = reviewed.modified_stop or action.stop_loss
+        take_profit = reviewed.modified_target or action.take_profit
+
+        if action.action_type == "SELL":
+            # Cap to the holding BEFORE the ledger row exists. The engine
+            # above already caps; this backstop used to run after the row
+            # was written, so the ledger could book (and credit cash for)
+            # more shares than the position lost. Unheld names are left to
+            # the phantom-sell guard below.
+            _held = state.positions.loc[state.positions["ticker"] == action.ticker, "shares"] \
+                if not state.positions.empty else ()
+            if len(_held) and 0 < int(_held.iloc[0]) < shares:
+                print(f"  ⚠️  {action.ticker}: capping sell {shares} → {int(_held.iloc[0])} (held)")
+                shares = int(_held.iloc[0])
+            available_cash += shares * action.price
+        else:
+            # BUY: reject micro-positions (AI may modify shares to tiny numbers)
+            min_notional = max(action.price * 5, 250.0)  # at least 5 shares or $250
+            if shares * action.price < min_notional:
+                print(f"  ⏭️  Skipping BUY {action.ticker}: position too small ({shares} shares = ${shares * action.price:.0f} < ${min_notional:.0f} minimum)")
+                dropped_actions.append({"ticker": action.ticker, "reason": "position too small",
+                                         "proposal_id": action.proposal_id, "dropped_at": "size_floor",
+                                         "retryable": False})
+                continue
+            # BUY: cap to what cash can afford
+            if action.price > 0:
+                max_affordable = int(available_cash / action.price)
+            else:
+                max_affordable = 0
+            if max_affordable < 1:
+                _cash_retry = bool(temporarily_unpriced_sells)
+                print(
+                    f"  {'⏸️  Retaining' if _cash_retry else '⏭️  Skipping'} "
+                    f"BUY {action.ticker}: insufficient cash (need "
+                    f"${shares * action.price:,.0f}, have ${available_cash:,.0f})"
+                )
+                dropped_actions.append({"ticker": action.ticker, "reason": "insufficient cash",
+                                         "proposal_id": action.proposal_id, "dropped_at": "cash",
+                                         "retryable": _cash_retry,
+                                         "retry_reason": (
+                                             "DEPENDENT_ON_RETRYABLE_SELLS"
+                                             if _cash_retry else None
+                                         )})
+                if _cash_retry:
+                    retryable_proposal_ids.add(str(action.proposal_id or ""))
+                continue
+            if shares > max_affordable:
+                print(f"  ⚠️  {action.ticker}: Capping shares {shares} → {max_affordable} (cash constraint)")
+                shares = max_affordable
+            available_cash -= shares * action.price
+
+        # Apply the (default-off) slippage model to the booked fill price.
+        _booked_price = action.price
+        if _slippage_bps:
+            _adj = _slippage_bps / 10000.0
+            _booked_price = action.price * (1 + _adj) if action.action_type == "BUY" \
+                else action.price * (1 - _adj)
+
+        # Build trade rationale JSON so the UI can display "why was this trade made"
+        _fs = action.factor_scores or {}
+        _top_factors = sorted(
+            [{"name": k, "score": round(float(v), 1)} for k, v in _fs.items() if k != "composite"],
+            key=lambda x: x["score"], reverse=True
+        )[:3]
+        _ai_decision = reviewed.decision.value if hasattr(reviewed.decision, "value") else str(reviewed.decision)
+        _trade_rationale = json.dumps({
+            "ai_decision": _ai_decision,
+            "ai_confidence": (
+                round(float(reviewed.confidence), 3)
+                if reviewed.confidence is not None else None
+            ),
+            "ai_reasoning": (reviewed.ai_reasoning or "")[:500],
+            "mandate_fit": action.mandate_fit,
+            "ai_model": getattr(reviewed, "ai_model", None) or "",
+            "quant_reason": action.reason or "",
+            "regime": action.regime or "",
+            "top_factors": _top_factors,
+            "fill_price_source": (
+                quote_sources.get(action.ticker, "") if _off_session else
+                "public.com" if action.ticker in public_tickers else
+                "yfinance"
+            ),
+            "fill_quote_at": (
+                quote_times.get(action.ticker, "") if _off_session else ""
+            ),
+            "fill_quote_age_seconds": (
+                (quote_provenance.get(action.ticker) or {}).get("age_seconds")
+                if _off_session else None
+            ),
+            "fill_quote_session": (
+                (quote_provenance.get(action.ticker) or {}).get("quote_session")
+                if _off_session else "OPEN"
+            ),
+            "fill_quote_is_live": (
+                (quote_provenance.get(action.ticker) or {}).get("is_live")
+                if _off_session else True
+            ),
+            "fill_quote_policy": (
+                (quote_provenance.get(action.ticker) or {}).get("policy")
+                if _off_session else "live_cross_checked"
+            ),
+        })
+
+        tx = {
+            "transaction_id": str(uuid.uuid4())[:8],
+            "date": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"),
+            "ticker": action.ticker,
+            "action": action.action_type,
+            "shares": shares,
+            "price": round(_booked_price, 2),
+            "decision_price": round(decision_prices.get(action.proposal_id or action.ticker, action.price), 2),
+            "total_value": round(shares * _booked_price, 2),
+            "stop_loss": round(stop_loss, 2) if action.action_type == "BUY" else "",
+            "take_profit": round(take_profit, 2) if action.action_type == "BUY" else "",
+            # OFF-SESSION plus the rationale source/timestamp distinguish
+            # a fresh extended quote from a closed-market last observation.
+            # Daily bars are forbidden as fills on both paths.
+            "reason": ("SIGNAL" if action.action_type == "BUY" else (
+                "STOP_LOSS" if "STOP LOSS" in action.reason else
+                "TAKE_PROFIT" if "TAKE PROFIT" in action.reason else
+                "STOP_LOSS" if "QUALITY DEGRADATION" in action.reason else
+                "MANUAL" if "MANUAL" in action.reason else "INTELLIGENCE"
+            )) + (f" [OFF-SESSION {_market_status}]" if _off_session else ""),
+            "regime_at_entry": action.regime if action.action_type == "BUY" else "",
+            "composite_score": action.quant_score if action.action_type == "BUY" else "",
+            "factor_scores": json.dumps(action.factor_scores) if action.action_type == "BUY" else "",
+            "signal_rank": "",
+            "trade_rationale": _trade_rationale,
+            # Decision Trace linkage — preserved on every transaction so the UI
+            # can deep-link from a transaction back to its decision tree.
+            "source_proposal_id": action.proposal_id or "",
+            "source_trace_id": _trace_id,
+        }
+        if action.action_type == "BUY":
+            # Heat and market cap as fetched just before the lock; blank when
+            # unknown. Sells keep today's shape (neither column).
+            from entry_signals import entry_columns
+            tx.update(entry_columns(action.ticker, _buy_facts))
+        validated.append((reviewed, tx))
+    return validated
+
+
 def execute_approved_actions(
     analysis_result: dict,
     portfolio_id: str = None,
@@ -2369,155 +2529,13 @@ def execute_approved_actions(
             retryable_proposal_ids=retryable_proposal_ids,
         )
 
-        # Sort: sells first so freed cash is available for transaction writes.
-        actions_to_execute.sort(key=lambda r: 0 if r.original.action_type == "SELL" else 1)
-
-        # Build transactions with running cash validation — one clean pass
-        available_cash = state.cash
-        validated = []  # list of (reviewed, tx) pairs that passed cash check
-
-        for reviewed in actions_to_execute:
-            action = reviewed.original
-            shares = reviewed.modified_shares or action.shares
-            stop_loss = reviewed.modified_stop or action.stop_loss
-            take_profit = reviewed.modified_target or action.take_profit
-
-            if action.action_type == "SELL":
-                # Cap to the holding BEFORE the ledger row exists. The engine
-                # above already caps; this backstop used to run after the row
-                # was written, so the ledger could book (and credit cash for)
-                # more shares than the position lost. Unheld names are left to
-                # the phantom-sell guard below.
-                _held = state.positions.loc[state.positions["ticker"] == action.ticker, "shares"] \
-                    if not state.positions.empty else ()
-                if len(_held) and 0 < int(_held.iloc[0]) < shares:
-                    print(f"  ⚠️  {action.ticker}: capping sell {shares} → {int(_held.iloc[0])} (held)")
-                    shares = int(_held.iloc[0])
-                available_cash += shares * action.price
-            else:
-                # BUY: reject micro-positions (AI may modify shares to tiny numbers)
-                min_notional = max(action.price * 5, 250.0)  # at least 5 shares or $250
-                if shares * action.price < min_notional:
-                    print(f"  ⏭️  Skipping BUY {action.ticker}: position too small ({shares} shares = ${shares * action.price:.0f} < ${min_notional:.0f} minimum)")
-                    dropped_actions.append({"ticker": action.ticker, "reason": "position too small",
-                                             "proposal_id": action.proposal_id, "dropped_at": "size_floor",
-                                             "retryable": False})
-                    continue
-                # BUY: cap to what cash can afford
-                if action.price > 0:
-                    max_affordable = int(available_cash / action.price)
-                else:
-                    max_affordable = 0
-                if max_affordable < 1:
-                    _cash_retry = bool(temporarily_unpriced_sells)
-                    print(
-                        f"  {'⏸️  Retaining' if _cash_retry else '⏭️  Skipping'} "
-                        f"BUY {action.ticker}: insufficient cash (need "
-                        f"${shares * action.price:,.0f}, have ${available_cash:,.0f})"
-                    )
-                    dropped_actions.append({"ticker": action.ticker, "reason": "insufficient cash",
-                                             "proposal_id": action.proposal_id, "dropped_at": "cash",
-                                             "retryable": _cash_retry,
-                                             "retry_reason": (
-                                                 "DEPENDENT_ON_RETRYABLE_SELLS"
-                                                 if _cash_retry else None
-                                             )})
-                    if _cash_retry:
-                        retryable_proposal_ids.add(str(action.proposal_id or ""))
-                    continue
-                if shares > max_affordable:
-                    print(f"  ⚠️  {action.ticker}: Capping shares {shares} → {max_affordable} (cash constraint)")
-                    shares = max_affordable
-                available_cash -= shares * action.price
-
-            # Apply the (default-off) slippage model to the booked fill price.
-            _booked_price = action.price
-            if _slippage_bps:
-                _adj = _slippage_bps / 10000.0
-                _booked_price = action.price * (1 + _adj) if action.action_type == "BUY" \
-                    else action.price * (1 - _adj)
-
-            # Build trade rationale JSON so the UI can display "why was this trade made"
-            _fs = action.factor_scores or {}
-            _top_factors = sorted(
-                [{"name": k, "score": round(float(v), 1)} for k, v in _fs.items() if k != "composite"],
-                key=lambda x: x["score"], reverse=True
-            )[:3]
-            _ai_decision = reviewed.decision.value if hasattr(reviewed.decision, "value") else str(reviewed.decision)
-            _trade_rationale = json.dumps({
-                "ai_decision": _ai_decision,
-                "ai_confidence": (
-                    round(float(reviewed.confidence), 3)
-                    if reviewed.confidence is not None else None
-                ),
-                "ai_reasoning": (reviewed.ai_reasoning or "")[:500],
-                "mandate_fit": action.mandate_fit,
-                "ai_model": getattr(reviewed, "ai_model", None) or "",
-                "quant_reason": action.reason or "",
-                "regime": action.regime or "",
-                "top_factors": _top_factors,
-                "fill_price_source": (
-                    quote_sources.get(action.ticker, "") if _off_session else
-                    "public.com" if action.ticker in public_tickers else
-                    "yfinance"
-                ),
-                "fill_quote_at": (
-                    quote_times.get(action.ticker, "") if _off_session else ""
-                ),
-                "fill_quote_age_seconds": (
-                    (quote_provenance.get(action.ticker) or {}).get("age_seconds")
-                    if _off_session else None
-                ),
-                "fill_quote_session": (
-                    (quote_provenance.get(action.ticker) or {}).get("quote_session")
-                    if _off_session else "OPEN"
-                ),
-                "fill_quote_is_live": (
-                    (quote_provenance.get(action.ticker) or {}).get("is_live")
-                    if _off_session else True
-                ),
-                "fill_quote_policy": (
-                    (quote_provenance.get(action.ticker) or {}).get("policy")
-                    if _off_session else "live_cross_checked"
-                ),
-            })
-
-            tx = {
-                "transaction_id": str(uuid.uuid4())[:8],
-                "date": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"),
-                "ticker": action.ticker,
-                "action": action.action_type,
-                "shares": shares,
-                "price": round(_booked_price, 2),
-                "decision_price": round(decision_prices.get(action.proposal_id or action.ticker, action.price), 2),
-                "total_value": round(shares * _booked_price, 2),
-                "stop_loss": round(stop_loss, 2) if action.action_type == "BUY" else "",
-                "take_profit": round(take_profit, 2) if action.action_type == "BUY" else "",
-                # OFF-SESSION plus the rationale source/timestamp distinguish
-                # a fresh extended quote from a closed-market last observation.
-                # Daily bars are forbidden as fills on both paths.
-                "reason": ("SIGNAL" if action.action_type == "BUY" else (
-                    "STOP_LOSS" if "STOP LOSS" in action.reason else
-                    "TAKE_PROFIT" if "TAKE PROFIT" in action.reason else
-                    "STOP_LOSS" if "QUALITY DEGRADATION" in action.reason else
-                    "MANUAL" if "MANUAL" in action.reason else "INTELLIGENCE"
-                )) + (f" [OFF-SESSION {_market_status}]" if _off_session else ""),
-                "regime_at_entry": action.regime if action.action_type == "BUY" else "",
-                "composite_score": action.quant_score if action.action_type == "BUY" else "",
-                "factor_scores": json.dumps(action.factor_scores) if action.action_type == "BUY" else "",
-                "signal_rank": "",
-                "trade_rationale": _trade_rationale,
-                # Decision Trace linkage — preserved on every transaction so the UI
-                # can deep-link from a transaction back to its decision tree.
-                "source_proposal_id": action.proposal_id or "",
-                "source_trace_id": _trace_id,
-            }
-            if action.action_type == "BUY":
-                # Heat and market cap as fetched just before the lock; blank when
-                # unknown. Sells keep today's shape (neither column).
-                from entry_signals import entry_columns
-                tx.update(entry_columns(action.ticker, _buy_facts))
-            validated.append((reviewed, tx))
+        validated = _build_cash_checked_rows(
+            state, actions_to_execute, quotes=quotes, decision_prices=decision_prices,
+            temporarily_unpriced_sells=temporarily_unpriced_sells,
+            dropped_actions=dropped_actions, retryable_proposal_ids=retryable_proposal_ids,
+            _buy_facts=_buy_facts, _market_status=_market_status, _off_session=_off_session,
+            _slippage_bps=_slippage_bps, _trace_id=_trace_id,
+        )
 
         # Filter out sells for tickers not actually held (prevents phantom cash)
         held_tickers = set(state.positions["ticker"].tolist()) if not state.positions.empty else set()
