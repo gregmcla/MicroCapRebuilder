@@ -2502,6 +2502,32 @@ def _write_ledger_and_positions(state, validated: list, sell_pairs: list, buy_pa
     return state
 
 
+def _check_ledger_after_execute(portfolio_id: str | None) -> None:
+    """Compare the ledger with positions after the writes; a problem alerts and never raises."""
+    # Ledger↔positions reconciliation immediately after the writes (P0): the
+    # 2026-06-29 double-execute sat invisible for 6 days. Divergence here means
+    # the books just corrupted — alert loudly, don't fail the response (the
+    # trades DID happen; the operator needs to reconcile, not retry).
+    try:
+        from verify_ledger import verify_portfolio as _verify_portfolio
+        _problems = _verify_portfolio(portfolio_id) if portfolio_id else []
+        if _problems:
+            print(f"  🚨 LEDGER DIVERGENCE after execute: {_problems}")
+        # Surfaced on the desk's dashboard exception + dock until a later
+        # execute verifies clean.
+        from execution_alerts import set_alert as _set_alert, LEDGER_DIVERGENCE as _LEDGER_DIVERGENCE
+        _set_alert(portfolio_id, _LEDGER_DIVERGENCE, _problems)
+    except Exception as _verify_exc:
+        # Unknown is not clean: the trades are written, so the desk shows the
+        # check as owed rather than keeping a stale "no divergence".
+        _diag.error("execute %s: post-execute ledger check failed to run: %s",
+                    portfolio_id, _verify_exc)
+        _ledger_alert(portfolio_id, [
+            f"post-execute ledger check could not run: {type(_verify_exc).__name__}: "
+            f"{str(_verify_exc)[:200]}",
+        ])
+
+
 def execute_approved_actions(
     analysis_result: dict,
     portfolio_id: str = None,
@@ -2696,28 +2722,7 @@ def execute_approved_actions(
             for tx in transactions:
                 tx["quote_provenance"] = quote_provenance.get(tx.get("ticker"))
 
-    # Ledger↔positions reconciliation immediately after the writes (P0): the
-    # 2026-06-29 double-execute sat invisible for 6 days. Divergence here means
-    # the books just corrupted — alert loudly, don't fail the response (the
-    # trades DID happen; the operator needs to reconcile, not retry).
-    try:
-        from verify_ledger import verify_portfolio as _verify_portfolio
-        _problems = _verify_portfolio(portfolio_id) if portfolio_id else []
-        if _problems:
-            print(f"  🚨 LEDGER DIVERGENCE after execute: {_problems}")
-        # Surfaced on the desk's dashboard exception + dock until a later
-        # execute verifies clean.
-        from execution_alerts import set_alert as _set_alert, LEDGER_DIVERGENCE as _LEDGER_DIVERGENCE
-        _set_alert(portfolio_id, _LEDGER_DIVERGENCE, _problems)
-    except Exception as _verify_exc:
-        # Unknown is not clean: the trades are written, so the desk shows the
-        # check as owed rather than keeping a stale "no divergence".
-        _diag.error("execute %s: post-execute ledger check failed to run: %s",
-                    portfolio_id, _verify_exc)
-        _ledger_alert(portfolio_id, [
-            f"post-execute ledger check could not run: {type(_verify_exc).__name__}: "
-            f"{str(_verify_exc)[:200]}",
-        ])
+    _check_ledger_after_execute(portfolio_id)
 
     # Generate post-mortems for sells
     sell_data = sell_pairs
