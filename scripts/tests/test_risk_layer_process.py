@@ -97,7 +97,7 @@ def preservation(monkeypatch):
 def _no_bar_downloads(monkeypatch):
     def refuse(*_a, **_k):
         raise AssertionError("bar download not stubbed for this test")
-    monkeypatch.setattr(risk_layer, "cached_download", refuse)
+    monkeypatch.setattr(risk_layer, "daily_bars", refuse)
 
 
 def _run(state, **layer1):
@@ -355,7 +355,7 @@ def _bars(volume, close):
 def test_liquidity_drop_exits_when_volume_collapses(scores, preservation, monkeypatch):
     scores["AAA"] = (70.0, 2.5)
     bars = _bars([1000] * 20 + [100] * 5, [100.0] * 25)
-    monkeypatch.setattr(risk_layer, "cached_download", lambda *a, **k: bars)
+    monkeypatch.setattr(risk_layer, "daily_bars", lambda *a, **k: bars)
     out = _run(_state([_position()], prices={"AAA": 100.0}), enable_liquidity_exit=True)
     [sell] = out["sell_proposals"]
     assert sell.reason.startswith("LIQUIDITY DROP: 5d avg vol is 10% of 3mo baseline")
@@ -364,7 +364,7 @@ def test_liquidity_drop_exits_when_volume_collapses(scores, preservation, monkey
 def test_momentum_fade_exits_after_three_closes_below_the_5_day_average(scores, preservation, monkeypatch):
     scores["AAA"] = (70.0, 2.5)
     bars = _bars([1000] * 12, [100, 101, 102, 103, 104, 105, 106, 107, 108, 100, 99, 98])
-    monkeypatch.setattr(risk_layer, "cached_download", lambda *a, **k: bars)
+    monkeypatch.setattr(risk_layer, "daily_bars", lambda *a, **k: bars)
     out = _run(_state([_position()], prices={"AAA": 100.0}), enable_momentum_fade_exit=True)
     [sell] = out["sell_proposals"]
     assert sell.reason.startswith("MOMENTUM FADE")
@@ -373,7 +373,7 @@ def test_momentum_fade_exits_after_three_closes_below_the_5_day_average(scores, 
 def test_a_failed_bar_download_proposes_no_optional_exit(scores, preservation, monkeypatch):
     def offline(*_a, **_k):
         raise OSError("offline")
-    monkeypatch.setattr(risk_layer, "cached_download", offline)
+    monkeypatch.setattr(risk_layer, "daily_bars", offline)
     scores["AAA"] = (70.0, 2.5)
     out = _run(_state([_position()], prices={"AAA": 100.0}),
                enable_liquidity_exit=True, enable_momentum_fade_exit=True)

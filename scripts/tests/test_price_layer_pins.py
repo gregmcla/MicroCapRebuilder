@@ -582,3 +582,60 @@ def test_state_day_change_columns_are_kept_when_prev_close_is_missing():
     bought = state._update_positions_with_prices(positions, {"AAA": 55.0}, {}, {})
     assert bought.iloc[0]["day_change"] == 50.0
     assert bought.iloc[0]["extended_hours_change"] == 0.0
+
+
+# ── Stop-loss step: optional exits read daily bars, never the store ─────────
+
+def _risk_layer(threshold=0.30):
+    from risk_layer import RiskLayer
+
+    layer = RiskLayer.__new__(RiskLayer)
+    layer.layer1_config = {"liquidity_drop_threshold": threshold}
+    return layer
+
+
+def _volume_bars(volumes, closes):
+    index = pd.date_range("2026-08-01", periods=len(volumes), freq="B")
+    return pd.DataFrame({"Close": closes, "Volume": volumes}, index=index)
+
+
+def test_liquidity_exit_reads_three_months_of_daily_bars(yahoo):
+    yahoo.frame = _volume_bars([1000] * 20 + [100] * 5, [100.0] * 25)
+
+    sell = _risk_layer()._check_liquidity_drop("AAA", 100.0, 10)
+
+    assert yahoo.calls == [("AAA", {"period": "3mo", "interval": "1d"})]
+    assert sell.reason.startswith("LIQUIDITY DROP: 5d avg vol is 10% of 3mo baseline")
+
+
+def test_momentum_fade_reads_three_months_of_daily_bars(yahoo):
+    yahoo.frame = _volume_bars([1000] * 12,
+                               [100, 101, 102, 103, 104, 105, 106, 107, 108, 100, 99, 98])
+
+    sell = _risk_layer()._check_momentum_fade("AAA", 98.0, 10)
+
+    assert yahoo.calls == [("AAA", {"period": "3mo", "interval": "1d"})]
+    assert sell.reason.startswith("MOMENTUM FADE")
+
+
+def test_optional_exits_propose_nothing_on_no_bars(yahoo):
+    yahoo.frame = pd.DataFrame()
+
+    assert _risk_layer()._check_liquidity_drop("AAA", 100.0, 10) is None
+    assert _risk_layer()._check_momentum_fade("BBB", 100.0, 10) is None
+
+
+# ── Fill facts: the BUY row's Yahoo lookups ─────────────────────────────────
+
+def test_buy_facts_keep_a_real_answer_and_blank_a_failed_one(ticker_info, monkeypatch):
+    import entry_signals
+
+    monkeypatch.setenv("DISABLE_SOCIAL", "1")
+    assert entry_signals.fetch_buy_facts(["aaa"], deadline_s=2.0).info == {"AAA": {"sector": "Technology"}}
+    assert ticker_info.symbols == ["AAA"]
+
+    ticker_info.info = {}
+    assert entry_signals.fetch_buy_facts(["AAA"], deadline_s=2.0).info == {}
+
+    ticker_info.error = OSError("down")
+    assert entry_signals.fetch_buy_facts(["AAA"], deadline_s=2.0).info == {}

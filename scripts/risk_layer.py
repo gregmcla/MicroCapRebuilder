@@ -23,7 +23,7 @@ from portfolio_state import PortfolioState
 from market_regime import MarketRegime
 from capital_preservation import get_preservation_status
 from logging_setup import get_logger as _get_diag_logger
-from yf_session import cached_download
+from price_layer import daily_bars
 
 _diag = _get_diag_logger(__name__)
 
@@ -334,7 +334,7 @@ class RiskLayer:
         threshold = self.layer1_config.get("liquidity_drop_threshold", 0.30)
 
         try:
-            data = cached_download(ticker, period="3mo", interval="1d")
+            data = daily_bars(ticker, period="3mo", interval="1d")
             if data is None or data.empty:
                 return None
 
@@ -385,7 +385,7 @@ class RiskLayer:
         particularly useful for small-cap momentum positions where trends are fragile.
         """
         try:
-            data = cached_download(ticker, period="3mo", interval="1d")
+            data = daily_bars(ticker, period="3mo", interval="1d")
             if data is None or data.empty:
                 return None
 
