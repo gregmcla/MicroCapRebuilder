@@ -1613,6 +1613,39 @@ def _backup_books_before_execute(portfolio_id: str | None) -> None:
                       "without it: %s", portfolio_id, _bk_exc)
 
 
+def _user_rejection_drops(user_rejected_proposals: list) -> list[dict]:
+    """The audit drop records for proposals the operator unchecked."""
+    dropped_actions: list[dict] = []
+    # Record user rejections up front — they need to land in the trace even
+    # if execute_approved_actions short-circuits later (e.g. no live prices).
+    for rej in user_rejected_proposals:
+        _drop_record = {
+            "ticker": rej.get("ticker"),
+            "reason": f"user_unchecked ({rej.get('action_type') or 'action'})",
+            "proposal_id": rej.get("proposal_id"),
+            "dropped_at": "user_unchecked",
+            "decision_bucket": rej.get("decision_bucket"),
+            # Size was being discarded here (fixed 2026-07-23). analysis_service
+            # captures shares/price/action_type from the original proposal, but
+            # this record kept only the ticker — so all 18 live veto records read
+            # $0 notional and what the operator declined could not be quantified,
+            # in the trace, the lineage UI, or the veto feedback block.
+            "action_type": rej.get("action_type"),
+            "shares": rej.get("shares"),
+            "price": rej.get("price"),
+        }
+        # Control Room task 1.6: the operator's stated reason rides the drop
+        # record. ADDITIVE ONLY — the dropped_at="user_unchecked" sentinel is
+        # load-bearing (veto_feedback scans for it) and never changes.
+        for _reason_key in ("reason_code", "note"):
+            if rej.get(_reason_key):
+                _drop_record[_reason_key] = rej[_reason_key]
+        dropped_actions.append(_drop_record)
+    if user_rejected_proposals:
+        print(f"  ❎  {len(user_rejected_proposals)} user-unchecked proposal(s) recorded as audit drops")
+    return dropped_actions
+
+
 def execute_approved_actions(
     analysis_result: dict,
     portfolio_id: str = None,
@@ -1693,35 +1726,7 @@ def execute_approved_actions(
     # dropped_actions: each entry MAY include proposal_id + dropped_at when
     # available — keeps the execute trace step decisive about where in the
     # pipeline each drop happened. Legacy ticker+reason still supported.
-    dropped_actions: list[dict] = []
-
-    # Record user rejections up front — they need to land in the trace even
-    # if execute_approved_actions short-circuits later (e.g. no live prices).
-    for rej in user_rejected_proposals:
-        _drop_record = {
-            "ticker": rej.get("ticker"),
-            "reason": f"user_unchecked ({rej.get('action_type') or 'action'})",
-            "proposal_id": rej.get("proposal_id"),
-            "dropped_at": "user_unchecked",
-            "decision_bucket": rej.get("decision_bucket"),
-            # Size was being discarded here (fixed 2026-07-23). analysis_service
-            # captures shares/price/action_type from the original proposal, but
-            # this record kept only the ticker — so all 18 live veto records read
-            # $0 notional and what the operator declined could not be quantified,
-            # in the trace, the lineage UI, or the veto feedback block.
-            "action_type": rej.get("action_type"),
-            "shares": rej.get("shares"),
-            "price": rej.get("price"),
-        }
-        # Control Room task 1.6: the operator's stated reason rides the drop
-        # record. ADDITIVE ONLY — the dropped_at="user_unchecked" sentinel is
-        # load-bearing (veto_feedback scans for it) and never changes.
-        for _reason_key in ("reason_code", "note"):
-            if rej.get(_reason_key):
-                _drop_record[_reason_key] = rej[_reason_key]
-        dropped_actions.append(_drop_record)
-    if user_rejected_proposals:
-        print(f"  ❎  {len(user_rejected_proposals)} user-unchecked proposal(s) recorded as audit drops")
+    dropped_actions: list[dict] = _user_rejection_drops(user_rejected_proposals)
 
     # Decision trace continuity: link execute drops/writes back to the analyze trace.
     _exec_start = time.time()
