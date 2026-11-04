@@ -1,0 +1,37 @@
+{
+ "calls": [
+  "lock=0 atomic=0 books=09fd9183c9 config.read"
+ ],
+ "files_changed": {},
+ "files_removed": [],
+ "files_untouched": [
+  "portfolios.json",
+  "portfolios/_test_pipeline_golden/config.json",
+  "portfolios/_test_pipeline_golden/daily_snapshots.csv",
+  "portfolios/_test_pipeline_golden/decisions/trace-golden.json",
+  "portfolios/_test_pipeline_golden/evaluation/ledger.jsonl",
+  "portfolios/_test_pipeline_golden/positions.csv",
+  "portfolios/_test_pipeline_golden/transactions.csv",
+  "portfolios/_test_pipeline_golden/watchlist.jsonl"
+ ],
+ "logs": [
+  "WARNING unified_analysis: execute _test_pipeline_golden: market_status check failed, failing closed: clock"
+ ],
+ "runs": [
+  {
+   "analysis_argument_changed": false,
+   "result": {
+    "blocked": true,
+    "executed": 0,
+    "market_status": "CLOSED",
+    "message": "Execution BLOCKED: market is CLOSED, not OPEN. Re-run during the regular session, or enable execution.allow_closed_market / pass allow_closed to permit an explicitly sourced off-session fill."
+   }
+  }
+ ],
+ "scenario": "market_status_failure_fails_closed",
+ "session": "OPEN",
+ "stdout": [
+  "  ⛔ Execution BLOCKED: market is CLOSED, not OPEN. Re-run during the regular session, or enable execution.allow_closed_market / pass allow_closed to permit an explicitly sourced off-session fill.",
+  ""
+ ]
+}

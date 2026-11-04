@@ -32,7 +32,11 @@ tests/integration/
 │   └── mock_responses.py    # canned Anthropic payloads (allocator + reviewer)
 ├── test_analyze_pipeline.py # tests 1-5 (analyze branches + analyze-side regressions)
 ├── test_execute_pipeline.py # tests 6-15 (execute + 8 known regressions)
-└── test_pipeline_e2e.py     # tests 16-17 (full round-trip; 17 xfails until Fix 3)
+├── test_pipeline_e2e.py     # tests 16-17 (full round-trip; 17 xfails until Fix 3)
+└── test_execute_characterization.py  # byte-for-byte freeze of execute_approved_actions:
+                             # scenarios in fixtures/execute_scenarios.py, harness in
+                             # fixtures/execute_harness.py, expected text in
+                             # fixtures/execute_golden/ (see the test's docstring)
 ```
 
 ## Strategy

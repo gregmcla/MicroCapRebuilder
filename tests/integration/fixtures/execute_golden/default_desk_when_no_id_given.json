@@ -1,0 +1,156 @@
+{
+ "calls": [
+  "lock=0 atomic=0 books=09fd9183c9 config.read",
+  "lock=0 atomic=0 books=09fd9183c9 backup_books",
+  "lock=0 atomic=0 books=09fd9183c9 config.read",
+  "lock=0 atomic=0 books=09fd9183c9 public.quotes {\"tickers\": [\"AAA\"]}",
+  "lock=0 atomic=0 books=09fd9183c9 yahoo.daily_bars[fill] {\"crash_sink\": false, \"tickers\": [\"AAA\"]}",
+  "lock=0 atomic=0 books=09fd9183c9 alerts.set {\"kind\": \"blocked_sell\", \"lines\": []}",
+  "lock=0 atomic=0 books=09fd9183c9 entry_signals.fetch_buy_facts {\"deadline\": 10.0, \"tickers\": [\"AAA\"]}",
+  "lock=0 atomic=0 books=09fd9183c9 lock.wait",
+  "lock=1 atomic=0 books=09fd9183c9 lock.held",
+  "lock=1 atomic=0 books=09fd9183c9 state.load {\"fetch_prices\": true}",
+  "lock=1 atomic=0 books=09fd9183c9 lock.wait",
+  "lock=2 atomic=0 books=09fd9183c9 lock.held",
+  "lock=2 atomic=0 books=09fd9183c9 lock.release",
+  "lock=1 atomic=0 books=09fd9183c9 config.read",
+  "lock=1 atomic=0 books=09fd9183c9 constraints.apply {\"actions\": [\"BUY AAA\"], \"execution_recheck\": true}",
+  "lock=1 atomic=0 books=09fd9183c9 atomic.enter",
+  "lock=1 atomic=0 books=09fd9183c9 lock.wait",
+  "lock=2 atomic=0 books=09fd9183c9 lock.held",
+  "lock=2 atomic=1 books=09fd9183c9 books.save_transactions [\"BUY AAA 80\"]",
+  "lock=2 atomic=1 books=09fd9183c9 lock.wait",
+  "lock=3 atomic=1 books=09fd9183c9 lock.held",
+  "lock=3 atomic=1 books=2e669a28b0 lock.release",
+  "lock=2 atomic=1 books=2e669a28b0 books.update_position [\"AAA\", 80, 100.0]",
+  "lock=2 atomic=1 books=2e669a28b0 books.save_positions",
+  "lock=2 atomic=1 books=2e669a28b0 lock.wait",
+  "lock=3 atomic=1 books=2e669a28b0 lock.held",
+  "lock=3 atomic=1 books=b294cf00ed lock.release",
+  "lock=2 atomic=0 books=b294cf00ed lock.release",
+  "lock=1 atomic=0 books=b294cf00ed atomic.exit",
+  "lock=1 atomic=0 books=b294cf00ed lock.release",
+  "lock=0 atomic=0 books=b294cf00ed alerts.set {\"kind\": \"ledger_divergence\", \"lines\": []}",
+  "lock=0 atomic=0 books=b294cf00ed journal.finalize {\"drops\": 0, \"transactions\": 1}"
+ ],
+ "files_changed": {
+  "pipeline_status/default.json": [
+   "{",
+   "  \"timestamp\": \"2026-10-28T11:00:00\",",
+   "  \"portfolio_id\": \"default\",",
+   "  \"ai_mode\": \"claude\",",
+   "  \"proposed\": {",
+   "    \"buys\": 1,",
+   "    \"sells\": 0",
+   "  },",
+   "  \"executed\": {",
+   "    \"buys\": 1,",
+   "    \"sells\": 0",
+   "  },",
+   "  \"dropped\": [],",
+   "  \"lifecycle\": \"TERMINAL\",",
+   "  \"retryable_proposal_ids\": []",
+   "}"
+  ],
+  "portfolios/_test_pipeline_golden/.last_known_stops.json": [
+   "{\"AAA\": {\"stop_loss\": 90.0, \"take_profit\": 130.0}}"
+  ],
+  "portfolios/_test_pipeline_golden/.write.lock": [
+   ""
+  ],
+  "portfolios/_test_pipeline_golden/positions.csv": [
+   "ticker,shares,avg_cost_basis,current_price,market_value,unrealized_pnl,unrealized_pnl_pct,stop_loss,take_profit,entry_date,day_change,day_change_pct,price_high,sector,effective_stop,effective_stop_type",
+   "AAA,80,100.0,100.0,8000.0,0.0,0.0,90.0,130.0,2026-10-28,,,100.0,,,",
+   ""
+  ],
+  "portfolios/_test_pipeline_golden/stale_prices.json": [
+   "{}",
+   ""
+  ],
+  "portfolios/_test_pipeline_golden/transactions.csv": [
+   "transaction_id,date,ticker,action,shares,price,decision_price,total_value,stop_loss,take_profit,reason,regime_at_entry,composite_score,factor_scores,signal_rank,trade_rationale,source_proposal_id,source_trace_id,heat_at_entry,market_cap_at_entry_m",
+   "00000002,2026-10-28T11:00:00,AAA,BUY,80,100.0,100.0,8000.0,90.0,130.0,SIGNAL,BULL,71.5,\"{\"\"price_momentum\"\": 80.25, \"\"quality\"\": 61.0, \"\"value\"\": 41.0, \"\"volume\"\": 55.5, \"\"composite\"\": 71.5}\",,\"{\"\"ai_decision\"\": \"\"APPROVE\"\", \"\"ai_confidence\"\": 0.9, \"\"ai_reasoning\"\": \"\"fits the mandate\"\", \"\"mandate_fit\"\": \"\"fits\"\", \"\"ai_model\"\": \"\"model-x\"\", \"\"quant_reason\"\": \"\"AI allocation\"\", \"\"regime\"\": \"\"BULL\"\", \"\"top_factors\"\": [{\"\"name\"\": \"\"price_momentum\"\", \"\"score\"\": 80.2}, {\"\"name\"\": \"\"quality\"\", \"\"score\"\": 61.0}, {\"\"name\"\": \"\"volume\"\", \"\"score\"\": 55.5}], \"\"fill_price_source\"\": \"\"yfinance\"\", \"\"fill_quote_at\"\": \"\"\"\", \"\"fill_quote_age_seconds\"\": null, \"\"fill_quote_session\"\": \"\"OPEN\"\", \"\"fill_quote_is_live\"\": true, \"\"fill_quote_policy\"\": \"\"live_cross_checked\"\"}\",p-buy-aaa,trace-golden,,",
+   ""
+  ]
+ },
+ "files_removed": [],
+ "files_untouched": [
+  "portfolios.json",
+  "portfolios/_test_pipeline_golden/config.json",
+  "portfolios/_test_pipeline_golden/daily_snapshots.csv",
+  "portfolios/_test_pipeline_golden/decisions/trace-golden.json",
+  "portfolios/_test_pipeline_golden/evaluation/ledger.jsonl",
+  "portfolios/_test_pipeline_golden/watchlist.jsonl"
+ ],
+ "logs": [],
+ "runs": [
+  {
+   "analysis_argument_changed": false,
+   "result": {
+    "completed": 1,
+    "executed": 1,
+    "execution_summary": {
+     "ai_mode": "claude",
+     "completed": {
+      "buys": 1,
+      "sells": 0
+     },
+     "dropped": [],
+     "executed": {
+      "buys": 1,
+      "sells": 0
+     },
+     "proposed": {
+      "buys": 1,
+      "sells": 0
+     }
+    },
+    "message": "1 trade(s) executed; batch reached a terminal outcome.",
+    "retryable": false,
+    "retryable_proposal_ids": [],
+    "terminal": true,
+    "trace_id": "trace-golden",
+    "transactions": [
+     {
+      "action": "BUY",
+      "composite_score": 71.5,
+      "date": "2026-10-28T11:00:00",
+      "decision_price": 100.0,
+      "factor_scores": "{\"price_momentum\": 80.25, \"quality\": 61.0, \"value\": 41.0, \"volume\": 55.5, \"composite\": 71.5}",
+      "heat_at_entry": "",
+      "market_cap_at_entry_m": "",
+      "price": 100.0,
+      "reason": "SIGNAL",
+      "regime_at_entry": "BULL",
+      "shares": 80,
+      "signal_rank": "",
+      "source_proposal_id": "p-buy-aaa",
+      "source_trace_id": "trace-golden",
+      "stop_loss": 90.0,
+      "take_profit": 130.0,
+      "ticker": "AAA",
+      "total_value": 8000.0,
+      "trade_rationale": "{\"ai_decision\": \"APPROVE\", \"ai_confidence\": 0.9, \"ai_reasoning\": \"fits the mandate\", \"mandate_fit\": \"fits\", \"ai_model\": \"model-x\", \"quant_reason\": \"AI allocation\", \"regime\": \"BULL\", \"top_factors\": [{\"name\": \"price_momentum\", \"score\": 80.2}, {\"name\": \"quality\", \"score\": 61.0}, {\"name\": \"volume\", \"score\": 55.5}], \"fill_price_source\": \"yfinance\", \"fill_quote_at\": \"\", \"fill_quote_age_seconds\": null, \"fill_quote_session\": \"OPEN\", \"fill_quote_is_live\": true, \"fill_quote_policy\": \"live_cross_checked\"}",
+      "transaction_id": "00000002"
+     }
+    ]
+   }
+  }
+ ],
+ "scenario": "default_desk_when_no_id_given",
+ "session": "OPEN",
+ "stdout": [
+  "  📡 Live prices: 0 via Public.com, 1 via yfinance (of 1 requested)",
+  "",
+  "============================================================",
+  "EXECUTING APPROVED ACTIONS",
+  "============================================================",
+  "",
+  "  ⚠️  AAA: Capping shares 100 → 80 (MAX_LOSS_AT_STOP_PCT)",
+  "  ✅ BUY AAA: 80 shares @ $100.00",
+  "     AI: fits the mandate",
+  "",
+  "✅ Executed 1 action(s)",
+  ""
+ ]
+}

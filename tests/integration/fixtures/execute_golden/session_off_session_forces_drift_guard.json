@@ -1,0 +1,210 @@
+{
+ "calls": [
+  "lock=0 atomic=0 books=09fd9183c9 config.read",
+  "lock=0 atomic=0 books=09fd9183c9 backup_books",
+  "lock=0 atomic=0 books=09fd9183c9 config.read",
+  "lock=0 atomic=0 books=09fd9183c9 yahoo.daily_bars[fill] {\"crash_sink\": false, \"tickers\": [\"AAA\"]}",
+  "lock=0 atomic=0 books=09fd9183c9 yahoo.last_observed_1m {\"tickers\": [\"AAA\"]}",
+  "lock=0 atomic=0 books=09fd9183c9 alerts.set {\"kind\": \"blocked_sell\", \"lines\": []}",
+  "lock=0 atomic=0 books=09fd9183c9 entry_signals.fetch_buy_facts {\"deadline\": 10.0, \"tickers\": []}",
+  "lock=0 atomic=0 books=09fd9183c9 lock.wait",
+  "lock=1 atomic=0 books=09fd9183c9 lock.held",
+  "lock=1 atomic=0 books=09fd9183c9 state.load {\"fetch_prices\": true}",
+  "lock=1 atomic=0 books=09fd9183c9 lock.wait",
+  "lock=2 atomic=0 books=09fd9183c9 lock.held",
+  "lock=2 atomic=0 books=09fd9183c9 lock.release",
+  "lock=1 atomic=0 books=09fd9183c9 config.read",
+  "lock=1 atomic=0 books=09fd9183c9 constraints.apply {\"actions\": [], \"execution_recheck\": true}",
+  "lock=1 atomic=0 books=09fd9183c9 atomic.enter",
+  "lock=1 atomic=0 books=09fd9183c9 lock.wait",
+  "lock=2 atomic=0 books=09fd9183c9 lock.held",
+  "lock=2 atomic=1 books=09fd9183c9 books.save_positions",
+  "lock=2 atomic=1 books=09fd9183c9 lock.wait",
+  "lock=3 atomic=1 books=09fd9183c9 lock.held",
+  "lock=3 atomic=1 books=09fd9183c9 lock.release",
+  "lock=2 atomic=0 books=09fd9183c9 lock.release",
+  "lock=1 atomic=0 books=09fd9183c9 atomic.exit",
+  "lock=1 atomic=0 books=09fd9183c9 lock.release",
+  "lock=0 atomic=0 books=09fd9183c9 verify_ledger",
+  "lock=0 atomic=0 books=09fd9183c9 alerts.set {\"kind\": \"ledger_divergence\", \"lines\": []}",
+  "lock=0 atomic=0 books=09fd9183c9 trace.attach_execute_step {\"drops\": [\"AAA decision_drift\"], \"fills\": []}",
+  "lock=0 atomic=0 books=09fd9183c9 evaluation.human_decisions",
+  "lock=0 atomic=0 books=09fd9183c9 evaluation.execution",
+  "lock=0 atomic=0 books=09fd9183c9 evaluation.cycle_closed {\"decision_origin\": \"ai_model\", \"disposition\": \"EXECUTION_DROPPED\"}",
+  "lock=0 atomic=0 books=09fd9183c9 journal.finalize {\"drops\": 1, \"transactions\": 0}"
+ ],
+ "files_changed": {
+  "pipeline_status/_test_pipeline_golden.json": [
+   "{",
+   "  \"timestamp\": \"2026-10-28T21:30:00\",",
+   "  \"portfolio_id\": \"_test_pipeline_golden\",",
+   "  \"ai_mode\": \"claude\",",
+   "  \"proposed\": {",
+   "    \"buys\": 1,",
+   "    \"sells\": 0",
+   "  },",
+   "  \"executed\": {",
+   "    \"buys\": 0,",
+   "    \"sells\": 0",
+   "  },",
+   "  \"dropped\": [",
+   "    {",
+   "      \"ticker\": \"AAA\",",
+   "      \"reason\": \"decision drift 5.0%\",",
+   "      \"proposal_id\": \"p-buy-aaa\",",
+   "      \"dropped_at\": \"decision_drift\",",
+   "      \"retryable\": false",
+   "    }",
+   "  ],",
+   "  \"lifecycle\": \"TERMINAL\",",
+   "  \"retryable_proposal_ids\": []",
+   "}"
+  ],
+  "portfolios/_test_pipeline_golden/.last_known_stops.json": [
+   "{}"
+  ],
+  "portfolios/_test_pipeline_golden/.write.lock": [
+   ""
+  ],
+  "portfolios/_test_pipeline_golden/decisions/trace-golden.json": [
+   "{",
+   "  \"trace_id\": \"trace-golden\",",
+   "  \"portfolio_id\": \"_test_pipeline_golden\",",
+   "  \"execute_step\": {",
+   "    \"step_name\": \"execute\",",
+   "    \"started_at\": \"2026-10-28T21:30:00\",",
+   "    \"duration_ms\": 0,",
+   "    \"error\": null,",
+   "    \"proposal_ids_processed\": [",
+   "      \"p-buy-aaa\"",
+   "    ],",
+   "    \"transactions_written\": [],",
+   "    \"drops\": [",
+   "      {",
+   "        \"ticker\": \"AAA\",",
+   "        \"reason\": \"decision drift 5.0%\",",
+   "        \"proposal_id\": \"p-buy-aaa\",",
+   "        \"dropped_at\": \"decision_drift\",",
+   "        \"retryable\": false",
+   "      }",
+   "    ],",
+   "    \"attempts\": [",
+   "      {",
+   "        \"started_at\": \"2026-10-28T21:30:00\",",
+   "        \"duration_ms\": 0,",
+   "        \"proposal_ids_processed\": [",
+   "          \"p-buy-aaa\"",
+   "        ],",
+   "        \"transactions_written\": [],",
+   "        \"drops\": [",
+   "          {",
+   "            \"ticker\": \"AAA\",",
+   "            \"reason\": \"decision drift 5.0%\",",
+   "            \"proposal_id\": \"p-buy-aaa\",",
+   "            \"dropped_at\": \"decision_drift\",",
+   "            \"retryable\": false",
+   "          }",
+   "        ]",
+   "      }",
+   "    ],",
+   "    \"step_type\": \"execute\"",
+   "  }",
+   "}"
+  ],
+  "portfolios/_test_pipeline_golden/evaluation/ledger.jsonl": [
+   "{\"event_hash\":\"7c9396587dab66713fd3d5d4451f41f8b875b041cd70ca34bc871c555aa61cc1\",\"event_id\":\"f1d2fa766d4320c1625c73919a4c292e692ef4f481b159ea006c6f9f2c23bf07\",\"event_type\":\"CYCLE_OPENED\",\"occurred_at\":\"2026-10-28T21:30:00-04:00\",\"payload\":{\"analyze_mode\":\"full\",\"branch\":\"ai_driven\",\"decision_session_date\":\"2026-10-28\"},\"portfolio_id\":\"_test_pipeline_golden\",\"previous_hash\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"proposal_id\":null,\"recorded_at\":\"2026-10-29T01:30:00.000000+00:00\",\"schema_version\":1,\"sequence\":1,\"source\":\"evaluation_runtime\",\"trace_id\":\"trace-golden\"}",
+   "{\"event_hash\":\"fea6eeecda9e730e99a8eb14922f347c33ce78f64f76119c24ecc83fc42dbdcd\",\"event_id\":\"2b3d3f59a64052eaa66845304a78ca5c891c53fae15e98d2ad338833f776c586\",\"event_type\":\"COHORT_SNAPSHOT\",\"occurred_at\":\"2026-10-28T21:30:00-04:00\",\"payload\":{\"cohort\":\"holdings\",\"decision_session_date\":\"2026-10-28\",\"members\":[],\"snapshot_stage\":\"decision\"},\"portfolio_id\":\"_test_pipeline_golden\",\"previous_hash\":\"7c9396587dab66713fd3d5d4451f41f8b875b041cd70ca34bc871c555aa61cc1\",\"proposal_id\":null,\"recorded_at\":\"2026-10-29T01:30:00.000000+00:00\",\"schema_version\":1,\"sequence\":2,\"source\":\"evaluation_runtime\",\"trace_id\":\"trace-golden\"}",
+   "{\"event_hash\":\"a60b10c2cb3baac8ed094fd990d92534bd3cb1679689f69d6513dc107c82615a\",\"event_id\":\"acf3b846605fc7a0584c24ba37d2191a0f8e33d47ac22cf3f22cbe8d450032a2\",\"event_type\":\"COHORT_SNAPSHOT\",\"occurred_at\":\"2026-10-28T21:30:00-04:00\",\"payload\":{\"cohort\":\"cash\",\"decision_session_date\":\"2026-10-28\",\"members\":[{\"member_id\":\"32eb27603b16506d58a4cd4d66983f95978c72f023f523c6eec413570290d09e\",\"symbol\":\"CASH\",\"value\":100000.0,\"weight\":1.0}],\"snapshot_stage\":\"decision\"},\"portfolio_id\":\"_test_pipeline_golden\",\"previous_hash\":\"fea6eeecda9e730e99a8eb14922f347c33ce78f64f76119c24ecc83fc42dbdcd\",\"proposal_id\":null,\"recorded_at\":\"2026-10-29T01:30:00.000000+00:00\",\"schema_version\":1,\"sequence\":3,\"source\":\"evaluation_runtime\",\"trace_id\":\"trace-golden\"}",
+   "{\"event_hash\":\"c627f71d8b64f2c1fa9a3f780bd054c23867d376ee6e3d6c3c3536c7bfcdf351\",\"event_id\":\"2c1b8ea5159d1770a6f8b0807c5a18a614ff4d442344ee5f55341e3bd497ff91\",\"event_type\":\"COHORT_SNAPSHOT\",\"occurred_at\":\"2026-10-28T21:30:00-04:00\",\"payload\":{\"cohort\":\"benchmark\",\"decision_session_date\":\"2026-10-28\",\"members\":[{\"asset_kind\":\"benchmark\",\"member_id\":\"9576679b6a19f73612bfda5ba17ad515528af2e748e62953870df9fb8526887b\",\"symbol\":\"^RUT\",\"weight\":1.0}],\"snapshot_stage\":\"decision\"},\"portfolio_id\":\"_test_pipeline_golden\",\"previous_hash\":\"a60b10c2cb3baac8ed094fd990d92534bd3cb1679689f69d6513dc107c82615a\",\"proposal_id\":null,\"recorded_at\":\"2026-10-29T01:30:00.000000+00:00\",\"schema_version\":1,\"sequence\":4,\"source\":\"evaluation_runtime\",\"trace_id\":\"trace-golden\"}",
+   "{\"event_hash\":\"8da666b84a1667ec47b4817b97e36fbf8f7742fd8a8acc91dcad257785e66d6e\",\"event_id\":\"08e117436c77471e70db7840376f37bf55d4f95a3513b9c19ae87cb6d4e09c49\",\"event_type\":\"BOARD_CAPTURED\",\"occurred_at\":\"2026-10-28T21:30:00-04:00\",\"payload\":{\"candidates\":[{\"candidate_id\":\"ae5b28ed053d5b00173de3f3c8a72ef95af33bdea327e2cb1d155f4f5c982405\",\"data_completeness\":null,\"decision_price\":100,\"input_rank\":1,\"score\":70,\"score_status\":\"SCORED\",\"ticker\":\"AAA\"}],\"capture_stage\":\"pre_gate_scoring_inputs\",\"complete\":true,\"expected_count\":1},\"portfolio_id\":\"_test_pipeline_golden\",\"previous_hash\":\"c627f71d8b64f2c1fa9a3f780bd054c23867d376ee6e3d6c3c3536c7bfcdf351\",\"proposal_id\":null,\"recorded_at\":\"2026-10-29T01:30:00.000000+00:00\",\"schema_version\":1,\"sequence\":5,\"source\":\"evaluation_runtime\",\"trace_id\":\"trace-golden\"}",
+   "{\"event_hash\":\"7ce48c4085ec2acc54c2630951b6f45ccddbdc1ab54c4878b2c0cbf28ab63bee\",\"event_id\":\"85c64261a8dada3c8ab8384a4a0e82f6592a54fe2ae7066ac1b6210d5f4a6a62\",\"event_type\":\"GATES_EVALUATED\",\"occurred_at\":\"2026-10-28T21:30:00-04:00\",\"payload\":{\"input_count\":1,\"outcomes\":[{\"candidate_id\":\"ae5b28ed053d5b00173de3f3c8a72ef95af33bdea327e2cb1d155f4f5c982405\",\"passed\":true,\"reason_codes\":[],\"suspended_gates\":[],\"would_fail_reason_codes\":[]}],\"survivor_count\":1},\"portfolio_id\":\"_test_pipeline_golden\",\"previous_hash\":\"8da666b84a1667ec47b4817b97e36fbf8f7742fd8a8acc91dcad257785e66d6e\",\"proposal_id\":null,\"recorded_at\":\"2026-10-29T01:30:00.000000+00:00\",\"schema_version\":1,\"sequence\":6,\"source\":\"evaluation_runtime\",\"trace_id\":\"trace-golden\"}",
+   "{\"event_hash\":\"b75ec4a3f70437dce09f1a22f57ebe089a35ae34b0b06cf791d986c61e8beebf\",\"event_id\":\"6cbb3d0ce7f827f60f2667ce0e8a7d18c8338d211ae55114cc316bc5264a5d01\",\"event_type\":\"COHORT_SNAPSHOT\",\"occurred_at\":\"2026-10-28T21:30:00-04:00\",\"payload\":{\"cohort\":\"full_board\",\"decision_session_date\":\"2026-10-28\",\"members\":[{\"input_rank\":1,\"member_id\":\"ae5b28ed053d5b00173de3f3c8a72ef95af33bdea327e2cb1d155f4f5c982405\",\"score_status\":\"SCORED\",\"symbol\":\"AAA\",\"weight\":1.0}],\"snapshot_stage\":\"decision\"},\"portfolio_id\":\"_test_pipeline_golden\",\"previous_hash\":\"7ce48c4085ec2acc54c2630951b6f45ccddbdc1ab54c4878b2c0cbf28ab63bee\",\"proposal_id\":null,\"recorded_at\":\"2026-10-29T01:30:00.000000+00:00\",\"schema_version\":1,\"sequence\":7,\"source\":\"evaluation_runtime\",\"trace_id\":\"trace-golden\"}",
+   "{\"event_hash\":\"71bf657d133b871a7c8d91900e6e401facfc9bb2e78f03d39645150ab34ffecb\",\"event_id\":\"784a2d5cf21ac482ff914746a73c8537c290103d996c7e371a14f8d84afc2d1b\",\"event_type\":\"COHORT_SNAPSHOT\",\"occurred_at\":\"2026-10-28T21:30:00-04:00\",\"payload\":{\"cohort\":\"gate_survivors\",\"decision_session_date\":\"2026-10-28\",\"members\":[{\"input_rank\":1,\"member_id\":\"ae5b28ed053d5b00173de3f3c8a72ef95af33bdea327e2cb1d155f4f5c982405\",\"score\":70,\"score_status\":\"SCORED\",\"symbol\":\"AAA\",\"weight\":1.0}],\"snapshot_stage\":\"decision\"},\"portfolio_id\":\"_test_pipeline_golden\",\"previous_hash\":\"b75ec4a3f70437dce09f1a22f57ebe089a35ae34b0b06cf791d986c61e8beebf\",\"proposal_id\":null,\"recorded_at\":\"2026-10-29T01:30:00.000000+00:00\",\"schema_version\":1,\"sequence\":8,\"source\":\"evaluation_runtime\",\"trace_id\":\"trace-golden\"}",
+   "{\"event_hash\":\"9a8ea516fe57be1001095ce87099d0dd04bab3e3298624e8941bb248521d4c0e\",\"event_id\":\"b040cbe4c5332be7be665454988dfe00cf7ca21a022650ae39af9ffb1b9fd505\",\"event_type\":\"MENU_PRESENTED\",\"occurred_at\":\"2026-10-28T21:30:00-04:00\",\"payload\":{\"complete\":true,\"members\":[{\"decision_price\":100,\"member_id\":\"ae5b28ed053d5b00173de3f3c8a72ef95af33bdea327e2cb1d155f4f5c982405\",\"rank\":1,\"symbol\":\"AAA\",\"weight\":1.0}]},\"portfolio_id\":\"_test_pipeline_golden\",\"previous_hash\":\"71bf657d133b871a7c8d91900e6e401facfc9bb2e78f03d39645150ab34ffecb\",\"proposal_id\":null,\"recorded_at\":\"2026-10-29T01:30:00.000000+00:00\",\"schema_version\":1,\"sequence\":9,\"source\":\"evaluation_runtime\",\"trace_id\":\"trace-golden\"}",
+   "{\"event_hash\":\"77a972a6e1b517184a440840f3a53a9f5c99031197e995144bc0b480cc02b825\",\"event_id\":\"ef0614fb07a80b9ea8d69de30c4beb0e5a92efb9a61ecadbdad7c5707e1a7105\",\"event_type\":\"COHORT_SNAPSHOT\",\"occurred_at\":\"2026-10-28T21:30:00-04:00\",\"payload\":{\"cohort\":\"presented_menu\",\"decision_session_date\":\"2026-10-28\",\"members\":[{\"decision_price\":100,\"member_id\":\"ae5b28ed053d5b00173de3f3c8a72ef95af33bdea327e2cb1d155f4f5c982405\",\"rank\":1,\"symbol\":\"AAA\",\"weight\":1.0}],\"snapshot_stage\":\"decision\"},\"portfolio_id\":\"_test_pipeline_golden\",\"previous_hash\":\"9a8ea516fe57be1001095ce87099d0dd04bab3e3298624e8941bb248521d4c0e\",\"proposal_id\":null,\"recorded_at\":\"2026-10-29T01:30:00.000000+00:00\",\"schema_version\":1,\"sequence\":10,\"source\":\"evaluation_runtime\",\"trace_id\":\"trace-golden\"}",
+   "{\"event_hash\":\"eb3e67b225eeb97ab94a0115dc70194d035c6f6fa2cd0ed4dafa7031795140c7\",\"event_id\":\"c7d37b74862471bbf90049221cf1102c4706f35f145823abb46c77a2634b358f\",\"event_type\":\"MODEL_PROPOSAL\",\"occurred_at\":\"2026-10-28T21:30:00-04:00\",\"payload\":{\"action_type\":\"BUY\",\"decision_price\":100.0,\"parse_status\":\"PARSED\",\"proposal_origin\":\"ai_model\",\"requested_shares\":100,\"ticker\":\"AAA\"},\"portfolio_id\":\"_test_pipeline_golden\",\"previous_hash\":\"77a972a6e1b517184a440840f3a53a9f5c99031197e995144bc0b480cc02b825\",\"proposal_id\":\"p-buy-aaa\",\"recorded_at\":\"2026-10-29T01:30:00.000000+00:00\",\"schema_version\":1,\"sequence\":11,\"source\":\"evaluation_runtime\",\"trace_id\":\"trace-golden\"}",
+   "{\"event_hash\":\"812829e0b5da0ff5adc851d99d1e992ad4d150ae2ac613a714e29088798584f6\",\"event_id\":\"8832fec4e9ca491c302f33dc7fc6978e2e13208d2d341b9a0329a2fafad27461\",\"event_type\":\"COHORT_SNAPSHOT\",\"occurred_at\":\"2026-10-28T21:30:00-04:00\",\"payload\":{\"cohort\":\"model_proposed\",\"decision_session_date\":\"2026-10-28\",\"members\":[{\"action_type\":\"BUY\",\"member_id\":\"p-buy-aaa\",\"proposal_id\":\"p-buy-aaa\",\"symbol\":\"AAA\",\"weight\":1.0}],\"snapshot_stage\":\"decision\"},\"portfolio_id\":\"_test_pipeline_golden\",\"previous_hash\":\"eb3e67b225eeb97ab94a0115dc70194d035c6f6fa2cd0ed4dafa7031795140c7\",\"proposal_id\":null,\"recorded_at\":\"2026-10-29T01:30:00.000000+00:00\",\"schema_version\":1,\"sequence\":12,\"source\":\"evaluation_runtime\",\"trace_id\":\"trace-golden\"}",
+   "{\"event_hash\":\"f1a341dff684e2004889f790260a6f8e7fe029314918ddce894b89505d042113\",\"event_id\":\"a28b221cda7b97a205c0aa9fd9672880e69a02291e38b4a91d1b46108e3c0894\",\"event_type\":\"VALIDATOR_DECISION\",\"occurred_at\":\"2026-10-28T21:30:00-04:00\",\"payload\":{\"authorized_shares\":100,\"decision\":\"ACCEPT\",\"reason_codes\":[]},\"portfolio_id\":\"_test_pipeline_golden\",\"previous_hash\":\"812829e0b5da0ff5adc851d99d1e992ad4d150ae2ac613a714e29088798584f6\",\"proposal_id\":\"p-buy-aaa\",\"recorded_at\":\"2026-10-29T01:30:00.000000+00:00\",\"schema_version\":1,\"sequence\":13,\"source\":\"evaluation_runtime\",\"trace_id\":\"trace-golden\"}",
+   "{\"event_hash\":\"2738d7f24e7948db2519f047c26ae0da8f082963ccc1e0335ddd3afffb94e0b2\",\"event_id\":\"4957a5eea90171b36ecdab7483ccead1fcf8a33a80e7e58fb82d5f74ff24d116\",\"event_type\":\"COHORT_SNAPSHOT\",\"occurred_at\":\"2026-10-28T21:30:00-04:00\",\"payload\":{\"cohort\":\"validator_accepted\",\"decision_session_date\":\"2026-10-28\",\"members\":[{\"action_type\":\"BUY\",\"authorized_shares\":100,\"member_id\":\"p-buy-aaa\",\"proposal_id\":\"p-buy-aaa\",\"symbol\":\"AAA\",\"weight\":1.0}],\"snapshot_stage\":\"decision\"},\"portfolio_id\":\"_test_pipeline_golden\",\"previous_hash\":\"f1a341dff684e2004889f790260a6f8e7fe029314918ddce894b89505d042113\",\"proposal_id\":null,\"recorded_at\":\"2026-10-29T01:30:00.000000+00:00\",\"schema_version\":1,\"sequence\":14,\"source\":\"evaluation_runtime\",\"trace_id\":\"trace-golden\"}",
+   "{\"event_hash\":\"3d1ad512e7a34042980c1ea7c777f8d95656fe6ec1de328a852e7575ee13040d\",\"event_id\":\"cb6ab935b2a3f2f4ac9bdf49a2ba031e1d50234166c190f7ac04b3268fcc33ff\",\"event_type\":\"HUMAN_DECISION\",\"occurred_at\":\"2026-10-28T21:30:00-04:00\",\"payload\":{\"decision\":\"APPROVE\",\"operator_surface\":\"execute_approved_actions\"},\"portfolio_id\":\"_test_pipeline_golden\",\"previous_hash\":\"2738d7f24e7948db2519f047c26ae0da8f082963ccc1e0335ddd3afffb94e0b2\",\"proposal_id\":\"p-buy-aaa\",\"recorded_at\":\"2026-10-29T01:30:00.000000+00:00\",\"schema_version\":1,\"sequence\":15,\"source\":\"evaluation_runtime\",\"trace_id\":\"trace-golden\"}",
+   "{\"event_hash\":\"835b26c5e319864ccf0de87cdcc96e88f625866cb2f28abf721b83f5bc72a4c0\",\"event_id\":\"5395a4e55b22570247f4642437572a32a226eb641a857e26548b14ecd1ba0afc\",\"event_type\":\"COHORT_SNAPSHOT\",\"occurred_at\":\"2026-10-28T21:30:00-04:00\",\"payload\":{\"cohort\":\"human_approved\",\"decision_session_date\":\"2026-10-28\",\"members\":[{\"action_type\":\"BUY\",\"member_id\":\"p-buy-aaa\",\"proposal_id\":\"p-buy-aaa\",\"symbol\":\"AAA\",\"weight\":1.0}],\"snapshot_stage\":\"decision\"},\"portfolio_id\":\"_test_pipeline_golden\",\"previous_hash\":\"3d1ad512e7a34042980c1ea7c777f8d95656fe6ec1de328a852e7575ee13040d\",\"proposal_id\":null,\"recorded_at\":\"2026-10-29T01:30:00.000000+00:00\",\"schema_version\":1,\"sequence\":16,\"source\":\"evaluation_runtime\",\"trace_id\":\"trace-golden\"}",
+   "{\"event_hash\":\"36a2ce9dfb976c705433e4df4f9a09e6b267908819b287971f1caae758952307\",\"event_id\":\"f5ad04ab2223d3733d53643f02a07b038341e762743be7c9a389802d30de0b53\",\"event_type\":\"EXECUTION_DECISION\",\"occurred_at\":\"2026-10-28T21:30:00-04:00\",\"payload\":{\"decision\":\"DROP\",\"reason_codes\":[\"decision drift 5.0%\"]},\"portfolio_id\":\"_test_pipeline_golden\",\"previous_hash\":\"835b26c5e319864ccf0de87cdcc96e88f625866cb2f28abf721b83f5bc72a4c0\",\"proposal_id\":\"p-buy-aaa\",\"recorded_at\":\"2026-10-29T01:30:00.000000+00:00\",\"schema_version\":1,\"sequence\":17,\"source\":\"evaluation_runtime\",\"trace_id\":\"trace-golden\"}",
+   "{\"event_hash\":\"be5a4a9c96b52cad8200de2ec4190b04737b591e885227a00032b481dc84663a\",\"event_id\":\"c8bc5d4f0e6c54d50fb796385f87327654219a08c41aa6270ffc1dfe341a41b7\",\"event_type\":\"COHORT_SNAPSHOT\",\"occurred_at\":\"2026-10-28T21:30:00-04:00\",\"payload\":{\"cohort\":\"filled\",\"decision_session_date\":\"2026-10-28\",\"members\":[],\"snapshot_stage\":\"execution\"},\"portfolio_id\":\"_test_pipeline_golden\",\"previous_hash\":\"36a2ce9dfb976c705433e4df4f9a09e6b267908819b287971f1caae758952307\",\"proposal_id\":null,\"recorded_at\":\"2026-10-29T01:30:00.000000+00:00\",\"schema_version\":1,\"sequence\":18,\"source\":\"evaluation_runtime\",\"trace_id\":\"trace-golden\"}",
+   "{\"event_hash\":\"c3c1679e1f8464c1553ff394bdab937265e7add054153ad35299963dcc6c93a6\",\"event_id\":\"c6d84344643a8808cbe748617c9f09cf91f530dfc12665e8c094597897899753\",\"event_type\":\"COHORT_SNAPSHOT\",\"occurred_at\":\"2026-10-28T21:30:00-04:00\",\"payload\":{\"cohort\":\"holdings\",\"decision_session_date\":\"2026-10-28\",\"members\":[],\"snapshot_stage\":\"post_execution\"},\"portfolio_id\":\"_test_pipeline_golden\",\"previous_hash\":\"be5a4a9c96b52cad8200de2ec4190b04737b591e885227a00032b481dc84663a\",\"proposal_id\":null,\"recorded_at\":\"2026-10-29T01:30:00.000000+00:00\",\"schema_version\":1,\"sequence\":19,\"source\":\"evaluation_runtime\",\"trace_id\":\"trace-golden\"}",
+   "{\"event_hash\":\"c4ebab154393cbd6b52418ca6138334daca0f693dbcc06e07c3dff94dc35c176\",\"event_id\":\"c0f9890353c0eb45e5312343a404ceec7470ae4a6f86e1fb0396ba5c233ea297\",\"event_type\":\"COHORT_SNAPSHOT\",\"occurred_at\":\"2026-10-28T21:30:00-04:00\",\"payload\":{\"cohort\":\"cash\",\"decision_session_date\":\"2026-10-28\",\"members\":[{\"member_id\":\"096bd486c35e081cd2954cacc2cc2c21fb94fbe567748f90fa158af4e2bd9f60\",\"symbol\":\"CASH\",\"value\":100000.0,\"weight\":1.0}],\"snapshot_stage\":\"post_execution\"},\"portfolio_id\":\"_test_pipeline_golden\",\"previous_hash\":\"c3c1679e1f8464c1553ff394bdab937265e7add054153ad35299963dcc6c93a6\",\"proposal_id\":null,\"recorded_at\":\"2026-10-29T01:30:00.000000+00:00\",\"schema_version\":1,\"sequence\":20,\"source\":\"evaluation_runtime\",\"trace_id\":\"trace-golden\"}",
+   "{\"event_hash\":\"561449cba8df96990db3b8c2d26fa9af6b423c27304870b8a7e65271580fe67b\",\"event_id\":\"08a0c6d68dae6036b67030531e8c6739447b6e93b935c5560cf63e0a2f2298b4\",\"event_type\":\"CYCLE_CLOSED\",\"occurred_at\":\"2026-10-28T21:30:00-04:00\",\"payload\":{\"decision_origin\":\"ai_model\",\"disposition\":\"EXECUTION_DROPPED\"},\"portfolio_id\":\"_test_pipeline_golden\",\"previous_hash\":\"c4ebab154393cbd6b52418ca6138334daca0f693dbcc06e07c3dff94dc35c176\",\"proposal_id\":null,\"recorded_at\":\"2026-10-29T01:30:00.000000+00:00\",\"schema_version\":1,\"sequence\":21,\"source\":\"evaluation_runtime\",\"trace_id\":\"trace-golden\"}",
+   ""
+  ],
+  "portfolios/_test_pipeline_golden/stale_prices.json": [
+   "{}",
+   ""
+  ]
+ },
+ "files_removed": [],
+ "files_untouched": [
+  "portfolios.json",
+  "portfolios/_test_pipeline_golden/config.json",
+  "portfolios/_test_pipeline_golden/daily_snapshots.csv",
+  "portfolios/_test_pipeline_golden/positions.csv",
+  "portfolios/_test_pipeline_golden/transactions.csv",
+  "portfolios/_test_pipeline_golden/watchlist.jsonl"
+ ],
+ "logs": [],
+ "runs": [
+  {
+   "analysis_argument_changed": false,
+   "result": {
+    "completed": 0,
+    "executed": 0,
+    "execution_summary": {
+     "ai_mode": "claude",
+     "completed": {
+      "buys": 0,
+      "sells": 0
+     },
+     "dropped": [
+      {
+       "dropped_at": "decision_drift",
+       "proposal_id": "p-buy-aaa",
+       "reason": "decision drift 5.0%",
+       "retryable": false,
+       "ticker": "AAA"
+      }
+     ],
+     "executed": {
+      "buys": 0,
+      "sells": 0
+     },
+     "proposed": {
+      "buys": 1,
+      "sells": 0
+     }
+    },
+    "message": "0 trade(s) executed; batch reached a terminal outcome.",
+    "retryable": false,
+    "retryable_proposal_ids": [],
+    "terminal": true,
+    "trace_id": "trace-golden",
+    "transactions": []
+   }
+  }
+ ],
+ "scenario": "session_off_session_forces_drift_guard",
+ "session": "CLOSED",
+ "stdout": [
+  "  🌙 Market is CLOSED — off-session execution allowed by caller override; requires the latest actual one-minute market print (timestamp recorded).",
+  "  🌙 Last observed one-minute prices: 1 of 1 requested (Public.com and daily-close fallback disabled)",
+  "     AAA: $105.00 @ 2026-10-28T19:59:00-04:00 (AFTER_HOURS, 5460s old, yfinance_last_observed_1m)",
+  "  ⚠ AAA: price drifted 5.0% since decision ($100.00 → $105.00)",
+  "  ⏸ AAA: deferred — decision drift 5.0% exceeds 2% (guard_decision_drift). Re-analyze/approve.",
+  "  ⛔ Dropped 1 action(s) with no confirmed live price",
+  "",
+  "============================================================",
+  "EXECUTING APPROVED ACTIONS",
+  "============================================================",
+  "",
+  "",
+  "⚠️  Zero actions executed",
+  ""
+ ]
+}
