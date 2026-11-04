@@ -2073,14 +2073,14 @@ def _drop_unconfirmed_actions(actions_to_execute: list, checks: _PriceChecks, *,
 
 
 def _prefetch_buy_facts(analysis_result: dict, actions_to_execute: list) -> tuple:
-    """The analysis sector map, the buy facts, and the sectors filled in. Runs before the lock."""
+    """The sector map, the buy facts, the sectors filled in, and the row-column helper. Before the lock."""
     # Everything a buy needs from the network is fetched here, before the lock,
     # on daemon threads sharing one deadline (see entry_signals): the sector for
     # a buy the analysis didn't know (it used to be looked up inside the book
     # write, between the ledger row and positions.csv, with no timeout), and the
     # heat and market cap recorded on the BUY row. A failed or late answer is
     # blank; the trade neither waits for it nor fails on it.
-    from entry_signals import fetch_buy_facts, sector_from_info
+    from entry_signals import entry_columns, fetch_buy_facts, sector_from_info
     _buy_sector_map = (analysis_result.get("portfolio_context", {}) or {}).get("sector_map", {}) or {}
     _buy_tickers = sorted({
         r.original.ticker for r in actions_to_execute if r.original.action_type == "BUY"
@@ -2092,7 +2092,7 @@ def _prefetch_buy_facts(analysis_result: dict, actions_to_execute: list) -> tupl
         if _sector_is_blank(_buy_sector_map.get(ticker, ""))
         and (sector := sector_from_info(_buy_facts.info.get(ticker.upper())))
     }
-    return _buy_sector_map, _buy_facts, _prefetched_sectors
+    return _buy_sector_map, _buy_facts, _prefetched_sectors, entry_columns
 
 
 def _skip_already_filled(state, _trace_id: str, _prior_transactions: list,
@@ -2260,8 +2260,8 @@ def _trade_rationale_json(reviewed, action, *, quotes: _FillQuotes, _off_session
 
 
 def _ledger_row(action, shares: int, stop_loss, take_profit, _booked_price: float, *,
-                decision_prices: dict, _trade_rationale: str, _buy_facts, _market_status: str,
-                _off_session: bool, _trace_id: str) -> dict:
+                decision_prices: dict, _trade_rationale: str, _buy_facts, entry_columns,
+                _market_status: str, _off_session: bool, _trace_id: str) -> dict:
     """One transactions.csv row. The transaction ID and date are stamped here."""
     tx = {
         "transaction_id": str(uuid.uuid4())[:8],
@@ -2296,7 +2296,6 @@ def _ledger_row(action, shares: int, stop_loss, take_profit, _booked_price: floa
     if action.action_type == "BUY":
         # Heat and market cap as fetched just before the lock; blank when
         # unknown. Sells keep today's shape (neither column).
-        from entry_signals import entry_columns
         tx.update(entry_columns(action.ticker, _buy_facts))
     return tx
 
@@ -2359,7 +2358,7 @@ def _buy_shares_that_fit(action, shares: int, available_cash: float, *,
 def _build_cash_checked_rows(state, actions_to_execute: list, *, quotes: _FillQuotes,
                              decision_prices: dict, temporarily_unpriced_sells: list,
                              dropped_actions: list, retryable_proposal_ids: set,
-                             _buy_facts, _market_status: str, _off_session: bool,
+                             _buy_facts, entry_columns, _market_status: str, _off_session: bool,
                              _slippage_bps: float, _trace_id: str) -> list:
     """Sells first, then buys against running cash: a (reviewed, ledger row) pair for each that fits."""
     # Sort: sells first so freed cash is available for transaction writes.
@@ -2403,7 +2402,7 @@ def _build_cash_checked_rows(state, actions_to_execute: list, *, quotes: _FillQu
         tx = _ledger_row(
             action, shares, stop_loss, take_profit, _booked_price,
             decision_prices=decision_prices, _trade_rationale=_trade_rationale,
-            _buy_facts=_buy_facts, _market_status=_market_status,
+            _buy_facts=_buy_facts, entry_columns=entry_columns, _market_status=_market_status,
             _off_session=_off_session, _trace_id=_trace_id,
         )
         validated.append((reviewed, tx))
@@ -3011,7 +3010,7 @@ def execute_approved_actions(
     # fetches above stay OUTSIDE the lock — but the state load (which also
     # batch-refreshes held-position prices) must happen inside it so cash
     # and held-share validation run against the true current books.
-    _buy_sector_map, _buy_facts, _prefetched_sectors = _prefetch_buy_facts(
+    _buy_sector_map, _buy_facts, _prefetched_sectors, entry_columns = _prefetch_buy_facts(
         analysis_result, actions_to_execute,
     )
     from portfolio_lock import portfolio_lock
@@ -3037,8 +3036,8 @@ def execute_approved_actions(
             state, actions_to_execute, quotes=quotes, decision_prices=checks.decision_prices,
             temporarily_unpriced_sells=temporarily_unpriced_sells,
             dropped_actions=dropped_actions, retryable_proposal_ids=retryable_proposal_ids,
-            _buy_facts=_buy_facts, _market_status=_market_status, _off_session=_off_session,
-            _slippage_bps=_slippage_bps, _trace_id=_trace_id,
+            _buy_facts=_buy_facts, entry_columns=entry_columns, _market_status=_market_status,
+            _off_session=_off_session, _slippage_bps=_slippage_bps, _trace_id=_trace_id,
         )
 
         validated = _drop_phantom_sells(state, validated, dropped_actions)
