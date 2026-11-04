@@ -134,7 +134,9 @@ def test_set_cell_into_a_bool_column():
 def test_set_cell_creates_a_new_column():
     frame = pd.DataFrame({"a": [1]})
     set_cell(frame, 0, "b", 2.5)
+    set_cell(frame, 0, "c", "x")
     assert frame["b"].tolist() == [2.5]
+    assert frame["c"].tolist() == ["x"]
 
 
 def test_as_text_writes_a_missing_cell_as_nan():

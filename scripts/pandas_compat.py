@@ -78,10 +78,11 @@ def set_cell(frame: pd.DataFrame, row, column: str, value) -> None:
     pandas 3 raises TypeError. Only a value that does not fit widens the column,
     so a value that does fit leaves every other cell's CSV text unchanged.
     """
-    if column in frame.columns:
-        wider = _wider_type(frame[column], value)
-        if wider is not None:
-            frame[column] = frame[column].astype(wider)
+    if column not in frame.columns:
+        frame[column] = float("nan")
+    wider = _wider_type(frame[column], value)
+    if wider is not None:
+        frame[column] = frame[column].astype(wider)
     frame.at[row, column] = value
 
 
