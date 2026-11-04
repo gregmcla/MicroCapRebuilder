@@ -182,6 +182,12 @@ not change at any commit. Found while splitting, none changed:
   the same name.
 - **A bad `decision_drift_pct` or `slippage_bps`** raises a raw error after the
   price calls, not a blocked message. Nothing is written.
+- **A modified buy keeps its modified size and levels when the price is refreshed.**
+  A buy's own shares, stop and target are rescaled to the fresh price, but the
+  values the fill actually uses when set (`modified_shares`, `modified_stop`,
+  `modified_target`) are not.
+- **A malformed `attempts` count in a retry slot** raises after the trades are
+  written, so the status file, trace, evaluation and journal are skipped.
 - **The desk config is read separately** by the market gate, the price guards,
   the open-gap guard (once per sale) and the constraint step, so an edit mid-run
   can give one execute two views of it.
