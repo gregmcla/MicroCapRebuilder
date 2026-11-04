@@ -162,6 +162,30 @@ only after phases 1–3. Fix the two bugs below first, as small separate changes
 
 **Greg's call:** Accepted the recommendation (2026-11-02).
 
+**Done (review phase 10, pull request, not merged):** the function now reads as
+a list of named private steps, and it still holds the desk lock and the rollback
+guard itself. A harness froze its behaviour first
+(`tests/integration/test_execute_characterization.py`), and its golden files did
+not change at any commit. Found while splitting, none changed:
+- **A second sale of one name in a batch** is written to the ledger before the
+  position check that would stop or cap it. The ledger then sells more than the
+  position lost, and the post-write check raises the divergence alert. The
+  constraint engine caps this first, so only a failure of the engine reaches it.
+  This is what remains of finding 7e.
+- **An action that is neither a buy nor a sell** would be cash-checked as a buy
+  and reported as executed with no ledger row. The engine rejects it first.
+- **The slippage model** (off on every desk) books the slipped price in the
+  ledger, but running cash and position cost use the quote.
+- **Ledger prices round to cents, positions keep four decimals.** On a $1.2467
+  fill the ledger shows $1.25 while its total value and the position use $1.2467.
+- **A post-mortem's average cost** includes buys from earlier, closed rounds in
+  the same name.
+- **A bad `decision_drift_pct` or `slippage_bps`** raises a raw error after the
+  price calls, not a blocked message. Nothing is written.
+- **The desk config is read separately** by the market gate, the price guards,
+  the open-gap guard (once per sale) and the constraint step, so an edit mid-run
+  can give one execute two views of it.
+
 ## 4. Settings that do nothing (enforce or remove)
 
 **Today.** 99 setting paths on every live desk have no effect on how it trades:
