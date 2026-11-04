@@ -2528,6 +2528,42 @@ def _check_ledger_after_execute(portfolio_id: str | None) -> None:
         ])
 
 
+def _write_post_mortems(state, sell_pairs: list, analysis_result: dict,
+                        portfolio_id: str | None) -> None:
+    """One post-mortem per sale. A failure is logged; the trades already happened."""
+    # Generate post-mortems for sells
+    sell_data = sell_pairs
+    if sell_data:
+        print("\n  Generating post-mortems...")
+        try:
+            analyzer = PostMortemAnalyzer()
+            for reviewed, sell_tx in sell_data:
+                ticker = sell_tx["ticker"]
+                buy_txns = state.transactions[
+                    (state.transactions["ticker"] == ticker) &
+                    (state.transactions["action"] == "BUY")
+                ]
+                if not buy_txns.empty:
+                    buy_txn = buy_txns.iloc[-1].to_dict()
+                    # Weighted-average cost across all buys (audit 11.5) — not the
+                    # last buy's price, which mis-attributes P&L on multi-buy names.
+                    try:
+                        _sh = buy_txns["shares"].astype(float)
+                        _px = buy_txns["price"].astype(float)
+                        _avg_cost = float((_sh * _px).sum() / _sh.sum()) if _sh.sum() > 0 else None
+                    except Exception as _avg_exc:
+                        _diag.warning("post-mortem %s %s: average cost unavailable, "
+                                      "using none: %s", portfolio_id, ticker, _avg_exc)
+                        _avg_cost = None
+                    pm = analyzer.analyze_trade(sell_tx, buy_txn,
+                                                analysis_result.get("regime", "UNKNOWN"),
+                                                avg_cost=_avg_cost)
+                    save_post_mortem(pm, portfolio_id=portfolio_id)
+                    print(f"    📝 {ticker}: {pm.summary}")
+        except Exception as e:
+            _diag.warning("post-mortem generation failed for %s: %s", portfolio_id, e)
+
+
 def execute_approved_actions(
     analysis_result: dict,
     portfolio_id: str = None,
@@ -2724,37 +2760,7 @@ def execute_approved_actions(
 
     _check_ledger_after_execute(portfolio_id)
 
-    # Generate post-mortems for sells
-    sell_data = sell_pairs
-    if sell_data:
-        print("\n  Generating post-mortems...")
-        try:
-            analyzer = PostMortemAnalyzer()
-            for reviewed, sell_tx in sell_data:
-                ticker = sell_tx["ticker"]
-                buy_txns = state.transactions[
-                    (state.transactions["ticker"] == ticker) &
-                    (state.transactions["action"] == "BUY")
-                ]
-                if not buy_txns.empty:
-                    buy_txn = buy_txns.iloc[-1].to_dict()
-                    # Weighted-average cost across all buys (audit 11.5) — not the
-                    # last buy's price, which mis-attributes P&L on multi-buy names.
-                    try:
-                        _sh = buy_txns["shares"].astype(float)
-                        _px = buy_txns["price"].astype(float)
-                        _avg_cost = float((_sh * _px).sum() / _sh.sum()) if _sh.sum() > 0 else None
-                    except Exception as _avg_exc:
-                        _diag.warning("post-mortem %s %s: average cost unavailable, "
-                                      "using none: %s", portfolio_id, ticker, _avg_exc)
-                        _avg_cost = None
-                    pm = analyzer.analyze_trade(sell_tx, buy_txn,
-                                                analysis_result.get("regime", "UNKNOWN"),
-                                                avg_cost=_avg_cost)
-                    save_post_mortem(pm, portfolio_id=portfolio_id)
-                    print(f"    📝 {ticker}: {pm.summary}")
-        except Exception as e:
-            _diag.warning("post-mortem generation failed for %s: %s", portfolio_id, e)
+    _write_post_mortems(state, sell_pairs, analysis_result, portfolio_id)
 
     completed_transactions = _dedupe_records(
         _prior_transactions + transactions, "transaction_id"
