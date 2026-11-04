@@ -509,8 +509,8 @@ written, slot kept; re-run Analyze); an unreadable capital-preservation status s
 halt, size cut or stop tightening that run) but raises a `preservation_unreadable` desk alert that the next
 clean read clears. The Python lint backlog (ruff `F`/`E9`) is clear and CI checks the
 whole repository against `ruff.toml`; `mcr verify` now prints each failed check's reason.
-Phase 9, one way to fetch prices (§8), is on branch `claude/phase9-price-layer-d0bf37` as a pull request (not
-merged, not deployed). `scripts/price_layer.py` is now the one way to ask for bars, live prices, Public.com
+Phase 9, one way to fetch prices (§8), is merged to main (PR 13, `ffd07989b`, 2026-11-03; not deployed, for v40).
+`scripts/price_layer.py` is now the one way to ask for bars, live prices, Public.com
 quotes and company info, and `scripts/price_sanity.py` holds the "price looks wrong" rules, named for purpose
 with their thresholds unchanged. Behaviour-neutral: pin tests stub Yahoo itself and pass unchanged on the
 pre-phase-9 code. `scripts/tests/test_price_layer_boundary.py` fails on any new direct path. Still outside the
