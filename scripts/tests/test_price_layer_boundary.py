@@ -79,3 +79,13 @@ def test_nothing_opts_into_the_bar_store_through_a_download():
             if isinstance(node, ast.Call) and any(k.arg == "allow_store" for k in node.keywords):
                 offenders.append(rel)
     assert offenders == []
+
+
+def test_unified_analysis_still_loads_dotenv_at_import():
+    # It did this through its old top-level public_quotes import, which the
+    # layer now does lazily. Variables outside the repo-root .env depend on it.
+    tree = ast.parse((ROOT / "scripts/unified_analysis.py").read_text())
+    calls = [node.value.func.id for node in tree.body
+             if isinstance(node, ast.Expr) and isinstance(node.value, ast.Call)
+             and isinstance(node.value.func, ast.Name)]
+    assert "load_dotenv" in calls

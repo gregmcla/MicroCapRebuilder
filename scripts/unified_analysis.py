@@ -68,6 +68,11 @@ from price_sanity import (
     fill_sources_agree,
 )
 
+# Importing public_quotes here used to load .env as a side effect; the layer
+# imports it later, so keep the load at this point in the import order.
+from dotenv import load_dotenv
+load_dotenv()
+
 from logging_setup import get_logger as _get_diag_logger
 _diag = _get_diag_logger(__name__)
 from risk_layer import RiskLayer
