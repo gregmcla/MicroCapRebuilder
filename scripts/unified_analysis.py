@@ -1882,6 +1882,40 @@ def _prior_close_guards_block(action, fresh: float, prev: float, proposal_id: st
     return False
 
 
+def _decision_drift_blocks(action, fresh: float, old_price: float, _drift: float,
+                           proposal_id: str, *, _drift_pct: float, _drift_guard_on: bool,
+                           _drift_exempt_on: bool, _stops_at_analysis: dict,
+                           bad_data_tickers: set, dropped_actions: list,
+                           price_rejection_reason: dict) -> bool:
+    """True when the move since the decision stops this fill; the drop it records is final."""
+    # Decision-drift guard (audit 3.3): warn always; defer when enabled.
+    if _drift > _drift_pct:
+        print(f"  ⚠ {action.ticker}: price drifted {_drift*100:.1f}% since decision "
+              f"(${old_price:.2f} → ${fresh:.2f})")
+        if (_drift_guard_on and _drift_exempt_on
+                and _is_protective_sell(action, fresh, _stops_at_analysis)):
+            # Drift-guard switch: the stop is still breached at this
+            # price, so the sale's premise holds; fill at the fresh price.
+            print(f"  ↪ {action.ticker}: protective sell still at or below its stop "
+                  f"— exempt from the drift guard")
+        elif _drift_guard_on:
+            print(f"  ⏸ {action.ticker}: deferred — decision drift {_drift*100:.1f}% "
+                  f"exceeds {_drift_pct*100:.0f}% (guard_decision_drift). Re-analyze/approve.")
+            bad_data_tickers.add(action.ticker)
+            dropped_actions.append({
+                "ticker": action.ticker,
+                "reason": f"decision drift {_drift*100:.1f}%",
+                "proposal_id": action.proposal_id,
+                "dropped_at": "decision_drift",
+                "retryable": False,
+            })
+            price_rejection_reason[proposal_id] = (
+                f"decision drift {_drift*100:.1f}%"
+            )
+            return True  # not confirmed → dropped below
+    return False
+
+
 @dataclass
 class _PriceChecks:
     """What the price guards decided. A proposal not in ``confirmed_price_ids`` does not fill."""
@@ -1942,31 +1976,13 @@ def _apply_price_guards(actions_to_execute: list, quotes: _FillQuotes, *,
         old_price = action.price
         _drift = abs(fresh - old_price) / old_price if old_price > 0 else 0.0
         decision_prices[action.proposal_id or action.ticker] = old_price
-        # Decision-drift guard (audit 3.3): warn always; defer when enabled.
-        if _drift > _drift_pct:
-            print(f"  ⚠ {action.ticker}: price drifted {_drift*100:.1f}% since decision "
-                  f"(${old_price:.2f} → ${fresh:.2f})")
-            if (_drift_guard_on and _drift_exempt_on
-                    and _is_protective_sell(action, fresh, _stops_at_analysis)):
-                # Drift-guard switch: the stop is still breached at this
-                # price, so the sale's premise holds; fill at the fresh price.
-                print(f"  ↪ {action.ticker}: protective sell still at or below its stop "
-                      f"— exempt from the drift guard")
-            elif _drift_guard_on:
-                print(f"  ⏸ {action.ticker}: deferred — decision drift {_drift*100:.1f}% "
-                      f"exceeds {_drift_pct*100:.0f}% (guard_decision_drift). Re-analyze/approve.")
-                bad_data_tickers.add(action.ticker)
-                dropped_actions.append({
-                    "ticker": action.ticker,
-                    "reason": f"decision drift {_drift*100:.1f}%",
-                    "proposal_id": action.proposal_id,
-                    "dropped_at": "decision_drift",
-                    "retryable": False,
-                })
-                price_rejection_reason[proposal_id] = (
-                    f"decision drift {_drift*100:.1f}%"
-                )
-                continue  # not confirmed → dropped below
+        if _decision_drift_blocks(
+            action, fresh, old_price, _drift, proposal_id, _drift_pct=_drift_pct,
+            _drift_guard_on=_drift_guard_on, _drift_exempt_on=_drift_exempt_on,
+            _stops_at_analysis=_stops_at_analysis, bad_data_tickers=bad_data_tickers,
+            dropped_actions=dropped_actions, price_rejection_reason=price_rejection_reason,
+        ):
+            continue
         confirmed_price_ids.add(proposal_id)
         if _drift < 0.001:
             continue  # price hasn't moved meaningfully, skip rescale
