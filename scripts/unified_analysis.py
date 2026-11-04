@@ -2599,6 +2599,35 @@ def _reflect_after_execute(state, transactions: list, portfolio_id: str | None) 
         _diag.warning("reflection for %s skipped after execute: %s", portfolio_id, e)
 
 
+def _write_pipeline_status(*, portfolio_id: str | None, analysis_result: dict, proposed_buys: int,
+                           proposed_sells: int, executed_buys: int, executed_sells: int,
+                           dropped_actions: list, retryable: bool,
+                           retryable_proposal_ids: set) -> None:
+    """The watchdog's status file. A failure is logged."""
+    # Write pipeline status for watchdog/health monitoring
+    try:
+        status_dir = Path(
+            os.environ.get("MCR_DATA_DIR")
+            or (Path(__file__).parent.parent / "data")
+        ) / "pipeline_status"
+        status_dir.mkdir(exist_ok=True)
+        status_file = status_dir / f"{portfolio_id or 'default'}.json"
+        import json as _json
+        status = {
+            "timestamp": datetime.now().isoformat(),
+            "portfolio_id": portfolio_id or "default",
+            "ai_mode": analysis_result.get("ai_mode", "unknown"),
+            "proposed": {"buys": proposed_buys, "sells": proposed_sells},
+            "executed": {"buys": executed_buys, "sells": executed_sells},
+            "dropped": dropped_actions,
+            "lifecycle": "RETRYABLE" if retryable else "TERMINAL",
+            "retryable_proposal_ids": sorted(retryable_proposal_ids),
+        }
+        status_file.write_text(_json.dumps(status, indent=2))
+    except Exception as e:
+        _diag.warning("pipeline status for %s not written: %s", portfolio_id, e)
+
+
 def execute_approved_actions(
     analysis_result: dict,
     portfolio_id: str = None,
@@ -2836,28 +2865,12 @@ def execute_approved_actions(
     executed_buys = len([t for t in transactions if t["action"] == "BUY"])
     executed_sells = len([t for t in transactions if t["action"] == "SELL"])
 
-    # Write pipeline status for watchdog/health monitoring
-    try:
-        status_dir = Path(
-            os.environ.get("MCR_DATA_DIR")
-            or (Path(__file__).parent.parent / "data")
-        ) / "pipeline_status"
-        status_dir.mkdir(exist_ok=True)
-        status_file = status_dir / f"{portfolio_id or 'default'}.json"
-        import json as _json
-        status = {
-            "timestamp": datetime.now().isoformat(),
-            "portfolio_id": portfolio_id or "default",
-            "ai_mode": analysis_result.get("ai_mode", "unknown"),
-            "proposed": {"buys": proposed_buys, "sells": proposed_sells},
-            "executed": {"buys": executed_buys, "sells": executed_sells},
-            "dropped": dropped_actions,
-            "lifecycle": "RETRYABLE" if retryable else "TERMINAL",
-            "retryable_proposal_ids": sorted(retryable_proposal_ids),
-        }
-        status_file.write_text(_json.dumps(status, indent=2))
-    except Exception as e:
-        _diag.warning("pipeline status for %s not written: %s", portfolio_id, e)
+    _write_pipeline_status(
+        portfolio_id=portfolio_id, analysis_result=analysis_result, proposed_buys=proposed_buys,
+        proposed_sells=proposed_sells, executed_buys=executed_buys, executed_sells=executed_sells,
+        dropped_actions=dropped_actions, retryable=retryable,
+        retryable_proposal_ids=retryable_proposal_ids,
+    )
 
     # Decision Trace continuity: attach the ExecuteStep to the originating
     # analyze trace. Non-fatal if the trace file is missing (e.g. legacy
