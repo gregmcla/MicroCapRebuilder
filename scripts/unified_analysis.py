@@ -2690,6 +2690,86 @@ def _attach_execute_trace(*, portfolio_id: str | None, _trace_id: str, transacti
                           portfolio_id, _trace_id, _trace_err)
 
 
+def _record_terminal_evaluation(state, *, analysis_result: dict, portfolio_id: str | None,
+                                _trace_id: str, retryable: bool, _evaluation_approved: list,
+                                _evaluation_rejected: list, terminal_drops: list,
+                                completed_transactions: list) -> None:
+    """Close the cycle in the evaluation ledger, once it is final. A failure is logged."""
+    # Evaluation execution facts and cycle closure are terminal-only. A partial
+    # retry cannot emit a DROP now and a FILL later under the same stable event
+    # identity, nor may its post-execution cohort freeze an intermediate book.
+    # The retry slot carries cumulative durable fills until the cycle resolves.
+    if _trace_id and portfolio_id and not retryable:
+        try:
+            from evaluation_runtime import (
+                record_cycle_closed,
+                record_execution,
+                record_human_decisions,
+            )
+            _evaluation_at = datetime.now().astimezone().isoformat(timespec="seconds")
+            _human_proposals = list(_evaluation_approved) + [
+                {
+                    "proposal_id": rejected.get("proposal_id"),
+                    "ticker": rejected.get("ticker"),
+                    "action_type": rejected.get("action_type"),
+                }
+                for rejected in _evaluation_rejected
+            ]
+            record_human_decisions(
+                portfolio_id=portfolio_id,
+                trace_id=_trace_id,
+                occurred_at=_evaluation_at,
+                proposals=_human_proposals,
+                selected_proposal_ids=[
+                    str(proposal["proposal_id"]) for proposal in _evaluation_approved
+                ],
+                source="execute_approved_actions",
+            )
+            record_execution(
+                portfolio_id=portfolio_id,
+                trace_id=_trace_id,
+                occurred_at=_evaluation_at,
+                approved_proposals=_evaluation_approved,
+                drops=terminal_drops,
+                transactions=completed_transactions,
+                post_state=state,
+            )
+            filled_proposal_ids = {
+                str(tx.get("source_proposal_id") or "")
+                for tx in completed_transactions
+                if tx.get("source_proposal_id")
+            }
+            approved_proposal_ids = {
+                str(proposal.get("proposal_id") or "")
+                for proposal in _evaluation_approved
+                if proposal.get("proposal_id")
+            }
+            if approved_proposal_ids and filled_proposal_ids == approved_proposal_ids:
+                _evaluation_disposition = "FILLED"
+            elif completed_transactions:
+                _evaluation_disposition = "PARTIALLY_FILLED"
+            elif _evaluation_rejected and not _evaluation_approved:
+                _evaluation_disposition = "OPERATOR_REJECTED"
+            else:
+                _evaluation_disposition = "EXECUTION_DROPPED"
+            record_cycle_closed(
+                portfolio_id=portfolio_id,
+                trace_id=_trace_id,
+                occurred_at=_evaluation_at,
+                disposition=_evaluation_disposition,
+                decision_origin=(
+                    "system_fallback"
+                    if analysis_result.get("ai_mode") == "mechanical_fallback"
+                    else "ai_model"
+                ),
+            )
+        except Exception as _evaluation_exc:
+            logging.exception(
+                "EVALUATION TELEMETRY FAILURE after durable execution; trades remain "
+                "committed: %s", _evaluation_exc,
+            )
+
+
 def execute_approved_actions(
     analysis_result: dict,
     portfolio_id: str = None,
@@ -2941,79 +3021,12 @@ def execute_approved_actions(
         dropped_actions=dropped_actions, terminal_drops=terminal_drops, retryable=retryable,
     )
 
-    # Evaluation execution facts and cycle closure are terminal-only. A partial
-    # retry cannot emit a DROP now and a FILL later under the same stable event
-    # identity, nor may its post-execution cohort freeze an intermediate book.
-    # The retry slot carries cumulative durable fills until the cycle resolves.
-    if _trace_id and portfolio_id and not retryable:
-        try:
-            from evaluation_runtime import (
-                record_cycle_closed,
-                record_execution,
-                record_human_decisions,
-            )
-            _evaluation_at = datetime.now().astimezone().isoformat(timespec="seconds")
-            _human_proposals = list(_evaluation_approved) + [
-                {
-                    "proposal_id": rejected.get("proposal_id"),
-                    "ticker": rejected.get("ticker"),
-                    "action_type": rejected.get("action_type"),
-                }
-                for rejected in _evaluation_rejected
-            ]
-            record_human_decisions(
-                portfolio_id=portfolio_id,
-                trace_id=_trace_id,
-                occurred_at=_evaluation_at,
-                proposals=_human_proposals,
-                selected_proposal_ids=[
-                    str(proposal["proposal_id"]) for proposal in _evaluation_approved
-                ],
-                source="execute_approved_actions",
-            )
-            record_execution(
-                portfolio_id=portfolio_id,
-                trace_id=_trace_id,
-                occurred_at=_evaluation_at,
-                approved_proposals=_evaluation_approved,
-                drops=terminal_drops,
-                transactions=completed_transactions,
-                post_state=state,
-            )
-            filled_proposal_ids = {
-                str(tx.get("source_proposal_id") or "")
-                for tx in completed_transactions
-                if tx.get("source_proposal_id")
-            }
-            approved_proposal_ids = {
-                str(proposal.get("proposal_id") or "")
-                for proposal in _evaluation_approved
-                if proposal.get("proposal_id")
-            }
-            if approved_proposal_ids and filled_proposal_ids == approved_proposal_ids:
-                _evaluation_disposition = "FILLED"
-            elif completed_transactions:
-                _evaluation_disposition = "PARTIALLY_FILLED"
-            elif _evaluation_rejected and not _evaluation_approved:
-                _evaluation_disposition = "OPERATOR_REJECTED"
-            else:
-                _evaluation_disposition = "EXECUTION_DROPPED"
-            record_cycle_closed(
-                portfolio_id=portfolio_id,
-                trace_id=_trace_id,
-                occurred_at=_evaluation_at,
-                disposition=_evaluation_disposition,
-                decision_origin=(
-                    "system_fallback"
-                    if analysis_result.get("ai_mode") == "mechanical_fallback"
-                    else "ai_model"
-                ),
-            )
-        except Exception as _evaluation_exc:
-            logging.exception(
-                "EVALUATION TELEMETRY FAILURE after durable execution; trades remain "
-                "committed: %s", _evaluation_exc,
-            )
+    _record_terminal_evaluation(
+        state, analysis_result=analysis_result, portfolio_id=portfolio_id, _trace_id=_trace_id,
+        retryable=retryable, _evaluation_approved=_evaluation_approved,
+        _evaluation_rejected=_evaluation_rejected, terminal_drops=terminal_drops,
+        completed_transactions=completed_transactions,
+    )
 
     # ─── Journal finalization (contract 2) ───────────────────────────────────
     # Runs AFTER and OUTSIDE the atomic book writes: trades are already durable
