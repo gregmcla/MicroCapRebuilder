@@ -25,8 +25,7 @@ from pathlib import Path
 from typing import Optional
 
 import pandas as pd
-# Patch target: verify_system's price-failure check and tests patch
-# portfolio_state.yf.download.
+# Patch target: tests patch portfolio_state.yf.download.
 import yfinance as yf  # noqa: F401
 
 from data_files import (

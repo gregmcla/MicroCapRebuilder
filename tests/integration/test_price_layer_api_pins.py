@@ -203,3 +203,44 @@ def test_quote_route_is_404_with_no_price(yahoo, yahoo_ticker, seed_portfolio):
     with pytest.raises(HTTPException) as refused:
         get_quote("AAA", portfolio_id=sp.portfolio_id)
     assert refused.value.status_code == 404
+
+
+def test_manual_buy_prices_from_the_live_daily_fetch(yahoo, yahoo_ticker, seed_portfolio, monkeypatch):
+    from api.routes.controls import BuyRequest, buy_position
+
+    monkeypatch.setenv("DISABLE_SOCIAL", "1")
+    sp = seed_portfolio(starting_capital=100_000.0, positions=[], transactions=[])
+    yahoo_ticker.info = {"sector": "Technology", "marketCap": 2_000_000_000}
+
+    buy_position(BuyRequest(ticker="AAA", shares=10), portfolio_id=sp.portfolio_id)
+
+    asked = [call for call in yahoo.calls if call[0] == ["AAA"]]
+    assert asked == [(["AAA"], {"period": "5d", "progress": False, "auto_adjust": True})]
+    txns = pd.read_csv(sp.transactions_path())
+    assert txns.iloc[-1]["ticker"] == "AAA" and txns.iloc[-1]["price"] == 13.0
+
+
+def test_manual_buy_is_404_with_no_price(yahoo, seed_portfolio):
+    from fastapi import HTTPException
+
+    from api.routes.controls import BuyRequest, buy_position
+
+    sp = seed_portfolio(starting_capital=100_000.0, positions=[], transactions=[])
+    yahoo.frame = pd.DataFrame()
+    with pytest.raises(HTTPException) as refused:
+        buy_position(BuyRequest(ticker="AAA", shares=10), portfolio_id=sp.portfolio_id)
+    assert refused.value.status_code == 404
+
+
+def test_cli_trade_refuses_to_size_without_a_price(yahoo, seed_portfolio, capsys):
+    import mcr
+
+    sp = seed_portfolio(starting_capital=100_000.0, positions=[], transactions=[])
+    yahoo.frame = pd.DataFrame()
+    args = SimpleNamespace(portfolio=sp.portfolio_id, ticker="aaa", side="buy", dollars=1000.0,
+                           shares=None, price=None)
+
+    assert mcr.cmd_trade(args) == 1
+    assert "no live price for AAA" in capsys.readouterr().out
+    asked = [call for call in yahoo.calls if call[0] == ["AAA"]]
+    assert asked == [(["AAA"], {"period": "5d", "progress": False, "auto_adjust": True})]

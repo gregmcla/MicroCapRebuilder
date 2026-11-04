@@ -83,8 +83,8 @@ def fetch_buy_facts(tickers: list[str], deadline_s: float | None = None) -> BuyF
 
     def lookup_info(ticker: str) -> None:
         try:
-            import yfinance as _yf
-            answer = _yf.Ticker(ticker).info
+            from price_layer import company_info
+            answer = company_info(ticker)
             if isinstance(answer, dict) and answer:
                 info[ticker] = answer
         except Exception as exc:

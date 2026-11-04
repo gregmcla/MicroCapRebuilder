@@ -220,8 +220,7 @@ def close_all(portfolio_id: str = Depends(validate_portfolio_id)):
 @router.get("/quote/{ticker}")
 def get_quote(ticker: str, portfolio_id: str = Depends(validate_portfolio_id)):
     """Get live price + portfolio risk defaults for a ticker."""
-    from portfolio_state import fetch_prices_batch
-    from price_layer import company_info
+    from price_layer import company_info, fetch_prices_batch
     from hosted_runtime import tracked_thread as Thread
 
     prices, failures, prev_closes, _ = fetch_prices_batch([ticker])
@@ -271,7 +270,7 @@ def get_quote(ticker: str, portfolio_id: str = Depends(validate_portfolio_id)):
 @router.post("/buy")
 def buy_position(body: BuyRequest, portfolio_id: str = Depends(validate_portfolio_id)):
     """Manually buy a position at market price."""
-    from portfolio_state import fetch_prices_batch
+    from price_layer import fetch_prices_batch
 
     if body.shares <= 0:
         raise HTTPException(status_code=400, detail="Shares must be positive")

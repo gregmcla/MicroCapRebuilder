@@ -66,12 +66,12 @@ def _check_ledger(pid: str):
 @check("price_failures_honest")
 def _check_price_failures(pid: str):
     """fetch_prices_batch reports every unpriced ticker as a failure."""
-    import portfolio_state as ps
+    import price_layer
     from unittest.mock import patch
     import pandas as pd
     tickers = ["ZZZFAKE1", "ZZZFAKE2"]
-    with patch.object(ps.yf, "download", return_value=pd.DataFrame()):
-        prices, failures, _, _ = ps.fetch_prices_batch(tickers)
+    with patch.object(price_layer.yf, "download", return_value=pd.DataFrame()):
+        prices, failures, _, _ = price_layer.fetch_prices_batch(tickers)
     ok = prices == {} and set(failures) == set(tickers)
     return ok, ("all unpriced tickers flagged" if ok else f"prices={prices} failures={failures}")
 
