@@ -1780,6 +1780,47 @@ def _regular_session_fill_quotes(all_tickers: list, actions_to_execute: list,
                        public_tickers=public_tickers, crash_confirmed=crash_confirmed)
 
 
+def _execution_guard_config(portfolio_id: str | None) -> dict:
+    """The desk config for the price guards; unreadable means their defaults."""
+    try:
+        from data_files import load_config as _dd_load
+        _exec_cfg = _dd_load(portfolio_id) or {}
+    except Exception as _dd_exc:
+        # The constraint step re-reads the config unguarded, so a config
+        # that stays unreadable still stops this execute before any write.
+        _diag.warning("execute %s: desk config unreadable for the execution "
+                      "guards; using their defaults: %s", portfolio_id, _dd_exc)
+        _exec_cfg = {}
+    return _exec_cfg
+
+
+def _fill_guard_settings(_exec_cfg: dict, _off_session: bool) -> tuple[float, bool, float]:
+    """The drift tolerance, whether the drift guard is on, and the slippage in bps."""
+    # Decision-vs-execution drift guard (audit 3.3). decision_prices records
+    # the price the AI decided on, per action, so the ledger can later show
+    # how far the fill drifted. When guard_decision_drift is enabled, an
+    # action whose fill has moved more than decision_drift_pct from the
+    # decision price is DEFERRED for re-review rather than silently rescaled
+    # (APPF was decided at $167.84 and executed at $175 — 4.3% — and the
+    # decision premise was even more stale by fill time).
+    _drift_pct = float(_exec_cfg.get("decision_drift_pct", 0.02) or 0.02)
+    # Extended-hours decisions always get the guard. A model may have seen
+    # a quote minutes earlier; silently filling after a >2% move changes the
+    # trade it approved. Regular-hours behaviour remains configurable.
+    # Default ON. A >2% move means the price/size premise the PM approved
+    # has changed; silently rescaling it is a different trade. Desks may
+    # explicitly opt out, but absence is no longer an unsafe opt-out.
+    _drift_guard_on = bool(_exec_cfg.get("guard_decision_drift", True)) or _off_session
+    # Slippage model (audit 3.7). Default 0 = OFF: the recorded fill equals
+    # the fetched quote, unchanged. Set slippage_bps (per side) to book BUYs
+    # above / SELLs below the quote — makes recorded P&L reflect real market
+    # impact on ~$202M of gross trading. Gated off because whether the
+    # system's price IS the real broker fill or an estimate is the owner's
+    # call; commissions stay $0 (Public.com is commission-free).
+    _slippage_bps = float(_exec_cfg.get("slippage_bps", 0) or 0)
+    return _drift_pct, _drift_guard_on, _slippage_bps
+
+
 def execute_approved_actions(
     analysis_result: dict,
     portfolio_id: str = None,
@@ -1882,15 +1923,7 @@ def execute_approved_actions(
     _slippage_bps = 0.0
     all_tickers = [r.original.ticker for r in actions_to_execute]
     if all_tickers:
-        try:
-            from data_files import load_config as _dd_load
-            _exec_cfg = _dd_load(portfolio_id) or {}
-        except Exception as _dd_exc:
-            # The constraint step re-reads the config unguarded, so a config
-            # that stays unreadable still stops this execute before any write.
-            _diag.warning("execute %s: desk config unreadable for the execution "
-                          "guards; using their defaults: %s", portfolio_id, _dd_exc)
-            _exec_cfg = {}
+        _exec_cfg = _execution_guard_config(portfolio_id)
         # Review phase 6 switches, both off by default. A protective sell is a
         # SELL whose execution price is at or below the analysis-time stop.
         _crash_sells_on = protective_sells_on_crash_days(_exec_cfg)
@@ -1908,28 +1941,7 @@ def execute_approved_actions(
         live_prices, prev_closes = quotes.live_prices, quotes.prev_closes
         crash_confirmed = quotes.crash_confirmed
 
-        # Decision-vs-execution drift guard (audit 3.3). decision_prices records
-        # the price the AI decided on, per action, so the ledger can later show
-        # how far the fill drifted. When guard_decision_drift is enabled, an
-        # action whose fill has moved more than decision_drift_pct from the
-        # decision price is DEFERRED for re-review rather than silently rescaled
-        # (APPF was decided at $167.84 and executed at $175 — 4.3% — and the
-        # decision premise was even more stale by fill time).
-        _drift_pct = float(_exec_cfg.get("decision_drift_pct", 0.02) or 0.02)
-        # Extended-hours decisions always get the guard. A model may have seen
-        # a quote minutes earlier; silently filling after a >2% move changes the
-        # trade it approved. Regular-hours behaviour remains configurable.
-        # Default ON. A >2% move means the price/size premise the PM approved
-        # has changed; silently rescaling it is a different trade. Desks may
-        # explicitly opt out, but absence is no longer an unsafe opt-out.
-        _drift_guard_on = bool(_exec_cfg.get("guard_decision_drift", True)) or _off_session
-        # Slippage model (audit 3.7). Default 0 = OFF: the recorded fill equals
-        # the fetched quote, unchanged. Set slippage_bps (per side) to book BUYs
-        # above / SELLs below the quote — makes recorded P&L reflect real market
-        # impact on ~$202M of gross trading. Gated off because whether the
-        # system's price IS the real broker fill or an estimate is the owner's
-        # call; commissions stay $0 (Public.com is commission-free).
-        _slippage_bps = float(_exec_cfg.get("slippage_bps", 0) or 0)
+        _drift_pct, _drift_guard_on, _slippage_bps = _fill_guard_settings(_exec_cfg, _off_session)
 
         price_rejection_reason: dict[str, str] = {}
         for reviewed in actions_to_execute:
