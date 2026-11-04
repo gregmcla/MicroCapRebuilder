@@ -51,7 +51,7 @@ This section is the shared verification policy for Codex and Claude.
   skills. Application tests and service restarts are unnecessary for prose changes.
 - Backend code changes: run affected tests with `.venv/bin/python -m pytest`.
   Use the isolation contract below before running tests that touch data paths.
-- Before changing `unified_analysis.py`, `yf_session.py`, `screener_provider.py`,
+- Before changing `unified_analysis.py`, `yf_session.py`, `price_layer.py`, `screener_provider.py`,
   `stock_discovery.py`, or the `execute_approved_actions` write path, run
   `.venv/bin/python -m pytest tests/integration/ -v`; verify again afterward.
 - Run `.venv/bin/python -m pytest tests/ scripts/tests/` for cross-cutting backend
@@ -110,6 +110,10 @@ portfolio-state, learning-promotion, or execution mutations outside the request.
   through shared download helpers.
 - Never open `stock_info_cache.pkl` or `sector_mapping.json` directly. Use
   `metadata_cache`, which owns locking and merge-before-write behavior.
+- Market data goes through `price_layer.py`: bars, live prices, Public.com quotes
+  and company info. Price sanity rules live in `price_sanity.py`, one named rule
+  per purpose, deliberately different widths. A new direct Yahoo or Public.com
+  path fails `scripts/tests/test_price_layer_boundary.py`.
 - `fetch_prices_batch()` returns
   `(prices, failures, prev_closes, today_closes)`. `prices` and `failures` must
   partition the requested tickers; do not restore piecemeal failure reporting.
