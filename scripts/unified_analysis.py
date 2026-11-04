@@ -1539,6 +1539,67 @@ def _refuse_without_decision_record(analysis_result: dict, actions_to_execute: l
     return None
 
 
+def _market_gate(actions_to_execute: list, portfolio_id: str | None,
+                 allow_closed: bool) -> tuple[str, bool, dict | None]:
+    """The session to price in, whether it is off-session, and any refusal to return."""
+    # ── Market-status gate (audit 0.1, hardened after CBZ 2026-07-29) ────────
+    # Regular hours use the cross-validated Public/yfinance path below.
+    # Off-session execution requires an explicit human/policy opt-in. Active
+    # PRE_MARKET / AFTER_HOURS sessions prefer a fresh one-minute quote. Names
+    # without one then use the same bounded, actually-observed one-minute path
+    # as CLOSED / WEEKEND. Every accepted observation persists its timestamp,
+    # age, session, and source. A daily close is never silently promoted to a
+    # fill. CBZ proved that policy necessary when an 08:29 sale booked $46.70
+    # (prior close) while the current extended quote was $54.50.
+    _market_status = "OPEN"
+    _off_session = False
+    if actions_to_execute:
+        try:
+            from data_files import load_config as _mg_load
+            _mg_cfg = _mg_load(portfolio_id) or {}
+        except Exception as _mg_exc:
+            _diag.warning("execute %s: desk config unreadable for the market gate; "
+                          "off-session fills stay blocked: %s", portfolio_id, _mg_exc)
+            _mg_cfg = {}
+        _cfg_allows_closed = bool(
+            (_mg_cfg.get("execution") or {}).get("allow_closed_market", False))
+        try:
+            from data_freshness import execution_window, market_status
+            _market_status = market_status()
+            _execution_window = execution_window(status=_market_status)
+        except Exception as _ms_exc:
+            _market_status = "CLOSED"  # fail closed: can't confirm open → don't fill
+            _execution_window = {"allowed": False}
+            _diag.warning("execute %s: market_status check failed, failing closed: %s",
+                          portfolio_id, _ms_exc)
+        _off_session = _market_status != "OPEN"
+    if actions_to_execute and _off_session:
+        _status = _market_status
+        _off_session_allowed = bool(allow_closed or _cfg_allows_closed)
+        if not _off_session_allowed:
+            msg = (
+                f"Execution BLOCKED: market is {_status}, not OPEN. Re-run during "
+                f"the regular session, or enable execution.allow_closed_market / "
+                f"pass allow_closed to permit an explicitly sourced off-session fill."
+            )
+            print(f"  ⛔ {msg}")
+            return _market_status, _off_session, {
+                "executed": 0, "blocked": True, "market_status": _status, "message": msg,
+            }
+        if _status in {"PRE_MARKET", "AFTER_HOURS"}:
+            _quote_rule = (
+                "an uncached one-minute quote no more than 5 minutes old, then "
+                "a bounded timestamped one-minute observation"
+            )
+        else:
+            _quote_rule = "the latest actual one-minute market print (timestamp recorded)"
+        print(
+            f"  🌙 Market is {_status} — off-session execution allowed by "
+            f"{'caller override' if allow_closed else 'desk policy'}; requires {_quote_rule}."
+        )
+    return _market_status, _off_session, None
+
+
 def execute_approved_actions(
     analysis_result: dict,
     portfolio_id: str = None,
@@ -1606,59 +1667,11 @@ def execute_approved_actions(
     if _refusal:
         return _refusal
 
-    # ── Market-status gate (audit 0.1, hardened after CBZ 2026-07-29) ────────
-    # Regular hours use the cross-validated Public/yfinance path below.
-    # Off-session execution requires an explicit human/policy opt-in. Active
-    # PRE_MARKET / AFTER_HOURS sessions prefer a fresh one-minute quote. Names
-    # without one then use the same bounded, actually-observed one-minute path
-    # as CLOSED / WEEKEND. Every accepted observation persists its timestamp,
-    # age, session, and source. A daily close is never silently promoted to a
-    # fill. CBZ proved that policy necessary when an 08:29 sale booked $46.70
-    # (prior close) while the current extended quote was $54.50.
-    _market_status = "OPEN"
-    _off_session = False
-    if actions_to_execute:
-        try:
-            from data_files import load_config as _mg_load
-            _mg_cfg = _mg_load(portfolio_id) or {}
-        except Exception as _mg_exc:
-            _diag.warning("execute %s: desk config unreadable for the market gate; "
-                          "off-session fills stay blocked: %s", portfolio_id, _mg_exc)
-            _mg_cfg = {}
-        _cfg_allows_closed = bool(
-            (_mg_cfg.get("execution") or {}).get("allow_closed_market", False))
-        try:
-            from data_freshness import execution_window, market_status
-            _market_status = market_status()
-            _execution_window = execution_window(status=_market_status)
-        except Exception as _ms_exc:
-            _market_status = "CLOSED"  # fail closed: can't confirm open → don't fill
-            _execution_window = {"allowed": False}
-            _diag.warning("execute %s: market_status check failed, failing closed: %s",
-                          portfolio_id, _ms_exc)
-        _off_session = _market_status != "OPEN"
-    if actions_to_execute and _off_session:
-        _status = _market_status
-        _off_session_allowed = bool(allow_closed or _cfg_allows_closed)
-        if not _off_session_allowed:
-            msg = (
-                f"Execution BLOCKED: market is {_status}, not OPEN. Re-run during "
-                f"the regular session, or enable execution.allow_closed_market / "
-                f"pass allow_closed to permit an explicitly sourced off-session fill."
-            )
-            print(f"  ⛔ {msg}")
-            return {"executed": 0, "blocked": True, "market_status": _status, "message": msg}
-        if _status in {"PRE_MARKET", "AFTER_HOURS"}:
-            _quote_rule = (
-                "an uncached one-minute quote no more than 5 minutes old, then "
-                "a bounded timestamped one-minute observation"
-            )
-        else:
-            _quote_rule = "the latest actual one-minute market print (timestamp recorded)"
-        print(
-            f"  🌙 Market is {_status} — off-session execution allowed by "
-            f"{'caller override' if allow_closed else 'desk policy'}; requires {_quote_rule}."
-        )
+    _market_status, _off_session, _refusal = _market_gate(
+        actions_to_execute, portfolio_id, allow_closed,
+    )
+    if _refusal:
+        return _refusal
 
     # Pre-trade snapshot (P0, 2026-07-05): the book CSVs are gitignored — this
     # backup is the only pre-state we'll have if this execute goes wrong.
