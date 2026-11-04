@@ -2799,6 +2799,45 @@ def _finalize_journal_after_execute(state, *, analysis_result: dict, portfolio_i
                                drops=terminal_drops)
 
 
+def _settle_attempt(*, transactions: list, _prior_transactions: list, dropped_actions: list,
+                    _prior_terminal_drops: list, retryable_proposal_ids: set,
+                    _evaluation_approved: list, _evaluation_rejected: list,
+                    _prior_progress: dict) -> tuple[list, list, bool, dict]:
+    """Add this attempt to the batch's history: its fills, final drops, retry state and handoff."""
+    completed_transactions = _dedupe_records(
+        _prior_transactions + transactions, "transaction_id"
+    )
+    completed_proposal_ids = {
+        str(tx.get("source_proposal_id") or "") for tx in completed_transactions
+        if tx.get("source_proposal_id")
+    }
+    retryable_proposal_ids.difference_update(completed_proposal_ids)
+    terminal_drops = _dedupe_records(
+        _prior_terminal_drops
+        + [drop for drop in dropped_actions if not drop.get("retryable")],
+        "proposal_id", "dropped_at", "reason",
+    )
+    retryable = bool(retryable_proposal_ids)
+    _execution_progress = {
+        "approved_proposals": _evaluation_approved,
+        "user_rejected_proposals": _evaluation_rejected,
+        "completed_transactions": completed_transactions,
+        "terminal_drops": terminal_drops,
+        "attempts": int(_prior_progress.get("attempts") or 0) + 1,
+    }
+
+    if retryable:
+        print(
+            f"\n⏸ Executed {len(transactions)} action(s) this attempt; "
+            f"{len(retryable_proposal_ids)} proposal(s) remain available to retry"
+        )
+    elif transactions:
+        print(f"\n✅ Executed {len(transactions)} action(s)")
+    else:
+        print("\n⚠️  Zero actions executed")
+    return completed_transactions, terminal_drops, retryable, _execution_progress
+
+
 def execute_approved_actions(
     analysis_result: dict,
     portfolio_id: str = None,
@@ -2997,37 +3036,12 @@ def execute_approved_actions(
 
     _write_post_mortems(state, sell_pairs, analysis_result, portfolio_id)
 
-    completed_transactions = _dedupe_records(
-        _prior_transactions + transactions, "transaction_id"
+    completed_transactions, terminal_drops, retryable, _execution_progress = _settle_attempt(
+        transactions=transactions, _prior_transactions=_prior_transactions,
+        dropped_actions=dropped_actions, _prior_terminal_drops=_prior_terminal_drops,
+        retryable_proposal_ids=retryable_proposal_ids, _evaluation_approved=_evaluation_approved,
+        _evaluation_rejected=_evaluation_rejected, _prior_progress=_prior_progress,
     )
-    completed_proposal_ids = {
-        str(tx.get("source_proposal_id") or "") for tx in completed_transactions
-        if tx.get("source_proposal_id")
-    }
-    retryable_proposal_ids.difference_update(completed_proposal_ids)
-    terminal_drops = _dedupe_records(
-        _prior_terminal_drops
-        + [drop for drop in dropped_actions if not drop.get("retryable")],
-        "proposal_id", "dropped_at", "reason",
-    )
-    retryable = bool(retryable_proposal_ids)
-    _execution_progress = {
-        "approved_proposals": _evaluation_approved,
-        "user_rejected_proposals": _evaluation_rejected,
-        "completed_transactions": completed_transactions,
-        "terminal_drops": terminal_drops,
-        "attempts": int(_prior_progress.get("attempts") or 0) + 1,
-    }
-
-    if retryable:
-        print(
-            f"\n⏸ Executed {len(transactions)} action(s) this attempt; "
-            f"{len(retryable_proposal_ids)} proposal(s) remain available to retry"
-        )
-    elif transactions:
-        print(f"\n✅ Executed {len(transactions)} action(s)")
-    else:
-        print("\n⚠️  Zero actions executed")
 
     _learn_weights_after_execute(state, sell_pairs, portfolio_id)
 
