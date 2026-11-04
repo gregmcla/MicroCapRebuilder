@@ -38,7 +38,7 @@ from post_mortem import PostMortemAnalyzer, save_post_mortem
 from factor_learning import FactorLearner  # kept for Intelligence Panel read-only use
 from bayesian_weights import update_weights_for_portfolio as _apply_weight_adjustments
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field as dataclass_field
 from data_files import (
     get_daily_snapshots_file,
     get_positions_file,
@@ -1650,13 +1650,13 @@ def _user_rejection_drops(user_rejected_proposals: list) -> list[dict]:
 @dataclass
 class _FillQuotes:
     """What the price step found: the only prices a fill may use, and where each came from."""
-    live_prices: dict = field(default_factory=dict)
-    prev_closes: dict = field(default_factory=dict)
-    quote_times: dict = field(default_factory=dict)
-    quote_sources: dict = field(default_factory=dict)
-    quote_provenance: dict = field(default_factory=dict)
-    public_tickers: set = field(default_factory=set)
-    crash_confirmed: set = field(default_factory=set)
+    live_prices: dict = dataclass_field(default_factory=dict)
+    prev_closes: dict = dataclass_field(default_factory=dict)
+    quote_times: dict = dataclass_field(default_factory=dict)
+    quote_sources: dict = dataclass_field(default_factory=dict)
+    quote_provenance: dict = dataclass_field(default_factory=dict)
+    public_tickers: set = dataclass_field(default_factory=set)
+    crash_confirmed: set = dataclass_field(default_factory=set)
 
 
 def _off_session_fill_quotes(all_tickers: list, _market_status: str) -> _FillQuotes:
@@ -1938,11 +1938,11 @@ def _refresh_action_to_fresh_price(action, fresh: float, old_price: float) -> No
 @dataclass
 class _PriceChecks:
     """What the price guards decided. A proposal not in ``confirmed_price_ids`` does not fill."""
-    confirmed_price_ids: set = field(default_factory=set)
-    bad_data_tickers: set = field(default_factory=set)
-    temporary_price_ids: set = field(default_factory=set)
-    decision_prices: dict = field(default_factory=dict)
-    price_rejection_reason: dict = field(default_factory=dict)
+    confirmed_price_ids: set = dataclass_field(default_factory=set)
+    bad_data_tickers: set = dataclass_field(default_factory=set)
+    temporary_price_ids: set = dataclass_field(default_factory=set)
+    decision_prices: dict = dataclass_field(default_factory=dict)
+    price_rejection_reason: dict = dataclass_field(default_factory=dict)
 
 
 def _apply_price_guards(actions_to_execute: list, quotes: _FillQuotes, *,
