@@ -83,6 +83,7 @@ from price_sanity import (  # noqa: F401 - names other modules and tests import 
     crash_quote_confirmed,
     mark_sources_agree,
 )
+from pandas_compat import concat_rows
 from cache_layer import get_logger as _cl_get_logger
 _regime_log = _cl_get_logger("regime")
 _price_log = _cl_get_logger("position_prices")
@@ -828,7 +829,7 @@ def save_transactions_batch(state: PortfolioState, transactions: list) -> Portfo
                 raise RuntimeError(
                     f"transactions.csv unreadable — refusing to write over it: {e}"
                 ) from e
-            df_combined = pd.concat([df_disk, df_new], ignore_index=True)
+            df_combined = concat_rows([df_disk, df_new])
         else:
             df_combined = df_new
 
@@ -925,7 +926,7 @@ def update_position(
             "sector": sector,
             "price_high": price,  # high watermark for trailing stop — updated on every price refresh
         }
-        df = pd.concat([df, pd.DataFrame([new_row])], ignore_index=True)
+        df = concat_rows([df, pd.DataFrame([new_row])])
 
     positions_value = float(df["market_value"].sum())
     return replace(
@@ -1084,7 +1085,7 @@ def save_snapshot(state: PortfolioState, benchmark_value: Optional[float] = None
         else:
             df = pd.DataFrame(columns=DAILY_SNAPSHOT_COLUMNS)
 
-        df = pd.concat([df, pd.DataFrame([snapshot])], ignore_index=True)
+        df = concat_rows([df, pd.DataFrame([snapshot])])
         tmp_file = snapshots_file.with_name(snapshots_file.name + ".tmp")
         try:
             df.to_csv(tmp_file, index=False)
