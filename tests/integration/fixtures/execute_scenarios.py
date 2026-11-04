@@ -587,5 +587,12 @@ add("sector_map_not_a_map_alone_raises_type_error", ["TypeError"], **desk("SSS")
     analysis={"portfolio_context": {"sector_map": [["AAA", "Tech"]]}},
     approved=[sell("SSS")], yahoo={"SSS": 100.0})
 
+add("duplicate_guard_with_no_trace_column_in_the_state", ["books.update_position"], **desk("SSS"),
+    state_lacks_columns=("source_trace_id",), approved=[buy("AAA", shares=10)],
+    yahoo={"AAA": 100.0, "SSS": 100.0})
+add("duplicate_guard_with_no_proposal_column_in_the_state", ["books.update_position"], **desk("SSS"),
+    state_lacks_columns=("source_proposal_id",), approved=[buy("AAA", shares=10)],
+    yahoo={"AAA": 100.0, "SSS": 100.0})
+
 BY_NAME = {s.name: s for s in SCENARIOS}
 assert len(BY_NAME) == len(SCENARIOS), "duplicate scenario name"

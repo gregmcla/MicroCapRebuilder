@@ -51,7 +51,7 @@ import time
 import uuid
 from contextlib import contextmanager
 from copy import deepcopy
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Callable
@@ -221,6 +221,7 @@ class Scenario:
     faults: dict = field(default_factory=dict)     # seam name -> (exception, nth call or None)
     constraints_pass_through: bool = False         # reach the backstops behind the engine
     missing_entry_columns: bool = False            # a broken deploy of entry_signals
+    state_lacks_columns: tuple = ()                # ledger columns the loaded state does not have
     prepare: Callable | None = None                # edits the seeded desk before the call
     then: dict | None = None       # a second call: field overrides, carrying retry progress
 
@@ -437,6 +438,17 @@ def _install_stubs(rec: _Recorder, scenario_ref: list, monkeypatch) -> None:
     # ── Book writes and reads ──────────────────────────────────────────────
     wrap(unified_analysis, "load_portfolio_state", "state.load",
          lambda *a, **k: {"fetch_prices": k.get("fetch_prices")})
+    if rec.scenario.state_lacks_columns:
+        # The real loader restores every ledger column, so the duplicate guard's
+        # handling of a missing one can only be reached from here.
+        load = unified_analysis.load_portfolio_state
+
+        def load_without_columns(*args, **kwargs):
+            state = load(*args, **kwargs)
+            return replace(state, transactions=state.transactions.drop(
+                columns=list(current().state_lacks_columns)))
+
+        monkeypatch.setattr(unified_analysis, "load_portfolio_state", load_without_columns)
     wrap(unified_analysis, "save_transactions_batch", "books.save_transactions",
          lambda state, rows: [f"{r['action']} {r['ticker']} {r['shares']}" for r in rows])
     wrap(unified_analysis, "update_position", "books.update_position",
