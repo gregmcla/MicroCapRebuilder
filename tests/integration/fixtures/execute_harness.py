@@ -29,6 +29,8 @@ How little is normalized (the PR lists the same thing):
    changes on purpose.
 5. The desk ID is fixed, by fixing the seed's random suffix.
 6. ``TZ`` is set for the run, so the machine's zone cannot leak into the output.
+7. In ``calls``, the tickers for the book-mark fetch are sorted, because the state
+   loader builds that list from a set.
 
 Everything outside the function under test stays real where it can run offline:
 the book writers, the constraint engine, the evaluation ledger, the journal, the
