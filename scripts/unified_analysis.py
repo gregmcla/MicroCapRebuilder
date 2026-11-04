@@ -2072,6 +2072,29 @@ def _drop_unconfirmed_actions(actions_to_execute: list, checks: _PriceChecks, *,
     return actions_to_execute
 
 
+def _prefetch_buy_facts(analysis_result: dict, actions_to_execute: list) -> tuple:
+    """The analysis sector map, the buy facts, and the sectors filled in. Runs before the lock."""
+    # Everything a buy needs from the network is fetched here, before the lock,
+    # on daemon threads sharing one deadline (see entry_signals): the sector for
+    # a buy the analysis didn't know (it used to be looked up inside the book
+    # write, between the ledger row and positions.csv, with no timeout), and the
+    # heat and market cap recorded on the BUY row. A failed or late answer is
+    # blank; the trade neither waits for it nor fails on it.
+    from entry_signals import fetch_buy_facts, sector_from_info
+    _buy_sector_map = (analysis_result.get("portfolio_context", {}) or {}).get("sector_map", {}) or {}
+    _buy_tickers = sorted({
+        r.original.ticker for r in actions_to_execute if r.original.action_type == "BUY"
+    })
+    _buy_facts = fetch_buy_facts(_buy_tickers, _BUY_LOOKUP_DEADLINE_S)
+    _prefetched_sectors = {
+        ticker: sector
+        for ticker in _buy_tickers
+        if _sector_is_blank(_buy_sector_map.get(ticker, ""))
+        and (sector := sector_from_info(_buy_facts.info.get(ticker.upper())))
+    }
+    return _buy_sector_map, _buy_facts, _prefetched_sectors
+
+
 def execute_approved_actions(
     analysis_result: dict,
     portfolio_id: str = None,
@@ -2211,25 +2234,9 @@ def execute_approved_actions(
     # fetches above stay OUTSIDE the lock — but the state load (which also
     # batch-refreshes held-position prices) must happen inside it so cash
     # and held-share validation run against the true current books.
-    #
-    # Everything a buy needs from the network is fetched here, before the lock,
-    # on daemon threads sharing one deadline (see entry_signals): the sector for
-    # a buy the analysis didn't know (it used to be looked up inside the book
-    # write, between the ledger row and positions.csv, with no timeout), and the
-    # heat and market cap recorded on the BUY row. A failed or late answer is
-    # blank; the trade neither waits for it nor fails on it.
-    from entry_signals import entry_columns, fetch_buy_facts, sector_from_info
-    _buy_sector_map = (analysis_result.get("portfolio_context", {}) or {}).get("sector_map", {}) or {}
-    _buy_tickers = sorted({
-        r.original.ticker for r in actions_to_execute if r.original.action_type == "BUY"
-    })
-    _buy_facts = fetch_buy_facts(_buy_tickers, _BUY_LOOKUP_DEADLINE_S)
-    _prefetched_sectors = {
-        ticker: sector
-        for ticker in _buy_tickers
-        if _sector_is_blank(_buy_sector_map.get(ticker, ""))
-        and (sector := sector_from_info(_buy_facts.info.get(ticker.upper())))
-    }
+    _buy_sector_map, _buy_facts, _prefetched_sectors = _prefetch_buy_facts(
+        analysis_result, actions_to_execute,
+    )
     from portfolio_lock import portfolio_lock
     with portfolio_lock(portfolio_id):
         state = load_portfolio_state(fetch_prices=True, portfolio_id=portfolio_id)
@@ -2486,6 +2493,7 @@ def execute_approved_actions(
             if action.action_type == "BUY":
                 # Heat and market cap as fetched just before the lock; blank when
                 # unknown. Sells keep today's shape (neither column).
+                from entry_signals import entry_columns
                 tx.update(entry_columns(action.ticker, _buy_facts))
             validated.append((reviewed, tx))
 
