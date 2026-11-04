@@ -38,6 +38,7 @@ from post_mortem import PostMortemAnalyzer, save_post_mortem
 from factor_learning import FactorLearner  # kept for Intelligence Panel read-only use
 from bayesian_weights import update_weights_for_portfolio as _apply_weight_adjustments
 from contextlib import contextmanager
+from dataclasses import dataclass, field
 from data_files import (
     get_daily_snapshots_file,
     get_positions_file,
@@ -1646,6 +1647,139 @@ def _user_rejection_drops(user_rejected_proposals: list) -> list[dict]:
     return dropped_actions
 
 
+@dataclass
+class _FillQuotes:
+    """What the price step found: the only prices a fill may use, and where each came from."""
+    live_prices: dict = field(default_factory=dict)
+    prev_closes: dict = field(default_factory=dict)
+    quote_times: dict = field(default_factory=dict)
+    quote_sources: dict = field(default_factory=dict)
+    quote_provenance: dict = field(default_factory=dict)
+    public_tickers: set = field(default_factory=set)
+    crash_confirmed: set = field(default_factory=set)
+
+
+def _off_session_fill_quotes(all_tickers: list, _market_status: str) -> "_FillQuotes":
+    """Observed one-minute prices; Public.com and daily closes never price a fill here."""
+    quote_sources: dict[str, str] = {}
+    quote_provenance: dict[str, dict] = {}
+    # The daily bars are a sanity baseline only. Never promote them to
+    # live_prices: before the open they are yesterday's close, which is
+    # exactly how the CBZ fill was misbooked.
+    regular_closes, _, _, _ = fetch_prices_batch(all_tickers)
+    prev_closes = regular_closes
+    if _market_status in {"PRE_MARKET", "AFTER_HOURS"}:
+        live_prices, missing, quote_times = fetch_extended_hours_prices(
+            all_tickers, session_status=_market_status,
+        )
+        quote_sources.update({
+            ticker: "yfinance_extended_1m" for ticker in live_prices
+        })
+        if missing:
+            observed, _, observed_times = fetch_last_observed_prices(missing)
+            live_prices.update(observed)
+            quote_times.update(observed_times)
+            quote_sources.update({
+                ticker: "yfinance_last_observed_1m" for ticker in observed
+            })
+        _price_label = "Extended-hours observed prices"
+    else:
+        live_prices, _, quote_times = fetch_last_observed_prices(all_tickers)
+        quote_sources.update({
+            ticker: "yfinance_last_observed_1m" for ticker in live_prices
+        })
+        _price_label = "Last observed one-minute prices"
+    for ticker, quote_at in quote_times.items():
+        quote_provenance[ticker] = _quote_provenance(
+            source=quote_sources[ticker],
+            quote_at=quote_at,
+            execution_session=_market_status,
+        )
+    print(
+        f"  🌙 {_price_label}: {len(live_prices)} of {len(all_tickers)} "
+        f"requested (Public.com and daily-close fallback disabled)"
+    )
+    for ticker, quote_at in quote_times.items():
+        provenance = quote_provenance[ticker]
+        age = provenance.get("age_seconds")
+        age_label = "unknown age" if age is None else f"{age}s old"
+        print(
+            f"     {ticker}: ${live_prices[ticker]:.2f} @ {quote_at} "
+            f"({provenance['quote_session']}, {age_label}, "
+            f"{provenance['source']})"
+        )
+    return _FillQuotes(live_prices=live_prices, prev_closes=prev_closes, quote_times=quote_times,
+                       quote_sources=quote_sources, quote_provenance=quote_provenance)
+
+
+def _regular_session_fill_quotes(all_tickers: list, actions_to_execute: list,
+                                 _market_status: str, _crash_sells_on: bool) -> "_FillQuotes":
+    """Public.com when it agrees with Yahoo, otherwise Yahoo; a lone Public.com quote is refused."""
+    # During the regular session, fetch yfinance prices for cross-checking
+    # even when Public.com is available. Public.com has had stale incidents
+    # (e.g., 2026-04-23 INTC quoted at $80 when real price was $67), and
+    # trusting a single source with no sanity baseline risked bad fills.
+    # Public.com is SKIPPED off-session. On a closed market it serves
+    # weeks-old quotes (2026-07-05: 27 positions across 6 books corrupted,
+    # ATLC -42%, GNRC at May prices). That skip previously existed only in
+    # portfolio_state.py:117 — the DISPLAY path — while execute called
+    # fetch_live_quotes unguarded and was protected only by the blanket
+    # market block. Now that off-session fills are permitted, the guard has
+    # to exist here too (live_quotes), or opening the gate re-opens that incident.
+    # SELL tickers whose Yahoo and Public.com quotes agree (crash rule).
+    crash_confirmed: set[str] = set()
+    live_prices: dict = {}
+    public_tickers: set[str] = set()
+    pub_prices: dict = {}
+    if live_quotes_available(_market_status):
+        pub_prices, _ = live_quotes(all_tickers, session_status=_market_status)
+    if not _crash_sells_on:
+        yf_prices, _, prev_closes, _ = fetch_prices_batch(all_tickers)
+    else:
+        _crash_sink: dict = {}
+        yf_prices, _, prev_closes, _ = fetch_prices_batch(
+            all_tickers, crash_sink=_crash_sink,
+        )
+        _sell_tickers = {
+            r.original.ticker for r in actions_to_execute
+            if r.original.action_type == "SELL"
+        }
+        # A fall the Yahoo filter threw out comes back only for a sale
+        # and only when Public.com quotes the same price.
+        for ticker, (crash_price, crash_prev) in _crash_sink.items():
+            if ticker in _sell_tickers and crash_quote_confirmed(
+                crash_price, pub_prices.get(ticker)
+            ):
+                yf_prices[ticker] = crash_price
+                prev_closes[ticker] = crash_prev
+        crash_confirmed = {
+            ticker for ticker in _sell_tickers
+            if crash_quote_confirmed(yf_prices.get(ticker), pub_prices.get(ticker))
+        }
+
+    # Build live_prices: prefer Public.com when it agrees with
+    # yfinance, otherwise trust yfinance (verifiable via prev_close).
+    for ticker in all_tickers:
+        pub = pub_prices.get(ticker)
+        yf = yf_prices.get(ticker)
+        if pub and yf and pub > 0 and yf > 0:
+            disagreement = fill_source_disagreement(pub, yf)
+            if disagreement > FILL_CROSS_SOURCE_TOLERANCE:
+                print(f"  ⚠ {ticker}: Public.com ${pub:.2f} vs yfinance ${yf:.2f} disagree by {disagreement*100:.1f}% — using yfinance")
+                live_prices[ticker] = yf
+            else:
+                live_prices[ticker] = pub
+                public_tickers.add(ticker)
+        elif pub and pub > 0 and not (yf and yf > 0):
+            print(f"  ⛔ {ticker}: lone Public.com quote ${pub:.2f}, no yfinance cross-check — not trusted for a fill")
+        elif yf and yf > 0:
+            live_prices[ticker] = yf
+    src_summary = f"{len(public_tickers)} via Public.com, {len(live_prices) - len(public_tickers)} via yfinance"
+    print(f"  📡 Live prices: {src_summary} (of {len(all_tickers)} requested)")
+    return _FillQuotes(live_prices=live_prices, prev_closes=prev_closes,
+                       public_tickers=public_tickers, crash_confirmed=crash_confirmed)
+
+
 def execute_approved_actions(
     analysis_result: dict,
     portfolio_id: str = None,
@@ -1743,25 +1877,11 @@ def execute_approved_actions(
     bad_data_tickers: set[str] = set()
     temporary_price_ids: set[str] = set()
     retryable_proposal_ids: set[str] = set()
-    quote_times: dict[str, str] = {}
-    quote_sources: dict[str, str] = {}
-    quote_provenance: dict[str, dict] = {}
-    public_tickers: set[str] = set()
+    quotes = _FillQuotes()
     decision_prices: dict = {}
     _slippage_bps = 0.0
     all_tickers = [r.original.ticker for r in actions_to_execute]
     if all_tickers:
-        # During the regular session, fetch yfinance prices for cross-checking
-        # even when Public.com is available. Public.com has had stale incidents
-        # (e.g., 2026-04-23 INTC quoted at $80 when real price was $67), and
-        # trusting a single source with no sanity baseline risked bad fills.
-        # Public.com is SKIPPED off-session. On a closed market it serves
-        # weeks-old quotes (2026-07-05: 27 positions across 6 books corrupted,
-        # ATLC -42%, GNRC at May prices). That skip previously existed only in
-        # portfolio_state.py:117 — the DISPLAY path — while execute called
-        # fetch_live_quotes unguarded and was protected only by the blanket
-        # market block. Now that off-session fills are permitted, the guard has
-        # to exist here too (live_quotes), or opening the gate re-opens that incident.
         try:
             from data_files import load_config as _dd_load
             _exec_cfg = _dd_load(portfolio_id) or {}
@@ -1778,102 +1898,15 @@ def execute_approved_actions(
         _stops_at_analysis = (
             (analysis_result.get("portfolio_context") or {}).get("operative_stops") or {}
         )
-        # SELL tickers whose Yahoo and Public.com quotes agree (crash rule).
-        crash_confirmed: set[str] = set()
-        live_prices: dict = {}
         if _off_session:
-            # The daily bars are a sanity baseline only. Never promote them to
-            # live_prices: before the open they are yesterday's close, which is
-            # exactly how the CBZ fill was misbooked.
-            regular_closes, _, _, _ = fetch_prices_batch(all_tickers)
-            prev_closes = regular_closes
-            if _market_status in {"PRE_MARKET", "AFTER_HOURS"}:
-                live_prices, missing, quote_times = fetch_extended_hours_prices(
-                    all_tickers, session_status=_market_status,
-                )
-                quote_sources.update({
-                    ticker: "yfinance_extended_1m" for ticker in live_prices
-                })
-                if missing:
-                    observed, _, observed_times = fetch_last_observed_prices(missing)
-                    live_prices.update(observed)
-                    quote_times.update(observed_times)
-                    quote_sources.update({
-                        ticker: "yfinance_last_observed_1m" for ticker in observed
-                    })
-                _price_label = "Extended-hours observed prices"
-            else:
-                live_prices, _, quote_times = fetch_last_observed_prices(all_tickers)
-                quote_sources.update({
-                    ticker: "yfinance_last_observed_1m" for ticker in live_prices
-                })
-                _price_label = "Last observed one-minute prices"
-            for ticker, quote_at in quote_times.items():
-                quote_provenance[ticker] = _quote_provenance(
-                    source=quote_sources[ticker],
-                    quote_at=quote_at,
-                    execution_session=_market_status,
-                )
-            print(
-                f"  🌙 {_price_label}: {len(live_prices)} of {len(all_tickers)} "
-                f"requested (Public.com and daily-close fallback disabled)"
-            )
-            for ticker, quote_at in quote_times.items():
-                provenance = quote_provenance[ticker]
-                age = provenance.get("age_seconds")
-                age_label = "unknown age" if age is None else f"{age}s old"
-                print(
-                    f"     {ticker}: ${live_prices[ticker]:.2f} @ {quote_at} "
-                    f"({provenance['quote_session']}, {age_label}, "
-                    f"{provenance['source']})"
-                )
+            quotes = _off_session_fill_quotes(all_tickers, _market_status)
         else:
-            pub_prices: dict = {}
-            if live_quotes_available(_market_status):
-                pub_prices, _ = live_quotes(all_tickers, session_status=_market_status)
-            if not _crash_sells_on:
-                yf_prices, _, prev_closes, _ = fetch_prices_batch(all_tickers)
-            else:
-                _crash_sink: dict = {}
-                yf_prices, _, prev_closes, _ = fetch_prices_batch(
-                    all_tickers, crash_sink=_crash_sink,
-                )
-                _sell_tickers = {
-                    r.original.ticker for r in actions_to_execute
-                    if r.original.action_type == "SELL"
-                }
-                # A fall the Yahoo filter threw out comes back only for a sale
-                # and only when Public.com quotes the same price.
-                for ticker, (crash_price, crash_prev) in _crash_sink.items():
-                    if ticker in _sell_tickers and crash_quote_confirmed(
-                        crash_price, pub_prices.get(ticker)
-                    ):
-                        yf_prices[ticker] = crash_price
-                        prev_closes[ticker] = crash_prev
-                crash_confirmed = {
-                    ticker for ticker in _sell_tickers
-                    if crash_quote_confirmed(yf_prices.get(ticker), pub_prices.get(ticker))
-                }
+            quotes = _regular_session_fill_quotes(
+                all_tickers, actions_to_execute, _market_status, _crash_sells_on,
+            )
 
-            # Build live_prices: prefer Public.com when it agrees with
-            # yfinance, otherwise trust yfinance (verifiable via prev_close).
-            for ticker in all_tickers:
-                pub = pub_prices.get(ticker)
-                yf = yf_prices.get(ticker)
-                if pub and yf and pub > 0 and yf > 0:
-                    disagreement = fill_source_disagreement(pub, yf)
-                    if disagreement > FILL_CROSS_SOURCE_TOLERANCE:
-                        print(f"  ⚠ {ticker}: Public.com ${pub:.2f} vs yfinance ${yf:.2f} disagree by {disagreement*100:.1f}% — using yfinance")
-                        live_prices[ticker] = yf
-                    else:
-                        live_prices[ticker] = pub
-                        public_tickers.add(ticker)
-                elif pub and pub > 0 and not (yf and yf > 0):
-                    print(f"  ⛔ {ticker}: lone Public.com quote ${pub:.2f}, no yfinance cross-check — not trusted for a fill")
-                elif yf and yf > 0:
-                    live_prices[ticker] = yf
-            src_summary = f"{len(public_tickers)} via Public.com, {len(live_prices) - len(public_tickers)} via yfinance"
-            print(f"  📡 Live prices: {src_summary} (of {len(all_tickers)} requested)")
+        live_prices, prev_closes = quotes.live_prices, quotes.prev_closes
+        crash_confirmed = quotes.crash_confirmed
 
         # Decision-vs-execution drift guard (audit 3.3). decision_prices records
         # the price the AI decided on, per action, so the ledger can later show
@@ -2022,6 +2055,9 @@ def execute_approved_actions(
                 # For sells, just update the price — no stop/target to rescale
                 action.price = round(fresh, 4)
                 print(f"  🔄 {action.ticker}: refreshed SELL price ${old_price:.2f} → ${fresh:.2f}")
+
+    quote_times, quote_sources = quotes.quote_times, quotes.quote_sources
+    quote_provenance, public_tickers = quotes.quote_provenance, quotes.public_tickers
 
     # Drop ANY action (H4: sells included) that didn't get a confirmed live
     # price. A blocked protective sell is alerted so a human can act — filling
