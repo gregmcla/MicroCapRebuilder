@@ -38,9 +38,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 DATA_DIR = SCRIPT_DIR.parent / "data"
 
-# Below this, a "benchmark level" is a stock price that leaked into the column.
-# Kept in sync with portfolio_state._MIN_PLAUSIBLE_INDEX_LEVEL.
-MIN_PLAUSIBLE_INDEX_LEVEL = 1000.0
+from price_sanity import MIN_PLAUSIBLE_INDEX_LEVEL  # noqa: E402
 
 
 # A stored cell more than this far from the symbol's real close for that date is
@@ -88,9 +86,9 @@ def disagrees_with_reference(value, reference: Optional[float]) -> bool:
 
 def _closes(symbol: str, start: str, end: str):
     """Daily closes for an index over [start, end], from the guarded path."""
-    from yf_session import cached_download
+    from price_layer import daily_bars
 
-    df = cached_download(symbol, period="1y", interval="1d", progress=False)
+    df = daily_bars(symbol, period="1y", interval="1d", progress=False)
     if df is None or getattr(df, "empty", True):
         return None
     close = df["Close"]

@@ -80,14 +80,14 @@ def _period_for(start: str) -> str:
 def _fetch_bench_series(symbol: str, start: str, end: str) -> "pd.Series":
     """Daily closes for symbol between start/end (inclusive).
 
-    Fetches via period string only — never passes start/end to cached_download
+    Fetches via period string only — never passes start/end to daily_bars
     (mixing period+start/end raises ValueError in yfinance).
-    Handles flat and MultiIndex columns from cached_download.
+    Handles flat and MultiIndex columns from daily_bars.
     Returns an empty Series on any failure; never raises.
     """
     try:
-        from yf_session import cached_download
-        df = cached_download(symbol, period=_period_for(start))
+        from price_layer import daily_bars
+        df = daily_bars(symbol, period=_period_for(start))
         if df is None or df.empty:
             return pd.Series(dtype=float)
         # Flatten MultiIndex columns if present (mirrors stock_scorer._fetch_price_data)

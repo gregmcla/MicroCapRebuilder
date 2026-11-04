@@ -116,8 +116,8 @@ def _close_series(ticker: str):
     """Daily closes from the disk cache; None when absent. Never hits network
     for equities (scans prewarm the universe daily); SPY may fetch once."""
     try:
-        from yf_session import cached_download
-        df = cached_download(ticker, period="3mo")
+        from price_layer import daily_bars
+        df = daily_bars(ticker, period="3mo")
         if df is None or df.empty:
             return None
         closes = df["Close"]
