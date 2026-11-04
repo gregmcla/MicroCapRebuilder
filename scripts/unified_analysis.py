@@ -2259,6 +2259,48 @@ def _trade_rationale_json(reviewed, action, *, quotes: _FillQuotes, _off_session
     return _trade_rationale
 
 
+def _ledger_row(action, shares: int, stop_loss, take_profit, _booked_price: float, *,
+                decision_prices: dict, _trade_rationale: str, _buy_facts, _market_status: str,
+                _off_session: bool, _trace_id: str) -> dict:
+    """One transactions.csv row. The transaction ID and date are stamped here."""
+    tx = {
+        "transaction_id": str(uuid.uuid4())[:8],
+        "date": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"),
+        "ticker": action.ticker,
+        "action": action.action_type,
+        "shares": shares,
+        "price": round(_booked_price, 2),
+        "decision_price": round(decision_prices.get(action.proposal_id or action.ticker, action.price), 2),
+        "total_value": round(shares * _booked_price, 2),
+        "stop_loss": round(stop_loss, 2) if action.action_type == "BUY" else "",
+        "take_profit": round(take_profit, 2) if action.action_type == "BUY" else "",
+        # OFF-SESSION plus the rationale source/timestamp distinguish
+        # a fresh extended quote from a closed-market last observation.
+        # Daily bars are forbidden as fills on both paths.
+        "reason": ("SIGNAL" if action.action_type == "BUY" else (
+            "STOP_LOSS" if "STOP LOSS" in action.reason else
+            "TAKE_PROFIT" if "TAKE PROFIT" in action.reason else
+            "STOP_LOSS" if "QUALITY DEGRADATION" in action.reason else
+            "MANUAL" if "MANUAL" in action.reason else "INTELLIGENCE"
+        )) + (f" [OFF-SESSION {_market_status}]" if _off_session else ""),
+        "regime_at_entry": action.regime if action.action_type == "BUY" else "",
+        "composite_score": action.quant_score if action.action_type == "BUY" else "",
+        "factor_scores": json.dumps(action.factor_scores) if action.action_type == "BUY" else "",
+        "signal_rank": "",
+        "trade_rationale": _trade_rationale,
+        # Decision Trace linkage — preserved on every transaction so the UI
+        # can deep-link from a transaction back to its decision tree.
+        "source_proposal_id": action.proposal_id or "",
+        "source_trace_id": _trace_id,
+    }
+    if action.action_type == "BUY":
+        # Heat and market cap as fetched just before the lock; blank when
+        # unknown. Sells keep today's shape (neither column).
+        from entry_signals import entry_columns
+        tx.update(entry_columns(action.ticker, _buy_facts))
+    return tx
+
+
 def _build_cash_checked_rows(state, actions_to_execute: list, *, quotes: _FillQuotes,
                              decision_prices: dict, temporarily_unpriced_sells: list,
                              dropped_actions: list, retryable_proposal_ids: set,
@@ -2337,41 +2379,12 @@ def _build_cash_checked_rows(state, actions_to_execute: list, *, quotes: _FillQu
             reviewed, action, quotes=quotes, _off_session=_off_session,
         )
 
-        tx = {
-            "transaction_id": str(uuid.uuid4())[:8],
-            "date": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"),
-            "ticker": action.ticker,
-            "action": action.action_type,
-            "shares": shares,
-            "price": round(_booked_price, 2),
-            "decision_price": round(decision_prices.get(action.proposal_id or action.ticker, action.price), 2),
-            "total_value": round(shares * _booked_price, 2),
-            "stop_loss": round(stop_loss, 2) if action.action_type == "BUY" else "",
-            "take_profit": round(take_profit, 2) if action.action_type == "BUY" else "",
-            # OFF-SESSION plus the rationale source/timestamp distinguish
-            # a fresh extended quote from a closed-market last observation.
-            # Daily bars are forbidden as fills on both paths.
-            "reason": ("SIGNAL" if action.action_type == "BUY" else (
-                "STOP_LOSS" if "STOP LOSS" in action.reason else
-                "TAKE_PROFIT" if "TAKE PROFIT" in action.reason else
-                "STOP_LOSS" if "QUALITY DEGRADATION" in action.reason else
-                "MANUAL" if "MANUAL" in action.reason else "INTELLIGENCE"
-            )) + (f" [OFF-SESSION {_market_status}]" if _off_session else ""),
-            "regime_at_entry": action.regime if action.action_type == "BUY" else "",
-            "composite_score": action.quant_score if action.action_type == "BUY" else "",
-            "factor_scores": json.dumps(action.factor_scores) if action.action_type == "BUY" else "",
-            "signal_rank": "",
-            "trade_rationale": _trade_rationale,
-            # Decision Trace linkage — preserved on every transaction so the UI
-            # can deep-link from a transaction back to its decision tree.
-            "source_proposal_id": action.proposal_id or "",
-            "source_trace_id": _trace_id,
-        }
-        if action.action_type == "BUY":
-            # Heat and market cap as fetched just before the lock; blank when
-            # unknown. Sells keep today's shape (neither column).
-            from entry_signals import entry_columns
-            tx.update(entry_columns(action.ticker, _buy_facts))
+        tx = _ledger_row(
+            action, shares, stop_loss, take_profit, _booked_price,
+            decision_prices=decision_prices, _trade_rationale=_trade_rationale,
+            _buy_facts=_buy_facts, _market_status=_market_status,
+            _off_session=_off_session, _trace_id=_trace_id,
+        )
         validated.append((reviewed, tx))
     return validated
 
