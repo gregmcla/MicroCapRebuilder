@@ -2143,6 +2143,71 @@ def _skip_already_filled(state, _trace_id: str, _prior_transactions: list,
     return _prior_transactions, dropped_actions, actions_to_execute
 
 
+def _recheck_constraints(state, actions_to_execute: list, all_reviewed: list, *,
+                         portfolio_id: str | None, sector_map: dict, temporary_price_ids: set,
+                         dropped_actions: list, retryable_proposal_ids: set) -> tuple[list, list]:
+    """The actions the constraint engine still allows, and the sells a dependent BUY may wait on."""
+    # Re-run the exact analyze-time portfolio engine against the locked,
+    # current book and fresh execution prices.  The approved share count is
+    # an immutable ceiling: a changed book may shrink/reject, never enlarge.
+    from data_files import load_config as _limit_load
+    from portfolio_config import constraint_policy_from_config
+    from portfolio_constraint_bridge import apply_constraints
+    _limit_cfg = _limit_load(portfolio_id) or {}
+    _constraint_result = apply_constraints(
+        policy=constraint_policy_from_config(_limit_cfg),
+        state=state,
+        actions=actions_to_execute,
+        # Sectors looked up just before the lock fill the analysis gaps, so
+        # a switched-on sector limit judges the best evidence available.
+        sector_map=sector_map,
+        execution_recheck=True,
+    )
+    temporarily_unpriced_sells = [
+        reviewed for reviewed in all_reviewed
+        if str(reviewed.original.proposal_id or "") in temporary_price_ids
+        and reviewed.original.action_type == "SELL"
+    ]
+    for _drop in _constraint_result.drops:
+        _reason = ", ".join(_drop.reason_codes) or "CONSTRAINT_REJECTED"
+        _dependent_retry = bool(
+            _drop.action_type == "BUY"
+            and temporarily_unpriced_sells
+            and set(_drop.reason_codes).intersection(_SELL_DEPENDENT_CONSTRAINTS)
+        )
+        if _dependent_retry:
+            retryable_proposal_ids.add(_drop.proposal_id)
+            print(
+                f"  ⏸️  Retaining {_drop.action_type} {_drop.ticker}: {_reason} "
+                "depends on temporarily unpriced sell(s)"
+            )
+        else:
+            print(f"  ⏭️  Skipping {_drop.action_type} {_drop.ticker}: {_reason}")
+        dropped_actions.append({
+            "ticker": _drop.ticker,
+            "action_type": _drop.action_type,
+            "shares": _drop.requested_shares,
+            "reason": f"constraint engine: {_reason}",
+            "proposal_id": _drop.proposal_id,
+            "dropped_at": "portfolio_constraints",
+            "reason_codes": list(_drop.reason_codes),
+            "retryable": _dependent_retry,
+            "retry_reason": (
+                "DEPENDENT_ON_RETRYABLE_SELLS" if _dependent_retry else None
+            ),
+        })
+    for _decision in _constraint_result.report.decisions:
+        if (_decision.outcome.value == "RESIZE"
+                and _decision.authorized_shares != _decision.requested_shares):
+            print(
+                f"  ⚠️  {_decision.proposal.ticker}: Capping shares "
+                f"{_decision.requested_shares} → {_decision.authorized_shares} "
+                f"({', '.join(r.value for r in _decision.reason_codes)})"
+            )
+    actions_to_execute = list(_constraint_result.actions)
+    return actions_to_execute, temporarily_unpriced_sells
+
+
 def execute_approved_actions(
     analysis_result: dict,
     portfolio_id: str = None,
@@ -2297,64 +2362,12 @@ def execute_approved_actions(
         print("EXECUTING APPROVED ACTIONS")
         print(f"{'='*60}\n")
 
-        # Re-run the exact analyze-time portfolio engine against the locked,
-        # current book and fresh execution prices.  The approved share count is
-        # an immutable ceiling: a changed book may shrink/reject, never enlarge.
-        from data_files import load_config as _limit_load
-        from portfolio_config import constraint_policy_from_config
-        from portfolio_constraint_bridge import apply_constraints
-        _limit_cfg = _limit_load(portfolio_id) or {}
-        _constraint_result = apply_constraints(
-            policy=constraint_policy_from_config(_limit_cfg),
-            state=state,
-            actions=actions_to_execute,
-            # Sectors looked up just before the lock fill the analysis gaps, so
-            # a switched-on sector limit judges the best evidence available.
+        actions_to_execute, temporarily_unpriced_sells = _recheck_constraints(
+            state, actions_to_execute, approved + modified, portfolio_id=portfolio_id,
             sector_map={**_buy_sector_map, **_prefetched_sectors},
-            execution_recheck=True,
+            temporary_price_ids=temporary_price_ids, dropped_actions=dropped_actions,
+            retryable_proposal_ids=retryable_proposal_ids,
         )
-        temporarily_unpriced_sells = [
-            reviewed for reviewed in (approved + modified)
-            if str(reviewed.original.proposal_id or "") in temporary_price_ids
-            and reviewed.original.action_type == "SELL"
-        ]
-        for _drop in _constraint_result.drops:
-            _reason = ", ".join(_drop.reason_codes) or "CONSTRAINT_REJECTED"
-            _dependent_retry = bool(
-                _drop.action_type == "BUY"
-                and temporarily_unpriced_sells
-                and set(_drop.reason_codes).intersection(_SELL_DEPENDENT_CONSTRAINTS)
-            )
-            if _dependent_retry:
-                retryable_proposal_ids.add(_drop.proposal_id)
-                print(
-                    f"  ⏸️  Retaining {_drop.action_type} {_drop.ticker}: {_reason} "
-                    "depends on temporarily unpriced sell(s)"
-                )
-            else:
-                print(f"  ⏭️  Skipping {_drop.action_type} {_drop.ticker}: {_reason}")
-            dropped_actions.append({
-                "ticker": _drop.ticker,
-                "action_type": _drop.action_type,
-                "shares": _drop.requested_shares,
-                "reason": f"constraint engine: {_reason}",
-                "proposal_id": _drop.proposal_id,
-                "dropped_at": "portfolio_constraints",
-                "reason_codes": list(_drop.reason_codes),
-                "retryable": _dependent_retry,
-                "retry_reason": (
-                    "DEPENDENT_ON_RETRYABLE_SELLS" if _dependent_retry else None
-                ),
-            })
-        for _decision in _constraint_result.report.decisions:
-            if (_decision.outcome.value == "RESIZE"
-                    and _decision.authorized_shares != _decision.requested_shares):
-                print(
-                    f"  ⚠️  {_decision.proposal.ticker}: Capping shares "
-                    f"{_decision.requested_shares} → {_decision.authorized_shares} "
-                    f"({', '.join(r.value for r in _decision.reason_codes)})"
-                )
-        actions_to_execute = list(_constraint_result.actions)
 
         # Sort: sells first so freed cash is available for transaction writes.
         actions_to_execute.sort(key=lambda r: 0 if r.original.action_type == "SELL" else 1)
