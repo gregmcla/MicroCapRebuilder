@@ -112,3 +112,15 @@ def test_index_history_asks_the_ticker_api():
     with patch("yfinance.Ticker", return_value=history) as ticker:
         assert price_layer.index_history("^GSPC", "1mo") is frame
     ticker.assert_called_once_with("^GSPC")
+
+
+@pytest.mark.parametrize("prev_close, today_close, expected", [
+    (None, None, None),
+    (None, 52.0, None),
+    (0.0, 52.0, None),
+    (50.0, None, (50.0, 10.0, 0.0, 0.0)),
+    (50.0, 0.0, (50.0, 10.0, 0.0, 0.0)),
+    (50.0, 52.0, (20.0, 4.0, 30.0, pytest.approx(5.769230769))),
+])
+def test_session_change_writes_nothing_without_a_prior_close(prev_close, today_close, expected):
+    assert price_layer.session_change(55.0, prev_close, today_close, 10) == expected

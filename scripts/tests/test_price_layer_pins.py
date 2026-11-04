@@ -575,3 +575,10 @@ def test_state_day_change_columns_are_kept_when_prev_close_is_missing():
         positions, {"AAA": 55.0}, {"AAA": 50.0}, {"AAA": 52.0})
     assert split.iloc[0]["regular_session_change"] == 20.0
     assert split.iloc[0]["extended_hours_change"] == 30.0
+
+    from datetime import date
+
+    positions.loc[0, "entry_date"] = date.today().isoformat()
+    bought = state._update_positions_with_prices(positions, {"AAA": 55.0}, {}, {})
+    assert bought.iloc[0]["day_change"] == 50.0
+    assert bought.iloc[0]["extended_hours_change"] == 0.0

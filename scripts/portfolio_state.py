@@ -74,6 +74,7 @@ from price_layer import (  # noqa: F401 - names other modules and tests import f
     flatten_yf_close,
     live_quotes,
     live_quotes_available,
+    session_change,
 )
 from price_sanity import (  # noqa: F401 - names other modules and tests import from here
     CRASH_CONFIRM_TOLERANCE,
@@ -467,38 +468,19 @@ def _update_positions_with_prices(
         entry_date = str(row.get("entry_date", ""))
         bought_today = entry_date == date.today().isoformat()
 
-        reg_change = 0.0
-        reg_change_pct = 0.0
-        ah_change = 0.0
-        ah_change_pct = 0.0
-        has_day_change = False  # only write day-change fields when we can compute them
-
         if bought_today:
             # Whole move since entry is "regular session" attributable; no AH split.
             reg_change = (current_price - avg_cost) * shares
             reg_change_pct = ((current_price - avg_cost) / avg_cost * 100) if avg_cost > 0 else 0.0
-            has_day_change = True
+            change = (reg_change, reg_change_pct, 0.0, 0.0)
         else:
-            prev_close = prev_close_cache.get(ticker)
-            today_close = today_close_cache.get(ticker)
-            if today_close and today_close > 0 and prev_close and prev_close > 0:
-                # Have both — full split available.
-                reg_change = (today_close - prev_close) * shares
-                reg_change_pct = ((today_close - prev_close) / prev_close) * 100
-                ah_change = (current_price - today_close) * shares
-                ah_change_pct = ((current_price - today_close) / today_close) * 100
-                has_day_change = True
-            elif prev_close and prev_close > 0:
-                # No today_close (yfinance lag) — attribute entire move to regular session.
-                # During the session this is correct; in the post-close lag window it
-                # slightly conflates session + early AH but resolves once yfinance refreshes.
-                reg_change = (current_price - prev_close) * shares
-                reg_change_pct = ((current_price - prev_close) / prev_close) * 100
-                has_day_change = True
-            # else: prev_close unavailable (yfinance throttled) — preserve existing values
-            # on disk rather than overwriting with 0. has_day_change stays False.
+            change = session_change(current_price, prev_close_cache.get(ticker),
+                                    today_close_cache.get(ticker), shares)
 
-        if has_day_change:
+        # None means prev_close is unavailable (yfinance throttled): preserve the
+        # values on disk rather than overwriting them with 0.
+        if change is not None:
+            reg_change, reg_change_pct, ah_change, ah_change_pct = change
             day_change = reg_change + ah_change
             day_change_pct = reg_change_pct + ah_change_pct
             df.at[idx, "regular_session_change"] = round(reg_change, 2)

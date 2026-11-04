@@ -134,6 +134,34 @@ def flatten_yf_close(df: pd.DataFrame) -> pd.Series:
     return close
 
 
+def session_change(current_price, prev_close, today_close, shares):
+    """Day change as ``(regular, regular_pct, extended, extended_pct)``, or None.
+
+    None means there is no usable prior close, and the caller must not write
+    the day-change columns: a throttled Yahoo would otherwise overwrite correct
+    values with zero (never write them when ``prev_close`` is None).
+    """
+    if today_close and today_close > 0 and prev_close and prev_close > 0:
+        # Have both — full split available.
+        return (
+            (today_close - prev_close) * shares,
+            ((today_close - prev_close) / prev_close) * 100,
+            (current_price - today_close) * shares,
+            ((current_price - today_close) / today_close) * 100,
+        )
+    if prev_close and prev_close > 0:
+        # No today_close (yfinance lag) — attribute entire move to regular session.
+        # During the session this is correct; in the post-close lag window it
+        # slightly conflates session + early AH but resolves once yfinance refreshes.
+        return (
+            (current_price - prev_close) * shares,
+            ((current_price - prev_close) / prev_close) * 100,
+            0.0,
+            0.0,
+        )
+    return None
+
+
 def fetch_prices_batch(tickers: list, crash_sink: Optional[dict] = None) -> tuple[dict, list, dict, dict]:
     """
     Fetch current and previous close prices for multiple tickers in a single yfinance call.
