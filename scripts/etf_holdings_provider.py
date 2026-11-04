@@ -23,6 +23,7 @@ from typing import Dict, List, Set
 import yfinance as yf
 
 from cache_layer import get_logger
+from price_layer import company_info
 
 _log = get_logger("etf_holdings")
 
@@ -338,8 +339,7 @@ class ETFHoldingsProvider:
                 # Fetch info for batch
                 for ticker_symbol in batch:
                     try:
-                        ticker = yf.Ticker(ticker_symbol)
-                        info = ticker.info
+                        info = company_info(ticker_symbol)
 
                         market_cap = info.get("marketCap", 0) or 0
                         avg_volume = info.get("averageVolume", 0) or 0
@@ -379,8 +379,7 @@ class ETFHoldingsProvider:
 
         for ticker_symbol in holdings[:50]:  # Limit to avoid rate limits
             try:
-                ticker = yf.Ticker(ticker_symbol)
-                info = ticker.info
+                info = company_info(ticker_symbol)
                 sector = info.get("sector", "Unknown")
 
                 sectors.setdefault(sector, []).append(ticker_symbol)

@@ -493,13 +493,13 @@ class WatchlistManager:
 
         Returns the sector string, or "" on failure/timeout.
         """
-        import yfinance as yf
+        from price_layer import company_info
 
         result: list = [""]
 
         def _fetch() -> None:
             try:
-                info = yf.Ticker(ticker).info
+                info = company_info(ticker)
                 result[0] = info.get("sector", "")
             except Exception as e:
                 print(f"Warning: sector fetch failed for {ticker}: {e}")

@@ -21,7 +21,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 
 import pandas as pd
-import yfinance as yf
+from price_layer import company_info
 
 from data_files import get_positions_file
 
@@ -42,7 +42,7 @@ def _resolve_sector(ticker: str) -> str:
     """Look up a sector for one ticker via yfinance. Returns "" on failure
     or "ETF" for ETF/SPAC quoteTypes that lack a GICS sector."""
     try:
-        info = yf.Ticker(ticker).info or {}
+        info = company_info(ticker) or {}
     except Exception as e:
         print(f"    {ticker}: lookup failed — {e}")
         return ""

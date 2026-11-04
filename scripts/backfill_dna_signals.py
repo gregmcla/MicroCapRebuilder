@@ -61,8 +61,8 @@ def _fetch_market_cap_m(ticker: str) -> float:
 
     Returns 0.0 if the lookup fails."""
     try:
-        import yfinance as yf
-        info = yf.Ticker(ticker).info
+        from price_layer import company_info
+        info = company_info(ticker)
         mcap = info.get("marketCap")
         if mcap is None or mcap <= 0:
             return 0.0

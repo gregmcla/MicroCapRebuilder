@@ -6,7 +6,7 @@ Uses static JSON file with yfinance fallback for missing tickers.
 """
 
 from typing import Optional, Dict
-import yfinance as yf
+from price_layer import company_info
 
 import metadata_cache
 
@@ -58,7 +58,7 @@ def get_sector(ticker: str, mapping: Optional[Dict[str, str]] = None,
 
     # Fallback to yfinance
     try:
-        info = yf.Ticker(ticker).info
+        info = company_info(ticker)
         sector = info.get("sector", "Unknown")
 
         # Cache for next time

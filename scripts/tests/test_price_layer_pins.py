@@ -139,3 +139,110 @@ def test_repair_benchmark_reference_closes(yahoo):
 
     assert yahoo.calls == [("^GSPC", {"period": "1y", "interval": "1d", "progress": False})]
     assert list(closes.values) == [10.0, 11.0, 12.0, 13.0]
+
+
+# ── Company info outside the scan ───────────────────────────────────────────
+
+def test_sector_mapper_fetches_and_saves_an_unknown_ticker(ticker_info, monkeypatch):
+    import sector_mapper
+
+    saved = []
+    monkeypatch.setattr(sector_mapper, "save_sector_mapping", saved.append)
+
+    assert sector_mapper.get_sector("AAA", mapping={}) == "Technology"
+    assert ticker_info.symbols == ["AAA"]
+    assert saved == [{"AAA": "Technology"}]
+
+
+def test_sector_mapper_reads_unknown_when_yahoo_fails(ticker_info, monkeypatch):
+    import sector_mapper
+
+    saved = []
+    monkeypatch.setattr(sector_mapper, "save_sector_mapping", saved.append)
+    ticker_info.error = OSError("down")
+
+    assert sector_mapper.get_sector("AAA", mapping={}) == "Unknown"
+    assert saved == []
+
+
+@pytest.mark.parametrize("info, sector", [
+    ({"sector": " Energy "}, "Energy"),
+    ({"quoteType": "etf"}, "ETF"),
+    ({"quoteType": "EQUITY"}, ""),
+    (None, ""),
+])
+def test_backfill_sectors_resolve(ticker_info, info, sector):
+    import backfill_sectors
+
+    ticker_info.info = info
+    assert backfill_sectors._resolve_sector("AAA") == sector
+
+
+def test_backfill_sectors_resolve_blank_when_yahoo_fails(ticker_info):
+    import backfill_sectors
+
+    ticker_info.error = OSError("down")
+    assert backfill_sectors._resolve_sector("AAA") == ""
+
+
+@pytest.mark.parametrize("info, cap", [
+    ({"marketCap": 2_500_000_000}, 2500.0), ({"marketCap": None}, 0.0), ({"marketCap": -1}, 0.0),
+])
+def test_backfill_dna_market_cap(ticker_info, info, cap):
+    import backfill_dna_signals
+
+    ticker_info.info = info
+    assert backfill_dna_signals._fetch_market_cap_m("AAA") == cap
+
+
+def test_backfill_dna_market_cap_zero_when_yahoo_fails(ticker_info):
+    import backfill_dna_signals
+
+    ticker_info.error = OSError("down")
+    assert backfill_dna_signals._fetch_market_cap_m("AAA") == 0.0
+
+
+def test_watchlist_sector_fetch(ticker_info):
+    from watchlist_manager import WatchlistManager
+
+    manager = WatchlistManager.__new__(WatchlistManager)
+    assert manager._fetch_sector_with_timeout("AAA", timeout=2.0) == "Technology"
+    assert ticker_info.symbols == ["AAA"]
+
+
+def test_watchlist_sector_fetch_blank_when_yahoo_fails(ticker_info):
+    from watchlist_manager import WatchlistManager
+
+    manager = WatchlistManager.__new__(WatchlistManager)
+    ticker_info.error = OSError("down")
+    assert manager._fetch_sector_with_timeout("AAA", timeout=2.0) == ""
+
+
+def _etf_provider(holdings):
+    from etf_holdings_provider import ETFHoldingsProvider
+
+    provider = ETFHoldingsProvider.__new__(ETFHoldingsProvider)
+    provider.filters = {"min_market_cap_m": 100, "max_market_cap_m": 5000,
+                        "min_avg_volume": 1000, "min_price": 5.0, "max_price": 1000.0}
+    provider.get_all_holdings = lambda use_cache=True: set(holdings)
+    return provider
+
+
+def test_etf_filter_reads_price_and_cap_from_company_info(ticker_info):
+    ticker_info.info = {"marketCap": 1_000_000_000, "averageVolume": 5000, "regularMarketPrice": 20.0}
+    assert _etf_provider(["AAA"]).get_filtered_holdings() == ["AAA"]
+    assert ticker_info.symbols == ["AAA"]
+
+    ticker_info.info = {"marketCap": 1_000_000_000, "averageVolume": 5000, "previousClose": 1.0}
+    assert _etf_provider(["AAA"]).get_filtered_holdings() == []
+
+
+def test_etf_filter_drops_a_ticker_yahoo_fails_on(ticker_info):
+    ticker_info.error = OSError("down")
+    assert _etf_provider(["AAA"]).get_filtered_holdings() == []
+
+
+def test_etf_sector_breakdown(ticker_info):
+    assert _etf_provider([]).get_sector_breakdown(["AAA"]) == {"Technology": ["AAA"]}
+    ticker_info.error = OSError("down")
+    assert _etf_provider([]).get_sector_breakdown(["AAA"]) == {"Unknown": ["AAA"]}

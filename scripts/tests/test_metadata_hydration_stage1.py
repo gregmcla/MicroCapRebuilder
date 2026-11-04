@@ -483,7 +483,7 @@ def test_sector_lookup_is_local_only_when_flag_on(isolated):
 
     # Count, don't raise: get_sector swallows exceptions and returns "Unknown",
     # so a raising mock would make this pass with or without the gate.
-    with patch.object(sector_mapper.yf, "Ticker") as ticker_mock:
+    with patch("yfinance.Ticker") as ticker_mock:
         assert sector_mapper.get_sector(
             "NOPE", mapping={}, config={"metadata": {"hydrate_all": True}}) == "Unknown"
     assert ticker_mock.call_count == 0, (
@@ -495,7 +495,7 @@ def test_sector_lookup_writes_nothing_when_flag_on(isolated):
 
     mc.save_sector_mapping({"AAA": "Technology"})
     before = mc.sector_map_file().read_bytes()
-    with patch.object(sector_mapper.yf, "Ticker") as ticker_mock:
+    with patch("yfinance.Ticker") as ticker_mock:
         sector_mapper.get_sector("NOPE", mapping={},
                                  config={"metadata": {"hydrate_all": True}})
     assert ticker_mock.call_count == 0
@@ -514,7 +514,7 @@ def test_sector_lookup_still_fetches_when_flag_off(isolated):
         def info(self):
             return {"sector": "Basic Materials"}
 
-    with patch.object(sector_mapper.yf, "Ticker", _T):
+    with patch("yfinance.Ticker", _T):
         assert sector_mapper.get_sector("NOPE", mapping={}, config={}) == "Basic Materials"
 
 
