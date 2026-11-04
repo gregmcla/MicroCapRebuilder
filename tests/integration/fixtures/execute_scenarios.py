@@ -573,5 +573,19 @@ add("sub_dollar_fill_rounds_ledger_price", ["books.update_position"],
     approved=[buy("AAA", shares=1000, price=1.2345, stop=1.1, target=1.6)],
     yahoo={"AAA": 1.2467}, prev={"AAA": 1.24})
 
+# ── The two differences the independent review found in the first draft ──────
+add("entry_signals_broken_fails_before_any_lock_sell_only", ["ImportError"], **desk("SSS"),
+    missing_entry_columns=True, approved=[sell("SSS")], yahoo={"SSS": 100.0})
+add("entry_signals_broken_fails_before_any_lock_with_buy", ["ImportError"], **desk("SSS"),
+    missing_entry_columns=True, approved=[sell("SSS"), buy("AAA", shares=10)],
+    yahoo={"AAA": 100.0, "SSS": 100.0})
+add("sector_map_not_a_map_and_config_unreadable_raises_the_config_error", ["OSError: disk"],
+    **desk("SSS"), faults={"config.read": (OSError("disk"), 4)},
+    analysis={"portfolio_context": {"sector_map": [["AAA", "Tech"]]}},
+    approved=[sell("SSS")], yahoo={"SSS": 100.0})
+add("sector_map_not_a_map_alone_raises_type_error", ["TypeError"], **desk("SSS"),
+    analysis={"portfolio_context": {"sector_map": [["AAA", "Tech"]]}},
+    approved=[sell("SSS")], yahoo={"SSS": 100.0})
+
 BY_NAME = {s.name: s for s in SCENARIOS}
 assert len(BY_NAME) == len(SCENARIOS), "duplicate scenario name"

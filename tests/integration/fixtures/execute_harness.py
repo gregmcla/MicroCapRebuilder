@@ -22,7 +22,8 @@ How little is normalized (the PR lists the same thing):
    them) stay in the comparison. ``duration_ms`` is therefore always 0.
 2. ``uuid4`` answers a counter, so generated IDs stay in the comparison and their
    call order is pinned.
-3. The temp directory path in printed text is replaced with ``<TMP>``.
+3. The temp directory and the checkout path in text are replaced with ``<TMP>``
+   and ``<REPO>``.
 4. Logs keep level, logger name and message. Timestamps and tracebacks are
    dropped; a traceback names functions and line numbers, which an extraction
    changes on purpose.
@@ -219,6 +220,7 @@ class Scenario:
     heat: dict = field(default_factory=dict)       # ticker -> ApeWisdom rank
     faults: dict = field(default_factory=dict)     # seam name -> (exception, nth call or None)
     constraints_pass_through: bool = False         # reach the backstops behind the engine
+    missing_entry_columns: bool = False            # a broken deploy of entry_signals
     prepare: Callable | None = None                # edits the seeded desk before the call
     then: dict | None = None       # a second call: field overrides, carrying retry progress
 
@@ -376,6 +378,8 @@ def _install_stubs(rec: _Recorder, scenario_ref: list, monkeypatch) -> None:
                         lambda: dict(current().heat))
     if rec.scenario.heat:
         monkeypatch.delenv("DISABLE_SOCIAL", raising=False)
+    if rec.scenario.missing_entry_columns:
+        monkeypatch.delattr(entry_signals, "entry_columns")
 
     # ── The real session rules, driven by the frozen clock ─────────────────
     from fixtures.execute_real_seams import REAL_EXECUTION_WINDOW, REAL_MARKET_STATUS
@@ -672,7 +676,8 @@ def run_scenario(scenario: Scenario, *, seed_portfolio, tmp_path: Path, monkeypa
     resolved_text = str(tmp_path.resolve())
 
     def scrub(text: str) -> str:
-        return text.replace(resolved_text, "<TMP>").replace(tmp_text, "<TMP>")
+        return (text.replace(resolved_text, "<TMP>").replace(tmp_text, "<TMP>")
+                .replace(str(REPO_ROOT), "<REPO>"))
 
     return {
         "scenario": scenario.name,
