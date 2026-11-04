@@ -1,0 +1,34 @@
+{
+ "calls": [
+  "lock=0 atomic=0 books=09fd9183c9 config.read",
+  "lock=0 atomic=0 books=09fd9183c9 backup_books",
+  "lock=0 atomic=0 books=09fd9183c9 config.read",
+  "lock=0 atomic=0 books=09fd9183c9 public.quotes {\"tickers\": [\"AAA\"]}",
+  "lock=0 atomic=0 books=09fd9183c9 yahoo.daily_bars[fill] {\"crash_sink\": false, \"tickers\": [\"AAA\"]}"
+ ],
+ "files_changed": {},
+ "files_removed": [],
+ "files_untouched": [
+  "portfolios.json",
+  "portfolios/_test_pipeline_golden/config.json",
+  "portfolios/_test_pipeline_golden/daily_snapshots.csv",
+  "portfolios/_test_pipeline_golden/decisions/trace-golden.json",
+  "portfolios/_test_pipeline_golden/evaluation/ledger.jsonl",
+  "portfolios/_test_pipeline_golden/positions.csv",
+  "portfolios/_test_pipeline_golden/transactions.csv",
+  "portfolios/_test_pipeline_golden/watchlist.jsonl"
+ ],
+ "logs": [],
+ "runs": [
+  {
+   "analysis_argument_changed": false,
+   "raised": "ValueError: could not convert string to float: 'abc'"
+  }
+ ],
+ "scenario": "drift_bad_config_raises_before_any_write",
+ "session": "OPEN",
+ "stdout": [
+  "  📡 Live prices: 0 via Public.com, 1 via yfinance (of 1 requested)",
+  ""
+ ]
+}

@@ -1,0 +1,213 @@
+{
+ "calls": [
+  "lock=0 atomic=0 books=09fd9183c9 config.read",
+  "lock=0 atomic=0 books=09fd9183c9 backup_books",
+  "lock=0 atomic=0 books=09fd9183c9 config.read",
+  "lock=0 atomic=0 books=09fd9183c9 public.quotes {\"tickers\": [\"AAA\"]}",
+  "lock=0 atomic=0 books=09fd9183c9 yahoo.daily_bars[fill] {\"crash_sink\": false, \"tickers\": [\"AAA\"]}",
+  "lock=0 atomic=0 books=09fd9183c9 alerts.set {\"kind\": \"blocked_sell\", \"lines\": []}",
+  "lock=0 atomic=0 books=09fd9183c9 entry_signals.fetch_buy_facts {\"deadline\": 10.0, \"tickers\": []}",
+  "lock=0 atomic=0 books=09fd9183c9 lock.wait",
+  "lock=1 atomic=0 books=09fd9183c9 lock.held",
+  "lock=1 atomic=0 books=09fd9183c9 state.load {\"fetch_prices\": true}",
+  "lock=1 atomic=0 books=09fd9183c9 lock.wait",
+  "lock=2 atomic=0 books=09fd9183c9 lock.held",
+  "lock=2 atomic=0 books=09fd9183c9 lock.release",
+  "lock=1 atomic=0 books=09fd9183c9 config.read",
+  "lock=1 atomic=0 books=09fd9183c9 constraints.apply {\"actions\": [], \"execution_recheck\": true}",
+  "lock=1 atomic=0 books=09fd9183c9 atomic.enter",
+  "lock=1 atomic=0 books=09fd9183c9 lock.wait",
+  "lock=2 atomic=0 books=09fd9183c9 lock.held",
+  "lock=2 atomic=1 books=09fd9183c9 books.save_positions",
+  "lock=2 atomic=1 books=09fd9183c9 lock.wait",
+  "lock=3 atomic=1 books=09fd9183c9 lock.held",
+  "lock=3 atomic=1 books=09fd9183c9 lock.release",
+  "lock=2 atomic=0 books=09fd9183c9 lock.release",
+  "lock=1 atomic=0 books=09fd9183c9 atomic.exit",
+  "lock=1 atomic=0 books=09fd9183c9 lock.release",
+  "lock=0 atomic=0 books=09fd9183c9 verify_ledger",
+  "lock=0 atomic=0 books=09fd9183c9 alerts.set {\"kind\": \"ledger_divergence\", \"lines\": []}",
+  "lock=0 atomic=0 books=09fd9183c9 trace.attach_execute_step {\"drops\": [\"AAA price_validation\"], \"fills\": []}"
+ ],
+ "files_changed": {
+  "pipeline_status/_test_pipeline_golden.json": [
+   "{",
+   "  \"timestamp\": \"2026-10-28T11:00:00\",",
+   "  \"portfolio_id\": \"_test_pipeline_golden\",",
+   "  \"ai_mode\": \"claude\",",
+   "  \"proposed\": {",
+   "    \"buys\": 1,",
+   "    \"sells\": 0",
+   "  },",
+   "  \"executed\": {",
+   "    \"buys\": 0,",
+   "    \"sells\": 0",
+   "  },",
+   "  \"dropped\": [",
+   "    {",
+   "      \"ticker\": \"AAA\",",
+   "      \"action_type\": \"BUY\",",
+   "      \"shares\": 100,",
+   "      \"reason\": \"no trustworthy observed one-minute price within the bounded fallback window\",",
+   "      \"proposal_id\": \"p-buy-aaa\",",
+   "      \"dropped_at\": \"price_validation\",",
+   "      \"retryable\": true,",
+   "      \"retry_reason\": \"TEMPORARY_PRICE_UNAVAILABLE\"",
+   "    }",
+   "  ],",
+   "  \"lifecycle\": \"RETRYABLE\",",
+   "  \"retryable_proposal_ids\": [",
+   "    \"p-buy-aaa\"",
+   "  ]",
+   "}"
+  ],
+  "portfolios/_test_pipeline_golden/.last_known_stops.json": [
+   "{}"
+  ],
+  "portfolios/_test_pipeline_golden/.write.lock": [
+   ""
+  ],
+  "portfolios/_test_pipeline_golden/decisions/trace-golden.json": [
+   "{",
+   "  \"trace_id\": \"trace-golden\",",
+   "  \"portfolio_id\": \"_test_pipeline_golden\",",
+   "  \"execute_step\": {",
+   "    \"step_name\": \"execute\",",
+   "    \"started_at\": \"2026-10-28T11:00:00\",",
+   "    \"duration_ms\": 0,",
+   "    \"error\": null,",
+   "    \"proposal_ids_processed\": [",
+   "      \"p-buy-aaa\"",
+   "    ],",
+   "    \"transactions_written\": [],",
+   "    \"drops\": [",
+   "      {",
+   "        \"ticker\": \"AAA\",",
+   "        \"action_type\": \"BUY\",",
+   "        \"shares\": 100,",
+   "        \"reason\": \"no trustworthy observed one-minute price within the bounded fallback window\",",
+   "        \"proposal_id\": \"p-buy-aaa\",",
+   "        \"dropped_at\": \"price_validation\",",
+   "        \"retryable\": true,",
+   "        \"retry_reason\": \"TEMPORARY_PRICE_UNAVAILABLE\"",
+   "      }",
+   "    ],",
+   "    \"attempts\": [",
+   "      {",
+   "        \"started_at\": \"2026-10-28T11:00:00\",",
+   "        \"duration_ms\": 0,",
+   "        \"proposal_ids_processed\": [",
+   "          \"p-buy-aaa\"",
+   "        ],",
+   "        \"transactions_written\": [],",
+   "        \"drops\": [",
+   "          {",
+   "            \"ticker\": \"AAA\",",
+   "            \"action_type\": \"BUY\",",
+   "            \"shares\": 100,",
+   "            \"reason\": \"no trustworthy observed one-minute price within the bounded fallback window\",",
+   "            \"proposal_id\": \"p-buy-aaa\",",
+   "            \"dropped_at\": \"price_validation\",",
+   "            \"retryable\": true,",
+   "            \"retry_reason\": \"TEMPORARY_PRICE_UNAVAILABLE\"",
+   "          }",
+   "        ]",
+   "      }",
+   "    ],",
+   "    \"step_type\": \"execute\"",
+   "  }",
+   "}"
+  ],
+  "portfolios/_test_pipeline_golden/stale_prices.json": [
+   "{}",
+   ""
+  ]
+ },
+ "files_removed": [],
+ "files_untouched": [
+  "portfolios.json",
+  "portfolios/_test_pipeline_golden/config.json",
+  "portfolios/_test_pipeline_golden/daily_snapshots.csv",
+  "portfolios/_test_pipeline_golden/evaluation/ledger.jsonl",
+  "portfolios/_test_pipeline_golden/positions.csv",
+  "portfolios/_test_pipeline_golden/transactions.csv",
+  "portfolios/_test_pipeline_golden/watchlist.jsonl"
+ ],
+ "logs": [],
+ "runs": [
+  {
+   "analysis_argument_changed": false,
+   "result": {
+    "_execution_progress": {
+     "approved_proposals": [
+      {
+       "action_type": "BUY",
+       "price": 100.0,
+       "proposal_id": "p-buy-aaa",
+       "shares": 100,
+       "ticker": "AAA"
+      }
+     ],
+     "attempts": 1,
+     "completed_transactions": [],
+     "terminal_drops": [],
+     "user_rejected_proposals": []
+    },
+    "completed": 0,
+    "executed": 0,
+    "execution_summary": {
+     "ai_mode": "claude",
+     "completed": {
+      "buys": 0,
+      "sells": 0
+     },
+     "dropped": [
+      {
+       "action_type": "BUY",
+       "dropped_at": "price_validation",
+       "proposal_id": "p-buy-aaa",
+       "reason": "no trustworthy observed one-minute price within the bounded fallback window",
+       "retry_reason": "TEMPORARY_PRICE_UNAVAILABLE",
+       "retryable": true,
+       "shares": 100,
+       "ticker": "AAA"
+      }
+     ],
+     "executed": {
+      "buys": 0,
+      "sells": 0
+     },
+     "proposed": {
+      "buys": 1,
+      "sells": 0
+     }
+    },
+    "message": "0 trade(s) executed this attempt; 1 proposal(s) remain available to retry.",
+    "retryable": true,
+    "retryable_proposal_ids": [
+     "p-buy-aaa"
+    ],
+    "terminal": false,
+    "trace_id": "trace-golden",
+    "transactions": []
+   }
+  }
+ ],
+ "scenario": "lone_public_not_trusted",
+ "session": "OPEN",
+ "stdout": [
+  "  ⛔ AAA: lone Public.com quote $100.00, no yfinance cross-check — not trusted for a fill",
+  "  📡 Live prices: 0 via Public.com, 0 via yfinance (of 1 requested)",
+  "  ⏸ AAA: no trustworthy observed one-minute price within the bounded fallback window — buy retained for retry",
+  "  ⛔ Dropped 1 action(s) with no confirmed live price",
+  "",
+  "============================================================",
+  "EXECUTING APPROVED ACTIONS",
+  "============================================================",
+  "",
+  "",
+  "⏸ Executed 0 action(s) this attempt; 1 proposal(s) remain available to retry",
+  "  [journal] cycle remains open — retryable proposals retained; journal finalization deferred",
+  ""
+ ]
+}

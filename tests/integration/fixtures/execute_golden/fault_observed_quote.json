@@ -1,0 +1,34 @@
+{
+ "calls": [
+  "lock=0 atomic=0 books=09fd9183c9 config.read",
+  "lock=0 atomic=0 books=09fd9183c9 backup_books",
+  "lock=0 atomic=0 books=09fd9183c9 config.read",
+  "lock=0 atomic=0 books=09fd9183c9 yahoo.daily_bars[fill] {\"crash_sink\": false, \"tickers\": [\"AAA\"]}",
+  "lock=0 atomic=0 books=09fd9183c9 yahoo.last_observed_1m {\"tickers\": [\"AAA\"]}"
+ ],
+ "files_changed": {},
+ "files_removed": [],
+ "files_untouched": [
+  "portfolios.json",
+  "portfolios/_test_pipeline_golden/config.json",
+  "portfolios/_test_pipeline_golden/daily_snapshots.csv",
+  "portfolios/_test_pipeline_golden/decisions/trace-golden.json",
+  "portfolios/_test_pipeline_golden/evaluation/ledger.jsonl",
+  "portfolios/_test_pipeline_golden/positions.csv",
+  "portfolios/_test_pipeline_golden/transactions.csv",
+  "portfolios/_test_pipeline_golden/watchlist.jsonl"
+ ],
+ "logs": [],
+ "runs": [
+  {
+   "analysis_argument_changed": false,
+   "raised": "RuntimeError: boom"
+  }
+ ],
+ "scenario": "fault_observed_quote",
+ "session": "CLOSED",
+ "stdout": [
+  "  🌙 Market is CLOSED — off-session execution allowed by caller override; requires the latest actual one-minute market print (timestamp recorded).",
+  ""
+ ]
+}

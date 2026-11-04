@@ -1,0 +1,189 @@
+{
+ "calls": [
+  "lock=0 atomic=0 books=09fd9183c9 config.read",
+  "lock=0 atomic=0 books=09fd9183c9 backup_books",
+  "lock=0 atomic=0 books=09fd9183c9 config.read",
+  "lock=0 atomic=0 books=09fd9183c9 public.quotes {\"tickers\": [\"AAA\"]}",
+  "lock=0 atomic=0 books=09fd9183c9 yahoo.daily_bars[fill] {\"crash_sink\": false, \"tickers\": [\"AAA\"]}",
+  "lock=0 atomic=0 books=09fd9183c9 alerts.set {\"kind\": \"blocked_sell\", \"lines\": []}",
+  "lock=0 atomic=0 books=09fd9183c9 entry_signals.fetch_buy_facts {\"deadline\": 10.0, \"tickers\": [\"AAA\"]}",
+  "lock=0 atomic=0 books=09fd9183c9 lock.wait",
+  "lock=1 atomic=0 books=09fd9183c9 lock.held",
+  "lock=1 atomic=0 books=09fd9183c9 state.load {\"fetch_prices\": true}",
+  "lock=1 atomic=0 books=09fd9183c9 lock.wait",
+  "lock=2 atomic=0 books=09fd9183c9 lock.held",
+  "lock=2 atomic=0 books=09fd9183c9 lock.release",
+  "lock=1 atomic=0 books=09fd9183c9 config.read",
+  "lock=1 atomic=0 books=09fd9183c9 constraints.apply {\"actions\": [\"BUY AAA\"], \"execution_recheck\": true}",
+  "lock=1 atomic=0 books=09fd9183c9 atomic.enter",
+  "lock=1 atomic=0 books=09fd9183c9 lock.wait",
+  "lock=2 atomic=0 books=09fd9183c9 lock.held",
+  "lock=2 atomic=1 books=09fd9183c9 books.save_positions",
+  "lock=2 atomic=1 books=09fd9183c9 lock.wait",
+  "lock=3 atomic=1 books=09fd9183c9 lock.held",
+  "lock=3 atomic=1 books=09fd9183c9 lock.release",
+  "lock=2 atomic=0 books=09fd9183c9 lock.release",
+  "lock=1 atomic=0 books=09fd9183c9 atomic.exit",
+  "lock=1 atomic=0 books=09fd9183c9 lock.release",
+  "lock=0 atomic=0 books=09fd9183c9 verify_ledger",
+  "lock=0 atomic=0 books=09fd9183c9 alerts.set {\"kind\": \"ledger_divergence\", \"lines\": []}",
+  "lock=0 atomic=0 books=09fd9183c9 trace.attach_execute_step {\"drops\": [\"AAA size_floor\"], \"fills\": []}",
+  "lock=0 atomic=0 books=09fd9183c9 evaluation.human_decisions",
+  "lock=0 atomic=0 books=09fd9183c9 evaluation.execution",
+  "lock=0 atomic=0 books=09fd9183c9 evaluation.cycle_closed {\"decision_origin\": \"ai_model\", \"disposition\": \"EXECUTION_DROPPED\"}",
+  "lock=0 atomic=0 books=09fd9183c9 journal.finalize {\"drops\": 1, \"transactions\": 0}"
+ ],
+ "files_changed": {
+  "pipeline_status/_test_pipeline_golden.json": [
+   "{",
+   "  \"timestamp\": \"2026-10-28T11:00:00\",",
+   "  \"portfolio_id\": \"_test_pipeline_golden\",",
+   "  \"ai_mode\": \"claude\",",
+   "  \"proposed\": {",
+   "    \"buys\": 1,",
+   "    \"sells\": 0",
+   "  },",
+   "  \"executed\": {",
+   "    \"buys\": 0,",
+   "    \"sells\": 0",
+   "  },",
+   "  \"dropped\": [",
+   "    {",
+   "      \"ticker\": \"AAA\",",
+   "      \"reason\": \"position too small\",",
+   "      \"proposal_id\": \"p-buy-aaa\",",
+   "      \"dropped_at\": \"size_floor\",",
+   "      \"retryable\": false",
+   "    }",
+   "  ],",
+   "  \"lifecycle\": \"TERMINAL\",",
+   "  \"retryable_proposal_ids\": []",
+   "}"
+  ],
+  "portfolios/_test_pipeline_golden/.last_known_stops.json": [
+   "{}"
+  ],
+  "portfolios/_test_pipeline_golden/.write.lock": [
+   ""
+  ],
+  "portfolios/_test_pipeline_golden/decisions/trace-golden.json": [
+   "{",
+   "  \"trace_id\": \"trace-golden\",",
+   "  \"portfolio_id\": \"_test_pipeline_golden\",",
+   "  \"execute_step\": {",
+   "    \"step_name\": \"execute\",",
+   "    \"started_at\": \"2026-10-28T11:00:00\",",
+   "    \"duration_ms\": 0,",
+   "    \"error\": null,",
+   "    \"proposal_ids_processed\": [",
+   "      \"p-buy-aaa\"",
+   "    ],",
+   "    \"transactions_written\": [],",
+   "    \"drops\": [",
+   "      {",
+   "        \"ticker\": \"AAA\",",
+   "        \"reason\": \"position too small\",",
+   "        \"proposal_id\": \"p-buy-aaa\",",
+   "        \"dropped_at\": \"size_floor\",",
+   "        \"retryable\": false",
+   "      }",
+   "    ],",
+   "    \"attempts\": [",
+   "      {",
+   "        \"started_at\": \"2026-10-28T11:00:00\",",
+   "        \"duration_ms\": 0,",
+   "        \"proposal_ids_processed\": [",
+   "          \"p-buy-aaa\"",
+   "        ],",
+   "        \"transactions_written\": [],",
+   "        \"drops\": [",
+   "          {",
+   "            \"ticker\": \"AAA\",",
+   "            \"reason\": \"position too small\",",
+   "            \"proposal_id\": \"p-buy-aaa\",",
+   "            \"dropped_at\": \"size_floor\",",
+   "            \"retryable\": false",
+   "          }",
+   "        ]",
+   "      }",
+   "    ],",
+   "    \"step_type\": \"execute\"",
+   "  }",
+   "}"
+  ],
+  "portfolios/_test_pipeline_golden/evaluation/ledger.jsonl": [
+   ""
+  ],
+  "portfolios/_test_pipeline_golden/stale_prices.json": [
+   "{}",
+   ""
+  ]
+ },
+ "files_removed": [],
+ "files_untouched": [
+  "portfolios.json",
+  "portfolios/_test_pipeline_golden/config.json",
+  "portfolios/_test_pipeline_golden/daily_snapshots.csv",
+  "portfolios/_test_pipeline_golden/positions.csv",
+  "portfolios/_test_pipeline_golden/transactions.csv",
+  "portfolios/_test_pipeline_golden/watchlist.jsonl"
+ ],
+ "logs": [
+  "ERROR evaluation_runtime: EVALUATION TELEMETRY FAILURE portfolio=_test_pipeline_golden batch=2; trading lifecycle continues",
+  "ERROR evaluation_runtime: EVALUATION TELEMETRY FAILURE portfolio=_test_pipeline_golden batch=4; trading lifecycle continues",
+  "ERROR evaluation_runtime: EVALUATION TELEMETRY FAILURE portfolio=_test_pipeline_golden trace=trace-golden type=EventType.CYCLE_CLOSED event=08a0c6d68dae6036b67030531e8c6739447b6e93b935c5560cf63e0a2f2298b4; trading lifecycle continues"
+ ],
+ "runs": [
+  {
+   "analysis_argument_changed": false,
+   "result": {
+    "completed": 0,
+    "executed": 0,
+    "execution_summary": {
+     "ai_mode": "claude",
+     "completed": {
+      "buys": 0,
+      "sells": 0
+     },
+     "dropped": [
+      {
+       "dropped_at": "size_floor",
+       "proposal_id": "p-buy-aaa",
+       "reason": "position too small",
+       "retryable": false,
+       "ticker": "AAA"
+      }
+     ],
+     "executed": {
+      "buys": 0,
+      "sells": 0
+     },
+     "proposed": {
+      "buys": 1,
+      "sells": 0
+     }
+    },
+    "message": "0 trade(s) executed; batch reached a terminal outcome.",
+    "retryable": false,
+    "retryable_proposal_ids": [],
+    "terminal": true,
+    "trace_id": "trace-golden",
+    "transactions": []
+   }
+  }
+ ],
+ "scenario": "buy_zero_price_pass_through_hits_size_floor",
+ "session": "OPEN",
+ "stdout": [
+  "  📡 Live prices: 0 via Public.com, 1 via yfinance (of 1 requested)",
+  "",
+  "============================================================",
+  "EXECUTING APPROVED ACTIONS",
+  "============================================================",
+  "",
+  "  ⏭️  Skipping BUY AAA: position too small (100 shares = $0 < $250 minimum)",
+  "",
+  "⚠️  Zero actions executed",
+  ""
+ ]
+}

@@ -1,0 +1,47 @@
+{
+ "calls": [
+  "lock=0 atomic=0 books=25984b243b config.read",
+  "lock=0 atomic=0 books=25984b243b backup_books",
+  "lock=0 atomic=0 books=25984b243b config.read",
+  "lock=0 atomic=0 books=25984b243b public.quotes {\"tickers\": [\"SSS\", \"AAA\"]}",
+  "lock=0 atomic=0 books=25984b243b yahoo.daily_bars[fill] {\"crash_sink\": false, \"tickers\": [\"SSS\", \"AAA\"]}",
+  "lock=0 atomic=0 books=25984b243b config.read",
+  "lock=0 atomic=0 books=25984b243b alerts.set {\"kind\": \"blocked_sell\", \"lines\": []}",
+  "lock=0 atomic=0 books=25984b243b entry_signals.fetch_buy_facts {\"deadline\": 10.0, \"tickers\": [\"AAA\"]}",
+  "lock=0 atomic=0 books=25984b243b lock.wait",
+  "lock=1 atomic=0 books=25984b243b lock.held",
+  "lock=1 atomic=0 books=25984b243b state.load {\"fetch_prices\": true}",
+  "lock=1 atomic=0 books=25984b243b public.quotes {\"tickers\": [\"SSS\"]}",
+  "lock=1 atomic=0 books=25984b243b yahoo.daily_bars[book marks] {\"crash_sink\": false, \"tickers\": [\"SSS\"]}",
+  "lock=1 atomic=0 books=25984b243b lock.release"
+ ],
+ "files_changed": {
+  "portfolios/_test_pipeline_golden/.write.lock": [
+   ""
+  ]
+ },
+ "files_removed": [],
+ "files_untouched": [
+  "portfolios.json",
+  "portfolios/_test_pipeline_golden/config.json",
+  "portfolios/_test_pipeline_golden/daily_snapshots.csv",
+  "portfolios/_test_pipeline_golden/decisions/trace-golden.json",
+  "portfolios/_test_pipeline_golden/evaluation/ledger.jsonl",
+  "portfolios/_test_pipeline_golden/positions.csv",
+  "portfolios/_test_pipeline_golden/transactions.csv",
+  "portfolios/_test_pipeline_golden/watchlist.jsonl"
+ ],
+ "logs": [],
+ "runs": [
+  {
+   "analysis_argument_changed": false,
+   "raised": "RuntimeError: boom"
+  }
+ ],
+ "scenario": "fault_book_marks_under_the_lock",
+ "session": "OPEN",
+ "stdout": [
+  "  📡 Live prices: 0 via Public.com, 2 via yfinance (of 2 requested)",
+  ""
+ ]
+}

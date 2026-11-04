@@ -1,0 +1,57 @@
+{
+ "calls": [
+  "lock=0 atomic=0 books=09fd9183c9 config.read",
+  "lock=0 atomic=0 books=09fd9183c9 backup_books",
+  "lock=0 atomic=0 books=09fd9183c9 config.read",
+  "lock=0 atomic=0 books=09fd9183c9 public.quotes {\"tickers\": [\"AAA\"]}",
+  "lock=0 atomic=0 books=09fd9183c9 yahoo.daily_bars[fill] {\"crash_sink\": false, \"tickers\": [\"AAA\"]}",
+  "lock=0 atomic=0 books=09fd9183c9 alerts.set {\"kind\": \"blocked_sell\", \"lines\": []}",
+  "lock=0 atomic=0 books=09fd9183c9 entry_signals.fetch_buy_facts {\"deadline\": 10.0, \"tickers\": [\"AAA\"]}",
+  "lock=0 atomic=0 books=09fd9183c9 lock.wait",
+  "lock=1 atomic=0 books=09fd9183c9 lock.held",
+  "lock=1 atomic=0 books=09fd9183c9 state.load {\"fetch_prices\": true}",
+  "lock=1 atomic=0 books=09fd9183c9 lock.wait",
+  "lock=2 atomic=0 books=09fd9183c9 lock.held",
+  "lock=2 atomic=0 books=09fd9183c9 lock.release",
+  "lock=1 atomic=0 books=09fd9183c9 config.read",
+  "lock=1 atomic=0 books=09fd9183c9 lock.release"
+ ],
+ "files_changed": {
+  "portfolios/_test_pipeline_golden/.write.lock": [
+   ""
+  ],
+  "portfolios/_test_pipeline_golden/stale_prices.json": [
+   "{}",
+   ""
+  ]
+ },
+ "files_removed": [],
+ "files_untouched": [
+  "portfolios.json",
+  "portfolios/_test_pipeline_golden/config.json",
+  "portfolios/_test_pipeline_golden/daily_snapshots.csv",
+  "portfolios/_test_pipeline_golden/decisions/trace-golden.json",
+  "portfolios/_test_pipeline_golden/evaluation/ledger.jsonl",
+  "portfolios/_test_pipeline_golden/positions.csv",
+  "portfolios/_test_pipeline_golden/transactions.csv",
+  "portfolios/_test_pipeline_golden/watchlist.jsonl"
+ ],
+ "logs": [],
+ "runs": [
+  {
+   "analysis_argument_changed": false,
+   "raised": "OSError: disk"
+  }
+ ],
+ "scenario": "constraint_config_unreadable_raises_under_lock",
+ "session": "OPEN",
+ "stdout": [
+  "  📡 Live prices: 0 via Public.com, 1 via yfinance (of 1 requested)",
+  "",
+  "============================================================",
+  "EXECUTING APPROVED ACTIONS",
+  "============================================================",
+  "",
+  ""
+ ]
+}

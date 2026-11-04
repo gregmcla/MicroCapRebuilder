@@ -1,0 +1,32 @@
+{
+ "calls": [
+  "lock=0 atomic=0 books=09fd9183c9 journal.finalize {\"drops\": 0, \"transactions\": 0}"
+ ],
+ "files_changed": {},
+ "files_removed": [],
+ "files_untouched": [
+  "portfolios.json",
+  "portfolios/_test_pipeline_golden/config.json",
+  "portfolios/_test_pipeline_golden/daily_snapshots.csv",
+  "portfolios/_test_pipeline_golden/decisions/trace-golden.json",
+  "portfolios/_test_pipeline_golden/evaluation/ledger.jsonl",
+  "portfolios/_test_pipeline_golden/positions.csv",
+  "portfolios/_test_pipeline_golden/transactions.csv",
+  "portfolios/_test_pipeline_golden/watchlist.jsonl"
+ ],
+ "logs": [],
+ "runs": [
+  {
+   "analysis_argument_changed": false,
+   "result": {
+    "executed": 0,
+    "message": "No actions to execute"
+   }
+  }
+ ],
+ "scenario": "no_actions_is_a_no_op",
+ "session": "OPEN",
+ "stdout": [
+  ""
+ ]
+}

@@ -1,0 +1,225 @@
+{
+ "calls": [
+  "lock=0 atomic=0 books=ba14cd943f config.read",
+  "lock=0 atomic=0 books=ba14cd943f backup_books",
+  "lock=0 atomic=0 books=ba14cd943f config.read",
+  "lock=0 atomic=0 books=ba14cd943f public.quotes {\"tickers\": [\"AAA\"]}",
+  "lock=0 atomic=0 books=ba14cd943f yahoo.daily_bars[fill] {\"crash_sink\": false, \"tickers\": [\"AAA\"]}",
+  "lock=0 atomic=0 books=ba14cd943f config.read",
+  "lock=0 atomic=0 books=ba14cd943f alerts.set {\"kind\": \"blocked_sell\", \"lines\": [\"AAA (opening gap guard; AI allocation)\"]}",
+  "lock=0 atomic=0 books=ba14cd943f entry_signals.fetch_buy_facts {\"deadline\": 10.0, \"tickers\": []}",
+  "lock=0 atomic=0 books=ba14cd943f lock.wait",
+  "lock=1 atomic=0 books=ba14cd943f lock.held",
+  "lock=1 atomic=0 books=ba14cd943f state.load {\"fetch_prices\": true}",
+  "lock=1 atomic=0 books=ba14cd943f public.quotes {\"tickers\": [\"AAA\"]}",
+  "lock=1 atomic=0 books=ba14cd943f yahoo.daily_bars[book marks] {\"crash_sink\": false, \"tickers\": [\"AAA\"]}",
+  "lock=1 atomic=0 books=ba14cd943f lock.wait",
+  "lock=2 atomic=0 books=ba14cd943f lock.held",
+  "lock=2 atomic=0 books=ba14cd943f lock.release",
+  "lock=1 atomic=0 books=ba14cd943f config.read",
+  "lock=1 atomic=0 books=ba14cd943f constraints.apply {\"actions\": [], \"execution_recheck\": true}",
+  "lock=1 atomic=0 books=ba14cd943f atomic.enter",
+  "lock=1 atomic=0 books=ba14cd943f lock.wait",
+  "lock=2 atomic=0 books=ba14cd943f lock.held",
+  "lock=2 atomic=1 books=ba14cd943f books.save_positions",
+  "lock=2 atomic=1 books=ba14cd943f lock.wait",
+  "lock=3 atomic=1 books=ba14cd943f lock.held",
+  "lock=3 atomic=1 books=186b9fc187 lock.release",
+  "lock=2 atomic=0 books=186b9fc187 lock.release",
+  "lock=1 atomic=0 books=186b9fc187 atomic.exit",
+  "lock=1 atomic=0 books=186b9fc187 lock.release",
+  "lock=0 atomic=0 books=186b9fc187 verify_ledger",
+  "lock=0 atomic=0 books=186b9fc187 alerts.set {\"kind\": \"ledger_divergence\", \"lines\": []}",
+  "lock=0 atomic=0 books=186b9fc187 trace.attach_execute_step {\"drops\": [\"AAA price_validation\"], \"fills\": []}"
+ ],
+ "files_changed": {
+  "pipeline_status/_test_pipeline_golden.json": [
+   "{",
+   "  \"timestamp\": \"2026-10-28T09:35:00\",",
+   "  \"portfolio_id\": \"_test_pipeline_golden\",",
+   "  \"ai_mode\": \"claude\",",
+   "  \"proposed\": {",
+   "    \"buys\": 0,",
+   "    \"sells\": 1",
+   "  },",
+   "  \"executed\": {",
+   "    \"buys\": 0,",
+   "    \"sells\": 0",
+   "  },",
+   "  \"dropped\": [",
+   "    {",
+   "      \"ticker\": \"AAA\",",
+   "      \"action_type\": \"SELL\",",
+   "      \"shares\": 100,",
+   "      \"reason\": \"opening gap guard\",",
+   "      \"proposal_id\": \"p-sell-aaa\",",
+   "      \"dropped_at\": \"price_validation\",",
+   "      \"retryable\": true,",
+   "      \"retry_reason\": \"TEMPORARY_PRICE_UNAVAILABLE\"",
+   "    }",
+   "  ],",
+   "  \"lifecycle\": \"RETRYABLE\",",
+   "  \"retryable_proposal_ids\": [",
+   "    \"p-sell-aaa\"",
+   "  ]",
+   "}"
+  ],
+  "portfolios/_test_pipeline_golden/.alert_blocked_sell.json": [
+   "{\"at\": \"2026-10-28T09:35:00\", \"lines\": [\"AAA (opening gap guard; AI allocation)\"]}"
+  ],
+  "portfolios/_test_pipeline_golden/.last_known_stops.json": [
+   "{\"AAA\": {\"stop_loss\": 80.0, \"take_profit\": 150.0}}"
+  ],
+  "portfolios/_test_pipeline_golden/.write.lock": [
+   ""
+  ],
+  "portfolios/_test_pipeline_golden/decisions/trace-golden.json": [
+   "{",
+   "  \"trace_id\": \"trace-golden\",",
+   "  \"portfolio_id\": \"_test_pipeline_golden\",",
+   "  \"execute_step\": {",
+   "    \"step_name\": \"execute\",",
+   "    \"started_at\": \"2026-10-28T09:35:00\",",
+   "    \"duration_ms\": 0,",
+   "    \"error\": null,",
+   "    \"proposal_ids_processed\": [",
+   "      \"p-sell-aaa\"",
+   "    ],",
+   "    \"transactions_written\": [],",
+   "    \"drops\": [",
+   "      {",
+   "        \"ticker\": \"AAA\",",
+   "        \"action_type\": \"SELL\",",
+   "        \"shares\": 100,",
+   "        \"reason\": \"opening gap guard\",",
+   "        \"proposal_id\": \"p-sell-aaa\",",
+   "        \"dropped_at\": \"price_validation\",",
+   "        \"retryable\": true,",
+   "        \"retry_reason\": \"TEMPORARY_PRICE_UNAVAILABLE\"",
+   "      }",
+   "    ],",
+   "    \"attempts\": [",
+   "      {",
+   "        \"started_at\": \"2026-10-28T09:35:00\",",
+   "        \"duration_ms\": 0,",
+   "        \"proposal_ids_processed\": [",
+   "          \"p-sell-aaa\"",
+   "        ],",
+   "        \"transactions_written\": [],",
+   "        \"drops\": [",
+   "          {",
+   "            \"ticker\": \"AAA\",",
+   "            \"action_type\": \"SELL\",",
+   "            \"shares\": 100,",
+   "            \"reason\": \"opening gap guard\",",
+   "            \"proposal_id\": \"p-sell-aaa\",",
+   "            \"dropped_at\": \"price_validation\",",
+   "            \"retryable\": true,",
+   "            \"retry_reason\": \"TEMPORARY_PRICE_UNAVAILABLE\"",
+   "          }",
+   "        ]",
+   "      }",
+   "    ],",
+   "    \"step_type\": \"execute\"",
+   "  }",
+   "}"
+  ],
+  "portfolios/_test_pipeline_golden/positions.csv": [
+   "ticker,shares,avg_cost_basis,current_price,market_value,unrealized_pnl,unrealized_pnl_pct,stop_loss,take_profit,entry_date,day_change,day_change_pct,price_high,sector,effective_stop,effective_stop_type,regular_session_change,regular_session_change_pct,extended_hours_change,extended_hours_change_pct",
+   "AAA,100,100.0,94.0,9400.0,-600.0,-6.0,80.0,150.0,2026-04-01,-600.0,-6.0,100.0,Technology,,,-600.0,-6.0,0.0,0.0",
+   ""
+  ],
+  "portfolios/_test_pipeline_golden/stale_prices.json": [
+   "{}",
+   ""
+  ]
+ },
+ "files_removed": [],
+ "files_untouched": [
+  "portfolios.json",
+  "portfolios/_test_pipeline_golden/config.json",
+  "portfolios/_test_pipeline_golden/daily_snapshots.csv",
+  "portfolios/_test_pipeline_golden/evaluation/ledger.jsonl",
+  "portfolios/_test_pipeline_golden/transactions.csv",
+  "portfolios/_test_pipeline_golden/watchlist.jsonl"
+ ],
+ "logs": [
+  "WARNING unified_analysis: execute _test_pipeline_golden: desk config unreadable for the open-gap guard on AAA; guard stays on at its defaults: disk"
+ ],
+ "runs": [
+  {
+   "analysis_argument_changed": false,
+   "result": {
+    "_execution_progress": {
+     "approved_proposals": [
+      {
+       "action_type": "SELL",
+       "price": 94.0,
+       "proposal_id": "p-sell-aaa",
+       "shares": 100,
+       "ticker": "AAA"
+      }
+     ],
+     "attempts": 1,
+     "completed_transactions": [],
+     "terminal_drops": [],
+     "user_rejected_proposals": []
+    },
+    "completed": 0,
+    "executed": 0,
+    "execution_summary": {
+     "ai_mode": "claude",
+     "completed": {
+      "buys": 0,
+      "sells": 0
+     },
+     "dropped": [
+      {
+       "action_type": "SELL",
+       "dropped_at": "price_validation",
+       "proposal_id": "p-sell-aaa",
+       "reason": "opening gap guard",
+       "retry_reason": "TEMPORARY_PRICE_UNAVAILABLE",
+       "retryable": true,
+       "shares": 100,
+       "ticker": "AAA"
+      }
+     ],
+     "executed": {
+      "buys": 0,
+      "sells": 0
+     },
+     "proposed": {
+      "buys": 0,
+      "sells": 1
+     }
+    },
+    "message": "0 trade(s) executed this attempt; 1 proposal(s) remain available to retry.",
+    "retryable": true,
+    "retryable_proposal_ids": [
+     "p-sell-aaa"
+    ],
+    "terminal": false,
+    "trace_id": "trace-golden",
+    "transactions": []
+   }
+  }
+ ],
+ "scenario": "open_gap_config_unreadable_stays_on",
+ "session": "OPEN_FIRST_MINUTES",
+ "stdout": [
+  "  📡 Live prices: 0 via Public.com, 1 via yfinance (of 1 requested)",
+  "  ⏸ AAA: SELL into a -6.0% opening gap — deferred (open_gap_guard); re-run execute after the open settles",
+  "  ⛔ Dropped 1 action(s) with no confirmed live price",
+  "  ⚠ SELL(s) BLOCKED on price validation — handle manually if protective: ['AAA (opening gap guard; AI allocation)']",
+  "",
+  "============================================================",
+  "EXECUTING APPROVED ACTIONS",
+  "============================================================",
+  "",
+  "",
+  "⏸ Executed 0 action(s) this attempt; 1 proposal(s) remain available to retry",
+  "  [journal] cycle remains open — retryable proposals retained; journal finalization deferred",
+  ""
+ ]
+}

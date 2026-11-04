@@ -38,6 +38,7 @@ from post_mortem import PostMortemAnalyzer, save_post_mortem
 from factor_learning import FactorLearner  # kept for Intelligence Panel read-only use
 from bayesian_weights import update_weights_for_portfolio as _apply_weight_adjustments
 from contextlib import contextmanager
+from dataclasses import dataclass, field as dataclass_field
 from data_files import (
     get_daily_snapshots_file,
     get_positions_file,
@@ -1518,69 +1519,9 @@ def _dedupe_records(records: list[dict], *keys: str) -> list[dict]:
     return out
 
 
-def execute_approved_actions(
-    analysis_result: dict,
-    portfolio_id: str = None,
-    user_rejected_proposals: list = None,
-    allow_closed: bool = False,
-) -> dict:
-    """
-    Execute the approved and modified actions from unified analysis.
-
-    Args:
-        analysis_result: result from run_unified_analysis (must contain
-            approved / modified lists).
-        portfolio_id: target portfolio.
-        user_rejected_proposals: proposals that Claude approved but the user
-            unchecked in the dashboard before clicking EXECUTE. Recorded as
-            audit drops with dropped_at="user_unchecked" so position lineage
-            and the decision trace surface the human override (otherwise the
-            unchecked actions are invisible in every downstream system).
-
-    Returns:
-        dict with execution results
-    """
-    approved = [_normalize_reviewed_action(r) for r in analysis_result.get("approved", [])]
-    modified = [_normalize_reviewed_action(r) for r in analysis_result.get("modified", [])]
-
-    actions_to_execute = approved + modified
-    user_rejected_proposals = user_rejected_proposals or []
-    _trace_id = str(analysis_result.get("trace_id") or "")
-    _prior_progress = analysis_result.get("_execution_progress") or {}
-    if not isinstance(_prior_progress, dict):
-        _prior_progress = {}
-    # Immutable evaluation view of what the operator authorized. The execution
-    # path mutates prices/shares while applying fresh quotes and hard caps, so
-    # capture the approved ceiling before those legitimate transformations.
-    _current_approved = [
-        {
-            "proposal_id": reviewed.original.proposal_id,
-            "ticker": reviewed.original.ticker,
-            "action_type": reviewed.original.action_type,
-            "shares": reviewed.modified_shares or reviewed.original.shares,
-            "price": reviewed.original.price,
-        }
-        for reviewed in actions_to_execute
-        if reviewed.original.proposal_id
-    ]
-    _evaluation_approved = list(
-        _prior_progress.get("approved_proposals") or _current_approved
-    )
-    _evaluation_rejected = list(
-        _prior_progress.get("user_rejected_proposals") or user_rejected_proposals
-    )
-    _prior_transactions = list(_prior_progress.get("completed_transactions") or [])
-    _prior_terminal_drops = list(_prior_progress.get("terminal_drops") or [])
-
-    # No actions to execute AND no rejections to record → genuine no-op.
-    if not actions_to_execute and not user_rejected_proposals:
-        # A cycle with nothing executable is already resolved, so its journal
-        # can be finalized (zero-fill). Idempotent on trace_id, so this is safe
-        # even when analysis_service already committed it at analyze time.
-        finalize_cycle_journal(analysis_result, portfolio_id,
-                               transactions=[], drops=[])
-        return {"executed": 0, "message": "No actions to execute"}
-
+def _refuse_without_decision_record(analysis_result: dict, actions_to_execute: list,
+                                    portfolio_id: str | None) -> dict | None:
+    """The refusal to return when there is no saved decision record, else None."""
     # ── Decision-record gate (review phase 8, Greg 2026-11-03) ──────────────
     # An analysis whose decision trace failed to save carries no trace_id, so
     # the replay guard below (filled proposal IDs for this trace) cannot run.
@@ -1596,7 +1537,12 @@ def execute_approved_actions(
                     portfolio_id, _record_error)
         return {"executed": 0, "blocked": True, "blocked_reason": "DECISION RECORD MISSING",
                 "message": msg}
+    return None
 
+
+def _market_gate(actions_to_execute: list, portfolio_id: str | None,
+                 allow_closed: bool) -> tuple[str, bool, dict | None]:
+    """The session to price in, whether it is off-session, and any refusal to return."""
     # ── Market-status gate (audit 0.1, hardened after CBZ 2026-07-29) ────────
     # Regular hours use the cross-validated Public/yfinance path below.
     # Off-session execution requires an explicit human/policy opt-in. Active
@@ -1638,7 +1584,9 @@ def execute_approved_actions(
                 f"pass allow_closed to permit an explicitly sourced off-session fill."
             )
             print(f"  ⛔ {msg}")
-            return {"executed": 0, "blocked": True, "market_status": _status, "message": msg}
+            return _market_status, _off_session, {
+                "executed": 0, "blocked": True, "market_status": _status, "message": msg,
+            }
         if _status in {"PRE_MARKET", "AFTER_HOURS"}:
             _quote_rule = (
                 "an uncached one-minute quote no more than 5 minutes old, then "
@@ -1650,7 +1598,11 @@ def execute_approved_actions(
             f"  🌙 Market is {_status} — off-session execution allowed by "
             f"{'caller override' if allow_closed else 'desk policy'}; requires {_quote_rule}."
         )
+    return _market_status, _off_session, None
 
+
+def _backup_books_before_execute(portfolio_id: str | None) -> None:
+    """Snapshot the books; a failure is logged and never blocks the trade."""
     # Pre-trade snapshot (P0, 2026-07-05): the book CSVs are gitignored — this
     # backup is the only pre-state we'll have if this execute goes wrong.
     # backup_books never raises; a failed backup must not block a trade.
@@ -1661,13 +1613,10 @@ def execute_approved_actions(
         _diag.warning("execute %s: pre-execute book backup failed; continuing "
                       "without it: %s", portfolio_id, _bk_exc)
 
-    proposed_buys = len([r for r in actions_to_execute if r.original.action_type == "BUY"])
-    proposed_sells = len([r for r in actions_to_execute if r.original.action_type == "SELL"])
-    # dropped_actions: each entry MAY include proposal_id + dropped_at when
-    # available — keeps the execute trace step decisive about where in the
-    # pipeline each drop happened. Legacy ticker+reason still supported.
-    dropped_actions: list[dict] = []
 
+def _user_rejection_drops(user_rejected_proposals: list) -> list[dict]:
+    """The audit drop records for proposals the operator unchecked."""
+    dropped_actions: list[dict] = []
     # Record user rejections up front — they need to land in the trace even
     # if execute_approved_actions short-circuits later (e.g. no live prices).
     for rej in user_rejected_proposals:
@@ -1695,302 +1644,380 @@ def execute_approved_actions(
         dropped_actions.append(_drop_record)
     if user_rejected_proposals:
         print(f"  ❎  {len(user_rejected_proposals)} user-unchecked proposal(s) recorded as audit drops")
+    return dropped_actions
 
-    # Decision trace continuity: link execute drops/writes back to the analyze trace.
-    _exec_start = time.time()
-    _exec_started_at = datetime.now().isoformat()
 
-    transactions = []
+@dataclass
+class _FillQuotes:
+    """What the price step found: the only prices a fill may use, and where each came from."""
+    live_prices: dict = dataclass_field(default_factory=dict)
+    prev_closes: dict = dataclass_field(default_factory=dict)
+    quote_times: dict = dataclass_field(default_factory=dict)
+    quote_sources: dict = dataclass_field(default_factory=dict)
+    quote_provenance: dict = dataclass_field(default_factory=dict)
+    public_tickers: set = dataclass_field(default_factory=set)
+    crash_confirmed: set = dataclass_field(default_factory=set)
 
-    # Fetch execution prices for ALL tickers (buys and sells) so the ledger
-    # records an observed market price, never the model/decision price. During
-    # extended sessions a <=5-minute quote is preferred; a missing name then
-    # uses the bounded last-observed one-minute mechanism. Daily bars and
-    # portfolio caches never enter ``live_prices``.
+
+def _off_session_fill_quotes(all_tickers: list, _market_status: str) -> _FillQuotes:
+    """Observed one-minute prices; Public.com and daily closes never price a fill here."""
+    quote_sources: dict[str, str] = {}
+    quote_provenance: dict[str, dict] = {}
+    # The daily bars are a sanity baseline only. Never promote them to
+    # live_prices: before the open they are yesterday's close, which is
+    # exactly how the CBZ fill was misbooked.
+    regular_closes, _, _, _ = fetch_prices_batch(all_tickers)
+    prev_closes = regular_closes
+    if _market_status in {"PRE_MARKET", "AFTER_HOURS"}:
+        live_prices, missing, quote_times = fetch_extended_hours_prices(
+            all_tickers, session_status=_market_status,
+        )
+        quote_sources.update({
+            ticker: "yfinance_extended_1m" for ticker in live_prices
+        })
+        if missing:
+            observed, _, observed_times = fetch_last_observed_prices(missing)
+            live_prices.update(observed)
+            quote_times.update(observed_times)
+            quote_sources.update({
+                ticker: "yfinance_last_observed_1m" for ticker in observed
+            })
+        _price_label = "Extended-hours observed prices"
+    else:
+        live_prices, _, quote_times = fetch_last_observed_prices(all_tickers)
+        quote_sources.update({
+            ticker: "yfinance_last_observed_1m" for ticker in live_prices
+        })
+        _price_label = "Last observed one-minute prices"
+    for ticker, quote_at in quote_times.items():
+        quote_provenance[ticker] = _quote_provenance(
+            source=quote_sources[ticker],
+            quote_at=quote_at,
+            execution_session=_market_status,
+        )
+    print(
+        f"  🌙 {_price_label}: {len(live_prices)} of {len(all_tickers)} "
+        f"requested (Public.com and daily-close fallback disabled)"
+    )
+    for ticker, quote_at in quote_times.items():
+        provenance = quote_provenance[ticker]
+        age = provenance.get("age_seconds")
+        age_label = "unknown age" if age is None else f"{age}s old"
+        print(
+            f"     {ticker}: ${live_prices[ticker]:.2f} @ {quote_at} "
+            f"({provenance['quote_session']}, {age_label}, "
+            f"{provenance['source']})"
+        )
+    return _FillQuotes(live_prices=live_prices, prev_closes=prev_closes, quote_times=quote_times,
+                       quote_sources=quote_sources, quote_provenance=quote_provenance)
+
+
+def _regular_session_fill_quotes(all_tickers: list, actions_to_execute: list,
+                                 _market_status: str, _crash_sells_on: bool) -> _FillQuotes:
+    """Public.com when it agrees with Yahoo, otherwise Yahoo; a lone Public.com quote is refused."""
+    # During the regular session, fetch yfinance prices for cross-checking
+    # even when Public.com is available. Public.com has had stale incidents
+    # (e.g., 2026-04-23 INTC quoted at $80 when real price was $67), and
+    # trusting a single source with no sanity baseline risked bad fills.
+    # Public.com is SKIPPED off-session. On a closed market it serves
+    # weeks-old quotes (2026-07-05: 27 positions across 6 books corrupted,
+    # ATLC -42%, GNRC at May prices). That skip previously existed only in
+    # portfolio_state.py:117 — the DISPLAY path — while execute called
+    # fetch_live_quotes unguarded and was protected only by the blanket
+    # market block. Now that off-session fills are permitted, the guard has
+    # to exist here too (live_quotes), or opening the gate re-opens that incident.
+    # SELL tickers whose Yahoo and Public.com quotes agree (crash rule).
+    crash_confirmed: set[str] = set()
+    live_prices: dict = {}
+    public_tickers: set[str] = set()
+    pub_prices: dict = {}
+    if live_quotes_available(_market_status):
+        pub_prices, _ = live_quotes(all_tickers, session_status=_market_status)
+    if not _crash_sells_on:
+        yf_prices, _, prev_closes, _ = fetch_prices_batch(all_tickers)
+    else:
+        _crash_sink: dict = {}
+        yf_prices, _, prev_closes, _ = fetch_prices_batch(
+            all_tickers, crash_sink=_crash_sink,
+        )
+        _sell_tickers = {
+            r.original.ticker for r in actions_to_execute
+            if r.original.action_type == "SELL"
+        }
+        # A fall the Yahoo filter threw out comes back only for a sale
+        # and only when Public.com quotes the same price.
+        for ticker, (crash_price, crash_prev) in _crash_sink.items():
+            if ticker in _sell_tickers and crash_quote_confirmed(
+                crash_price, pub_prices.get(ticker)
+            ):
+                yf_prices[ticker] = crash_price
+                prev_closes[ticker] = crash_prev
+        crash_confirmed = {
+            ticker for ticker in _sell_tickers
+            if crash_quote_confirmed(yf_prices.get(ticker), pub_prices.get(ticker))
+        }
+
+    # Build live_prices: prefer Public.com when it agrees with
+    # yfinance, otherwise trust yfinance (verifiable via prev_close).
+    for ticker in all_tickers:
+        pub = pub_prices.get(ticker)
+        yf = yf_prices.get(ticker)
+        if pub and yf and pub > 0 and yf > 0:
+            disagreement = fill_source_disagreement(pub, yf)
+            if disagreement > FILL_CROSS_SOURCE_TOLERANCE:
+                print(f"  ⚠ {ticker}: Public.com ${pub:.2f} vs yfinance ${yf:.2f} disagree by {disagreement*100:.1f}% — using yfinance")
+                live_prices[ticker] = yf
+            else:
+                live_prices[ticker] = pub
+                public_tickers.add(ticker)
+        elif pub and pub > 0 and not (yf and yf > 0):
+            print(f"  ⛔ {ticker}: lone Public.com quote ${pub:.2f}, no yfinance cross-check — not trusted for a fill")
+        elif yf and yf > 0:
+            live_prices[ticker] = yf
+    src_summary = f"{len(public_tickers)} via Public.com, {len(live_prices) - len(public_tickers)} via yfinance"
+    print(f"  📡 Live prices: {src_summary} (of {len(all_tickers)} requested)")
+    return _FillQuotes(live_prices=live_prices, prev_closes=prev_closes,
+                       public_tickers=public_tickers, crash_confirmed=crash_confirmed)
+
+
+def _execution_guard_config(portfolio_id: str | None) -> dict:
+    """The desk config for the price guards; unreadable means their defaults."""
+    try:
+        from data_files import load_config as _dd_load
+        _exec_cfg = _dd_load(portfolio_id) or {}
+    except Exception as _dd_exc:
+        # The constraint step re-reads the config unguarded, so a config
+        # that stays unreadable still stops this execute before any write.
+        _diag.warning("execute %s: desk config unreadable for the execution "
+                      "guards; using their defaults: %s", portfolio_id, _dd_exc)
+        _exec_cfg = {}
+    return _exec_cfg
+
+
+def _fill_guard_settings(_exec_cfg: dict, _off_session: bool) -> tuple[float, bool, float]:
+    """The drift tolerance, whether the drift guard is on, and the slippage in bps."""
+    # Decision-vs-execution drift guard (audit 3.3). decision_prices records
+    # the price the AI decided on, per action, so the ledger can later show
+    # how far the fill drifted. When guard_decision_drift is enabled, an
+    # action whose fill has moved more than decision_drift_pct from the
+    # decision price is DEFERRED for re-review rather than silently rescaled
+    # (APPF was decided at $167.84 and executed at $175 — 4.3% — and the
+    # decision premise was even more stale by fill time).
+    _drift_pct = float(_exec_cfg.get("decision_drift_pct", 0.02) or 0.02)
+    # Extended-hours decisions always get the guard. A model may have seen
+    # a quote minutes earlier; silently filling after a >2% move changes the
+    # trade it approved. Regular-hours behaviour remains configurable.
+    # Default ON. A >2% move means the price/size premise the PM approved
+    # has changed; silently rescaling it is a different trade. Desks may
+    # explicitly opt out, but absence is no longer an unsafe opt-out.
+    _drift_guard_on = bool(_exec_cfg.get("guard_decision_drift", True)) or _off_session
+    # Slippage model (audit 3.7). Default 0 = OFF: the recorded fill equals
+    # the fetched quote, unchanged. Set slippage_bps (per side) to book BUYs
+    # above / SELLs below the quote — makes recorded P&L reflect real market
+    # impact on ~$202M of gross trading. Gated off because whether the
+    # system's price IS the real broker fill or an estimate is the owner's
+    # call; commissions stay $0 (Public.com is commission-free).
+    _slippage_bps = float(_exec_cfg.get("slippage_bps", 0) or 0)
+    return _drift_pct, _drift_guard_on, _slippage_bps
+
+
+def _prior_close_guards_block(action, fresh: float, prev: float, proposal_id: str, *,
+                              portfolio_id: str | None, _crash_sells_on: bool,
+                              _stops_at_analysis: dict, crash_confirmed: set,
+                              bad_data_tickers: set, temporary_price_ids: set,
+                              price_rejection_reason: dict) -> bool:
+    """True when the move from the prior close stops this fill: the band, or the open gap."""
+    ratio = fresh / prev
+    _crash_sale = (
+        fill_move_below_band(ratio) and _crash_sells_on
+        and _is_protective_sell(action, fresh, _stops_at_analysis)
+    )
+    if _crash_sale and action.ticker in crash_confirmed and crash_move_is_plausible(ratio):
+        # Crash-day switch: a real crash, confirmed by two
+        # sources, must not block the stop sale it triggered.
+        print(f"  ⚠ {action.ticker}: live price ${fresh:.2f} is {ratio:.2f}× prev_close "
+              f"${prev:.2f}, confirmed by two sources — protective sell allowed")
+    elif _crash_sale:
+        reason = (
+            "crash-day protective sell awaiting a confirmed quote "
+            f"({ratio:.2f}× prev_close; needs Yahoo and Public.com to agree)"
+        )
+        print(f"  ⏸ {action.ticker}: {reason} — sell retained for retry")
+        bad_data_tickers.add(action.ticker)
+        price_rejection_reason[proposal_id] = reason
+        temporary_price_ids.add(proposal_id)
+        return True
+    elif fill_move_out_of_band(ratio):
+        print(f"  ⛔ {action.ticker}: live price ${fresh:.2f} is {ratio:.2f}× prev_close ${prev:.2f} — bad data, {action.action_type.lower()} skipped")
+        bad_data_tickers.add(action.ticker)
+        # Also tracked below in the "no confirmed live price" sweep,
+        # but mark the proposal_id explicitly so the trace shows the
+        # real reason (price sanity) not a generic "no live price".
+        return True
+
+    # Open-gap guard (Phase 0.4, 2026-07-10): the 07-08 09:30:13
+    # execute sold KLIC directly into a -15% gap-down open that
+    # snapped back +7.8% in two days. A SELL approved in the first
+    # minutes of the session, into a large gap, fills at the
+    # session's most panicked print. Skip it (not drop-forever —
+    # re-analyze/approve after the open settles). Config:
+    # execution.open_gap_guard {enabled, window_minutes, gap_pct}.
+    if action.action_type == "SELL":
+        try:
+            from data_files import load_config as _ogg_load
+            _ogg_cfg = _ogg_load(portfolio_id) or {}
+        except Exception as _ogg_exc:
+            _diag.warning("execute %s: desk config unreadable for the "
+                          "open-gap guard on %s; guard stays on at its "
+                          "defaults: %s", portfolio_id, action.ticker, _ogg_exc)
+            _ogg_cfg = {}
+        _ogg = (_ogg_cfg.get("execution", {}) or {}).get("open_gap_guard", {})
+        if _open_gap_defer(ratio, _ogg):
+            print(f"  ⏸ {action.ticker}: SELL into a {100*(ratio-1):+.1f}% opening gap "
+                  f"— deferred (open_gap_guard); re-run execute after the open settles")
+            bad_data_tickers.add(action.ticker)
+            price_rejection_reason[proposal_id] = "opening gap guard"
+            temporary_price_ids.add(proposal_id)
+            return True
+    return False
+
+
+def _decision_drift_blocks(action, fresh: float, old_price: float, _drift: float,
+                           proposal_id: str, *, _drift_pct: float, _drift_guard_on: bool,
+                           _drift_exempt_on: bool, _stops_at_analysis: dict,
+                           bad_data_tickers: set, dropped_actions: list,
+                           price_rejection_reason: dict) -> bool:
+    """True when the move since the decision stops this fill; the drop it records is final."""
+    # Decision-drift guard (audit 3.3): warn always; defer when enabled.
+    if _drift > _drift_pct:
+        print(f"  ⚠ {action.ticker}: price drifted {_drift*100:.1f}% since decision "
+              f"(${old_price:.2f} → ${fresh:.2f})")
+        if (_drift_guard_on and _drift_exempt_on
+                and _is_protective_sell(action, fresh, _stops_at_analysis)):
+            # Drift-guard switch: the stop is still breached at this
+            # price, so the sale's premise holds; fill at the fresh price.
+            print(f"  ↪ {action.ticker}: protective sell still at or below its stop "
+                  f"— exempt from the drift guard")
+        elif _drift_guard_on:
+            print(f"  ⏸ {action.ticker}: deferred — decision drift {_drift*100:.1f}% "
+                  f"exceeds {_drift_pct*100:.0f}% (guard_decision_drift). Re-analyze/approve.")
+            bad_data_tickers.add(action.ticker)
+            dropped_actions.append({
+                "ticker": action.ticker,
+                "reason": f"decision drift {_drift*100:.1f}%",
+                "proposal_id": action.proposal_id,
+                "dropped_at": "decision_drift",
+                "retryable": False,
+            })
+            price_rejection_reason[proposal_id] = (
+                f"decision drift {_drift*100:.1f}%"
+            )
+            return True  # not confirmed → dropped below
+    return False
+
+
+def _refresh_action_to_fresh_price(action, fresh: float, old_price: float) -> None:
+    """Move an action onto the fresh price, in place; a BUY keeps its dollars and % levels."""
+    if action.action_type == "BUY":
+        # Preserve stop/target as % distances from the old price, then rescale
+        stop_pct = (old_price - action.stop_loss) / old_price if old_price > 0 else 0.08
+        target_pct = (action.take_profit - old_price) / old_price if old_price > 0 else 0.20
+        old_dollar_value = action.shares * old_price
+        action.price = round(fresh, 4)
+        action.shares = max(1, int(old_dollar_value / fresh))
+        action.stop_loss = round(fresh * (1 - stop_pct), 2)
+        action.take_profit = round(fresh * (1 + target_pct), 2)
+        print(f"  🔄 {action.ticker}: refreshed BUY price ${old_price:.2f} → ${fresh:.2f} "
+              f"({action.shares} shares, stop ${action.stop_loss:.2f}, target ${action.take_profit:.2f})")
+    else:
+        # For sells, just update the price — no stop/target to rescale
+        action.price = round(fresh, 4)
+        print(f"  🔄 {action.ticker}: refreshed SELL price ${old_price:.2f} → ${fresh:.2f}")
+
+
+@dataclass
+class _PriceChecks:
+    """What the price guards decided. A proposal not in ``confirmed_price_ids`` does not fill."""
+    confirmed_price_ids: set = dataclass_field(default_factory=set)
+    bad_data_tickers: set = dataclass_field(default_factory=set)
+    temporary_price_ids: set = dataclass_field(default_factory=set)
+    decision_prices: dict = dataclass_field(default_factory=dict)
+    price_rejection_reason: dict = dataclass_field(default_factory=dict)
+
+
+def _apply_price_guards(actions_to_execute: list, quotes: _FillQuotes, *,
+                        portfolio_id: str | None, dropped_actions: list, _drift_pct: float,
+                        _drift_guard_on: bool, _drift_exempt_on: bool, _crash_sells_on: bool,
+                        _stops_at_analysis: dict) -> _PriceChecks:
+    """Decide each action against its fresh price and refresh the ones that pass, in place.
+
+    Appends terminal decision-drift drops to ``dropped_actions``.
+    """
+    live_prices, prev_closes = quotes.live_prices, quotes.prev_closes
+    crash_confirmed = quotes.crash_confirmed
     confirmed_price_ids: set[str] = set()
     bad_data_tickers: set[str] = set()
     temporary_price_ids: set[str] = set()
-    retryable_proposal_ids: set[str] = set()
-    quote_times: dict[str, str] = {}
-    quote_sources: dict[str, str] = {}
-    quote_provenance: dict[str, dict] = {}
-    public_tickers: set[str] = set()
     decision_prices: dict = {}
-    _slippage_bps = 0.0
-    all_tickers = [r.original.ticker for r in actions_to_execute]
-    if all_tickers:
-        # During the regular session, fetch yfinance prices for cross-checking
-        # even when Public.com is available. Public.com has had stale incidents
-        # (e.g., 2026-04-23 INTC quoted at $80 when real price was $67), and
-        # trusting a single source with no sanity baseline risked bad fills.
-        # Public.com is SKIPPED off-session. On a closed market it serves
-        # weeks-old quotes (2026-07-05: 27 positions across 6 books corrupted,
-        # ATLC -42%, GNRC at May prices). That skip previously existed only in
-        # portfolio_state.py:117 — the DISPLAY path — while execute called
-        # fetch_live_quotes unguarded and was protected only by the blanket
-        # market block. Now that off-session fills are permitted, the guard has
-        # to exist here too (live_quotes), or opening the gate re-opens that incident.
-        try:
-            from data_files import load_config as _dd_load
-            _exec_cfg = _dd_load(portfolio_id) or {}
-        except Exception as _dd_exc:
-            # The constraint step re-reads the config unguarded, so a config
-            # that stays unreadable still stops this execute before any write.
-            _diag.warning("execute %s: desk config unreadable for the execution "
-                          "guards; using their defaults: %s", portfolio_id, _dd_exc)
-            _exec_cfg = {}
-        # Review phase 6 switches, both off by default. A protective sell is a
-        # SELL whose execution price is at or below the analysis-time stop.
-        _crash_sells_on = protective_sells_on_crash_days(_exec_cfg)
-        _drift_exempt_on = protective_sells_skip_drift_guard(_exec_cfg)
-        _stops_at_analysis = (
-            (analysis_result.get("portfolio_context") or {}).get("operative_stops") or {}
-        )
-        # SELL tickers whose Yahoo and Public.com quotes agree (crash rule).
-        crash_confirmed: set[str] = set()
-        live_prices: dict = {}
-        if _off_session:
-            # The daily bars are a sanity baseline only. Never promote them to
-            # live_prices: before the open they are yesterday's close, which is
-            # exactly how the CBZ fill was misbooked.
-            regular_closes, _, _, _ = fetch_prices_batch(all_tickers)
-            prev_closes = regular_closes
-            if _market_status in {"PRE_MARKET", "AFTER_HOURS"}:
-                live_prices, missing, quote_times = fetch_extended_hours_prices(
-                    all_tickers, session_status=_market_status,
-                )
-                quote_sources.update({
-                    ticker: "yfinance_extended_1m" for ticker in live_prices
-                })
-                if missing:
-                    observed, _, observed_times = fetch_last_observed_prices(missing)
-                    live_prices.update(observed)
-                    quote_times.update(observed_times)
-                    quote_sources.update({
-                        ticker: "yfinance_last_observed_1m" for ticker in observed
-                    })
-                _price_label = "Extended-hours observed prices"
-            else:
-                live_prices, _, quote_times = fetch_last_observed_prices(all_tickers)
-                quote_sources.update({
-                    ticker: "yfinance_last_observed_1m" for ticker in live_prices
-                })
-                _price_label = "Last observed one-minute prices"
-            for ticker, quote_at in quote_times.items():
-                quote_provenance[ticker] = _quote_provenance(
-                    source=quote_sources[ticker],
-                    quote_at=quote_at,
-                    execution_session=_market_status,
-                )
-            print(
-                f"  🌙 {_price_label}: {len(live_prices)} of {len(all_tickers)} "
-                f"requested (Public.com and daily-close fallback disabled)"
+    price_rejection_reason: dict[str, str] = {}
+    for reviewed in actions_to_execute:
+        action = reviewed.original
+        proposal_id = str(action.proposal_id or "")
+        fresh = live_prices.get(action.ticker)
+        if not fresh or fresh <= 0:
+            # H4 (2026-07-05 audit): applies to SELLS too now. A sell with
+            # no live price used to fall through and fill at the stale
+            # analyze-time price — recording fiction in the ledger. Both
+            # sides are dropped by the confirmed-price sweep below.
+            reason = (
+                "no trustworthy observed one-minute price within the bounded "
+                "fallback window"
             )
-            for ticker, quote_at in quote_times.items():
-                provenance = quote_provenance[ticker]
-                age = provenance.get("age_seconds")
-                age_label = "unknown age" if age is None else f"{age}s old"
-                print(
-                    f"     {ticker}: ${live_prices[ticker]:.2f} @ {quote_at} "
-                    f"({provenance['quote_session']}, {age_label}, "
-                    f"{provenance['source']})"
-                )
-        else:
-            pub_prices: dict = {}
-            if live_quotes_available(_market_status):
-                pub_prices, _ = live_quotes(all_tickers, session_status=_market_status)
-            if not _crash_sells_on:
-                yf_prices, _, prev_closes, _ = fetch_prices_batch(all_tickers)
-            else:
-                _crash_sink: dict = {}
-                yf_prices, _, prev_closes, _ = fetch_prices_batch(
-                    all_tickers, crash_sink=_crash_sink,
-                )
-                _sell_tickers = {
-                    r.original.ticker for r in actions_to_execute
-                    if r.original.action_type == "SELL"
-                }
-                # A fall the Yahoo filter threw out comes back only for a sale
-                # and only when Public.com quotes the same price.
-                for ticker, (crash_price, crash_prev) in _crash_sink.items():
-                    if ticker in _sell_tickers and crash_quote_confirmed(
-                        crash_price, pub_prices.get(ticker)
-                    ):
-                        yf_prices[ticker] = crash_price
-                        prev_closes[ticker] = crash_prev
-                crash_confirmed = {
-                    ticker for ticker in _sell_tickers
-                    if crash_quote_confirmed(yf_prices.get(ticker), pub_prices.get(ticker))
-                }
+            print(
+                f"  ⏸ {action.ticker}: {reason} — "
+                f"{action.action_type.lower()} retained for retry"
+            )
+            price_rejection_reason[proposal_id] = reason
+            temporary_price_ids.add(proposal_id)
+            continue
+        # Sanity-check vs prev_close — applied to ALL sources and BOTH
+        # action types (H4: the 30% band was BUY-only; a mis-fetched sell
+        # price mis-states realized proceeds and corrupts cash the same way).
+        prev = prev_closes.get(action.ticker)
+        if prev and prev > 0 and _prior_close_guards_block(
+            action, fresh, prev, proposal_id, portfolio_id=portfolio_id,
+            _crash_sells_on=_crash_sells_on, _stops_at_analysis=_stops_at_analysis,
+            crash_confirmed=crash_confirmed, bad_data_tickers=bad_data_tickers,
+            temporary_price_ids=temporary_price_ids,
+            price_rejection_reason=price_rejection_reason,
+        ):
+            continue
+        old_price = action.price
+        _drift = abs(fresh - old_price) / old_price if old_price > 0 else 0.0
+        decision_prices[action.proposal_id or action.ticker] = old_price
+        if _decision_drift_blocks(
+            action, fresh, old_price, _drift, proposal_id, _drift_pct=_drift_pct,
+            _drift_guard_on=_drift_guard_on, _drift_exempt_on=_drift_exempt_on,
+            _stops_at_analysis=_stops_at_analysis, bad_data_tickers=bad_data_tickers,
+            dropped_actions=dropped_actions, price_rejection_reason=price_rejection_reason,
+        ):
+            continue
+        confirmed_price_ids.add(proposal_id)
+        if _drift < 0.001:
+            continue  # price hasn't moved meaningfully, skip rescale
+        _refresh_action_to_fresh_price(action, fresh, old_price)
+    return _PriceChecks(confirmed_price_ids=confirmed_price_ids, bad_data_tickers=bad_data_tickers,
+                        temporary_price_ids=temporary_price_ids, decision_prices=decision_prices,
+                        price_rejection_reason=price_rejection_reason)
 
-            # Build live_prices: prefer Public.com when it agrees with
-            # yfinance, otherwise trust yfinance (verifiable via prev_close).
-            for ticker in all_tickers:
-                pub = pub_prices.get(ticker)
-                yf = yf_prices.get(ticker)
-                if pub and yf and pub > 0 and yf > 0:
-                    disagreement = fill_source_disagreement(pub, yf)
-                    if disagreement > FILL_CROSS_SOURCE_TOLERANCE:
-                        print(f"  ⚠ {ticker}: Public.com ${pub:.2f} vs yfinance ${yf:.2f} disagree by {disagreement*100:.1f}% — using yfinance")
-                        live_prices[ticker] = yf
-                    else:
-                        live_prices[ticker] = pub
-                        public_tickers.add(ticker)
-                elif pub and pub > 0 and not (yf and yf > 0):
-                    print(f"  ⛔ {ticker}: lone Public.com quote ${pub:.2f}, no yfinance cross-check — not trusted for a fill")
-                elif yf and yf > 0:
-                    live_prices[ticker] = yf
-            src_summary = f"{len(public_tickers)} via Public.com, {len(live_prices) - len(public_tickers)} via yfinance"
-            print(f"  📡 Live prices: {src_summary} (of {len(all_tickers)} requested)")
 
-        # Decision-vs-execution drift guard (audit 3.3). decision_prices records
-        # the price the AI decided on, per action, so the ledger can later show
-        # how far the fill drifted. When guard_decision_drift is enabled, an
-        # action whose fill has moved more than decision_drift_pct from the
-        # decision price is DEFERRED for re-review rather than silently rescaled
-        # (APPF was decided at $167.84 and executed at $175 — 4.3% — and the
-        # decision premise was even more stale by fill time).
-        _drift_pct = float(_exec_cfg.get("decision_drift_pct", 0.02) or 0.02)
-        # Extended-hours decisions always get the guard. A model may have seen
-        # a quote minutes earlier; silently filling after a >2% move changes the
-        # trade it approved. Regular-hours behaviour remains configurable.
-        # Default ON. A >2% move means the price/size premise the PM approved
-        # has changed; silently rescaling it is a different trade. Desks may
-        # explicitly opt out, but absence is no longer an unsafe opt-out.
-        _drift_guard_on = bool(_exec_cfg.get("guard_decision_drift", True)) or _off_session
-        # Slippage model (audit 3.7). Default 0 = OFF: the recorded fill equals
-        # the fetched quote, unchanged. Set slippage_bps (per side) to book BUYs
-        # above / SELLs below the quote — makes recorded P&L reflect real market
-        # impact on ~$202M of gross trading. Gated off because whether the
-        # system's price IS the real broker fill or an estimate is the owner's
-        # call; commissions stay $0 (Public.com is commission-free).
-        _slippage_bps = float(_exec_cfg.get("slippage_bps", 0) or 0)
-
-        price_rejection_reason: dict[str, str] = {}
-        for reviewed in actions_to_execute:
-            action = reviewed.original
-            proposal_id = str(action.proposal_id or "")
-            fresh = live_prices.get(action.ticker)
-            if not fresh or fresh <= 0:
-                # H4 (2026-07-05 audit): applies to SELLS too now. A sell with
-                # no live price used to fall through and fill at the stale
-                # analyze-time price — recording fiction in the ledger. Both
-                # sides are dropped by the confirmed-price sweep below.
-                reason = (
-                    "no trustworthy observed one-minute price within the bounded "
-                    "fallback window"
-                )
-                print(
-                    f"  ⏸ {action.ticker}: {reason} — "
-                    f"{action.action_type.lower()} retained for retry"
-                )
-                price_rejection_reason[proposal_id] = reason
-                temporary_price_ids.add(proposal_id)
-                continue
-            # Sanity-check vs prev_close — applied to ALL sources and BOTH
-            # action types (H4: the 30% band was BUY-only; a mis-fetched sell
-            # price mis-states realized proceeds and corrupts cash the same way).
-            prev = prev_closes.get(action.ticker)
-            if prev and prev > 0:
-                ratio = fresh / prev
-                _crash_sale = (
-                    fill_move_below_band(ratio) and _crash_sells_on
-                    and _is_protective_sell(action, fresh, _stops_at_analysis)
-                )
-                if _crash_sale and action.ticker in crash_confirmed and crash_move_is_plausible(ratio):
-                    # Crash-day switch: a real crash, confirmed by two
-                    # sources, must not block the stop sale it triggered.
-                    print(f"  ⚠ {action.ticker}: live price ${fresh:.2f} is {ratio:.2f}× prev_close "
-                          f"${prev:.2f}, confirmed by two sources — protective sell allowed")
-                elif _crash_sale:
-                    reason = (
-                        "crash-day protective sell awaiting a confirmed quote "
-                        f"({ratio:.2f}× prev_close; needs Yahoo and Public.com to agree)"
-                    )
-                    print(f"  ⏸ {action.ticker}: {reason} — sell retained for retry")
-                    bad_data_tickers.add(action.ticker)
-                    price_rejection_reason[proposal_id] = reason
-                    temporary_price_ids.add(proposal_id)
-                    continue
-                elif fill_move_out_of_band(ratio):
-                    print(f"  ⛔ {action.ticker}: live price ${fresh:.2f} is {ratio:.2f}× prev_close ${prev:.2f} — bad data, {action.action_type.lower()} skipped")
-                    bad_data_tickers.add(action.ticker)
-                    # Also tracked below in the "no confirmed live price" sweep,
-                    # but mark the proposal_id explicitly so the trace shows the
-                    # real reason (price sanity) not a generic "no live price".
-                    continue
-
-                # Open-gap guard (Phase 0.4, 2026-07-10): the 07-08 09:30:13
-                # execute sold KLIC directly into a -15% gap-down open that
-                # snapped back +7.8% in two days. A SELL approved in the first
-                # minutes of the session, into a large gap, fills at the
-                # session's most panicked print. Skip it (not drop-forever —
-                # re-analyze/approve after the open settles). Config:
-                # execution.open_gap_guard {enabled, window_minutes, gap_pct}.
-                if action.action_type == "SELL":
-                    try:
-                        from data_files import load_config as _ogg_load
-                        _ogg_cfg = _ogg_load(portfolio_id) or {}
-                    except Exception as _ogg_exc:
-                        _diag.warning("execute %s: desk config unreadable for the "
-                                      "open-gap guard on %s; guard stays on at its "
-                                      "defaults: %s", portfolio_id, action.ticker, _ogg_exc)
-                        _ogg_cfg = {}
-                    _ogg = (_ogg_cfg.get("execution", {}) or {}).get("open_gap_guard", {})
-                    if _open_gap_defer(ratio, _ogg):
-                        print(f"  ⏸ {action.ticker}: SELL into a {100*(ratio-1):+.1f}% opening gap "
-                              f"— deferred (open_gap_guard); re-run execute after the open settles")
-                        bad_data_tickers.add(action.ticker)
-                        price_rejection_reason[proposal_id] = "opening gap guard"
-                        temporary_price_ids.add(proposal_id)
-                        continue
-            old_price = action.price
-            _drift = abs(fresh - old_price) / old_price if old_price > 0 else 0.0
-            decision_prices[action.proposal_id or action.ticker] = old_price
-            # Decision-drift guard (audit 3.3): warn always; defer when enabled.
-            if _drift > _drift_pct:
-                print(f"  ⚠ {action.ticker}: price drifted {_drift*100:.1f}% since decision "
-                      f"(${old_price:.2f} → ${fresh:.2f})")
-                if (_drift_guard_on and _drift_exempt_on
-                        and _is_protective_sell(action, fresh, _stops_at_analysis)):
-                    # Drift-guard switch: the stop is still breached at this
-                    # price, so the sale's premise holds; fill at the fresh price.
-                    print(f"  ↪ {action.ticker}: protective sell still at or below its stop "
-                          f"— exempt from the drift guard")
-                elif _drift_guard_on:
-                    print(f"  ⏸ {action.ticker}: deferred — decision drift {_drift*100:.1f}% "
-                          f"exceeds {_drift_pct*100:.0f}% (guard_decision_drift). Re-analyze/approve.")
-                    bad_data_tickers.add(action.ticker)
-                    dropped_actions.append({
-                        "ticker": action.ticker,
-                        "reason": f"decision drift {_drift*100:.1f}%",
-                        "proposal_id": action.proposal_id,
-                        "dropped_at": "decision_drift",
-                        "retryable": False,
-                    })
-                    price_rejection_reason[proposal_id] = (
-                        f"decision drift {_drift*100:.1f}%"
-                    )
-                    continue  # not confirmed → dropped below
-            confirmed_price_ids.add(proposal_id)
-            if _drift < 0.001:
-                continue  # price hasn't moved meaningfully, skip rescale
-            if action.action_type == "BUY":
-                # Preserve stop/target as % distances from the old price, then rescale
-                stop_pct = (old_price - action.stop_loss) / old_price if old_price > 0 else 0.08
-                target_pct = (action.take_profit - old_price) / old_price if old_price > 0 else 0.20
-                old_dollar_value = action.shares * old_price
-                action.price = round(fresh, 4)
-                action.shares = max(1, int(old_dollar_value / fresh))
-                action.stop_loss = round(fresh * (1 - stop_pct), 2)
-                action.take_profit = round(fresh * (1 + target_pct), 2)
-                print(f"  🔄 {action.ticker}: refreshed BUY price ${old_price:.2f} → ${fresh:.2f} "
-                      f"({action.shares} shares, stop ${action.stop_loss:.2f}, target ${action.take_profit:.2f})")
-            else:
-                # For sells, just update the price — no stop/target to rescale
-                action.price = round(fresh, 4)
-                print(f"  🔄 {action.ticker}: refreshed SELL price ${old_price:.2f} → ${fresh:.2f}")
-
+def _drop_unconfirmed_actions(actions_to_execute: list, checks: _PriceChecks, *,
+                              portfolio_id: str | None, dropped_actions: list,
+                              retryable_proposal_ids: set) -> list:
+    """The actions with a confirmed price; records a drop and any blocked-sell alert for the rest."""
+    confirmed_price_ids, bad_data_tickers = checks.confirmed_price_ids, checks.bad_data_tickers
+    temporary_price_ids = checks.temporary_price_ids
+    price_rejection_reason = checks.price_rejection_reason
     # Drop ANY action (H4: sells included) that didn't get a confirmed live
     # price. A blocked protective sell is alerted so a human can act — filling
     # it at a stale price wouldn't protect anything, it would just record a
@@ -2042,15 +2069,11 @@ def execute_approved_actions(
     _set_alert(portfolio_id, _BLOCKED_SELL, blocked_sells)
     if blocked_sells:
         print(f"  ⚠ SELL(s) BLOCKED on price validation — handle manually if protective: {blocked_sells}")
+    return actions_to_execute
 
-    # ── Critical section: the FULL read-modify-write cycle runs under the
-    # portfolio lock. Loading state before the lock and saving after it was
-    # the 2026-07-05 lost-update bug: concurrent executes (or cron) rebuilt
-    # positions.csv from stale state, last-writer-wins. Live fill-price
-    # fetches above stay OUTSIDE the lock — but the state load (which also
-    # batch-refreshes held-position prices) must happen inside it so cash
-    # and held-share validation run against the true current books.
-    #
+
+def _prefetch_buy_facts(analysis_result: dict, actions_to_execute: list) -> tuple:
+    """The sector map, the buy facts, the sectors filled in, and the row-column helper. Before the lock."""
     # Everything a buy needs from the network is fetched here, before the lock,
     # on daemon threads sharing one deadline (see entry_signals): the sector for
     # a buy the analysis didn't know (it used to be looked up inside the book
@@ -2069,357 +2092,418 @@ def execute_approved_actions(
         if _sector_is_blank(_buy_sector_map.get(ticker, ""))
         and (sector := sector_from_info(_buy_facts.info.get(ticker.upper())))
     }
-    from portfolio_lock import portfolio_lock
-    with portfolio_lock(portfolio_id):
-        state = load_portfolio_state(fetch_prices=True, portfolio_id=portfolio_id)
+    return _buy_sector_map, _buy_facts, _prefetched_sectors, entry_columns
 
-        # Retry/idempotency guard: a proposal already linked to this trace in
-        # the durable transaction ledger is complete, even if a process died
-        # before it could shrink/consume the pending slot. Never replay it.
-        existing_filled_ids: set[str] = set()
-        if _trace_id and not state.transactions.empty:
-            trace_rows = state.transactions
-            if "source_trace_id" in trace_rows.columns:
-                trace_rows = trace_rows[
-                    trace_rows["source_trace_id"].astype(str) == _trace_id
-                ]
-            else:
-                trace_rows = trace_rows.iloc[0:0]
-            if "source_proposal_id" in trace_rows.columns:
-                existing_filled_ids = {
-                    str(value).strip()
-                    for value in trace_rows["source_proposal_id"].tolist()
-                    if str(value).strip()
-                }
-            if existing_filled_ids:
-                from serialization import serialize as _serialize
-                recovered = [_serialize(row) for row in trace_rows.to_dict("records")]
-                _prior_transactions = _dedupe_records(
-                    _prior_transactions + recovered, "transaction_id"
-                )
-                # A stale claimed payload can reach price validation before the
-                # durable-ledger guard runs. Once the ledger proves a proposal
-                # filled, discard any provisional price/constraint drop for it:
-                # the final trace and journal must never call one proposal both
-                # filled and dropped.
-                dropped_actions = [
-                    drop for drop in dropped_actions
-                    if str(drop.get("proposal_id") or "") not in existing_filled_ids
-                ]
-                actions_to_execute = [
-                    reviewed for reviewed in actions_to_execute
-                    if str(reviewed.original.proposal_id or "")
-                    not in existing_filled_ids
-                ]
-                print(
-                    f"  ↪️  Retry guard: {len(existing_filled_ids)} proposal(s) "
-                    "already filled for this trace; not replayed"
-                )
 
-        print(f"\n{'='*60}")
-        print("EXECUTING APPROVED ACTIONS")
-        print(f"{'='*60}\n")
-
-        # Re-run the exact analyze-time portfolio engine against the locked,
-        # current book and fresh execution prices.  The approved share count is
-        # an immutable ceiling: a changed book may shrink/reject, never enlarge.
-        from data_files import load_config as _limit_load
-        from portfolio_config import constraint_policy_from_config
-        from portfolio_constraint_bridge import apply_constraints
-        _limit_cfg = _limit_load(portfolio_id) or {}
-        _constraint_result = apply_constraints(
-            policy=constraint_policy_from_config(_limit_cfg),
-            state=state,
-            actions=actions_to_execute,
-            # Sectors looked up just before the lock fill the analysis gaps, so
-            # a switched-on sector limit judges the best evidence available.
-            sector_map={**_buy_sector_map, **_prefetched_sectors},
-            execution_recheck=True,
-        )
-        temporarily_unpriced_sells = [
-            reviewed for reviewed in (approved + modified)
-            if str(reviewed.original.proposal_id or "") in temporary_price_ids
-            and reviewed.original.action_type == "SELL"
-        ]
-        for _drop in _constraint_result.drops:
-            _reason = ", ".join(_drop.reason_codes) or "CONSTRAINT_REJECTED"
-            _dependent_retry = bool(
-                _drop.action_type == "BUY"
-                and temporarily_unpriced_sells
-                and set(_drop.reason_codes).intersection(_SELL_DEPENDENT_CONSTRAINTS)
-            )
-            if _dependent_retry:
-                retryable_proposal_ids.add(_drop.proposal_id)
-                print(
-                    f"  ⏸️  Retaining {_drop.action_type} {_drop.ticker}: {_reason} "
-                    "depends on temporarily unpriced sell(s)"
-                )
-            else:
-                print(f"  ⏭️  Skipping {_drop.action_type} {_drop.ticker}: {_reason}")
-            dropped_actions.append({
-                "ticker": _drop.ticker,
-                "action_type": _drop.action_type,
-                "shares": _drop.requested_shares,
-                "reason": f"constraint engine: {_reason}",
-                "proposal_id": _drop.proposal_id,
-                "dropped_at": "portfolio_constraints",
-                "reason_codes": list(_drop.reason_codes),
-                "retryable": _dependent_retry,
-                "retry_reason": (
-                    "DEPENDENT_ON_RETRYABLE_SELLS" if _dependent_retry else None
-                ),
-            })
-        for _decision in _constraint_result.report.decisions:
-            if (_decision.outcome.value == "RESIZE"
-                    and _decision.authorized_shares != _decision.requested_shares):
-                print(
-                    f"  ⚠️  {_decision.proposal.ticker}: Capping shares "
-                    f"{_decision.requested_shares} → {_decision.authorized_shares} "
-                    f"({', '.join(r.value for r in _decision.reason_codes)})"
-                )
-        actions_to_execute = list(_constraint_result.actions)
-
-        # Sort: sells first so freed cash is available for transaction writes.
-        actions_to_execute.sort(key=lambda r: 0 if r.original.action_type == "SELL" else 1)
-
-        # Build transactions with running cash validation — one clean pass
-        available_cash = state.cash
-        validated = []  # list of (reviewed, tx) pairs that passed cash check
-
-        for reviewed in actions_to_execute:
-            action = reviewed.original
-            shares = reviewed.modified_shares or action.shares
-            stop_loss = reviewed.modified_stop or action.stop_loss
-            take_profit = reviewed.modified_target or action.take_profit
-
-            if action.action_type == "SELL":
-                # Cap to the holding BEFORE the ledger row exists. The engine
-                # above already caps; this backstop used to run after the row
-                # was written, so the ledger could book (and credit cash for)
-                # more shares than the position lost. Unheld names are left to
-                # the phantom-sell guard below.
-                _held = state.positions.loc[state.positions["ticker"] == action.ticker, "shares"] \
-                    if not state.positions.empty else ()
-                if len(_held) and 0 < int(_held.iloc[0]) < shares:
-                    print(f"  ⚠️  {action.ticker}: capping sell {shares} → {int(_held.iloc[0])} (held)")
-                    shares = int(_held.iloc[0])
-                available_cash += shares * action.price
-            else:
-                # BUY: reject micro-positions (AI may modify shares to tiny numbers)
-                min_notional = max(action.price * 5, 250.0)  # at least 5 shares or $250
-                if shares * action.price < min_notional:
-                    print(f"  ⏭️  Skipping BUY {action.ticker}: position too small ({shares} shares = ${shares * action.price:.0f} < ${min_notional:.0f} minimum)")
-                    dropped_actions.append({"ticker": action.ticker, "reason": "position too small",
-                                             "proposal_id": action.proposal_id, "dropped_at": "size_floor",
-                                             "retryable": False})
-                    continue
-                # BUY: cap to what cash can afford
-                if action.price > 0:
-                    max_affordable = int(available_cash / action.price)
-                else:
-                    max_affordable = 0
-                if max_affordable < 1:
-                    _cash_retry = bool(temporarily_unpriced_sells)
-                    print(
-                        f"  {'⏸️  Retaining' if _cash_retry else '⏭️  Skipping'} "
-                        f"BUY {action.ticker}: insufficient cash (need "
-                        f"${shares * action.price:,.0f}, have ${available_cash:,.0f})"
-                    )
-                    dropped_actions.append({"ticker": action.ticker, "reason": "insufficient cash",
-                                             "proposal_id": action.proposal_id, "dropped_at": "cash",
-                                             "retryable": _cash_retry,
-                                             "retry_reason": (
-                                                 "DEPENDENT_ON_RETRYABLE_SELLS"
-                                                 if _cash_retry else None
-                                             )})
-                    if _cash_retry:
-                        retryable_proposal_ids.add(str(action.proposal_id or ""))
-                    continue
-                if shares > max_affordable:
-                    print(f"  ⚠️  {action.ticker}: Capping shares {shares} → {max_affordable} (cash constraint)")
-                    shares = max_affordable
-                available_cash -= shares * action.price
-
-            # Apply the (default-off) slippage model to the booked fill price.
-            _booked_price = action.price
-            if _slippage_bps:
-                _adj = _slippage_bps / 10000.0
-                _booked_price = action.price * (1 + _adj) if action.action_type == "BUY" \
-                    else action.price * (1 - _adj)
-
-            # Build trade rationale JSON so the UI can display "why was this trade made"
-            _fs = action.factor_scores or {}
-            _top_factors = sorted(
-                [{"name": k, "score": round(float(v), 1)} for k, v in _fs.items() if k != "composite"],
-                key=lambda x: x["score"], reverse=True
-            )[:3]
-            _ai_decision = reviewed.decision.value if hasattr(reviewed.decision, "value") else str(reviewed.decision)
-            _trade_rationale = json.dumps({
-                "ai_decision": _ai_decision,
-                "ai_confidence": (
-                    round(float(reviewed.confidence), 3)
-                    if reviewed.confidence is not None else None
-                ),
-                "ai_reasoning": (reviewed.ai_reasoning or "")[:500],
-                "mandate_fit": action.mandate_fit,
-                "ai_model": getattr(reviewed, "ai_model", None) or "",
-                "quant_reason": action.reason or "",
-                "regime": action.regime or "",
-                "top_factors": _top_factors,
-                "fill_price_source": (
-                    quote_sources.get(action.ticker, "") if _off_session else
-                    "public.com" if action.ticker in public_tickers else
-                    "yfinance"
-                ),
-                "fill_quote_at": (
-                    quote_times.get(action.ticker, "") if _off_session else ""
-                ),
-                "fill_quote_age_seconds": (
-                    (quote_provenance.get(action.ticker) or {}).get("age_seconds")
-                    if _off_session else None
-                ),
-                "fill_quote_session": (
-                    (quote_provenance.get(action.ticker) or {}).get("quote_session")
-                    if _off_session else "OPEN"
-                ),
-                "fill_quote_is_live": (
-                    (quote_provenance.get(action.ticker) or {}).get("is_live")
-                    if _off_session else True
-                ),
-                "fill_quote_policy": (
-                    (quote_provenance.get(action.ticker) or {}).get("policy")
-                    if _off_session else "live_cross_checked"
-                ),
-            })
-
-            tx = {
-                "transaction_id": str(uuid.uuid4())[:8],
-                "date": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"),
-                "ticker": action.ticker,
-                "action": action.action_type,
-                "shares": shares,
-                "price": round(_booked_price, 2),
-                "decision_price": round(decision_prices.get(action.proposal_id or action.ticker, action.price), 2),
-                "total_value": round(shares * _booked_price, 2),
-                "stop_loss": round(stop_loss, 2) if action.action_type == "BUY" else "",
-                "take_profit": round(take_profit, 2) if action.action_type == "BUY" else "",
-                # OFF-SESSION plus the rationale source/timestamp distinguish
-                # a fresh extended quote from a closed-market last observation.
-                # Daily bars are forbidden as fills on both paths.
-                "reason": ("SIGNAL" if action.action_type == "BUY" else (
-                    "STOP_LOSS" if "STOP LOSS" in action.reason else
-                    "TAKE_PROFIT" if "TAKE PROFIT" in action.reason else
-                    "STOP_LOSS" if "QUALITY DEGRADATION" in action.reason else
-                    "MANUAL" if "MANUAL" in action.reason else "INTELLIGENCE"
-                )) + (f" [OFF-SESSION {_market_status}]" if _off_session else ""),
-                "regime_at_entry": action.regime if action.action_type == "BUY" else "",
-                "composite_score": action.quant_score if action.action_type == "BUY" else "",
-                "factor_scores": json.dumps(action.factor_scores) if action.action_type == "BUY" else "",
-                "signal_rank": "",
-                "trade_rationale": _trade_rationale,
-                # Decision Trace linkage — preserved on every transaction so the UI
-                # can deep-link from a transaction back to its decision tree.
-                "source_proposal_id": action.proposal_id or "",
-                "source_trace_id": _trace_id,
+def _skip_already_filled(state, _trace_id: str, _prior_transactions: list,
+                         dropped_actions: list, actions_to_execute: list) -> tuple[list, list, list]:
+    """Never replay a filled proposal: returns the prior fills, drops and actions to carry on with."""
+    # Retry/idempotency guard: a proposal already linked to this trace in
+    # the durable transaction ledger is complete, even if a process died
+    # before it could shrink/consume the pending slot. Never replay it.
+    existing_filled_ids: set[str] = set()
+    if _trace_id and not state.transactions.empty:
+        trace_rows = state.transactions
+        if "source_trace_id" in trace_rows.columns:
+            trace_rows = trace_rows[
+                trace_rows["source_trace_id"].astype(str) == _trace_id
+            ]
+        else:
+            trace_rows = trace_rows.iloc[0:0]
+        if "source_proposal_id" in trace_rows.columns:
+            existing_filled_ids = {
+                str(value).strip()
+                for value in trace_rows["source_proposal_id"].tolist()
+                if str(value).strip()
             }
-            if action.action_type == "BUY":
-                # Heat and market cap as fetched just before the lock; blank when
-                # unknown. Sells keep today's shape (neither column).
-                tx.update(entry_columns(action.ticker, _buy_facts))
-            validated.append((reviewed, tx))
+        if existing_filled_ids:
+            from serialization import serialize as _serialize
+            recovered = [_serialize(row) for row in trace_rows.to_dict("records")]
+            _prior_transactions = _dedupe_records(
+                _prior_transactions + recovered, "transaction_id"
+            )
+            # A stale claimed payload can reach price validation before the
+            # durable-ledger guard runs. Once the ledger proves a proposal
+            # filled, discard any provisional price/constraint drop for it:
+            # the final trace and journal must never call one proposal both
+            # filled and dropped.
+            dropped_actions = [
+                drop for drop in dropped_actions
+                if str(drop.get("proposal_id") or "") not in existing_filled_ids
+            ]
+            actions_to_execute = [
+                reviewed for reviewed in actions_to_execute
+                if str(reviewed.original.proposal_id or "")
+                not in existing_filled_ids
+            ]
+            print(
+                f"  ↪️  Retry guard: {len(existing_filled_ids)} proposal(s) "
+                "already filled for this trace; not replayed"
+            )
+    return _prior_transactions, dropped_actions, actions_to_execute
 
-        # Filter out sells for tickers not actually held (prevents phantom cash)
-        held_tickers = set(state.positions["ticker"].tolist()) if not state.positions.empty else set()
-        phantom_sells = [tx["ticker"] for r, tx in validated
-                         if r.original.action_type == "SELL" and tx["ticker"] not in held_tickers]
-        if phantom_sells:
-            print(f"  ⚠️  [Guard] Blocked phantom sells for unheld tickers: {phantom_sells}")
-            # Lookup proposal_ids for phantom-sold tickers from the validated list
-            _phantom_proposal_lookup = {tx["ticker"]: r.original.proposal_id for r, tx in validated}
-            for ticker in phantom_sells:
-                dropped_actions.append({"ticker": ticker, "reason": "not held (phantom sell blocked)",
-                                         "proposal_id": _phantom_proposal_lookup.get(ticker),
-                                         "dropped_at": "phantom_sell_guard"})
-        validated = [
-            (r, tx) for r, tx in validated
-            if r.original.action_type != "SELL" or tx["ticker"] in held_tickers
-        ]
-        transactions = [tx for _, tx in validated]
 
-        # Save sells first so cash is updated before buy validation runs
-        sell_pairs = [(r, tx) for r, tx in validated if r.original.action_type == "SELL"]
-        buy_pairs  = [(r, tx) for r, tx in validated if r.original.action_type == "BUY"]
+def _recheck_constraints(state, actions_to_execute: list, approved: list, modified: list, *,
+                         portfolio_id: str | None, _buy_sector_map: dict, _prefetched_sectors: dict,
+                         temporary_price_ids: set, dropped_actions: list,
+                         retryable_proposal_ids: set) -> tuple[list, list]:
+    """The actions the constraint engine still allows, and the sells a dependent BUY may wait on."""
+    # Re-run the exact analyze-time portfolio engine against the locked,
+    # current book and fresh execution prices.  The approved share count is
+    # an immutable ceiling: a changed book may shrink/reject, never enlarge.
+    from data_files import load_config as _limit_load
+    from portfolio_config import constraint_policy_from_config
+    from portfolio_constraint_bridge import apply_constraints
+    _limit_cfg = _limit_load(portfolio_id) or {}
+    _constraint_result = apply_constraints(
+        policy=constraint_policy_from_config(_limit_cfg),
+        state=state,
+        actions=actions_to_execute,
+        # Sectors looked up just before the lock fill the analysis gaps, so
+        # a switched-on sector limit judges the best evidence available.
+        sector_map={**_buy_sector_map, **_prefetched_sectors},
+        execution_recheck=True,
+    )
+    temporarily_unpriced_sells = [
+        reviewed for reviewed in (approved + modified)
+        if str(reviewed.original.proposal_id or "") in temporary_price_ids
+        and reviewed.original.action_type == "SELL"
+    ]
+    for _drop in _constraint_result.drops:
+        _reason = ", ".join(_drop.reason_codes) or "CONSTRAINT_REJECTED"
+        _dependent_retry = bool(
+            _drop.action_type == "BUY"
+            and temporarily_unpriced_sells
+            and set(_drop.reason_codes).intersection(_SELL_DEPENDENT_CONSTRAINTS)
+        )
+        if _dependent_retry:
+            retryable_proposal_ids.add(_drop.proposal_id)
+            print(
+                f"  ⏸️  Retaining {_drop.action_type} {_drop.ticker}: {_reason} "
+                "depends on temporarily unpriced sell(s)"
+            )
+        else:
+            print(f"  ⏭️  Skipping {_drop.action_type} {_drop.ticker}: {_reason}")
+        dropped_actions.append({
+            "ticker": _drop.ticker,
+            "action_type": _drop.action_type,
+            "shares": _drop.requested_shares,
+            "reason": f"constraint engine: {_reason}",
+            "proposal_id": _drop.proposal_id,
+            "dropped_at": "portfolio_constraints",
+            "reason_codes": list(_drop.reason_codes),
+            "retryable": _dependent_retry,
+            "retry_reason": (
+                "DEPENDENT_ON_RETRYABLE_SELLS" if _dependent_retry else None
+            ),
+        })
+    for _decision in _constraint_result.report.decisions:
+        if (_decision.outcome.value == "RESIZE"
+                and _decision.authorized_shares != _decision.requested_shares):
+            print(
+                f"  ⚠️  {_decision.proposal.ticker}: Capping shares "
+                f"{_decision.requested_shares} → {_decision.authorized_shares} "
+                f"({', '.join(r.value for r in _decision.reason_codes)})"
+            )
+    actions_to_execute = list(_constraint_result.actions)
+    return actions_to_execute, temporarily_unpriced_sells
 
-        # All writes from here through save_positions are wrapped in a single
-        # rollback guard (Fix 3). If any write raises mid-flight, we restore the
-        # original CSV files to their pre-execute state. Without this, a failure
-        # between save_transactions_batch and save_positions would leave the books
-        # divergent — transactions logged but positions not updated.
-        with _atomic_state_writes(portfolio_id):
-            if sell_pairs:
-                state = save_transactions_batch(state, [tx for _, tx in sell_pairs])
-            if buy_pairs:
-                state = save_transactions_batch(state, [tx for _, tx in buy_pairs])
 
-            # Now update positions and print results
-            for reviewed, tx in validated:
-                action = reviewed.original
-                shares = tx["shares"]
+def _trade_rationale_json(reviewed, action, *, quotes: _FillQuotes, _off_session: bool) -> str:
+    """The rationale JSON for a ledger row, so the UI can show why the trade was made."""
+    quote_times, quote_sources = quotes.quote_times, quotes.quote_sources
+    quote_provenance, public_tickers = quotes.quote_provenance, quotes.public_tickers
+    # Build trade rationale JSON so the UI can display "why was this trade made"
+    _fs = action.factor_scores or {}
+    _top_factors = sorted(
+        [{"name": k, "score": round(float(v), 1)} for k, v in _fs.items() if k != "composite"],
+        key=lambda x: x["score"], reverse=True
+    )[:3]
+    _ai_decision = reviewed.decision.value if hasattr(reviewed.decision, "value") else str(reviewed.decision)
+    _trade_rationale = json.dumps({
+        "ai_decision": _ai_decision,
+        "ai_confidence": (
+            round(float(reviewed.confidence), 3)
+            if reviewed.confidence is not None else None
+        ),
+        "ai_reasoning": (reviewed.ai_reasoning or "")[:500],
+        "mandate_fit": action.mandate_fit,
+        "ai_model": getattr(reviewed, "ai_model", None) or "",
+        "quant_reason": action.reason or "",
+        "regime": action.regime or "",
+        "top_factors": _top_factors,
+        "fill_price_source": (
+            quote_sources.get(action.ticker, "") if _off_session else
+            "public.com" if action.ticker in public_tickers else
+            "yfinance"
+        ),
+        "fill_quote_at": (
+            quote_times.get(action.ticker, "") if _off_session else ""
+        ),
+        "fill_quote_age_seconds": (
+            (quote_provenance.get(action.ticker) or {}).get("age_seconds")
+            if _off_session else None
+        ),
+        "fill_quote_session": (
+            (quote_provenance.get(action.ticker) or {}).get("quote_session")
+            if _off_session else "OPEN"
+        ),
+        "fill_quote_is_live": (
+            (quote_provenance.get(action.ticker) or {}).get("is_live")
+            if _off_session else True
+        ),
+        "fill_quote_policy": (
+            (quote_provenance.get(action.ticker) or {}).get("policy")
+            if _off_session else "live_cross_checked"
+        ),
+    })
+    return _trade_rationale
 
-                if action.action_type == "BUY":
-                    ticker_sector = _buy_sector_map.get(action.ticker, "")
-                    # Blank sectors were resolved before the lock (see
-                    # fetch_buy_facts); a failed or slow lookup keeps the
-                    # blank, exactly as the old inline fallback did.
-                    if _sector_is_blank(ticker_sector):
-                        ticker_sector = _prefetched_sectors.get(action.ticker, ticker_sector)
-                    state = update_position(state, action.ticker, shares, action.price,
-                                            tx["stop_loss"], tx["take_profit"],
-                                            sector=ticker_sector)
-                elif action.action_type == "SELL":
-                    pos_row = state.positions[state.positions["ticker"] == action.ticker]
-                    if pos_row.empty:
-                        print(f"  ⚠️  Skipping sell {action.ticker}: not in positions")
-                        dropped_actions.append({"ticker": action.ticker, "reason": "not in positions",
-                                                 "proposal_id": action.proposal_id,
-                                                 "dropped_at": "position_lookup"})
-                        continue
-                    held_shares = int(pos_row["shares"].iloc[0])
-                    if shares > held_shares:
-                        print(f"  ⚠️  {action.ticker}: capping sell {shares} → {held_shares} (held)")
-                        shares = held_shares
-                    if shares < held_shares:
-                        # Partial sell: reduce shares, keep avg_cost_basis unchanged
-                        df = state.positions.copy()
-                        idx = df[df["ticker"] == action.ticker].index[0]
-                        remaining = held_shares - shares
-                        cost = df.at[idx, "avg_cost_basis"]
-                        df.at[idx, "shares"] = remaining
-                        df.at[idx, "market_value"] = round(remaining * action.price, 2)
-                        df.at[idx, "current_price"] = action.price
-                        df.at[idx, "unrealized_pnl"] = round(remaining * (action.price - cost), 2)
-                        df.at[idx, "unrealized_pnl_pct"] = round((action.price - cost) / cost * 100 if cost > 0 else 0, 2)
-                        positions_value = float(df["market_value"].sum())
-                        from dataclasses import replace as _replace
-                        state = _replace(state, positions=df, positions_value=positions_value,
-                                         total_equity=positions_value + state.cash,
-                                         num_positions=len(df))
-                    else:
-                        state = remove_position(state, action.ticker)
 
-                mod_note = " (MODIFIED)" if reviewed.decision == ReviewDecision.MODIFY else ""
-                print(f"  ✅ {action.action_type} {action.ticker}: {shares} shares @ ${action.price:.2f}{mod_note}")
-                print(f"     AI: {reviewed.ai_reasoning}")
+def _ledger_row(action, shares: int, stop_loss, take_profit, _booked_price: float, *,
+                decision_prices: dict, _trade_rationale: str, _buy_facts, entry_columns,
+                _market_status: str, _off_session: bool, _trace_id: str) -> dict:
+    """One transactions.csv row. The transaction ID and date are stamped here."""
+    tx = {
+        "transaction_id": str(uuid.uuid4())[:8],
+        "date": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"),
+        "ticker": action.ticker,
+        "action": action.action_type,
+        "shares": shares,
+        "price": round(_booked_price, 2),
+        "decision_price": round(decision_prices.get(action.proposal_id or action.ticker, action.price), 2),
+        "total_value": round(shares * _booked_price, 2),
+        "stop_loss": round(stop_loss, 2) if action.action_type == "BUY" else "",
+        "take_profit": round(take_profit, 2) if action.action_type == "BUY" else "",
+        # OFF-SESSION plus the rationale source/timestamp distinguish
+        # a fresh extended quote from a closed-market last observation.
+        # Daily bars are forbidden as fills on both paths.
+        "reason": ("SIGNAL" if action.action_type == "BUY" else (
+            "STOP_LOSS" if "STOP LOSS" in action.reason else
+            "TAKE_PROFIT" if "TAKE PROFIT" in action.reason else
+            "STOP_LOSS" if "QUALITY DEGRADATION" in action.reason else
+            "MANUAL" if "MANUAL" in action.reason else "INTELLIGENCE"
+        )) + (f" [OFF-SESSION {_market_status}]" if _off_session else ""),
+        "regime_at_entry": action.regime if action.action_type == "BUY" else "",
+        "composite_score": action.quant_score if action.action_type == "BUY" else "",
+        "factor_scores": json.dumps(action.factor_scores) if action.action_type == "BUY" else "",
+        "signal_rank": "",
+        "trade_rationale": _trade_rationale,
+        # Decision Trace linkage — preserved on every transaction so the UI
+        # can deep-link from a transaction back to its decision tree.
+        "source_proposal_id": action.proposal_id or "",
+        "source_trace_id": _trace_id,
+    }
+    if action.action_type == "BUY":
+        # Heat and market cap as fetched just before the lock; blank when
+        # unknown. Sells keep today's shape (neither column).
+        tx.update(entry_columns(action.ticker, _buy_facts))
+    return tx
 
-            save_positions(state)
 
-        # The canonical CSV persists these facts inside ``trade_rationale``.
-        # Add the parsed object to the API/trace result only after the DataFrame
-        # write so no ad-hoc ledger column is created.
-        if _off_session:
-            for tx in transactions:
-                tx["quote_provenance"] = quote_provenance.get(tx.get("ticker"))
+def _capped_to_holding(state, action, shares: int) -> int:
+    """A sale's shares, capped to the holding. An unheld name is left to the phantom-sell guard."""
+    # Cap to the holding BEFORE the ledger row exists. The engine
+    # above already caps; this backstop used to run after the row
+    # was written, so the ledger could book (and credit cash for)
+    # more shares than the position lost. Unheld names are left to
+    # the phantom-sell guard below.
+    _held = state.positions.loc[state.positions["ticker"] == action.ticker, "shares"] \
+        if not state.positions.empty else ()
+    if len(_held) and 0 < int(_held.iloc[0]) < shares:
+        print(f"  ⚠️  {action.ticker}: capping sell {shares} → {int(_held.iloc[0])} (held)")
+        shares = int(_held.iloc[0])
+    return shares
 
+
+def _buy_shares_that_fit(action, shares: int, available_cash: float, *,
+                         temporarily_unpriced_sells: list, dropped_actions: list,
+                         retryable_proposal_ids: set) -> int | None:
+    """A buy's shares after the size floor and running cash; None means it was dropped."""
+    # BUY: reject micro-positions (AI may modify shares to tiny numbers)
+    min_notional = max(action.price * 5, 250.0)  # at least 5 shares or $250
+    if shares * action.price < min_notional:
+        print(f"  ⏭️  Skipping BUY {action.ticker}: position too small ({shares} shares = ${shares * action.price:.0f} < ${min_notional:.0f} minimum)")
+        dropped_actions.append({"ticker": action.ticker, "reason": "position too small",
+                                 "proposal_id": action.proposal_id, "dropped_at": "size_floor",
+                                 "retryable": False})
+        return None
+    # BUY: cap to what cash can afford
+    if action.price > 0:
+        max_affordable = int(available_cash / action.price)
+    else:
+        max_affordable = 0
+    if max_affordable < 1:
+        _cash_retry = bool(temporarily_unpriced_sells)
+        print(
+            f"  {'⏸️  Retaining' if _cash_retry else '⏭️  Skipping'} "
+            f"BUY {action.ticker}: insufficient cash (need "
+            f"${shares * action.price:,.0f}, have ${available_cash:,.0f})"
+        )
+        dropped_actions.append({"ticker": action.ticker, "reason": "insufficient cash",
+                                 "proposal_id": action.proposal_id, "dropped_at": "cash",
+                                 "retryable": _cash_retry,
+                                 "retry_reason": (
+                                     "DEPENDENT_ON_RETRYABLE_SELLS"
+                                     if _cash_retry else None
+                                 )})
+        if _cash_retry:
+            retryable_proposal_ids.add(str(action.proposal_id or ""))
+        return None
+    if shares > max_affordable:
+        print(f"  ⚠️  {action.ticker}: Capping shares {shares} → {max_affordable} (cash constraint)")
+        shares = max_affordable
+    return shares
+
+
+def _build_cash_checked_rows(state, actions_to_execute: list, *, quotes: _FillQuotes,
+                             decision_prices: dict, temporarily_unpriced_sells: list,
+                             dropped_actions: list, retryable_proposal_ids: set,
+                             _buy_facts, entry_columns, _market_status: str, _off_session: bool,
+                             _slippage_bps: float, _trace_id: str) -> list:
+    """Sells first, then buys against running cash: a (reviewed, ledger row) pair for each that fits."""
+    # Sort: sells first so freed cash is available for transaction writes.
+    actions_to_execute.sort(key=lambda r: 0 if r.original.action_type == "SELL" else 1)
+
+    # Build transactions with running cash validation — one clean pass
+    available_cash = state.cash
+    validated = []  # list of (reviewed, tx) pairs that passed cash check
+
+    for reviewed in actions_to_execute:
+        action = reviewed.original
+        shares = reviewed.modified_shares or action.shares
+        stop_loss = reviewed.modified_stop or action.stop_loss
+        take_profit = reviewed.modified_target or action.take_profit
+
+        if action.action_type == "SELL":
+            shares = _capped_to_holding(state, action, shares)
+            available_cash += shares * action.price
+        else:
+            shares = _buy_shares_that_fit(
+                action, shares, available_cash,
+                temporarily_unpriced_sells=temporarily_unpriced_sells,
+                dropped_actions=dropped_actions,
+                retryable_proposal_ids=retryable_proposal_ids,
+            )
+            if shares is None:
+                continue
+            available_cash -= shares * action.price
+
+        # Apply the (default-off) slippage model to the booked fill price.
+        _booked_price = action.price
+        if _slippage_bps:
+            _adj = _slippage_bps / 10000.0
+            _booked_price = action.price * (1 + _adj) if action.action_type == "BUY" \
+                else action.price * (1 - _adj)
+
+        _trade_rationale = _trade_rationale_json(
+            reviewed, action, quotes=quotes, _off_session=_off_session,
+        )
+
+        tx = _ledger_row(
+            action, shares, stop_loss, take_profit, _booked_price,
+            decision_prices=decision_prices, _trade_rationale=_trade_rationale,
+            _buy_facts=_buy_facts, entry_columns=entry_columns, _market_status=_market_status,
+            _off_session=_off_session, _trace_id=_trace_id,
+        )
+        validated.append((reviewed, tx))
+    return validated
+
+
+def _drop_phantom_sells(state, validated: list, dropped_actions: list) -> list:
+    """Remove sales of names the desk does not hold, recording each."""
+    # Filter out sells for tickers not actually held (prevents phantom cash)
+    held_tickers = set(state.positions["ticker"].tolist()) if not state.positions.empty else set()
+    phantom_sells = [tx["ticker"] for r, tx in validated
+                     if r.original.action_type == "SELL" and tx["ticker"] not in held_tickers]
+    if phantom_sells:
+        print(f"  ⚠️  [Guard] Blocked phantom sells for unheld tickers: {phantom_sells}")
+        # Lookup proposal_ids for phantom-sold tickers from the validated list
+        _phantom_proposal_lookup = {tx["ticker"]: r.original.proposal_id for r, tx in validated}
+        for ticker in phantom_sells:
+            dropped_actions.append({"ticker": ticker, "reason": "not held (phantom sell blocked)",
+                                     "proposal_id": _phantom_proposal_lookup.get(ticker),
+                                     "dropped_at": "phantom_sell_guard"})
+    validated = [
+        (r, tx) for r, tx in validated
+        if r.original.action_type != "SELL" or tx["ticker"] in held_tickers
+    ]
+    return validated
+
+
+def _apply_sell_to_positions(state, action, shares: int, dropped_actions: list) -> tuple:
+    """The state and the shares sold; shares is None when the position is already gone."""
+    pos_row = state.positions[state.positions["ticker"] == action.ticker]
+    if pos_row.empty:
+        print(f"  ⚠️  Skipping sell {action.ticker}: not in positions")
+        dropped_actions.append({"ticker": action.ticker, "reason": "not in positions",
+                                 "proposal_id": action.proposal_id,
+                                 "dropped_at": "position_lookup"})
+        return state, None
+    held_shares = int(pos_row["shares"].iloc[0])
+    if shares > held_shares:
+        print(f"  ⚠️  {action.ticker}: capping sell {shares} → {held_shares} (held)")
+        shares = held_shares
+    if shares < held_shares:
+        # Partial sell: reduce shares, keep avg_cost_basis unchanged
+        df = state.positions.copy()
+        idx = df[df["ticker"] == action.ticker].index[0]
+        remaining = held_shares - shares
+        cost = df.at[idx, "avg_cost_basis"]
+        df.at[idx, "shares"] = remaining
+        df.at[idx, "market_value"] = round(remaining * action.price, 2)
+        df.at[idx, "current_price"] = action.price
+        df.at[idx, "unrealized_pnl"] = round(remaining * (action.price - cost), 2)
+        df.at[idx, "unrealized_pnl_pct"] = round((action.price - cost) / cost * 100 if cost > 0 else 0, 2)
+        positions_value = float(df["market_value"].sum())
+        from dataclasses import replace as _replace
+        state = _replace(state, positions=df, positions_value=positions_value,
+                         total_equity=positions_value + state.cash,
+                         num_positions=len(df))
+    else:
+        state = remove_position(state, action.ticker)
+    return state, shares
+
+
+def _write_ledger_and_positions(state, validated: list, sell_pairs: list, buy_pairs: list, *,
+                                _buy_sector_map: dict, _prefetched_sectors: dict,
+                                dropped_actions: list):
+    """The book write. Transactions first, then positions. Runs inside the rollback guard."""
+    if sell_pairs:
+        state = save_transactions_batch(state, [tx for _, tx in sell_pairs])
+    if buy_pairs:
+        state = save_transactions_batch(state, [tx for _, tx in buy_pairs])
+
+    # Now update positions and print results
+    for reviewed, tx in validated:
+        action = reviewed.original
+        shares = tx["shares"]
+
+        if action.action_type == "BUY":
+            ticker_sector = _buy_sector_map.get(action.ticker, "")
+            # Blank sectors were resolved before the lock (see
+            # fetch_buy_facts); a failed or slow lookup keeps the
+            # blank, exactly as the old inline fallback did.
+            if _sector_is_blank(ticker_sector):
+                ticker_sector = _prefetched_sectors.get(action.ticker, ticker_sector)
+            state = update_position(state, action.ticker, shares, action.price,
+                                    tx["stop_loss"], tx["take_profit"],
+                                    sector=ticker_sector)
+        elif action.action_type == "SELL":
+            state, shares = _apply_sell_to_positions(state, action, shares, dropped_actions)
+            if shares is None:
+                continue
+
+        mod_note = " (MODIFIED)" if reviewed.decision == ReviewDecision.MODIFY else ""
+        print(f"  ✅ {action.action_type} {action.ticker}: {shares} shares @ ${action.price:.2f}{mod_note}")
+        print(f"     AI: {reviewed.ai_reasoning}")
+
+    save_positions(state)
+    return state
+
+
+def _check_ledger_after_execute(portfolio_id: str | None) -> None:
+    """Compare the ledger with positions after the writes; a problem alerts and never raises."""
     # Ledger↔positions reconciliation immediately after the writes (P0): the
     # 2026-06-29 double-execute sat invisible for 6 days. Divergence here means
     # the books just corrupted — alert loudly, don't fail the response (the
@@ -2443,6 +2527,10 @@ def execute_approved_actions(
             f"{str(_verify_exc)[:200]}",
         ])
 
+
+def _write_post_mortems(state, sell_pairs: list, analysis_result: dict,
+                        portfolio_id: str | None) -> None:
+    """One post-mortem per sale. A failure is logged; the trades already happened."""
     # Generate post-mortems for sells
     sell_data = sell_pairs
     if sell_data:
@@ -2475,38 +2563,9 @@ def execute_approved_actions(
         except Exception as e:
             _diag.warning("post-mortem generation failed for %s: %s", portfolio_id, e)
 
-    completed_transactions = _dedupe_records(
-        _prior_transactions + transactions, "transaction_id"
-    )
-    completed_proposal_ids = {
-        str(tx.get("source_proposal_id") or "") for tx in completed_transactions
-        if tx.get("source_proposal_id")
-    }
-    retryable_proposal_ids.difference_update(completed_proposal_ids)
-    terminal_drops = _dedupe_records(
-        _prior_terminal_drops
-        + [drop for drop in dropped_actions if not drop.get("retryable")],
-        "proposal_id", "dropped_at", "reason",
-    )
-    retryable = bool(retryable_proposal_ids)
-    _execution_progress = {
-        "approved_proposals": _evaluation_approved,
-        "user_rejected_proposals": _evaluation_rejected,
-        "completed_transactions": completed_transactions,
-        "terminal_drops": terminal_drops,
-        "attempts": int(_prior_progress.get("attempts") or 0) + 1,
-    }
 
-    if retryable:
-        print(
-            f"\n⏸ Executed {len(transactions)} action(s) this attempt; "
-            f"{len(retryable_proposal_ids)} proposal(s) remain available to retry"
-        )
-    elif transactions:
-        print(f"\n✅ Executed {len(transactions)} action(s)")
-    else:
-        print("\n⚠️  Zero actions executed")
-
+def _learn_weights_after_execute(state, sell_pairs: list, portfolio_id: str | None) -> None:
+    """Re-evaluate factor weights when there are new sales. A failure is logged."""
     # ─── Periodic Factor Weight Learning ─────────────────────────────────────
     # Apply learned weight adjustments to config after executing trades.
     # Only triggers when there are enough completed trades (threshold enforced
@@ -2520,6 +2579,9 @@ def execute_approved_actions(
     except Exception as e:
         _diag.warning("factor learning for %s skipped after execute: %s", portfolio_id, e)
 
+
+def _reflect_after_execute(state, transactions: list, portfolio_id: str | None) -> None:
+    """Refresh the desk's observation memory after trades. A failure is logged."""
     # ─── Post-Execute Opus Reflection (self-curating observation memory) ──────
     try:
         if portfolio_id and state.config.get("memory_enabled", True) and transactions:
@@ -2536,9 +2598,12 @@ def execute_approved_actions(
     except Exception as e:
         _diag.warning("reflection for %s skipped after execute: %s", portfolio_id, e)
 
-    executed_buys = len([t for t in transactions if t["action"] == "BUY"])
-    executed_sells = len([t for t in transactions if t["action"] == "SELL"])
 
+def _write_pipeline_status(*, portfolio_id: str | None, analysis_result: dict, proposed_buys: int,
+                           proposed_sells: int, executed_buys: int, executed_sells: int,
+                           dropped_actions: list, retryable: bool,
+                           retryable_proposal_ids: set) -> None:
+    """The watchdog's status file. A failure is logged."""
     # Write pipeline status for watchdog/health monitoring
     try:
         status_dir = Path(
@@ -2562,6 +2627,14 @@ def execute_approved_actions(
     except Exception as e:
         _diag.warning("pipeline status for %s not written: %s", portfolio_id, e)
 
+
+def _attach_execute_trace(*, portfolio_id: str | None, _trace_id: str, transactions: list,
+                          quotes: _FillQuotes, _off_session: bool, _current_approved: list,
+                          _exec_started_at: str, _exec_start: float, dropped_actions: list,
+                          terminal_drops: list, retryable: bool) -> None:
+    """Add this attempt to the analyze trace. A failure is logged."""
+    quote_times, quote_sources = quotes.quote_times, quotes.quote_sources
+    public_tickers = quotes.public_tickers
     # Decision Trace continuity: attach the ExecuteStep to the originating
     # analyze trace. Non-fatal if the trace file is missing (e.g. legacy
     # .last_analysis.json predates tracing) — execute proceeds normally.
@@ -2616,6 +2689,12 @@ def execute_approved_actions(
             _diag.warning("execute %s: decision trace %s is missing its execute step: %s",
                           portfolio_id, _trace_id, _trace_err)
 
+
+def _record_terminal_evaluation(state, *, analysis_result: dict, portfolio_id: str | None,
+                                _trace_id: str, retryable: bool, _evaluation_approved: list,
+                                _evaluation_rejected: list, terminal_drops: list,
+                                completed_transactions: list) -> None:
+    """Close the cycle in the evaluation ledger, once it is final. A failure is logged."""
     # Evaluation execution facts and cycle closure are terminal-only. A partial
     # retry cannot emit a DROP now and a FILL later under the same stable event
     # identity, nor may its post-execution cohort freeze an intermediate book.
@@ -2690,6 +2769,12 @@ def execute_approved_actions(
                 "committed: %s", _evaluation_exc,
             )
 
+
+def _finalize_journal_after_execute(state, *, analysis_result: dict, portfolio_id: str | None,
+                                    retryable: bool, _evaluation_approved: list,
+                                    _evaluation_rejected: list, completed_transactions: list,
+                                    terminal_drops: list) -> None:
+    """Write up the cycle when it is final, unless the desk or the operator says otherwise."""
     # ─── Journal finalization (contract 2) ───────────────────────────────────
     # Runs AFTER and OUTSIDE the atomic book writes: trades are already durable
     # in transactions.csv, and a journal failure must never roll one back. On
@@ -2713,6 +2798,51 @@ def execute_approved_actions(
                                transactions=completed_transactions,
                                drops=terminal_drops)
 
+
+def _settle_attempt(*, transactions: list, _prior_transactions: list, dropped_actions: list,
+                    _prior_terminal_drops: list, retryable_proposal_ids: set,
+                    _evaluation_approved: list, _evaluation_rejected: list,
+                    _prior_progress: dict) -> tuple[list, list, bool, dict]:
+    """Add this attempt to the batch's history: its fills, final drops, retry state and handoff."""
+    completed_transactions = _dedupe_records(
+        _prior_transactions + transactions, "transaction_id"
+    )
+    completed_proposal_ids = {
+        str(tx.get("source_proposal_id") or "") for tx in completed_transactions
+        if tx.get("source_proposal_id")
+    }
+    retryable_proposal_ids.difference_update(completed_proposal_ids)
+    terminal_drops = _dedupe_records(
+        _prior_terminal_drops
+        + [drop for drop in dropped_actions if not drop.get("retryable")],
+        "proposal_id", "dropped_at", "reason",
+    )
+    retryable = bool(retryable_proposal_ids)
+    _execution_progress = {
+        "approved_proposals": _evaluation_approved,
+        "user_rejected_proposals": _evaluation_rejected,
+        "completed_transactions": completed_transactions,
+        "terminal_drops": terminal_drops,
+        "attempts": int(_prior_progress.get("attempts") or 0) + 1,
+    }
+
+    if retryable:
+        print(
+            f"\n⏸ Executed {len(transactions)} action(s) this attempt; "
+            f"{len(retryable_proposal_ids)} proposal(s) remain available to retry"
+        )
+    elif transactions:
+        print(f"\n✅ Executed {len(transactions)} action(s)")
+    else:
+        print("\n⚠️  Zero actions executed")
+    return completed_transactions, terminal_drops, retryable, _execution_progress
+
+
+def _execution_result(*, analysis_result: dict, transactions: list, completed_transactions: list,
+                      dropped_actions: list, _trace_id: str, retryable: bool,
+                      retryable_proposal_ids: set, proposed_buys: int, proposed_sells: int,
+                      executed_buys: int, executed_sells: int, _execution_progress: dict) -> dict:
+    """The dict execute_approved_actions returns."""
     message = (
         f"{len(transactions)} trade(s) executed this attempt; "
         f"{len(retryable_proposal_ids)} proposal(s) remain available to retry."
@@ -2744,6 +2874,250 @@ def execute_approved_actions(
         # response and persisted only inside the retained pending slot.
         result["_execution_progress"] = _execution_progress
     return result
+
+
+def execute_approved_actions(
+    analysis_result: dict,
+    portfolio_id: str = None,
+    user_rejected_proposals: list = None,
+    allow_closed: bool = False,
+) -> dict:
+    """
+    Execute the approved and modified actions from unified analysis.
+
+    Args:
+        analysis_result: result from run_unified_analysis (must contain
+            approved / modified lists).
+        portfolio_id: target portfolio.
+        user_rejected_proposals: proposals that Claude approved but the user
+            unchecked in the dashboard before clicking EXECUTE. Recorded as
+            audit drops with dropped_at="user_unchecked" so position lineage
+            and the decision trace surface the human override (otherwise the
+            unchecked actions are invisible in every downstream system).
+
+    Returns:
+        dict with execution results
+    """
+    approved = [_normalize_reviewed_action(r) for r in analysis_result.get("approved", [])]
+    modified = [_normalize_reviewed_action(r) for r in analysis_result.get("modified", [])]
+
+    actions_to_execute = approved + modified
+    user_rejected_proposals = user_rejected_proposals or []
+    _trace_id = str(analysis_result.get("trace_id") or "")
+    _prior_progress = analysis_result.get("_execution_progress") or {}
+    if not isinstance(_prior_progress, dict):
+        _prior_progress = {}
+    # Immutable evaluation view of what the operator authorized. The execution
+    # path mutates prices/shares while applying fresh quotes and hard caps, so
+    # capture the approved ceiling before those legitimate transformations.
+    _current_approved = [
+        {
+            "proposal_id": reviewed.original.proposal_id,
+            "ticker": reviewed.original.ticker,
+            "action_type": reviewed.original.action_type,
+            "shares": reviewed.modified_shares or reviewed.original.shares,
+            "price": reviewed.original.price,
+        }
+        for reviewed in actions_to_execute
+        if reviewed.original.proposal_id
+    ]
+    _evaluation_approved = list(
+        _prior_progress.get("approved_proposals") or _current_approved
+    )
+    _evaluation_rejected = list(
+        _prior_progress.get("user_rejected_proposals") or user_rejected_proposals
+    )
+    _prior_transactions = list(_prior_progress.get("completed_transactions") or [])
+    _prior_terminal_drops = list(_prior_progress.get("terminal_drops") or [])
+
+    # No actions to execute AND no rejections to record → genuine no-op.
+    if not actions_to_execute and not user_rejected_proposals:
+        # A cycle with nothing executable is already resolved, so its journal
+        # can be finalized (zero-fill). Idempotent on trace_id, so this is safe
+        # even when analysis_service already committed it at analyze time.
+        finalize_cycle_journal(analysis_result, portfolio_id,
+                               transactions=[], drops=[])
+        return {"executed": 0, "message": "No actions to execute"}
+
+    _refusal = _refuse_without_decision_record(analysis_result, actions_to_execute, portfolio_id)
+    if _refusal:
+        return _refusal
+
+    _market_status, _off_session, _refusal = _market_gate(
+        actions_to_execute, portfolio_id, allow_closed,
+    )
+    if _refusal:
+        return _refusal
+
+    _backup_books_before_execute(portfolio_id)
+
+    proposed_buys = len([r for r in actions_to_execute if r.original.action_type == "BUY"])
+    proposed_sells = len([r for r in actions_to_execute if r.original.action_type == "SELL"])
+    # dropped_actions: each entry MAY include proposal_id + dropped_at when
+    # available — keeps the execute trace step decisive about where in the
+    # pipeline each drop happened. Legacy ticker+reason still supported.
+    dropped_actions: list[dict] = _user_rejection_drops(user_rejected_proposals)
+
+    # Decision trace continuity: link execute drops/writes back to the analyze trace.
+    _exec_start = time.time()
+    _exec_started_at = datetime.now().isoformat()
+
+    transactions = []
+
+    # Fetch execution prices for ALL tickers (buys and sells) so the ledger
+    # records an observed market price, never the model/decision price. During
+    # extended sessions a <=5-minute quote is preferred; a missing name then
+    # uses the bounded last-observed one-minute mechanism. Daily bars and
+    # portfolio caches never enter ``live_prices``.
+    checks = _PriceChecks()
+    retryable_proposal_ids: set[str] = set()
+    quotes = _FillQuotes()
+    _slippage_bps = 0.0
+    all_tickers = [r.original.ticker for r in actions_to_execute]
+    if all_tickers:
+        _exec_cfg = _execution_guard_config(portfolio_id)
+        # Review phase 6 switches, both off by default. A protective sell is a
+        # SELL whose execution price is at or below the analysis-time stop.
+        _crash_sells_on = protective_sells_on_crash_days(_exec_cfg)
+        _drift_exempt_on = protective_sells_skip_drift_guard(_exec_cfg)
+        _stops_at_analysis = (
+            (analysis_result.get("portfolio_context") or {}).get("operative_stops") or {}
+        )
+        if _off_session:
+            quotes = _off_session_fill_quotes(all_tickers, _market_status)
+        else:
+            quotes = _regular_session_fill_quotes(
+                all_tickers, actions_to_execute, _market_status, _crash_sells_on,
+            )
+
+        _drift_pct, _drift_guard_on, _slippage_bps = _fill_guard_settings(_exec_cfg, _off_session)
+
+        checks = _apply_price_guards(
+            actions_to_execute, quotes, portfolio_id=portfolio_id, dropped_actions=dropped_actions,
+            _drift_pct=_drift_pct, _drift_guard_on=_drift_guard_on,
+            _drift_exempt_on=_drift_exempt_on, _crash_sells_on=_crash_sells_on,
+            _stops_at_analysis=_stops_at_analysis,
+        )
+
+    actions_to_execute = _drop_unconfirmed_actions(
+        actions_to_execute, checks, portfolio_id=portfolio_id, dropped_actions=dropped_actions,
+        retryable_proposal_ids=retryable_proposal_ids,
+    )
+
+    # ── Critical section: the FULL read-modify-write cycle runs under the
+    # portfolio lock. Loading state before the lock and saving after it was
+    # the 2026-07-05 lost-update bug: concurrent executes (or cron) rebuilt
+    # positions.csv from stale state, last-writer-wins. Live fill-price
+    # fetches above stay OUTSIDE the lock — but the state load (which also
+    # batch-refreshes held-position prices) must happen inside it so cash
+    # and held-share validation run against the true current books.
+    _buy_sector_map, _buy_facts, _prefetched_sectors, entry_columns = _prefetch_buy_facts(
+        analysis_result, actions_to_execute,
+    )
+    from portfolio_lock import portfolio_lock
+    with portfolio_lock(portfolio_id):
+        state = load_portfolio_state(fetch_prices=True, portfolio_id=portfolio_id)
+
+        _prior_transactions, dropped_actions, actions_to_execute = _skip_already_filled(
+            state, _trace_id, _prior_transactions, dropped_actions, actions_to_execute,
+        )
+
+        print(f"\n{'='*60}")
+        print("EXECUTING APPROVED ACTIONS")
+        print(f"{'='*60}\n")
+
+        actions_to_execute, temporarily_unpriced_sells = _recheck_constraints(
+            state, actions_to_execute, approved, modified, portfolio_id=portfolio_id,
+            _buy_sector_map=_buy_sector_map, _prefetched_sectors=_prefetched_sectors,
+            temporary_price_ids=checks.temporary_price_ids, dropped_actions=dropped_actions,
+            retryable_proposal_ids=retryable_proposal_ids,
+        )
+
+        validated = _build_cash_checked_rows(
+            state, actions_to_execute, quotes=quotes, decision_prices=checks.decision_prices,
+            temporarily_unpriced_sells=temporarily_unpriced_sells,
+            dropped_actions=dropped_actions, retryable_proposal_ids=retryable_proposal_ids,
+            _buy_facts=_buy_facts, entry_columns=entry_columns, _market_status=_market_status,
+            _off_session=_off_session, _slippage_bps=_slippage_bps, _trace_id=_trace_id,
+        )
+
+        validated = _drop_phantom_sells(state, validated, dropped_actions)
+        transactions = [tx for _, tx in validated]
+
+        # Save sells first so cash is updated before buy validation runs
+        sell_pairs = [(r, tx) for r, tx in validated if r.original.action_type == "SELL"]
+        buy_pairs  = [(r, tx) for r, tx in validated if r.original.action_type == "BUY"]
+
+        # All writes from here through save_positions are wrapped in a single
+        # rollback guard (Fix 3). If any write raises mid-flight, we restore the
+        # original CSV files to their pre-execute state. Without this, a failure
+        # between save_transactions_batch and save_positions would leave the books
+        # divergent — transactions logged but positions not updated.
+        with _atomic_state_writes(portfolio_id):
+            state = _write_ledger_and_positions(
+                state, validated, sell_pairs, buy_pairs, _buy_sector_map=_buy_sector_map,
+                _prefetched_sectors=_prefetched_sectors, dropped_actions=dropped_actions,
+            )
+
+        # The canonical CSV persists these facts inside ``trade_rationale``.
+        # Add the parsed object to the API/trace result only after the DataFrame
+        # write so no ad-hoc ledger column is created.
+        if _off_session:
+            for tx in transactions:
+                tx["quote_provenance"] = quotes.quote_provenance.get(tx.get("ticker"))
+
+    _check_ledger_after_execute(portfolio_id)
+
+    _write_post_mortems(state, sell_pairs, analysis_result, portfolio_id)
+
+    completed_transactions, terminal_drops, retryable, _execution_progress = _settle_attempt(
+        transactions=transactions, _prior_transactions=_prior_transactions,
+        dropped_actions=dropped_actions, _prior_terminal_drops=_prior_terminal_drops,
+        retryable_proposal_ids=retryable_proposal_ids, _evaluation_approved=_evaluation_approved,
+        _evaluation_rejected=_evaluation_rejected, _prior_progress=_prior_progress,
+    )
+
+    _learn_weights_after_execute(state, sell_pairs, portfolio_id)
+
+    _reflect_after_execute(state, transactions, portfolio_id)
+
+    executed_buys = len([t for t in transactions if t["action"] == "BUY"])
+    executed_sells = len([t for t in transactions if t["action"] == "SELL"])
+
+    _write_pipeline_status(
+        portfolio_id=portfolio_id, analysis_result=analysis_result, proposed_buys=proposed_buys,
+        proposed_sells=proposed_sells, executed_buys=executed_buys, executed_sells=executed_sells,
+        dropped_actions=dropped_actions, retryable=retryable,
+        retryable_proposal_ids=retryable_proposal_ids,
+    )
+
+    _attach_execute_trace(
+        portfolio_id=portfolio_id, _trace_id=_trace_id, transactions=transactions, quotes=quotes,
+        _off_session=_off_session, _current_approved=_current_approved,
+        _exec_started_at=_exec_started_at, _exec_start=_exec_start,
+        dropped_actions=dropped_actions, terminal_drops=terminal_drops, retryable=retryable,
+    )
+
+    _record_terminal_evaluation(
+        state, analysis_result=analysis_result, portfolio_id=portfolio_id, _trace_id=_trace_id,
+        retryable=retryable, _evaluation_approved=_evaluation_approved,
+        _evaluation_rejected=_evaluation_rejected, terminal_drops=terminal_drops,
+        completed_transactions=completed_transactions,
+    )
+
+    _finalize_journal_after_execute(
+        state, analysis_result=analysis_result, portfolio_id=portfolio_id, retryable=retryable,
+        _evaluation_approved=_evaluation_approved, _evaluation_rejected=_evaluation_rejected,
+        completed_transactions=completed_transactions, terminal_drops=terminal_drops,
+    )
+
+    return _execution_result(
+        analysis_result=analysis_result, transactions=transactions,
+        completed_transactions=completed_transactions, dropped_actions=dropped_actions,
+        _trace_id=_trace_id, retryable=retryable, retryable_proposal_ids=retryable_proposal_ids,
+        proposed_buys=proposed_buys, proposed_sells=proposed_sells, executed_buys=executed_buys,
+        executed_sells=executed_sells, _execution_progress=_execution_progress,
+    )
 
 
 # ─── Main ─────────────────────────────────────────────────────────────────────

@@ -1,0 +1,300 @@
+{
+ "calls": [
+  "lock=0 atomic=0 books=25984b243b config.read",
+  "lock=0 atomic=0 books=25984b243b backup_books",
+  "lock=0 atomic=0 books=25984b243b config.read",
+  "lock=0 atomic=0 books=25984b243b public.quotes {\"tickers\": [\"SSS\", \"AAA\"]}",
+  "lock=0 atomic=0 books=25984b243b yahoo.daily_bars[fill] {\"crash_sink\": false, \"tickers\": [\"SSS\", \"AAA\"]}",
+  "lock=0 atomic=0 books=25984b243b alerts.set {\"kind\": \"blocked_sell\", \"lines\": [\"SSS (no trustworthy observed one-minute price within the bounded fallback window; AI allocation)\"]}",
+  "lock=0 atomic=0 books=25984b243b entry_signals.fetch_buy_facts {\"deadline\": 10.0, \"tickers\": [\"AAA\"]}",
+  "lock=0 atomic=0 books=25984b243b lock.wait",
+  "lock=1 atomic=0 books=25984b243b lock.held",
+  "lock=1 atomic=0 books=25984b243b state.load {\"fetch_prices\": true}",
+  "lock=1 atomic=0 books=25984b243b public.quotes {\"tickers\": [\"SSS\"]}",
+  "lock=1 atomic=0 books=25984b243b yahoo.daily_bars[book marks] {\"crash_sink\": false, \"tickers\": [\"SSS\"]}",
+  "lock=1 atomic=0 books=25984b243b lock.wait",
+  "lock=2 atomic=0 books=25984b243b lock.held",
+  "lock=2 atomic=0 books=25984b243b lock.release",
+  "lock=1 atomic=0 books=25984b243b config.read",
+  "lock=1 atomic=0 books=25984b243b constraints.apply {\"actions\": [\"BUY AAA\"], \"execution_recheck\": true}",
+  "lock=1 atomic=0 books=25984b243b atomic.enter",
+  "lock=1 atomic=0 books=25984b243b lock.wait",
+  "lock=2 atomic=0 books=25984b243b lock.held",
+  "lock=2 atomic=1 books=25984b243b books.save_positions",
+  "lock=2 atomic=1 books=25984b243b lock.wait",
+  "lock=3 atomic=1 books=25984b243b lock.held",
+  "lock=3 atomic=1 books=76a1a76786 lock.release",
+  "lock=2 atomic=0 books=76a1a76786 lock.release",
+  "lock=1 atomic=0 books=76a1a76786 atomic.exit",
+  "lock=1 atomic=0 books=76a1a76786 lock.release",
+  "lock=0 atomic=0 books=76a1a76786 verify_ledger",
+  "lock=0 atomic=0 books=76a1a76786 alerts.set {\"kind\": \"ledger_divergence\", \"lines\": []}",
+  "lock=0 atomic=0 books=76a1a76786 trace.attach_execute_step {\"drops\": [\"SSS price_validation\", \"AAA portfolio_constraints\"], \"fills\": []}"
+ ],
+ "files_changed": {
+  "pipeline_status/_test_pipeline_golden.json": [
+   "{",
+   "  \"timestamp\": \"2026-10-28T11:00:00\",",
+   "  \"portfolio_id\": \"_test_pipeline_golden\",",
+   "  \"ai_mode\": \"claude\",",
+   "  \"proposed\": {",
+   "    \"buys\": 1,",
+   "    \"sells\": 1",
+   "  },",
+   "  \"executed\": {",
+   "    \"buys\": 0,",
+   "    \"sells\": 0",
+   "  },",
+   "  \"dropped\": [",
+   "    {",
+   "      \"ticker\": \"SSS\",",
+   "      \"action_type\": \"SELL\",",
+   "      \"shares\": 100,",
+   "      \"reason\": \"no trustworthy observed one-minute price within the bounded fallback window\",",
+   "      \"proposal_id\": \"p-sell-sss\",",
+   "      \"dropped_at\": \"price_validation\",",
+   "      \"retryable\": true,",
+   "      \"retry_reason\": \"TEMPORARY_PRICE_UNAVAILABLE\"",
+   "    },",
+   "    {",
+   "      \"ticker\": \"AAA\",",
+   "      \"action_type\": \"BUY\",",
+   "      \"shares\": 10,",
+   "      \"reason\": \"constraint engine: INVALID_STOP\",",
+   "      \"proposal_id\": \"p-buy-aaa\",",
+   "      \"dropped_at\": \"portfolio_constraints\",",
+   "      \"reason_codes\": [",
+   "        \"INVALID_STOP\"",
+   "      ],",
+   "      \"retryable\": false,",
+   "      \"retry_reason\": null",
+   "    }",
+   "  ],",
+   "  \"lifecycle\": \"RETRYABLE\",",
+   "  \"retryable_proposal_ids\": [",
+   "    \"p-sell-sss\"",
+   "  ]",
+   "}"
+  ],
+  "portfolios/_test_pipeline_golden/.alert_blocked_sell.json": [
+   "{\"at\": \"2026-10-28T11:00:00\", \"lines\": [\"SSS (no trustworthy observed one-minute price within the bounded fallback window; AI allocation)\"]}"
+  ],
+  "portfolios/_test_pipeline_golden/.last_known_stops.json": [
+   "{\"SSS\": {\"stop_loss\": 80.0, \"take_profit\": 150.0}}"
+  ],
+  "portfolios/_test_pipeline_golden/.write.lock": [
+   ""
+  ],
+  "portfolios/_test_pipeline_golden/decisions/trace-golden.json": [
+   "{",
+   "  \"trace_id\": \"trace-golden\",",
+   "  \"portfolio_id\": \"_test_pipeline_golden\",",
+   "  \"execute_step\": {",
+   "    \"step_name\": \"execute\",",
+   "    \"started_at\": \"2026-10-28T11:00:00\",",
+   "    \"duration_ms\": 0,",
+   "    \"error\": null,",
+   "    \"proposal_ids_processed\": [",
+   "      \"p-sell-sss\",",
+   "      \"p-buy-aaa\"",
+   "    ],",
+   "    \"transactions_written\": [],",
+   "    \"drops\": [",
+   "      {",
+   "        \"ticker\": \"SSS\",",
+   "        \"action_type\": \"SELL\",",
+   "        \"shares\": 100,",
+   "        \"reason\": \"no trustworthy observed one-minute price within the bounded fallback window\",",
+   "        \"proposal_id\": \"p-sell-sss\",",
+   "        \"dropped_at\": \"price_validation\",",
+   "        \"retryable\": true,",
+   "        \"retry_reason\": \"TEMPORARY_PRICE_UNAVAILABLE\"",
+   "      },",
+   "      {",
+   "        \"ticker\": \"AAA\",",
+   "        \"action_type\": \"BUY\",",
+   "        \"shares\": 10,",
+   "        \"reason\": \"constraint engine: INVALID_STOP\",",
+   "        \"proposal_id\": \"p-buy-aaa\",",
+   "        \"dropped_at\": \"portfolio_constraints\",",
+   "        \"reason_codes\": [",
+   "          \"INVALID_STOP\"",
+   "        ],",
+   "        \"retryable\": false,",
+   "        \"retry_reason\": null",
+   "      }",
+   "    ],",
+   "    \"attempts\": [",
+   "      {",
+   "        \"started_at\": \"2026-10-28T11:00:00\",",
+   "        \"duration_ms\": 0,",
+   "        \"proposal_ids_processed\": [",
+   "          \"p-sell-sss\",",
+   "          \"p-buy-aaa\"",
+   "        ],",
+   "        \"transactions_written\": [],",
+   "        \"drops\": [",
+   "          {",
+   "            \"ticker\": \"SSS\",",
+   "            \"action_type\": \"SELL\",",
+   "            \"shares\": 100,",
+   "            \"reason\": \"no trustworthy observed one-minute price within the bounded fallback window\",",
+   "            \"proposal_id\": \"p-sell-sss\",",
+   "            \"dropped_at\": \"price_validation\",",
+   "            \"retryable\": true,",
+   "            \"retry_reason\": \"TEMPORARY_PRICE_UNAVAILABLE\"",
+   "          },",
+   "          {",
+   "            \"ticker\": \"AAA\",",
+   "            \"action_type\": \"BUY\",",
+   "            \"shares\": 10,",
+   "            \"reason\": \"constraint engine: INVALID_STOP\",",
+   "            \"proposal_id\": \"p-buy-aaa\",",
+   "            \"dropped_at\": \"portfolio_constraints\",",
+   "            \"reason_codes\": [",
+   "              \"INVALID_STOP\"",
+   "            ],",
+   "            \"retryable\": false,",
+   "            \"retry_reason\": null",
+   "          }",
+   "        ]",
+   "      }",
+   "    ],",
+   "    \"step_type\": \"execute\"",
+   "  }",
+   "}"
+  ],
+  "portfolios/_test_pipeline_golden/positions.csv": [
+   "ticker,shares,avg_cost_basis,current_price,market_value,unrealized_pnl,unrealized_pnl_pct,stop_loss,take_profit,entry_date,day_change,day_change_pct,price_high,sector,effective_stop,effective_stop_type,regular_session_change,regular_session_change_pct,extended_hours_change,extended_hours_change_pct",
+   "SSS,100,100.0,100.0,10000.0,0.0,0.0,80.0,150.0,2026-04-01,0.0,0.0,100.0,Technology,,,0.0,0.0,0.0,0.0",
+   ""
+  ],
+  "portfolios/_test_pipeline_golden/stale_prices.json": [
+   "{",
+   "  \"SSS\": 1",
+   "}",
+   ""
+  ]
+ },
+ "files_removed": [],
+ "files_untouched": [
+  "portfolios.json",
+  "portfolios/_test_pipeline_golden/config.json",
+  "portfolios/_test_pipeline_golden/daily_snapshots.csv",
+  "portfolios/_test_pipeline_golden/evaluation/ledger.jsonl",
+  "portfolios/_test_pipeline_golden/transactions.csv",
+  "portfolios/_test_pipeline_golden/watchlist.jsonl"
+ ],
+ "logs": [],
+ "runs": [
+  {
+   "analysis_argument_changed": false,
+   "result": {
+    "_execution_progress": {
+     "approved_proposals": [
+      {
+       "action_type": "SELL",
+       "price": 100.0,
+       "proposal_id": "p-sell-sss",
+       "shares": 100,
+       "ticker": "SSS"
+      },
+      {
+       "action_type": "BUY",
+       "price": 100.0,
+       "proposal_id": "p-buy-aaa",
+       "shares": 10,
+       "ticker": "AAA"
+      }
+     ],
+     "attempts": 1,
+     "completed_transactions": [],
+     "terminal_drops": [
+      {
+       "action_type": "BUY",
+       "dropped_at": "portfolio_constraints",
+       "proposal_id": "p-buy-aaa",
+       "reason": "constraint engine: INVALID_STOP",
+       "reason_codes": [
+        "INVALID_STOP"
+       ],
+       "retry_reason": null,
+       "retryable": false,
+       "shares": 10,
+       "ticker": "AAA"
+      }
+     ],
+     "user_rejected_proposals": []
+    },
+    "completed": 0,
+    "executed": 0,
+    "execution_summary": {
+     "ai_mode": "claude",
+     "completed": {
+      "buys": 0,
+      "sells": 0
+     },
+     "dropped": [
+      {
+       "action_type": "SELL",
+       "dropped_at": "price_validation",
+       "proposal_id": "p-sell-sss",
+       "reason": "no trustworthy observed one-minute price within the bounded fallback window",
+       "retry_reason": "TEMPORARY_PRICE_UNAVAILABLE",
+       "retryable": true,
+       "shares": 100,
+       "ticker": "SSS"
+      },
+      {
+       "action_type": "BUY",
+       "dropped_at": "portfolio_constraints",
+       "proposal_id": "p-buy-aaa",
+       "reason": "constraint engine: INVALID_STOP",
+       "reason_codes": [
+        "INVALID_STOP"
+       ],
+       "retry_reason": null,
+       "retryable": false,
+       "shares": 10,
+       "ticker": "AAA"
+      }
+     ],
+     "executed": {
+      "buys": 0,
+      "sells": 0
+     },
+     "proposed": {
+      "buys": 1,
+      "sells": 1
+     }
+    },
+    "message": "0 trade(s) executed this attempt; 1 proposal(s) remain available to retry.",
+    "retryable": true,
+    "retryable_proposal_ids": [
+     "p-sell-sss"
+    ],
+    "terminal": false,
+    "trace_id": "trace-golden",
+    "transactions": []
+   }
+  }
+ ],
+ "scenario": "retry_other_constraint_on_a_buy_stays_terminal",
+ "session": "OPEN",
+ "stdout": [
+  "  📡 Live prices: 0 via Public.com, 1 via yfinance (of 2 requested)",
+  "  ⏸ SSS: no trustworthy observed one-minute price within the bounded fallback window — sell retained for retry",
+  "  ⛔ Dropped 1 action(s) with no confirmed live price",
+  "  ⚠ SELL(s) BLOCKED on price validation — handle manually if protective: ['SSS (no trustworthy observed one-minute price within the bounded fallback window; AI allocation)']",
+  "",
+  "============================================================",
+  "EXECUTING APPROVED ACTIONS",
+  "============================================================",
+  "",
+  "  ⏭️  Skipping BUY AAA: INVALID_STOP",
+  "",
+  "⏸ Executed 0 action(s) this attempt; 1 proposal(s) remain available to retry",
+  "  [journal] cycle remains open — retryable proposals retained; journal finalization deferred",
+  ""
+ ]
+}

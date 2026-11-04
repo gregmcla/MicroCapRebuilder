@@ -524,6 +524,9 @@ layer: the bar store (scan only), `Ticker.news`, ETF `funds_data` and `scripts/a
 call and the one deliberate behaviour change (live in v40): the scan now asks Public.com in the regular session only
 (`_refresh_live_prices`), so off-session scans use the last close, which changes MAX2's off-session scan inputs. The
 empty news fetch is recorded as a finding only.
+Phase 10, splitting `execute_approved_actions` (§3), is on a pull request, not merged and not deployed: Greg holds
+it until v40 has run through a market session. Pure extraction into named private steps, frozen by a byte-for-byte
+harness (`tests/integration/test_execute_characterization.py`). No guard, threshold, ordering or lock scope changed.
 
 Before v34, v33 (`v33-d0c0e1b18fef`) was deployed 2026-11-02 15:48-15:53 ET from main `9a1365f90`; materials are in
 `~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v33-20261102/`; harness 504, health green.
