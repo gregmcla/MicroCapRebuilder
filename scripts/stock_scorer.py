@@ -30,7 +30,7 @@ from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 import pandas as pd
-from yf_session import cached_download
+from price_layer import daily_bars
 
 # Import MarketRegime if available (avoid circular import)
 try:
@@ -206,7 +206,7 @@ class StockScorer:
     def _fetch_price_data(self, ticker: str, period: str = "1mo") -> Optional[pd.DataFrame]:
         """Fetch historical price data for a ticker."""
         try:
-            df = cached_download(ticker, period=period, progress=False, auto_adjust=True)
+            df = daily_bars(ticker, period=period, progress=False, auto_adjust=True)
             if df.empty:
                 return None
             # Flatten multi-level columns if present (newer yfinance versions)

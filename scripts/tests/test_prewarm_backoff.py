@@ -44,7 +44,7 @@ def test_circuit_breaker_stops_a_throttled_prewarm(monkeypatch):
         calls["n"] += 1
         return pd.DataFrame()  # empty == throttled
 
-    monkeypatch.setattr(sd, "cached_download", fake_download)
+    monkeypatch.setattr(sd, "daily_bars", fake_download)
     obj = _bare_discovery()
     tickers = [f"T{i:03d}" for i in range(200)]  # 20 chunks at size 10
     obj._prewarm_cache(tickers, chunk_size=10, periods=("3mo",))
@@ -64,7 +64,7 @@ def test_healthy_prewarm_runs_all_chunks(monkeypatch):
         cols = pd.MultiIndex.from_product([chunk, ["Close", "Open", "High", "Low", "Volume"]])
         return pd.DataFrame(1.0, index=idx, columns=cols)
 
-    monkeypatch.setattr(sd, "cached_download", fake_download)
+    monkeypatch.setattr(sd, "daily_bars", fake_download)
     obj = _bare_discovery()
     tickers = [f"T{i:03d}" for i in range(50)]  # 5 chunks at size 10
     obj._prewarm_cache(tickers, chunk_size=10, periods=("3mo",))
@@ -85,7 +85,7 @@ def test_partial_chunk_is_cached_even_when_a_later_chunk_throttles(monkeypatch):
             return pd.DataFrame(1.0, index=idx, columns=cols)
         return pd.DataFrame()  # subsequent chunks throttled
 
-    monkeypatch.setattr(sd, "cached_download", fake_download)
+    monkeypatch.setattr(sd, "daily_bars", fake_download)
     obj = _bare_discovery()
     tickers = [f"T{i:03d}" for i in range(200)]
     obj._prewarm_cache(tickers, chunk_size=10, periods=("3mo",))

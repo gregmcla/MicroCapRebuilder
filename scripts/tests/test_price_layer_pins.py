@@ -246,3 +246,128 @@ def test_etf_sector_breakdown(ticker_info):
     assert _etf_provider([]).get_sector_breakdown(["AAA"]) == {"Technology": ["AAA"]}
     ticker_info.error = OSError("down")
     assert _etf_provider([]).get_sector_breakdown(["AAA"]) == {"Unknown": ["AAA"]}
+
+
+# ── Nightly ingest and the store backfill ───────────────────────────────────
+
+def test_ingest_default_fetch_passes_arguments_and_honours_the_final_bar_cutoff(yahoo, monkeypatch):
+    import datetime as dt
+
+    import ingest_daily
+
+    now_at = dt.datetime(2026, 11, 3, 18, 0, tzinfo=ingest_daily._ET)
+    fetch = ingest_daily._default_fetch(now_at)
+    kwargs = dict(start="2026-11-01", period=None, auto_adjust=False, actions=True)
+
+    fetch("AAA", **kwargs)
+    assert yahoo.calls == [("AAA", kwargs)]
+
+    # Inside the TTL but written before the cutoff: refetched, never served.
+    monkeypatch.setattr(ingest_daily, "_final_bar_cutoff",
+                        lambda now: dt.datetime.now(tz=ingest_daily._ET) + dt.timedelta(hours=1))
+    ingest_daily._default_fetch(now_at)("AAA", **kwargs)
+    assert len(yahoo.calls) == 2
+
+    # Written after the cutoff: a normal cache hit.
+    monkeypatch.setattr(ingest_daily, "_final_bar_cutoff",
+                        lambda now: dt.datetime.now(tz=ingest_daily._ET) - dt.timedelta(hours=1))
+    ingest_daily._default_fetch(now_at)("AAA", **kwargs)
+    assert len(yahoo.calls) == 2
+
+
+def test_ingest_default_info_fetch(ticker_info):
+    import ingest_daily
+
+    assert ingest_daily._default_fetch_info("AAA") == {"sector": "Technology"}
+    ticker_info.info = None
+    assert ingest_daily._default_fetch_info("AAA") == {}
+    ticker_info.error = OSError("down")
+    assert ingest_daily._default_fetch_info("AAA") == {}
+
+
+def test_backfill_store_default_fetch_asks_for_unadjusted_bars_with_actions(yahoo, monkeypatch):
+    import backfill_store
+
+    monkeypatch.setattr(backfill_store, "plan_backfill", lambda **kwargs: {
+        "requested": 1, "already_covered": 0, "to_fetch": ["AAA"]})
+    backfill_store.backfill(tickers=["AAA"], period="2y")
+
+    assert yahoo.calls == [("AAA", {"period": "2y", "auto_adjust": False, "actions": True})]
+
+
+# ── Scan: bars and company info ─────────────────────────────────────────────
+
+def _discovery(config=None):
+    import stock_discovery as sd
+
+    obj = sd.StockDiscovery.__new__(sd.StockDiscovery)
+    obj._price_cache = {}
+    obj._info_cache = {}
+    obj.config = config or {}
+    return obj
+
+
+def test_scorer_price_data_flattens_and_returns_none_when_empty(yahoo):
+    from stock_scorer import StockScorer
+
+    scorer = StockScorer.__new__(StockScorer)
+    frame = scorer._fetch_price_data("AAA", period="3mo")
+
+    assert yahoo.calls == [("AAA", {"period": "3mo", "progress": False, "auto_adjust": True})]
+    assert frame["Close"].tolist() == [10.0, 11.0, 12.0, 13.0]
+
+    yahoo.frame = pd.DataFrame()
+    assert scorer._fetch_price_data("BBB", period="3mo") is None
+
+
+def test_discovery_price_data(yahoo):
+    frame = _discovery()._fetch_price_data("AAA", period="3mo")
+
+    assert yahoo.calls == [("AAA", {"period": "3mo", "progress": False, "auto_adjust": True})]
+    assert frame["Close"].tolist() == [10.0, 11.0, 12.0, 13.0]
+
+
+def test_discovery_prewarm_asks_for_grouped_batches(yahoo, monkeypatch):
+    columns = pd.MultiIndex.from_product([["AAA", "BBB"], ["Close"]])
+    yahoo.frame = pd.DataFrame([[10.0, 20.0]] * 2, columns=columns, index=DATES[-2:])
+    obj = _discovery()
+
+    obj._prewarm_cache(["AAA", "BBB"], chunk_size=10, periods=("3mo",))
+
+    assert yahoo.calls == [(["AAA", "BBB"], {"period": "3mo", "progress": False,
+                                             "auto_adjust": True, "group_by": "ticker"})]
+    assert obj._price_cache["AAA_3mo"]["Close"].tolist() == [10.0, 10.0]
+
+
+def test_discovery_info_fetch_keeps_a_real_answer_and_not_an_empty_one(ticker_info):
+    import stock_discovery as sd
+
+    obj = _discovery()
+    assert obj._get_stock_info("AAA") == {"sector": "Technology"}
+    assert "AAA" in sd.StockDiscovery._disk_info_cache
+
+    ticker_info.info = {}
+    assert obj._get_stock_info("BBB") == {}
+    assert "BBB" not in sd.StockDiscovery._disk_info_cache
+
+    ticker_info.error = OSError("down")
+    assert obj._get_stock_info("CCC") == {}
+    assert ticker_info.symbols == ["AAA", "BBB", "CCC"]
+
+
+def test_discovery_raw_info_fetch(ticker_info):
+    obj = _discovery()
+
+    assert obj._raw_info_fetch("AAA") == {"sector": "Technology"}
+    ticker_info.info = None
+    assert obj._raw_info_fetch("AAA") == {}
+    ticker_info.error = OSError("down")
+    assert obj._raw_info_fetch("AAA") == {}
+
+
+def test_prewarm_info_for_tickers(ticker_info):
+    import stock_discovery as sd
+
+    assert sd.prewarm_info_for_tickers(["AAA"], config={}) == {"AAA": {"sector": "Technology"}}
+    ticker_info.error = OSError("down")
+    assert sd.prewarm_info_for_tickers(["AAA"], config={}) == {"AAA": {}}
