@@ -71,7 +71,7 @@ def test_warm_store_scan_uses_store_no_network(tmp_path, monkeypatch):
     def boom(*a, **k):
         raise AssertionError("network must not be hit when the store is warm")
 
-    monkeypatch.setattr(stock_discovery, "cached_download", boom)
+    monkeypatch.setattr(stock_discovery, "daily_bars", boom)
 
     sd = _make_discovery()
     loaded = sd._load_universe_from_store(["AAA", "BBB"])
@@ -251,7 +251,7 @@ def _run_specialized_safely(sd, monkeypatch):
                               k.get("period")))
         return pd.DataFrame()
 
-    monkeypatch.setattr(stock_discovery, "cached_download", record_download)
+    monkeypatch.setattr(stock_discovery, "daily_bars", record_download)
 
     seen = []
     real_fetch = sd._fetch_price_data

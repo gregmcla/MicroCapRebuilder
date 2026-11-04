@@ -152,7 +152,7 @@ def test_flag_on_prewarm_makes_no_network_calls_at_all(isolated):
     tickers = [f"T{i:04d}" for i in range(900)]
     mc.save_info_cache(_seed_cache(n_fresh=600))
     disc = _disc(config={"metadata": {"hydrate_all": True}})
-    with patch.object(sd.yf, "Ticker", side_effect=AssertionError("network!")):
+    with patch("yfinance.Ticker", side_effect=AssertionError("network!")):
         disc._prewarm_info_cache(tickers, max_workers=2)
     assert len(disc._info_cache) == 600
     assert len(disc._unresolved_info) == 300
@@ -196,7 +196,7 @@ def test_flag_on_reports_unresolved_only_when_nothing_is_known(isolated):
     # Bulk hydration leaves unresolved tickers OUT of _info_cache; the {}
     # placeholder is inserted later by _get_stock_info if anything asks.
     assert "GHOST" not in disc._info_cache
-    with patch.object(sd.yf, "Ticker", side_effect=AssertionError("network!")):
+    with patch("yfinance.Ticker", side_effect=AssertionError("network!")):
         assert disc._get_stock_info("GHOST") == {}
 
 
@@ -252,7 +252,7 @@ def test_flag_on_get_stock_info_is_local_only(isolated):
     """The choke point: _analyze_stock and the prewarm both route through here."""
     mc.save_info_cache(_seed_cache(n_fresh=1))
     disc = _disc(config={"metadata": {"hydrate_all": True}})
-    with patch.object(sd.yf, "Ticker", side_effect=AssertionError("network!")):
+    with patch("yfinance.Ticker", side_effect=AssertionError("network!")):
         assert disc._get_stock_info("T0000")["sector"] == "Technology"
         assert disc._get_stock_info("MISSING") == {}
     assert "MISSING" in disc._unresolved_info
@@ -271,7 +271,7 @@ def test_flag_off_get_stock_info_still_fetches(isolated):
             return {"sector": "FromNetwork"}
 
     disc = _disc(config={})
-    with patch.object(sd.yf, "Ticker", _T):
+    with patch("yfinance.Ticker", _T):
         assert disc._get_stock_info("MISSING") == {"sector": "FromNetwork"}
     assert calls == ["MISSING"]
 
@@ -279,7 +279,7 @@ def test_flag_off_get_stock_info_still_fetches(isolated):
 def test_hydrate_helper_is_uncapped_and_makes_no_network_calls(isolated):
     mc.save_info_cache(_seed_cache(n_fresh=1200))
     disc = _disc()
-    with patch.object(sd.yf, "Ticker", side_effect=AssertionError("network!")):
+    with patch("yfinance.Ticker", side_effect=AssertionError("network!")):
         n = disc._hydrate_info_from_local([f"T{i:04d}" for i in range(1200)])
     assert n == 1200
 
@@ -289,7 +289,7 @@ def test_hydrate_helper_is_uncapped_and_makes_no_network_calls(isolated):
 def test_analyze_prewarm_makes_zero_network_calls_when_flag_on(isolated):
     mc.save_info_cache(_seed_cache(n_fresh=50))
     tickers = [f"T{i:04d}" for i in range(50)]
-    with patch.object(sd.yf, "Ticker",
+    with patch("yfinance.Ticker",
                       side_effect=AssertionError("Analyze hit the network")):
         out = sd.prewarm_info_for_tickers(
             tickers, config={"metadata": {"hydrate_all": True}})
@@ -307,7 +307,7 @@ def test_analyze_prewarm_unresolved_ticker_yields_empty_dict(isolated):
     passes with the flag OFF and is therefore vacuous. The call-count
     assertion is what makes this test discriminate.
     """
-    with patch.object(sd.yf, "Ticker") as ticker_mock:
+    with patch("yfinance.Ticker") as ticker_mock:
         out = sd.prewarm_info_for_tickers(
             ["NOPE"], config={"metadata": {"hydrate_all": True}})
     assert ticker_mock.call_count == 0, (
@@ -319,7 +319,7 @@ def test_analyze_prewarm_gives_stale_sector_but_no_stale_fundamentals(isolated):
     """Field policy: a stale sector is a usable fallback; stale fundamentals
     must never reach the scorer's quality/earnings factors."""
     mc.save_info_cache(_seed_cache(n_fresh=0, n_stale=1, prefix="S"))
-    with patch.object(sd.yf, "Ticker", side_effect=AssertionError("network!")):
+    with patch("yfinance.Ticker", side_effect=AssertionError("network!")):
         out = sd.prewarm_info_for_tickers(
             ["S0000"], config={"metadata": {"hydrate_all": True}})
     assert out["S0000"] == {"sector": "Utilities"}
@@ -339,7 +339,7 @@ def test_analyze_prewarm_still_uses_network_when_flag_off(isolated):
         def info(self):
             return {"sector": "FromNetwork"}
 
-    with patch.object(sd.yf, "Ticker", _T):
+    with patch("yfinance.Ticker", _T):
         out = sd.prewarm_info_for_tickers(["T0000", "T0001", "T0002"], config={})
     assert sorted(calls) == ["T0000", "T0001", "T0002"]
     assert out["T0000"] == {"sector": "FromNetwork"}
@@ -483,7 +483,7 @@ def test_sector_lookup_is_local_only_when_flag_on(isolated):
 
     # Count, don't raise: get_sector swallows exceptions and returns "Unknown",
     # so a raising mock would make this pass with or without the gate.
-    with patch.object(sector_mapper.yf, "Ticker") as ticker_mock:
+    with patch("yfinance.Ticker") as ticker_mock:
         assert sector_mapper.get_sector(
             "NOPE", mapping={}, config={"metadata": {"hydrate_all": True}}) == "Unknown"
     assert ticker_mock.call_count == 0, (
@@ -495,7 +495,7 @@ def test_sector_lookup_writes_nothing_when_flag_on(isolated):
 
     mc.save_sector_mapping({"AAA": "Technology"})
     before = mc.sector_map_file().read_bytes()
-    with patch.object(sector_mapper.yf, "Ticker") as ticker_mock:
+    with patch("yfinance.Ticker") as ticker_mock:
         sector_mapper.get_sector("NOPE", mapping={},
                                  config={"metadata": {"hydrate_all": True}})
     assert ticker_mock.call_count == 0
@@ -514,7 +514,7 @@ def test_sector_lookup_still_fetches_when_flag_off(isolated):
         def info(self):
             return {"sector": "Basic Materials"}
 
-    with patch.object(sector_mapper.yf, "Ticker", _T):
+    with patch("yfinance.Ticker", _T):
         assert sector_mapper.get_sector("NOPE", mapping={}, config={}) == "Basic Materials"
 
 

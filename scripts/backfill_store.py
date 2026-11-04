@@ -48,7 +48,7 @@ not only at the very end — a backfill can run thousands of tickers over many
 minutes, and a single final write would mean a kill/crash partway through
 loses the ENTIRE run's progress instead of just the batch in flight.
 
-`fetch` is injectable (default `yf_session.cached_download`) on `backfill()`,
+`fetch` is injectable (default `price_layer.daily_bars`) on `backfill()`,
 the main entry point — tests always inject a mock, never touching the
 network. `--dry-run` never calls `fetch` and only reads `market_store.
 coverage()` (pure local storage, no network) for its own accounting.
@@ -87,7 +87,7 @@ import market_store as ms
 from ingest_daily import _held_tickers, _yf_to_store_rows, fleet_universe
 from stock_discovery import CIRCUIT_BREAK_AFTER, _backoff_seconds
 from universe_provider import get_todays_scan_universe
-from yf_session import cached_download
+from price_layer import daily_bars
 from yf_throttle import get_throttle_stats, install_throttle_monitor
 
 # Make sure the yfinance throttle-classifying handler is installed even if
@@ -230,12 +230,12 @@ def backfill(tickers: list = None, portfolio: str = None, period: str = _DEFAULT
         limit: bound how many NOT-yet-covered tickers this run attempts.
         dry_run: report the plan only — zero fetches, `fetch` is never called.
         fetch: injectable `fetch(ticker, **kwargs) -> DataFrame`. Defaults to
-            `yf_session.cached_download`. Tests always inject a mock.
+            `price_layer.daily_bars`. Tests always inject a mock.
 
     Returns: {requested, already_covered, backfilled, failed, throttled_stop}
     """
     if fetch is None:
-        fetch = cached_download
+        fetch = daily_bars
 
     plan = plan_backfill(tickers=tickers, portfolio=portfolio, period=period, limit=limit)
     summary = {

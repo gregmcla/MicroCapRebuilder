@@ -417,6 +417,27 @@ into one place. The full consolidation comes after CI and the
 
 **Greg's call:** Accepted the recommendation (2026-11-02).
 
+**Done (review phase 9, pull request, not merged):** `price_layer.py` and
+`price_sanity.py`; every caller moved except those listed below. Found while
+moving callers, none changed:
+- **Scan quotes skip the closed-market guard.** `stock_discovery` asks
+  Public.com with no session check and no Yahoo cross-check, the 2026-07-05
+  stale-quote class. On score-all desks the quote only sets the watchlist entry's
+  price. On a scan-led desk (MAX2) it also feeds `_analyze_stock`, the
+  relative-volume scan and the two-day ranker, so off-session it can change which
+  names surface. It cannot reach a fill: decision prices are refreshed separately
+  and execute re-prices. Guarding it changes MAX2's off-session scan, so it is
+  Greg's call.
+- **Company info still bypasses the shared cache** in the API routes, the BUY
+  row facts, watchlist, sector mapper, backfills and ETF filter. They now share
+  one call, but reading the shared cache would change how fresh their answers
+  are.
+- **Some `.info` calls have no deadline:** `sector_mapper.get_sector`, the ETF
+  filter and sector breakdown, and both backfills. In `prewarm_info_for_tickers`
+  the per-future timeout comes after `as_completed`, so it never fires.
+- **News** has returned nothing since about 2026-10-01; Analyze still asks. Not
+  touched.
+
 ## 9. Ledger column drift
 
 **Today.** On the server, `agenteconomy`'s ledger lacks two columns, and four
@@ -624,6 +645,8 @@ handled like any other desk.
 8. **Old lint backlog and the money-path silent catches** (§11).
 9. **One price-fetch layer**, moved over gradually (§8), on a branch with a
    pull request.
+   *Open as a pull request 2026-11-03; every move is behaviour-neutral. The
+   findings it raised are under §8.*
 10. **Split `execute_approved_actions`** (§3), on a branch with a pull request,
     with byte-identical book checks.
 11. **Library upgrades**, one at a time: pandas, then yfinance, then the AI

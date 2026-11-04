@@ -46,7 +46,7 @@ Per active ticker, in order:
 
 Per-ticker try/except isolation: one ticker's fetch/parse failure is logged
 and skipped, never aborts the run. `fetch` is injectable (default
-`yf_session.cached_download`) so tests never touch the network.
+`price_layer.daily_bars`) so tests never touch the network.
 
 Callers MUST scope `tickers` to currently-active names (see market_store's
 `holes()` docstring — the store has no delisting concept and will show
@@ -75,7 +75,7 @@ from corporate_actions import ERROR_MATERIALITY_THRESHOLD, detect_adjustment
 from data_files import get_positions_file
 from portfolio_registry import list_portfolios
 from universe_provider import get_todays_scan_universe
-from yf_session import cached_download
+from price_layer import company_info, daily_bars
 from yf_throttle import get_throttle_stats
 
 logger = logging.getLogger(__name__)
@@ -139,11 +139,11 @@ def _final_bar_cutoff(now_at: dt.datetime) -> dt.datetime:
 
 
 def _default_fetch(now_at: dt.datetime):
-    """`cached_download` bound to the current run's final-bar cutoff."""
+    """`daily_bars` bound to the current run's final-bar cutoff."""
     not_before = _final_bar_cutoff(now_at).timestamp()
 
     def fetch(ticker, **kwargs):
-        return cached_download(ticker, not_before=not_before, **kwargs)
+        return daily_bars(ticker, not_before=not_before, **kwargs)
 
     return fetch
 
@@ -476,10 +476,9 @@ def _default_fetch_info(ticker: str, timeout: float = 5.0) -> dict:
     timeout pattern as StockDiscovery._get_stock_info: an executor with
     wait=False shutdown so a hung request never blocks the ingest run."""
     from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeoutError
-    import yfinance as yf
     executor = ThreadPoolExecutor(max_workers=1)
     try:
-        future = executor.submit(lambda: yf.Ticker(ticker).info)
+        future = executor.submit(company_info, ticker)
         try:
             return future.result(timeout=timeout) or {}
         except FutureTimeoutError:
@@ -633,7 +632,7 @@ def ingest(tickers: list = None, now_date=None, fetch=None, fetch_info=None,
         now_date: "today" for this run (holes/staleness bookkeeping).
             Defaults to `datetime.date.today()`.
         fetch: injectable download function, `fetch(ticker, **kwargs) ->
-            DataFrame`. Defaults to `yf_session.cached_download`. Tests
+            DataFrame`. Defaults to `price_layer.daily_bars`. Tests
             always inject a mock — no network in any test.
         fetch_info: injectable `.info` fetch, `fetch_info(ticker) -> dict`,
             passed through to `fundamentals_slice()`. Defaults to
@@ -893,7 +892,7 @@ def fundamentals_only(tickers: list = None, now_date=None, fetch_info=None) -> d
     only new code here is the record it assembles.
 
     What it does NOT do, by construction rather than by discipline: it never
-    calls `ingest()`, so `cached_download`, `market_store`, and
+    calls `ingest()`, so `daily_bars`, `market_store`, and
     `corporate_actions.detect_adjustment` are never reached and not one bar is
     downloaded or written. It reads positions.csv through `_held_tickers` to
     learn which names the fleet owns — read-only, no network, no

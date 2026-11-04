@@ -20,8 +20,8 @@ import pytest
 def _public_configured(monkeypatch):
     # The crash rule needs Public.com as the second source. CI has no Public
     # credentials, so configure it here rather than depend on the machine.
-    import unified_analysis
-    monkeypatch.setattr(unified_analysis, "public_api_configured", lambda: True)
+    import public_quotes
+    monkeypatch.setattr(public_quotes, "is_configured", lambda: True)
 
 
 HOLDING = {

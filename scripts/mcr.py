@@ -265,7 +265,8 @@ def cmd_approve(args) -> int:
 
 def cmd_trade(args) -> int:
     """First-class manual trading through the SAME guarded path as the AI."""
-    from portfolio_state import load_portfolio_state, fetch_prices_batch
+    from portfolio_state import load_portfolio_state
+    from price_layer import fetch_prices_batch
     from unified_analysis import execute_approved_actions
 
     pid = args.portfolio

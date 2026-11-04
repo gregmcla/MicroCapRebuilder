@@ -274,7 +274,7 @@ def test_store_scores_match_network_scores():
 
 def test_store_load_zero_network_and_latency(capsys):
     """Task 10.B. A warm, few-hundred-ticker store load: yf.download AND
-    stock_discovery.cached_download are both patched to RAISE — the store
+    stock_discovery.daily_bars are both patched to RAISE — the store
     path must populate _price_cache and raise nothing. Wall-clock is printed
     (no hard threshold assertion — timing assertions are flaky in CI)."""
     n_tickers = 300
@@ -286,7 +286,7 @@ def test_store_load_zero_network_and_latency(capsys):
 
     sd = _fake_discovery()
     with patch("yfinance.download", side_effect=_boom), \
-         patch("stock_discovery.cached_download", side_effect=_boom):
+         patch("stock_discovery.daily_bars", side_effect=_boom):
         t0 = time.perf_counter()
         loaded = sd._load_universe_from_store(tickers)
         elapsed = time.perf_counter() - t0
@@ -325,7 +325,7 @@ def test_degraded_scan_reports_honest_coverage():
     sd.scan_universe = tickers
 
     with patch("yfinance.download", side_effect=_boom), \
-         patch("stock_discovery.cached_download", side_effect=_boom), \
+         patch("stock_discovery.daily_bars", side_effect=_boom), \
          patch("yf_session.sweep_stale_cache", lambda *a, **k: 0), \
          patch("public_quotes.is_configured", lambda: False):
         result = StockDiscovery._score_all_universe(sd)  # must not raise
@@ -447,7 +447,7 @@ def test_bars_covered_reflects_store_populated_count_end_to_end():
     def _boom(*a, **k):
         raise AssertionError("network must not be hit when the store is warm")
 
-    with patch("stock_discovery.cached_download", side_effect=_boom), \
+    with patch("stock_discovery.daily_bars", side_effect=_boom), \
          patch("yf_session.sweep_stale_cache", lambda *a, **k: 0), \
          patch("public_quotes.is_configured", lambda: False), \
          patch.object(StockDiscovery, "_get_stock_info", return_value={}), \

@@ -133,8 +133,8 @@ BATCH_SIZE = 150
 def _close_series(ticker: str):
     """Daily closes for ONE ticker; None when absent. Used for the benchmark."""
     try:
-        from yf_session import cached_download
-        df = cached_download(ticker, period="3mo")
+        from price_layer import daily_bars
+        df = daily_bars(ticker, period="3mo")
         if df is None or df.empty:
             return None
         closes = df["Close"]
@@ -150,7 +150,7 @@ def _close_series(ticker: str):
 def _batch_close_series(tickers: List[str], *, min_sessions: int = 10) -> Dict[str, object]:
     """Closes for many tickers in chunked batch downloads.
 
-    Per-ticker `cached_download` MISSES for scan-universe names: the daily scan
+    Per-ticker `daily_bars` MISSES for scan-universe names: the daily scan
     prewarms with a batch call, which caches under a batch key. Fetching 600
     tickers one at a time would therefore be 600 network round-trips against a
     provider we already throttle-manage — the exact fan-out this module is
@@ -158,15 +158,15 @@ def _batch_close_series(tickers: List[str], *, min_sessions: int = 10) -> Dict[s
     """
     out: Dict[str, object] = {}
     try:
-        from yf_session import cached_download
+        from price_layer import daily_bars
     except Exception as e:
-        logging.warning("factor_efficacy: yf_session unavailable: %s", e)
+        logging.warning("factor_efficacy: price_layer unavailable: %s", e)
         return out
 
     for i in range(0, len(tickers), BATCH_SIZE):
         chunk = tickers[i:i + BATCH_SIZE]
         try:
-            df = cached_download(chunk, period="3mo", interval="1d", progress=False)
+            df = daily_bars(chunk, period="3mo", interval="1d", progress=False)
         except Exception as e:
             logging.warning("factor_efficacy: batch %d failed: %s", i // BATCH_SIZE, e)
             continue

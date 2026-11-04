@@ -5,7 +5,7 @@ Strategy:
 - Isolated fixture portfolio under MCR_DATA_DIR/portfolios/_test_pipeline_<hex>/.
 - All external services mocked at their import boundaries:
   * Anthropic client via ai_review.get_ai_client (used by ai_review + ai_allocator)
-  * yfinance batch fetcher via portfolio_state.fetch_prices_batch
+  * yfinance batch fetcher via price_layer.fetch_prices_batch
   * Public.com via public_quotes.fetch_live_quotes
   * Social sentiment via DISABLE_SOCIAL=true env var
   * News fetch via macro_context.get_position_headlines → {} (opt-in mock_news_off)
@@ -268,7 +268,7 @@ def mock_anthropic():
 @pytest.fixture
 def mock_yfinance():
     """
-    Replace portfolio_state.fetch_prices_batch with a controllable mock.
+    Replace price_layer.fetch_prices_batch and its re-exports with a controllable mock.
 
     Tests assign `.prices` (dict[ticker, price]) and optionally `.prev_closes`.
     Returns the canonical 4-tuple shape: (prices, failures, prev_closes, today_closes).
@@ -299,10 +299,11 @@ def mock_yfinance():
                     failures.append(t)
         return prices, failures, prev, today
 
-    # Patch every consumer reference. `from portfolio_state import fetch_prices_batch`
+    # Patch every consumer reference. `from price_layer import fetch_prices_batch`
     # rebinds the name at import time, so patching only the source module misses
     # callers like unified_analysis.execute_approved_actions.
     targets = [
+        "price_layer.fetch_prices_batch",
         "portfolio_state.fetch_prices_batch",
         "unified_analysis.fetch_prices_batch",
     ]

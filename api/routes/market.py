@@ -2,8 +2,9 @@
 
 from fastapi import APIRouter
 from typing import Optional
-import yfinance as yf
 import pandas as pd
+
+from price_layer import index_history, interval_bars
 
 router = APIRouter(prefix="/api/market")
 
@@ -11,8 +12,7 @@ router = APIRouter(prefix="/api/market")
 def _fetch_index(symbol: str) -> dict:
     """Fetch a single index using yf.Ticker (isolated, no global state)."""
     try:
-        ticker = yf.Ticker(symbol)
-        hist = ticker.history(period="1mo")
+        hist = index_history(symbol, "1mo")
         if hist.empty or len(hist) < 2:
             return {"value": 0.0, "change_pct": 0.0, "sparkline": []}
 
@@ -74,11 +74,10 @@ def get_chart_data(ticker: str, range: str = "1M", interval: Optional[str] = Non
 
     try:
         # Fetch historical data via the cached session (audit 8.8 / CLAUDE.md:
-        # OHLCV must go through yf_session.cached_download, never yf.download —
-        # for the curl_cffi session, the tiered cache, and CacheLogger). The
-        # cache key includes period+interval, so chart ranges don't collide.
-        from yf_session import cached_download
-        data = cached_download(
+        # OHLCV must go through price_layer, never yf.download — for the
+        # curl_cffi session, the tiered cache, and CacheLogger). The cache key
+        # includes period+interval, so chart ranges don't collide.
+        data = interval_bars(
             ticker,
             period=period,
             interval=interval,

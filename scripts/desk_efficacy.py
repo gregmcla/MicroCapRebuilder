@@ -32,8 +32,8 @@ def _desks() -> list[str]:
 
 def _bench_return(symbol: str, start: str, end: str) -> float | None:
     try:
-        from yf_session import cached_download
-        df = cached_download(symbol, start=start, progress=False, auto_adjust=True)
+        from price_layer import daily_bars
+        df = daily_bars(symbol, start=start, progress=False, auto_adjust=True)
         if df is None or df.empty:
             return None
         closes = df["Close"]

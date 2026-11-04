@@ -135,7 +135,7 @@ def test_never_invokes_the_bar_download_path(isolated, monkeypatch):
     def explode(*a, **kw):
         raise AssertionError("bar path reached from fundamentals-only mode")
 
-    monkeypatch.setattr(ingest_daily, "cached_download", explode)
+    monkeypatch.setattr(ingest_daily, "daily_bars", explode)
     monkeypatch.setattr(ingest_daily, "detect_adjustment", explode)
     monkeypatch.setattr(ms, "write_bars", explode, raising=False)
     monkeypatch.setattr(ms, "read_bars", explode, raising=False)

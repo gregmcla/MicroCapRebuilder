@@ -29,8 +29,7 @@ import warnings
 
 import numpy as np
 import pandas as pd
-import yfinance as yf
-from yf_session import cached_download
+from price_layer import company_info, daily_bars
 import metadata_cache
 
 warnings.filterwarnings("ignore", category=FutureWarning)
@@ -216,7 +215,7 @@ def prewarm_info_for_tickers(
 
     def _fetch_one(ticker: str) -> tuple:
         try:
-            return ticker, yf.Ticker(ticker).info
+            return ticker, company_info(ticker)
         except Exception as e:
             print(f"Warning: info fetch failed for {ticker}: {e}")
             return ticker, {}
@@ -341,7 +340,7 @@ class StockDiscovery:
             return self._price_cache[cache_key]
 
         try:
-            df = cached_download(ticker, period=period, progress=False, auto_adjust=True)
+            df = daily_bars(ticker, period=period, progress=False, auto_adjust=True)
             if df.empty:
                 return None
             if isinstance(df.columns, pd.MultiIndex):
@@ -502,7 +501,7 @@ class StockDiscovery:
             return {}
 
         executor = ThreadPoolExecutor(max_workers=1)
-        future = executor.submit(lambda: yf.Ticker(ticker).info)
+        future = executor.submit(company_info, ticker)
         try:
             info = future.result(timeout=timeout)
         except concurrent.futures.TimeoutError:
@@ -1195,7 +1194,7 @@ class StockDiscovery:
                 _thr_before = get_throttle_stats().get("throttle", 0)
                 raw = None
                 try:
-                    raw = cached_download(
+                    raw = daily_bars(
                         chunk, period=period, progress=False, auto_adjust=True, group_by="ticker"
                     )
                 except Exception as e:
@@ -1235,7 +1234,7 @@ class StockDiscovery:
         """Phase 3.7: bulk-load the scan's 3mo bars straight from the local
         Parquet store (`market_store.read_bars_dict`) when the store is warm
         — this is the scan-only seam, deliberately NOT routed through
-        `cached_download`/`_prewarm_cache`/`_fetch_price_data`. Those helpers
+        `daily_bars`/`_prewarm_cache`/`_fetch_price_data`. Those helpers
         are shared with `risk_layer.py`'s live sell-signal scoring (via
         `StockScorer`), so they must never gain store awareness — that would
         leak the local store into live risk decisions. A direct bulk read
@@ -1447,7 +1446,7 @@ class StockDiscovery:
         from concurrent.futures import ThreadPoolExecutor, TimeoutError as _FTimeout
         executor = ThreadPoolExecutor(max_workers=1)
         try:
-            future = executor.submit(lambda: yf.Ticker(ticker).info)
+            future = executor.submit(company_info, ticker)
             try:
                 return future.result(timeout=timeout) or {}
             except _FTimeout:

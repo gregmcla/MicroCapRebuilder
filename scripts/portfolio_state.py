@@ -16,7 +16,6 @@ Usage:
 """
 
 import json
-import math
 import os
 import tempfile
 import time
@@ -26,10 +25,8 @@ from pathlib import Path
 from typing import Optional
 
 import pandas as pd
-# Patch target: verify_system's price-failure check and tests patch
-# portfolio_state.yf.download.
+# Patch target: tests patch portfolio_state.yf.download.
 import yfinance as yf  # noqa: F401
-from zoneinfo import ZoneInfo
 
 from data_files import (
     load_config as _load_config_from_file,
@@ -66,17 +63,27 @@ _REGIME_CACHE_TTL = 3600  # 1 hour
 _price_cache: dict = {}  # (portfolio_id, session) -> fetch tuple
 _PRICE_CACHE_TTL = 60    # seconds
 
-# A simulated off-session fill may fall back only to an actually observed
-# one-minute market bar inside this window. Seven calendar days spans an
-# ordinary weekend plus common US-market holiday closures while remaining
-# finite and auditable. Daily bars, portfolio caches, and proposal prices are
-# deliberately outside this contract.
-LAST_OBSERVED_MAX_AGE_SECONDS = 7 * 24 * 60 * 60
 
+from price_layer import (  # noqa: F401 - names other modules and tests import from here
+    LAST_OBSERVED_MAX_AGE_SECONDS,
+    fetch_benchmark_value,
+    fetch_extended_hours_prices,
+    fetch_last_observed_prices,
+    fetch_prices_batch,
+    flatten_yf_close,
+    live_quotes,
+    live_quotes_available,
+    session_change,
+)
+from price_sanity import (  # noqa: F401 - names other modules and tests import from here
+    CRASH_CONFIRM_TOLERANCE,
+    CRASH_FLOOR_RATIO,
+    MIN_PLAUSIBLE_INDEX_LEVEL,
+    crash_move_is_plausible,
+    crash_quote_confirmed,
+    mark_sources_agree,
+)
 from cache_layer import get_logger as _cl_get_logger
-# Guarded OHLCV path — carries the mismatched-ticker check that raw
-# yf.download lacks (see fetch_benchmark_value).
-from yf_session import cached_download
 _regime_log = _cl_get_logger("regime")
 _price_log = _cl_get_logger("position_prices")
 
@@ -130,19 +137,12 @@ def _fetch_current_prices(
     elif not bypass_cache:
         _price_log.miss(portfolio_id or "default", reason="absent")
 
-    try:
-        from public_quotes import fetch_live_quotes, is_configured as public_configured
-        use_public = public_configured()
-    except ImportError:
-        use_public = False
-
     # 2026-07-05 stale-quote incident: outside the regular session Public.com served
     # weeks-old quotes (GNRC @ May prices, ATLC -42%) that corrupted 27
     # positions across 6 books via the dashboard's /state/refresh sweep.
     # A "real-time" source has no edge over yfinance's last close when the
     # market is closed — skip it entirely outside regular session.
-    if session_status != "OPEN":
-        use_public = False
+    use_public = live_quotes_available(session_status)
 
     if session_status in {"PRE_MARKET", "AFTER_HOURS"}:
         # Display/analyze gets the same fresh extended quote used by execute.
@@ -162,7 +162,7 @@ def _fetch_current_prices(
             prev_closes = dict(daily_prices)
             today_closes = {}
     elif use_public:
-        pub_prices, pub_failures = fetch_live_quotes(tickers)
+        pub_prices, pub_failures = live_quotes(tickers, session_status=session_status)
         # Always fetch yfinance for prev_closes (needed for day_change) and
         # cross-validate public.com prices — divergence >15% means bad data.
         yf_tickers = list(set(tickers) | set(pub_failures))
@@ -189,7 +189,7 @@ def _fetch_current_prices(
             yf = yf_prices.get(ticker)
             if pub is not None and yf is not None and yf > 0:
                 ratio = pub / yf
-                if 0.85 <= ratio <= 1.15:
+                if mark_sources_agree(ratio):
                     validated[ticker] = pub
                 else:
                     print(f"  [price] {ticker}: public.com ${pub:.2f} vs yfinance ${yf:.2f} ({ratio:.2f}x) — using yfinance")
@@ -467,38 +467,19 @@ def _update_positions_with_prices(
         entry_date = str(row.get("entry_date", ""))
         bought_today = entry_date == date.today().isoformat()
 
-        reg_change = 0.0
-        reg_change_pct = 0.0
-        ah_change = 0.0
-        ah_change_pct = 0.0
-        has_day_change = False  # only write day-change fields when we can compute them
-
         if bought_today:
             # Whole move since entry is "regular session" attributable; no AH split.
             reg_change = (current_price - avg_cost) * shares
             reg_change_pct = ((current_price - avg_cost) / avg_cost * 100) if avg_cost > 0 else 0.0
-            has_day_change = True
+            change = (reg_change, reg_change_pct, 0.0, 0.0)
         else:
-            prev_close = prev_close_cache.get(ticker)
-            today_close = today_close_cache.get(ticker)
-            if today_close and today_close > 0 and prev_close and prev_close > 0:
-                # Have both — full split available.
-                reg_change = (today_close - prev_close) * shares
-                reg_change_pct = ((today_close - prev_close) / prev_close) * 100
-                ah_change = (current_price - today_close) * shares
-                ah_change_pct = ((current_price - today_close) / today_close) * 100
-                has_day_change = True
-            elif prev_close and prev_close > 0:
-                # No today_close (yfinance lag) — attribute entire move to regular session.
-                # During the session this is correct; in the post-close lag window it
-                # slightly conflates session + early AH but resolves once yfinance refreshes.
-                reg_change = (current_price - prev_close) * shares
-                reg_change_pct = ((current_price - prev_close) / prev_close) * 100
-                has_day_change = True
-            # else: prev_close unavailable (yfinance throttled) — preserve existing values
-            # on disk rather than overwriting with 0. has_day_change stays False.
+            change = session_change(current_price, prev_close_cache.get(ticker),
+                                    today_close_cache.get(ticker), shares)
 
-        if has_day_change:
+        # None means prev_close is unavailable (yfinance throttled): preserve the
+        # values on disk rather than overwriting them with 0.
+        if change is not None:
+            reg_change, reg_change_pct, ah_change, ah_change_pct = change
             day_change = reg_change + ah_change
             day_change_pct = reg_change_pct + ah_change_pct
             df.at[idx, "regular_session_change"] = round(reg_change, 2)
@@ -547,379 +528,13 @@ def calculate_cash(transactions: pd.DataFrame, starting_capital: float) -> float
     return starting_capital - total_spent + total_received + net_deposits
 
 
-# ─── yfinance Helpers ───────────────────────────────────────────────────────
-
-def flatten_yf_close(df: pd.DataFrame) -> pd.Series:
-    """
-    Extract Close prices as a flat Series from a yfinance DataFrame.
-
-    Handles the multi-level column issue where newer yfinance versions
-    return MultiIndex columns (e.g., ('Close', 'AAPL')) instead of flat ones.
-    """
-    close = df["Close"]
-    if isinstance(close, pd.DataFrame):
-        close = close.iloc[:, 0]
-    return close
-
-
 # ─── Price Fetching ──────────────────────────────────────────────────────────
-
-# Crash-day protective sells (review phase 6, per-desk switch
-# ``execution.protective_sells_on_crash_days``, off by default). The bad-data
-# filters below throw out any move to half the prior close or less. With the
-# switch on, a fall that deep is accepted for a held position only when it
-# passes ``crash_move_is_plausible`` AND a second, independent source quotes
-# the same price (``crash_quote_confirmed``). Broken quotes rarely survive
-# both: a bad Yahoo tick or a stale Public.com quote disagree with each other,
-# and an unadjusted forward split lands on an exact split ratio. Up-moves and
-# buys keep the old filters.
-CRASH_FLOOR_RATIO = 0.05          # a fall of more than 95% is treated as broken
-CRASH_CONFIRM_TOLERANCE = 0.05    # the two sources must agree within 5%
-_SPLIT_RATIOS = (1 / 2, 1 / 3, 1 / 4, 1 / 5, 1 / 10)
-_SPLIT_RATIO_TOLERANCE = 0.015    # within 1.5% of 1/N reads as an unadjusted split
-
-
-def crash_move_is_plausible(ratio: float) -> bool:
-    """True when ``price / prior close`` can be a real fall, not a broken quote."""
-    if not (isinstance(ratio, (int, float)) and math.isfinite(ratio)):
-        return False
-    if not CRASH_FLOOR_RATIO <= ratio < 1.0:
-        return False
-    return not any(abs(ratio - split) <= split * _SPLIT_RATIO_TOLERANCE
-                   for split in _SPLIT_RATIOS)
-
-
-def crash_quote_confirmed(price: float, second_source: Optional[float]) -> bool:
-    """True when an independent quote agrees with ``price`` within tolerance."""
-    if not price or price <= 0 or not second_source or second_source <= 0:
-        return False
-    return abs(second_source - price) / price <= CRASH_CONFIRM_TOLERANCE
-
+# The fetch functions live in price_layer and the sanity rules in price_sanity;
+# this module re-exports the names other modules and tests import from it.
 
 def protective_sells_on_crash_days(config: Optional[dict]) -> bool:
     """The desk's crash-day protective-sell switch; missing means off."""
     return ((config or {}).get("execution") or {}).get("protective_sells_on_crash_days") is True
-
-
-def fetch_prices_batch(tickers: list, crash_sink: Optional[dict] = None) -> tuple[dict, list, dict, dict]:
-    """
-    Fetch current and previous close prices for multiple tickers in a single yfinance call.
-
-    Args:
-        tickers: List of ticker symbols.
-        crash_sink: Only for the crash-day protective-sell switch. When given,
-            a fall the bad-data filter rejects but ``crash_move_is_plausible``
-            accepts is recorded here as ``{ticker: (price, prev_close)}``. The
-            ticker still counts as a failure; the caller must confirm it with
-            a second source before using the price.
-
-    Returns:
-        Tuple of (price_cache dict, failed_tickers list, prev_close_cache dict, today_close_cache dict).
-        today_close_cache contains the yfinance daily-bar close for today when available
-        (becomes the frozen 4pm regular-session close after market close).
-    """
-    if not tickers:
-        return {}, [], {}, {}
-
-    prices = {}
-    prev_closes = {}
-    today_closes = {}
-    # `failures` is DERIVED at the return as "every requested ticker not
-    # successfully priced" — the piecemeal appends below are advisory only.
-    # 2026-07-22 bug (audit 0.2): appending only inside `if not df.empty` meant
-    # an empty frame or a timeout returned failures=[] on a total outage. A
-    # caller then read "nothing failed", cleared the stale tracker on the cycle
-    # data went dark (E1a), and fell back to stale prices for stop checks (E1b).
-    # Deriving from `prices` covers empty-frame, timeout, and partial uniformly.
-    failures = []
-
-    def _extract_prices(close_col, ticker, is_series=False):
-        """Extract current price and previous close from close column.
-
-        Rejects physically-implausible day-over-day moves as bad data. A single
-        source (yfinance) occasionally returns an unadjusted-split price or a bad
-        tick; feeding that into the dashboard or stop/target trigger detection can
-        record a phantom sell. A >2x or <0.5x move from the prior close is the
-        classic bad-data signature — far wider than any legitimate intraday move —
-        so we drop it (treated as a fetch failure → caller keeps last-known price)
-        rather than poison the price cache. The execute path has its own tighter
-        cross-source check (Public.com vs yfinance) for buys.
-        """
-        if is_series:
-            vals = close_col.dropna()
-        else:
-            if ticker not in close_col.columns:
-                return None, None
-            vals = close_col[ticker].dropna()
-        if len(vals) == 0:
-            return None, None
-        current = float(vals.iloc[-1])
-        prev = float(vals.iloc[-2]) if len(vals) >= 2 else None
-        if prev and prev > 0 and current > 0:
-            ratio = current / prev
-            if ratio > 2.0 or ratio < 0.5:
-                _diag.warning(
-                    "rejected implausible price for %s: $%.2f is %.2fx prev_close $%.2f — bad data, dropped",
-                    ticker, current, ratio, prev,
-                )
-                if crash_sink is not None and crash_move_is_plausible(ratio):
-                    crash_sink[ticker] = (current, prev)
-                return None, None
-        return current, prev
-
-    # Use 5d to ensure we get at least 2 trading days for prev close
-    # All daily and execution requests share transport ownership. A raw
-    # yf.download here can reset yfinance's global result map while a scan is
-    # still filling it, stranding the original downloader indefinitely.
-    # This remains uncached; daily bars remain display/sanity inputs only.
-    from yf_session import uncached_download
-    df = uncached_download(tickers, period="5d", timeout_s=60,
-                           progress=False, auto_adjust=True)
-
-    try:
-        if not df.empty:
-            # Decide whether today counts as a trading day for day_change purposes.
-            # - last_trade_date_is_today: yfinance's last bar is dated today (true
-            #   during session and shortly after close once the bar refreshes).
-            # - today_was_trading_day: it's a US weekday past 9:30am ET. Covers
-            #   the after-close window where yfinance may still be lagging.
-            # On weekends/holidays both flags are False — prev_closes stays empty
-            # so we don't show yesterday's gain as "today".
-            last_trade_date = df.index[-1].date()
-            today = date.today()
-            last_trade_date_is_today = (last_trade_date == today)
-            today_was_trading_day = last_trade_date_is_today
-            try:
-                from zoneinfo import ZoneInfo
-                _now_et = datetime.now(ZoneInfo("America/New_York"))
-                if _now_et.weekday() < 5 and (_now_et.hour, _now_et.minute) >= (9, 30):
-                    today_was_trading_day = True
-            except Exception:
-                pass
-
-            close_col = df["Close"]
-            if isinstance(close_col, pd.Series):
-                # Single ticker - close_col is a Series
-                if len(tickers) == 1:
-                    current, prev = _extract_prices(close_col, tickers[0], is_series=True)
-                    if current and current > 0:
-                        prices[tickers[0]] = current
-                        if today_was_trading_day and prev and prev > 0:
-                            prev_closes[tickers[0]] = prev
-                        if last_trade_date_is_today and current > 0:
-                            today_closes[tickers[0]] = current
-                    else:
-                        failures.append(tickers[0])
-            else:
-                # Multiple tickers - close_col is a DataFrame
-                for ticker in tickers:
-                    current, prev = _extract_prices(close_col, ticker)
-                    if current and current > 0:
-                        prices[ticker] = current
-                        if today_was_trading_day and prev and prev > 0:
-                            prev_closes[ticker] = prev
-                        if last_trade_date_is_today:
-                            today_closes[ticker] = current
-                    else:
-                        failures.append(ticker)
-    except Exception as e:
-        _diag.warning("batch price fetch failed for %d tickers, falling back to "
-                      "one-by-one fetches: %s", len(tickers), e)
-        # Fall back to individual fetches
-        for ticker in tickers:
-            try:
-                single_df = uncached_download(ticker, period="5d",
-                                              progress=False, auto_adjust=True)
-                if not single_df.empty:
-                    close_col = flatten_yf_close(single_df)
-                    current, prev = _extract_prices(close_col, ticker, is_series=True)
-                    if current and current > 0:
-                        prices[ticker] = current
-                        if prev and prev > 0:
-                            prev_closes[ticker] = prev
-                    else:
-                        failures.append(ticker)
-                else:
-                    failures.append(ticker)
-            except Exception as e:
-                _diag.warning("price fetch failed for %s: %s", ticker, e)
-                failures.append(ticker)
-
-    # Authoritative failure set: any requested ticker we could not price.
-    # Union with the piecemeal `failures` so an explicitly-flagged bad tick is
-    # still reported even in the (impossible) case it also landed in `prices`.
-    truthful_failures = [t for t in tickers if t not in prices]
-    for t in failures:
-        if t not in prices and t not in truthful_failures:
-            truthful_failures.append(t)
-    return prices, truthful_failures, prev_closes, today_closes
-
-
-def fetch_extended_hours_prices(
-    tickers: list,
-    *,
-    session_status: str,
-    now: Optional[datetime] = None,
-    max_age_seconds: int = 300,
-) -> tuple[dict, list, dict]:
-    """Fetch fresh one-minute pre/post-market prices for execution.
-
-    A daily yfinance bar returns the prior regular close before 09:30. That is
-    useful for display, but it is not the current extended-hours price and must
-    never be booked as a fill. This path is deliberately uncached and accepts a
-    bar only when it belongs to the current extended session and is no more
-    than ``max_age_seconds`` old.
-
-    Returns ``(prices, failures, quote_times)``. A zero-volume minute bar is
-    allowed: yfinance may represent a current extended-hours quote that way;
-    timestamp freshness, not volume, is the execution invariant.
-    """
-    requested = list(dict.fromkeys(str(t).upper() for t in tickers if t))
-    if not requested:
-        return {}, [], {}
-    if session_status not in {"PRE_MARKET", "AFTER_HOURS"}:
-        return {}, requested, {}
-
-    from yf_session import uncached_download
-
-    df = uncached_download(
-        requested,
-        period="1d",
-        interval="1m",
-        prepost=True,
-        progress=False,
-        auto_adjust=True,
-        threads=False,
-    )
-    if df.empty or "Close" not in df:
-        return {}, requested, {}
-
-    now_et = now or datetime.now(tz=ZoneInfo("America/New_York"))
-    if now_et.tzinfo is None:
-        now_et = now_et.replace(tzinfo=ZoneInfo("America/New_York"))
-    else:
-        now_et = now_et.astimezone(ZoneInfo("America/New_York"))
-
-    close = df["Close"]
-    prices: dict[str, float] = {}
-    quote_times: dict[str, str] = {}
-    for ticker in requested:
-        if isinstance(close, pd.Series):
-            series = close if len(requested) == 1 else pd.Series(dtype=float)
-        elif ticker in close.columns:
-            series = close[ticker]
-        else:
-            series = pd.Series(dtype=float)
-        series = series.dropna()
-        if series.empty:
-            continue
-
-        quote_at = pd.Timestamp(series.index[-1])
-        if quote_at.tzinfo is None:
-            quote_at = quote_at.tz_localize(ZoneInfo("America/New_York"))
-        else:
-            quote_at = quote_at.tz_convert(ZoneInfo("America/New_York"))
-        quote_dt = quote_at.to_pydatetime()
-        age = (now_et - quote_dt).total_seconds()
-        if age < -60 or age > max_age_seconds:
-            continue
-
-        from data_freshness import market_status
-        if market_status(quote_dt) != session_status:
-            continue
-
-        try:
-            price = float(series.iloc[-1])
-        except (TypeError, ValueError):
-            continue
-        if not math.isfinite(price) or price <= 0:
-            continue
-        prices[ticker] = price
-        quote_times[ticker] = quote_at.isoformat()
-
-    failures = [ticker for ticker in requested if ticker not in prices]
-    return prices, failures, quote_times
-
-
-def fetch_last_observed_prices(
-    tickers: list,
-    *,
-    now: Optional[datetime] = None,
-    max_age_seconds: int = LAST_OBSERVED_MAX_AGE_SECONDS,
-    threads: bool = False,
-) -> tuple[dict, list, dict]:
-    """Fetch the latest actual one-minute market print for closed execution.
-
-    This is the 24/7 simulated-ledger price path.  It deliberately never falls
-    back to a daily bar: accepted prices must come from an observed one-minute
-    regular, pre-market, or after-hours bar and be no more than
-    ``LAST_OBSERVED_MAX_AGE_SECONDS`` old (seven calendar days by default).
-    The returned timestamp is persisted with every fill so an older observed
-    price cannot be mistaken for a live quote.
-    """
-    requested = list(dict.fromkeys(str(t).upper() for t in tickers if t))
-    if not requested:
-        return {}, [], {}
-
-    from yf_session import uncached_download
-
-    df = uncached_download(
-        requested,
-        period="5d",
-        interval="1m",
-        prepost=True,
-        progress=False,
-        auto_adjust=True,
-        # Execution prices a handful of names serially; Analyze's board-wide
-        # decision-price refresh opts into parallel batches like the scan.
-        threads=threads,
-    )
-    if df.empty or "Close" not in df:
-        return {}, requested, {}
-
-    now_et = now or datetime.now(tz=ZoneInfo("America/New_York"))
-    if now_et.tzinfo is None:
-        now_et = now_et.replace(tzinfo=ZoneInfo("America/New_York"))
-    else:
-        now_et = now_et.astimezone(ZoneInfo("America/New_York"))
-
-    from data_freshness import market_status
-
-    close = df["Close"]
-    prices: dict[str, float] = {}
-    quote_times: dict[str, str] = {}
-    for ticker in requested:
-        if isinstance(close, pd.Series):
-            series = close if len(requested) == 1 else pd.Series(dtype=float)
-        elif ticker in close.columns:
-            series = close[ticker]
-        else:
-            series = pd.Series(dtype=float)
-
-        for index, raw_price in reversed(list(series.dropna().items())):
-            quote_at = pd.Timestamp(index)
-            if quote_at.tzinfo is None:
-                quote_at = quote_at.tz_localize(ZoneInfo("America/New_York"))
-            else:
-                quote_at = quote_at.tz_convert(ZoneInfo("America/New_York"))
-            quote_dt = quote_at.to_pydatetime()
-            if market_status(quote_dt) not in {"PRE_MARKET", "OPEN", "AFTER_HOURS"}:
-                continue
-            age = (now_et - quote_dt).total_seconds()
-            if age < -60 or age > max_age_seconds:
-                continue
-            try:
-                price = float(raw_price)
-            except (TypeError, ValueError):
-                continue
-            if not math.isfinite(price) or price <= 0:
-                continue
-            prices[ticker] = price
-            quote_times[ticker] = quote_at.isoformat()
-            break
-
-    failures = [ticker for ticker in requested if ticker not in prices]
-    return prices, failures, quote_times
 
 
 # ─── Stale Price Tracking ───────────────────────────────────────────────────
@@ -1094,83 +709,6 @@ def update_stale_tracker(
 
 # ─── Benchmark ──────────────────────────────────────────────────────────────
 
-# An index level below this is not an index — it is a stock price that leaked
-# into the benchmark column. Every benchmark in use (^GSPC ~7400, ^RUT ~2900,
-# ^MID ~3750) is far above it; every corrupt value observed (32.74, 179.28,
-# 247.64, 263.70) is far below.
-_MIN_PLAUSIBLE_INDEX_LEVEL = 1000.0
-
-# Widest one-session move an index can plausibly make. Black Monday 1987 was
-# -20.5%; anything past this is bad data, not a market event.
-_MAX_PLAUSIBLE_DAILY_MOVE = 0.25
-
-
-def fetch_benchmark_value(config: dict, last_good: Optional[float] = None) -> Optional[float]:
-    """Today's level of the desk's configured benchmark index, or None.
-
-    Returns None rather than a substitute. Two failure modes made this column
-    unusable on every desk (21-50% of rows corrupt, found 2026-07-23):
-
-    1. It called `yf.download` directly, bypassing `cached_download`'s
-       mismatched-ticker guard. yfinance hands back a previously-downloaded
-       frame often enough that POSITION PRICES were written into the benchmark
-       column — exact matches on max included HCI@179.28, UNF@263.94, TS@53.80.
-    2. It silently fell back to `fallback_benchmark`, an ETF an order of
-       magnitude below the index (^GSPC 7407 vs SPY 738), and wrote it into the
-       same unlabelled numeric column. There is no way to read that series
-       correctly afterwards.
-
-    So: the primary symbol only, through the guarded path, sanity-banded. A
-    blank cell is honest and chartable; a wrong number is neither. The fallback
-    ETF is still used by `market_regime` for regime detection, where a
-    same-shape proxy is fine — it is only unusable as a *level* in this series.
-
-    Args:
-        config: desk config; reads `benchmark_symbol`.
-        last_good: most recent trusted level for this symbol, when known.
-    """
-    symbol = config.get("benchmark_symbol", "^RUT")
-    try:
-        df = cached_download(symbol, period="5d", interval="1d", progress=False)
-    except Exception as e:
-        _diag.warning("benchmark fetch failed for %s: %s", symbol, e)
-        return None
-
-    if df is None or getattr(df, "empty", True):
-        _diag.warning("benchmark fetch returned no rows for %s", symbol)
-        return None
-
-    try:
-        value = round(float(flatten_yf_close(df).iloc[-1]), 2)
-    except (IndexError, TypeError, ValueError) as e:
-        _diag.warning("benchmark frame unreadable for %s: %s", symbol, e)
-        return None
-
-    # NaN must be rejected explicitly: every NaN comparison below is False, so
-    # it would sail through both guards — and `save_snapshot` writes on
-    # truthiness, where NaN is TRUE. That is how blank/garbage cells got in.
-    if math.isnan(value):
-        _diag.warning("benchmark %s returned NaN, discarding", symbol)
-        return None
-
-    if value < _MIN_PLAUSIBLE_INDEX_LEVEL:
-        _diag.warning(
-            "benchmark %s came back at %.2f — below any index level, discarding "
-            "(this is the wrong-ticker class)", symbol, value
-        )
-        return None
-
-    if last_good and last_good > 0:
-        move = abs(value / last_good - 1.0)
-        if move > _MAX_PLAUSIBLE_DAILY_MOVE:
-            _diag.warning(
-                "benchmark %s moved %.1f%% vs last good %.2f -> %.2f, discarding "
-                "as bad data", symbol, 100 * move, last_good, value
-            )
-            return None
-
-    return value
-
 
 def last_good_benchmark(state) -> Optional[float]:
     """The most recent plausible benchmark level already on file, if any."""
@@ -1183,7 +721,7 @@ def last_good_benchmark(state) -> Optional[float]:
                 f = float(v)
             except (TypeError, ValueError):
                 continue
-            if f >= _MIN_PLAUSIBLE_INDEX_LEVEL:
+            if f >= MIN_PLAUSIBLE_INDEX_LEVEL:
                 return f
     except Exception as e:
         _diag.warning("last_good_benchmark failed: %s", e)

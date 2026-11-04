@@ -509,6 +509,14 @@ written, slot kept; re-run Analyze); an unreadable capital-preservation status s
 halt, size cut or stop tightening that run) but raises a `preservation_unreadable` desk alert that the next
 clean read clears. The Python lint backlog (ruff `F`/`E9`) is clear and CI checks the
 whole repository against `ruff.toml`; `mcr verify` now prints each failed check's reason.
+Phase 9, one way to fetch prices (§8), is on branch `claude/phase9-price-layer-d0bf37` as a pull request (not
+merged, not deployed). `scripts/price_layer.py` is now the one way to ask for bars, live prices, Public.com
+quotes and company info, and `scripts/price_sanity.py` holds the "price looks wrong" rules, named for purpose
+with their thresholds unchanged. Behaviour-neutral: pin tests stub Yahoo itself and pass unchanged on the
+pre-phase-9 code. `scripts/tests/test_price_layer_boundary.py` fails on any new direct path. Still outside the
+layer: the bar store (scan only), `Ticker.news`, ETF `funds_data`, `scripts/archive/`, and the scan's two
+Public.com calls, which skip the market-closed guard, so moving them would change MAX2's off-session scan (left
+for Greg). The empty news fetch is recorded as a finding only.
 
 Before v34, v33 (`v33-d0c0e1b18fef`) was deployed 2026-11-02 15:48-15:53 ET from main `9a1365f90`; materials are in
 `~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v33-20261102/`; harness 504, health green.
