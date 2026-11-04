@@ -1821,6 +1821,67 @@ def _fill_guard_settings(_exec_cfg: dict, _off_session: bool) -> tuple[float, bo
     return _drift_pct, _drift_guard_on, _slippage_bps
 
 
+def _prior_close_guards_block(action, fresh: float, prev: float, proposal_id: str, *,
+                              portfolio_id: str | None, _crash_sells_on: bool,
+                              _stops_at_analysis: dict, crash_confirmed: set,
+                              bad_data_tickers: set, temporary_price_ids: set,
+                              price_rejection_reason: dict) -> bool:
+    """True when the move from the prior close stops this fill: the band, or the open gap."""
+    ratio = fresh / prev
+    _crash_sale = (
+        fill_move_below_band(ratio) and _crash_sells_on
+        and _is_protective_sell(action, fresh, _stops_at_analysis)
+    )
+    if _crash_sale and action.ticker in crash_confirmed and crash_move_is_plausible(ratio):
+        # Crash-day switch: a real crash, confirmed by two
+        # sources, must not block the stop sale it triggered.
+        print(f"  ⚠ {action.ticker}: live price ${fresh:.2f} is {ratio:.2f}× prev_close "
+              f"${prev:.2f}, confirmed by two sources — protective sell allowed")
+    elif _crash_sale:
+        reason = (
+            "crash-day protective sell awaiting a confirmed quote "
+            f"({ratio:.2f}× prev_close; needs Yahoo and Public.com to agree)"
+        )
+        print(f"  ⏸ {action.ticker}: {reason} — sell retained for retry")
+        bad_data_tickers.add(action.ticker)
+        price_rejection_reason[proposal_id] = reason
+        temporary_price_ids.add(proposal_id)
+        return True
+    elif fill_move_out_of_band(ratio):
+        print(f"  ⛔ {action.ticker}: live price ${fresh:.2f} is {ratio:.2f}× prev_close ${prev:.2f} — bad data, {action.action_type.lower()} skipped")
+        bad_data_tickers.add(action.ticker)
+        # Also tracked below in the "no confirmed live price" sweep,
+        # but mark the proposal_id explicitly so the trace shows the
+        # real reason (price sanity) not a generic "no live price".
+        return True
+
+    # Open-gap guard (Phase 0.4, 2026-07-10): the 07-08 09:30:13
+    # execute sold KLIC directly into a -15% gap-down open that
+    # snapped back +7.8% in two days. A SELL approved in the first
+    # minutes of the session, into a large gap, fills at the
+    # session's most panicked print. Skip it (not drop-forever —
+    # re-analyze/approve after the open settles). Config:
+    # execution.open_gap_guard {enabled, window_minutes, gap_pct}.
+    if action.action_type == "SELL":
+        try:
+            from data_files import load_config as _ogg_load
+            _ogg_cfg = _ogg_load(portfolio_id) or {}
+        except Exception as _ogg_exc:
+            _diag.warning("execute %s: desk config unreadable for the "
+                          "open-gap guard on %s; guard stays on at its "
+                          "defaults: %s", portfolio_id, action.ticker, _ogg_exc)
+            _ogg_cfg = {}
+        _ogg = (_ogg_cfg.get("execution", {}) or {}).get("open_gap_guard", {})
+        if _open_gap_defer(ratio, _ogg):
+            print(f"  ⏸ {action.ticker}: SELL into a {100*(ratio-1):+.1f}% opening gap "
+                  f"— deferred (open_gap_guard); re-run execute after the open settles")
+            bad_data_tickers.add(action.ticker)
+            price_rejection_reason[proposal_id] = "opening gap guard"
+            temporary_price_ids.add(proposal_id)
+            return True
+    return False
+
+
 @dataclass
 class _PriceChecks:
     """What the price guards decided. A proposal not in ``confirmed_price_ids`` does not fill."""
@@ -1870,59 +1931,14 @@ def _apply_price_guards(actions_to_execute: list, quotes: _FillQuotes, *,
         # action types (H4: the 30% band was BUY-only; a mis-fetched sell
         # price mis-states realized proceeds and corrupts cash the same way).
         prev = prev_closes.get(action.ticker)
-        if prev and prev > 0:
-            ratio = fresh / prev
-            _crash_sale = (
-                fill_move_below_band(ratio) and _crash_sells_on
-                and _is_protective_sell(action, fresh, _stops_at_analysis)
-            )
-            if _crash_sale and action.ticker in crash_confirmed and crash_move_is_plausible(ratio):
-                # Crash-day switch: a real crash, confirmed by two
-                # sources, must not block the stop sale it triggered.
-                print(f"  ⚠ {action.ticker}: live price ${fresh:.2f} is {ratio:.2f}× prev_close "
-                      f"${prev:.2f}, confirmed by two sources — protective sell allowed")
-            elif _crash_sale:
-                reason = (
-                    "crash-day protective sell awaiting a confirmed quote "
-                    f"({ratio:.2f}× prev_close; needs Yahoo and Public.com to agree)"
-                )
-                print(f"  ⏸ {action.ticker}: {reason} — sell retained for retry")
-                bad_data_tickers.add(action.ticker)
-                price_rejection_reason[proposal_id] = reason
-                temporary_price_ids.add(proposal_id)
-                continue
-            elif fill_move_out_of_band(ratio):
-                print(f"  ⛔ {action.ticker}: live price ${fresh:.2f} is {ratio:.2f}× prev_close ${prev:.2f} — bad data, {action.action_type.lower()} skipped")
-                bad_data_tickers.add(action.ticker)
-                # Also tracked below in the "no confirmed live price" sweep,
-                # but mark the proposal_id explicitly so the trace shows the
-                # real reason (price sanity) not a generic "no live price".
-                continue
-
-            # Open-gap guard (Phase 0.4, 2026-07-10): the 07-08 09:30:13
-            # execute sold KLIC directly into a -15% gap-down open that
-            # snapped back +7.8% in two days. A SELL approved in the first
-            # minutes of the session, into a large gap, fills at the
-            # session's most panicked print. Skip it (not drop-forever —
-            # re-analyze/approve after the open settles). Config:
-            # execution.open_gap_guard {enabled, window_minutes, gap_pct}.
-            if action.action_type == "SELL":
-                try:
-                    from data_files import load_config as _ogg_load
-                    _ogg_cfg = _ogg_load(portfolio_id) or {}
-                except Exception as _ogg_exc:
-                    _diag.warning("execute %s: desk config unreadable for the "
-                                  "open-gap guard on %s; guard stays on at its "
-                                  "defaults: %s", portfolio_id, action.ticker, _ogg_exc)
-                    _ogg_cfg = {}
-                _ogg = (_ogg_cfg.get("execution", {}) or {}).get("open_gap_guard", {})
-                if _open_gap_defer(ratio, _ogg):
-                    print(f"  ⏸ {action.ticker}: SELL into a {100*(ratio-1):+.1f}% opening gap "
-                          f"— deferred (open_gap_guard); re-run execute after the open settles")
-                    bad_data_tickers.add(action.ticker)
-                    price_rejection_reason[proposal_id] = "opening gap guard"
-                    temporary_price_ids.add(proposal_id)
-                    continue
+        if prev and prev > 0 and _prior_close_guards_block(
+            action, fresh, prev, proposal_id, portfolio_id=portfolio_id,
+            _crash_sells_on=_crash_sells_on, _stops_at_analysis=_stops_at_analysis,
+            crash_confirmed=crash_confirmed, bad_data_tickers=bad_data_tickers,
+            temporary_price_ids=temporary_price_ids,
+            price_rejection_reason=price_rejection_reason,
+        ):
+            continue
         old_price = action.price
         _drift = abs(fresh - old_price) / old_price if old_price > 0 else 0.0
         decision_prices[action.proposal_id or action.ticker] = old_price
