@@ -2770,6 +2770,35 @@ def _record_terminal_evaluation(state, *, analysis_result: dict, portfolio_id: s
             )
 
 
+def _finalize_journal_after_execute(state, *, analysis_result: dict, portfolio_id: str | None,
+                                    retryable: bool, _evaluation_approved: list,
+                                    _evaluation_rejected: list, completed_transactions: list,
+                                    terminal_drops: list) -> None:
+    """Write up the cycle when it is final, unless the desk or the operator says otherwise."""
+    # ─── Journal finalization (contract 2) ───────────────────────────────────
+    # Runs AFTER and OUTSIDE the atomic book writes: trades are already durable
+    # in transactions.csv, and a journal failure must never roll one back. On
+    # failure the cycle's facts land in journal_pending/<trace_id>.json and
+    # journal.md keeps its prior content.
+    # OPERATOR_REJECTION: the human unchecked everything and nothing filled.
+    # That veto is recorded in the trace and stays there — it must not replace
+    # canonical working memory with a plan that never executed.
+    if not state.config.get("journal_enabled", True):
+        print("  [journal] disabled for this desk — no journal state written")
+    elif retryable:
+        print(
+            "  [journal] cycle remains open — retryable proposals retained; "
+            "journal finalization deferred"
+        )
+    elif _evaluation_rejected and not _evaluation_approved:
+        print("  [journal] operator vetoed every action — journal left unchanged "
+              "(veto recorded in the decision trace)")
+    else:
+        finalize_cycle_journal(analysis_result, portfolio_id,
+                               transactions=completed_transactions,
+                               drops=terminal_drops)
+
+
 def execute_approved_actions(
     analysis_result: dict,
     portfolio_id: str = None,
@@ -3028,28 +3057,11 @@ def execute_approved_actions(
         completed_transactions=completed_transactions,
     )
 
-    # ─── Journal finalization (contract 2) ───────────────────────────────────
-    # Runs AFTER and OUTSIDE the atomic book writes: trades are already durable
-    # in transactions.csv, and a journal failure must never roll one back. On
-    # failure the cycle's facts land in journal_pending/<trace_id>.json and
-    # journal.md keeps its prior content.
-    # OPERATOR_REJECTION: the human unchecked everything and nothing filled.
-    # That veto is recorded in the trace and stays there — it must not replace
-    # canonical working memory with a plan that never executed.
-    if not state.config.get("journal_enabled", True):
-        print("  [journal] disabled for this desk — no journal state written")
-    elif retryable:
-        print(
-            "  [journal] cycle remains open — retryable proposals retained; "
-            "journal finalization deferred"
-        )
-    elif _evaluation_rejected and not _evaluation_approved:
-        print("  [journal] operator vetoed every action — journal left unchanged "
-              "(veto recorded in the decision trace)")
-    else:
-        finalize_cycle_journal(analysis_result, portfolio_id,
-                               transactions=completed_transactions,
-                               drops=terminal_drops)
+    _finalize_journal_after_execute(
+        state, analysis_result=analysis_result, portfolio_id=portfolio_id, retryable=retryable,
+        _evaluation_approved=_evaluation_approved, _evaluation_rejected=_evaluation_rejected,
+        completed_transactions=completed_transactions, terminal_drops=terminal_drops,
+    )
 
     message = (
         f"{len(transactions)} trade(s) executed this attempt; "
