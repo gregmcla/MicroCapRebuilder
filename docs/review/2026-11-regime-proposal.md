@@ -263,6 +263,19 @@ This follows Greg's standing rule: new behaviour is opt-in per desk, off by defa
 2. For the micro-cap desks, should the regime follow IWC instead of the Russell 2000? Today that would change their label from SIDEWAYS to BEAR, which shows how much the choice matters.
 3. Not verified: during market hours, the regime may be computed on the current day's *partial* bar. One-hour caching makes that plausible. Worth checking when this is built.
 
+## Decisions (2026-11-03)
+
+Greg's direction: "no i dont want to run trials to figure this out. i want you to choose for me." So there is no shadow period, and the choices below are Claude's, made on his instruction. Where this section and the Rollout section differ, this section wins.
+
+Timing is also Greg's call: regime work starts after the review's remaining phases are finished. Nothing here is built yet.
+
+- **What the PM sees:** the Trend and Risk-weather view, on every desk.
+- **Regime stop:** a flat 7% on every desk except MAX2, which keeps 5/5/5. The PM's wider stops do not take precedence.
+- **Micro-cap desks:** keep ^RUT as their regime benchmark.
+- **Input:** completed daily bars only. The label is UNKNOWN when data is stale or too short.
+- **Housekeeping:** delete `should_buy_new_positions` and the all-1.0 multiplier. Use each desk's own benchmark in `strategy_health`, `risk_scoreboard` and the digest.
+- **Switches:** per desk, defaulting ON.
+
 ## Sources
 
 - **Code:** `scripts/market_regime.py`, `risk_layer.py`, `ai_allocator.py`, `reflection.py`, `stock_scorer.py`, `unified_analysis.py`, `portfolio_state.py`, `capital_preservation.py`, `config_keys.py`, `strategy_health.py`, `risk_scoreboard.py`, `digest_service.py`, `bayesian_weights.py`, `factor_learning.py`, `post_mortem.py` and `api/routes/*`. Line numbers are as of commit `b313c4a9a`.

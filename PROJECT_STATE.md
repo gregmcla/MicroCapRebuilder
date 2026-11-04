@@ -395,7 +395,13 @@ Current operational edges:
 
 ## Private hosting and development (verified 2026-10-23)
 
-The private OVH VPS is authoritative on the approved immutable v39 release `v39-49bf18c118ca`,
+The private OVH VPS is authoritative on the approved immutable v40 release `v40-d757f5fda84b`,
+deployed 2026-11-03 20:05-20:11 ET from main `bf6b0f8da`. It is review phase 9 (one price-fetch layer,
+behaviour-neutral) plus one deliberate change: scans ask Public.com in the regular session only. The harness now also
+runs phase 9's pins and the scan guard (637 passed, 2 skipped, 3 deselected). Health green, all timers active, all desks
+load.
+
+Before v40, v39 was the release: `v39-49bf18c118ca`,
 deployed 2026-11-03 19:15-19:21 ET (r2) from main `c7b10fd4d`. It is review phase 8 (swallowed errors, the whole-repo
 lint, a fail-safe duplicate-fill guard, and a dashboard alert for an unreadable capital-preservation status). Harness 503,
 health green, all timers active, and all desks load.
@@ -509,13 +515,13 @@ written, slot kept; re-run Analyze); an unreadable capital-preservation status s
 halt, size cut or stop tightening that run) but raises a `preservation_unreadable` desk alert that the next
 clean read clears. The Python lint backlog (ruff `F`/`E9`) is clear and CI checks the
 whole repository against `ruff.toml`; `mcr verify` now prints each failed check's reason.
-Phase 9, one way to fetch prices (§8), is merged to main (PR 13, `ffd07989b`, 2026-11-03; not deployed, for v40).
+Phase 9, one way to fetch prices (§8), is merged to main (PR 13, `ffd07989b`, 2026-11-03; live in v40).
 `scripts/price_layer.py` is now the one way to ask for bars, live prices, Public.com
 quotes and company info, and `scripts/price_sanity.py` holds the "price looks wrong" rules, named for purpose
 with their thresholds unchanged. Behaviour-neutral: pin tests stub Yahoo itself and pass unchanged on the
 pre-phase-9 code. `scripts/tests/test_price_layer_boundary.py` fails on any new direct path. Still outside the
-layer: the bar store (scan only), `Ticker.news`, ETF `funds_data` and `scripts/archive/`. A follow-up on main, Greg's
-call and the one deliberate behaviour change (for v40): the scan now asks Public.com in the regular session only
+layer: the bar store (scan only), `Ticker.news`, ETF `funds_data` and `scripts/archive/`. A follow-up, Greg's
+call and the one deliberate behaviour change (live in v40): the scan now asks Public.com in the regular session only
 (`_refresh_live_prices`), so off-session scans use the last close, which changes MAX2's off-session scan inputs. The
 empty news fetch is recorded as a finding only.
 
