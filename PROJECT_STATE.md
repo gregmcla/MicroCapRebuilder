@@ -395,7 +395,14 @@ Current operational edges:
 
 ## Private hosting and development (verified 2026-10-23)
 
-The private OVH VPS is authoritative on the approved immutable v40 release `v40-d757f5fda84b`,
+The private OVH VPS is authoritative on the approved immutable v41 release `v41-3e2e23958258`,
+deployed 2026-11-04 10:47-10:53 ET from main `2eb1f934a`, during market hours (Greg's call, after about an hour of
+v40's first session). It is review phase 10: only `scripts/unified_analysis.py` changed. Harness 637 passed, 2 skipped,
+3 deselected. Health green, all timers active, all desks load. The phase 10 characterization tests are not in the
+harness: their frozen clock covers modules under `<tests' parent>/scripts`, and the harness keeps the code in
+`release/scripts`, so 140 failed there on layout alone. CI runs them on Linux and they passed on the merge commit.
+
+Before v41, v40 was the release: `v40-d757f5fda84b`,
 deployed 2026-11-03 20:05-20:11 ET from main `bf6b0f8da`. It is review phase 9 (one price-fetch layer,
 behaviour-neutral) plus one deliberate change: scans ask Public.com in the regular session only. The harness now also
 runs phase 9's pins and the scan guard (637 passed, 2 skipped, 3 deselected). Health green, all timers active, all desks
@@ -524,8 +531,8 @@ layer: the bar store (scan only), `Ticker.news`, ETF `funds_data` and `scripts/a
 call and the one deliberate behaviour change (live in v40): the scan now asks Public.com in the regular session only
 (`_refresh_live_prices`), so off-session scans use the last close, which changes MAX2's off-session scan inputs. The
 empty news fetch is recorded as a finding only.
-Phase 10, splitting `execute_approved_actions` (§3), is on a pull request, not merged and not deployed: Greg holds
-it until v40 has run through a market session. Pure extraction into named private steps, frozen by a byte-for-byte
+Phase 10, splitting `execute_approved_actions` (§3), is merged to main (PR 14, `2eb1f934a`, 2026-11-04; live in
+v41). Pure extraction into named private steps, frozen by a byte-for-byte
 harness (`tests/integration/test_execute_characterization.py`). No guard, threshold, ordering or lock scope changed.
 
 Before v34, v33 (`v33-d0c0e1b18fef`) was deployed 2026-11-02 15:48-15:53 ET from main `9a1365f90`; materials are in
