@@ -2431,6 +2431,69 @@ def _drop_phantom_sells(state, validated: list, dropped_actions: list) -> list:
     return validated
 
 
+def _write_ledger_and_positions(state, validated: list, sell_pairs: list, buy_pairs: list, *,
+                                _buy_sector_map: dict, _prefetched_sectors: dict,
+                                dropped_actions: list):
+    """The book write. Transactions first, then positions. Runs inside the rollback guard."""
+    if sell_pairs:
+        state = save_transactions_batch(state, [tx for _, tx in sell_pairs])
+    if buy_pairs:
+        state = save_transactions_batch(state, [tx for _, tx in buy_pairs])
+
+    # Now update positions and print results
+    for reviewed, tx in validated:
+        action = reviewed.original
+        shares = tx["shares"]
+
+        if action.action_type == "BUY":
+            ticker_sector = _buy_sector_map.get(action.ticker, "")
+            # Blank sectors were resolved before the lock (see
+            # fetch_buy_facts); a failed or slow lookup keeps the
+            # blank, exactly as the old inline fallback did.
+            if _sector_is_blank(ticker_sector):
+                ticker_sector = _prefetched_sectors.get(action.ticker, ticker_sector)
+            state = update_position(state, action.ticker, shares, action.price,
+                                    tx["stop_loss"], tx["take_profit"],
+                                    sector=ticker_sector)
+        elif action.action_type == "SELL":
+            pos_row = state.positions[state.positions["ticker"] == action.ticker]
+            if pos_row.empty:
+                print(f"  ⚠️  Skipping sell {action.ticker}: not in positions")
+                dropped_actions.append({"ticker": action.ticker, "reason": "not in positions",
+                                         "proposal_id": action.proposal_id,
+                                         "dropped_at": "position_lookup"})
+                continue
+            held_shares = int(pos_row["shares"].iloc[0])
+            if shares > held_shares:
+                print(f"  ⚠️  {action.ticker}: capping sell {shares} → {held_shares} (held)")
+                shares = held_shares
+            if shares < held_shares:
+                # Partial sell: reduce shares, keep avg_cost_basis unchanged
+                df = state.positions.copy()
+                idx = df[df["ticker"] == action.ticker].index[0]
+                remaining = held_shares - shares
+                cost = df.at[idx, "avg_cost_basis"]
+                df.at[idx, "shares"] = remaining
+                df.at[idx, "market_value"] = round(remaining * action.price, 2)
+                df.at[idx, "current_price"] = action.price
+                df.at[idx, "unrealized_pnl"] = round(remaining * (action.price - cost), 2)
+                df.at[idx, "unrealized_pnl_pct"] = round((action.price - cost) / cost * 100 if cost > 0 else 0, 2)
+                positions_value = float(df["market_value"].sum())
+                from dataclasses import replace as _replace
+                state = _replace(state, positions=df, positions_value=positions_value,
+                                 total_equity=positions_value + state.cash,
+                                 num_positions=len(df))
+            else:
+                state = remove_position(state, action.ticker)
+
+        mod_note = " (MODIFIED)" if reviewed.decision == ReviewDecision.MODIFY else ""
+        print(f"  ✅ {action.action_type} {action.ticker}: {shares} shares @ ${action.price:.2f}{mod_note}")
+        print(f"     AI: {reviewed.ai_reasoning}")
+
+    save_positions(state)
+    return state
+
+
 def execute_approved_actions(
     analysis_result: dict,
     portfolio_id: str = None,
@@ -2613,62 +2676,10 @@ def execute_approved_actions(
         # between save_transactions_batch and save_positions would leave the books
         # divergent — transactions logged but positions not updated.
         with _atomic_state_writes(portfolio_id):
-            if sell_pairs:
-                state = save_transactions_batch(state, [tx for _, tx in sell_pairs])
-            if buy_pairs:
-                state = save_transactions_batch(state, [tx for _, tx in buy_pairs])
-
-            # Now update positions and print results
-            for reviewed, tx in validated:
-                action = reviewed.original
-                shares = tx["shares"]
-
-                if action.action_type == "BUY":
-                    ticker_sector = _buy_sector_map.get(action.ticker, "")
-                    # Blank sectors were resolved before the lock (see
-                    # fetch_buy_facts); a failed or slow lookup keeps the
-                    # blank, exactly as the old inline fallback did.
-                    if _sector_is_blank(ticker_sector):
-                        ticker_sector = _prefetched_sectors.get(action.ticker, ticker_sector)
-                    state = update_position(state, action.ticker, shares, action.price,
-                                            tx["stop_loss"], tx["take_profit"],
-                                            sector=ticker_sector)
-                elif action.action_type == "SELL":
-                    pos_row = state.positions[state.positions["ticker"] == action.ticker]
-                    if pos_row.empty:
-                        print(f"  ⚠️  Skipping sell {action.ticker}: not in positions")
-                        dropped_actions.append({"ticker": action.ticker, "reason": "not in positions",
-                                                 "proposal_id": action.proposal_id,
-                                                 "dropped_at": "position_lookup"})
-                        continue
-                    held_shares = int(pos_row["shares"].iloc[0])
-                    if shares > held_shares:
-                        print(f"  ⚠️  {action.ticker}: capping sell {shares} → {held_shares} (held)")
-                        shares = held_shares
-                    if shares < held_shares:
-                        # Partial sell: reduce shares, keep avg_cost_basis unchanged
-                        df = state.positions.copy()
-                        idx = df[df["ticker"] == action.ticker].index[0]
-                        remaining = held_shares - shares
-                        cost = df.at[idx, "avg_cost_basis"]
-                        df.at[idx, "shares"] = remaining
-                        df.at[idx, "market_value"] = round(remaining * action.price, 2)
-                        df.at[idx, "current_price"] = action.price
-                        df.at[idx, "unrealized_pnl"] = round(remaining * (action.price - cost), 2)
-                        df.at[idx, "unrealized_pnl_pct"] = round((action.price - cost) / cost * 100 if cost > 0 else 0, 2)
-                        positions_value = float(df["market_value"].sum())
-                        from dataclasses import replace as _replace
-                        state = _replace(state, positions=df, positions_value=positions_value,
-                                         total_equity=positions_value + state.cash,
-                                         num_positions=len(df))
-                    else:
-                        state = remove_position(state, action.ticker)
-
-                mod_note = " (MODIFIED)" if reviewed.decision == ReviewDecision.MODIFY else ""
-                print(f"  ✅ {action.action_type} {action.ticker}: {shares} shares @ ${action.price:.2f}{mod_note}")
-                print(f"     AI: {reviewed.ai_reasoning}")
-
-            save_positions(state)
+            state = _write_ledger_and_positions(
+                state, validated, sell_pairs, buy_pairs, _buy_sector_map=_buy_sector_map,
+                _prefetched_sectors=_prefetched_sectors, dropped_actions=dropped_actions,
+            )
 
         # The canonical CSV persists these facts inside ``trade_rationale``.
         # Add the parsed object to the API/trace result only after the DataFrame
