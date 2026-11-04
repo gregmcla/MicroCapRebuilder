@@ -1659,7 +1659,7 @@ class _FillQuotes:
     crash_confirmed: set = field(default_factory=set)
 
 
-def _off_session_fill_quotes(all_tickers: list, _market_status: str) -> "_FillQuotes":
+def _off_session_fill_quotes(all_tickers: list, _market_status: str) -> _FillQuotes:
     """Observed one-minute prices; Public.com and daily closes never price a fill here."""
     quote_sources: dict[str, str] = {}
     quote_provenance: dict[str, dict] = {}
@@ -1713,7 +1713,7 @@ def _off_session_fill_quotes(all_tickers: list, _market_status: str) -> "_FillQu
 
 
 def _regular_session_fill_quotes(all_tickers: list, actions_to_execute: list,
-                                 _market_status: str, _crash_sells_on: bool) -> "_FillQuotes":
+                                 _market_status: str, _crash_sells_on: bool) -> _FillQuotes:
     """Public.com when it agrees with Yahoo, otherwise Yahoo; a lone Public.com quote is refused."""
     # During the regular session, fetch yfinance prices for cross-checking
     # even when Public.com is available. Public.com has had stale incidents
@@ -2999,10 +2999,6 @@ def execute_approved_actions(
             _stops_at_analysis=_stops_at_analysis,
         )
 
-    quote_times, quote_sources = quotes.quote_times, quotes.quote_sources
-    quote_provenance, public_tickers = quotes.quote_provenance, quotes.public_tickers
-    temporary_price_ids, decision_prices = checks.temporary_price_ids, checks.decision_prices
-
     actions_to_execute = _drop_unconfirmed_actions(
         actions_to_execute, checks, portfolio_id=portfolio_id, dropped_actions=dropped_actions,
         retryable_proposal_ids=retryable_proposal_ids,
@@ -3033,12 +3029,12 @@ def execute_approved_actions(
         actions_to_execute, temporarily_unpriced_sells = _recheck_constraints(
             state, actions_to_execute, approved + modified, portfolio_id=portfolio_id,
             sector_map={**_buy_sector_map, **_prefetched_sectors},
-            temporary_price_ids=temporary_price_ids, dropped_actions=dropped_actions,
+            temporary_price_ids=checks.temporary_price_ids, dropped_actions=dropped_actions,
             retryable_proposal_ids=retryable_proposal_ids,
         )
 
         validated = _build_cash_checked_rows(
-            state, actions_to_execute, quotes=quotes, decision_prices=decision_prices,
+            state, actions_to_execute, quotes=quotes, decision_prices=checks.decision_prices,
             temporarily_unpriced_sells=temporarily_unpriced_sells,
             dropped_actions=dropped_actions, retryable_proposal_ids=retryable_proposal_ids,
             _buy_facts=_buy_facts, _market_status=_market_status, _off_session=_off_session,
@@ -3068,7 +3064,7 @@ def execute_approved_actions(
         # write so no ad-hoc ledger column is created.
         if _off_session:
             for tx in transactions:
-                tx["quote_provenance"] = quote_provenance.get(tx.get("ticker"))
+                tx["quote_provenance"] = quotes.quote_provenance.get(tx.get("ticker"))
 
     _check_ledger_after_execute(portfolio_id)
 
