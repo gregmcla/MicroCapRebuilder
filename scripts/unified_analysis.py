@@ -2431,6 +2431,40 @@ def _drop_phantom_sells(state, validated: list, dropped_actions: list) -> list:
     return validated
 
 
+def _apply_sell_to_positions(state, action, shares: int, dropped_actions: list) -> tuple:
+    """The state and the shares sold; shares is None when the position is already gone."""
+    pos_row = state.positions[state.positions["ticker"] == action.ticker]
+    if pos_row.empty:
+        print(f"  ⚠️  Skipping sell {action.ticker}: not in positions")
+        dropped_actions.append({"ticker": action.ticker, "reason": "not in positions",
+                                 "proposal_id": action.proposal_id,
+                                 "dropped_at": "position_lookup"})
+        return state, None
+    held_shares = int(pos_row["shares"].iloc[0])
+    if shares > held_shares:
+        print(f"  ⚠️  {action.ticker}: capping sell {shares} → {held_shares} (held)")
+        shares = held_shares
+    if shares < held_shares:
+        # Partial sell: reduce shares, keep avg_cost_basis unchanged
+        df = state.positions.copy()
+        idx = df[df["ticker"] == action.ticker].index[0]
+        remaining = held_shares - shares
+        cost = df.at[idx, "avg_cost_basis"]
+        df.at[idx, "shares"] = remaining
+        df.at[idx, "market_value"] = round(remaining * action.price, 2)
+        df.at[idx, "current_price"] = action.price
+        df.at[idx, "unrealized_pnl"] = round(remaining * (action.price - cost), 2)
+        df.at[idx, "unrealized_pnl_pct"] = round((action.price - cost) / cost * 100 if cost > 0 else 0, 2)
+        positions_value = float(df["market_value"].sum())
+        from dataclasses import replace as _replace
+        state = _replace(state, positions=df, positions_value=positions_value,
+                         total_equity=positions_value + state.cash,
+                         num_positions=len(df))
+    else:
+        state = remove_position(state, action.ticker)
+    return state, shares
+
+
 def _write_ledger_and_positions(state, validated: list, sell_pairs: list, buy_pairs: list, *,
                                 _buy_sector_map: dict, _prefetched_sectors: dict,
                                 dropped_actions: list):
@@ -2456,35 +2490,9 @@ def _write_ledger_and_positions(state, validated: list, sell_pairs: list, buy_pa
                                     tx["stop_loss"], tx["take_profit"],
                                     sector=ticker_sector)
         elif action.action_type == "SELL":
-            pos_row = state.positions[state.positions["ticker"] == action.ticker]
-            if pos_row.empty:
-                print(f"  ⚠️  Skipping sell {action.ticker}: not in positions")
-                dropped_actions.append({"ticker": action.ticker, "reason": "not in positions",
-                                         "proposal_id": action.proposal_id,
-                                         "dropped_at": "position_lookup"})
+            state, shares = _apply_sell_to_positions(state, action, shares, dropped_actions)
+            if shares is None:
                 continue
-            held_shares = int(pos_row["shares"].iloc[0])
-            if shares > held_shares:
-                print(f"  ⚠️  {action.ticker}: capping sell {shares} → {held_shares} (held)")
-                shares = held_shares
-            if shares < held_shares:
-                # Partial sell: reduce shares, keep avg_cost_basis unchanged
-                df = state.positions.copy()
-                idx = df[df["ticker"] == action.ticker].index[0]
-                remaining = held_shares - shares
-                cost = df.at[idx, "avg_cost_basis"]
-                df.at[idx, "shares"] = remaining
-                df.at[idx, "market_value"] = round(remaining * action.price, 2)
-                df.at[idx, "current_price"] = action.price
-                df.at[idx, "unrealized_pnl"] = round(remaining * (action.price - cost), 2)
-                df.at[idx, "unrealized_pnl_pct"] = round((action.price - cost) / cost * 100 if cost > 0 else 0, 2)
-                positions_value = float(df["market_value"].sum())
-                from dataclasses import replace as _replace
-                state = _replace(state, positions=df, positions_value=positions_value,
-                                 total_equity=positions_value + state.cash,
-                                 num_positions=len(df))
-            else:
-                state = remove_position(state, action.ticker)
 
         mod_note = " (MODIFIED)" if reviewed.decision == ReviewDecision.MODIFY else ""
         print(f"  ✅ {action.action_type} {action.ticker}: {shares} shares @ ${action.price:.2f}{mod_note}")
