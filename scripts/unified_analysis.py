@@ -2410,6 +2410,27 @@ def _build_cash_checked_rows(state, actions_to_execute: list, *, quotes: _FillQu
     return validated
 
 
+def _drop_phantom_sells(state, validated: list, dropped_actions: list) -> list:
+    """Remove sales of names the desk does not hold, recording each."""
+    # Filter out sells for tickers not actually held (prevents phantom cash)
+    held_tickers = set(state.positions["ticker"].tolist()) if not state.positions.empty else set()
+    phantom_sells = [tx["ticker"] for r, tx in validated
+                     if r.original.action_type == "SELL" and tx["ticker"] not in held_tickers]
+    if phantom_sells:
+        print(f"  ⚠️  [Guard] Blocked phantom sells for unheld tickers: {phantom_sells}")
+        # Lookup proposal_ids for phantom-sold tickers from the validated list
+        _phantom_proposal_lookup = {tx["ticker"]: r.original.proposal_id for r, tx in validated}
+        for ticker in phantom_sells:
+            dropped_actions.append({"ticker": ticker, "reason": "not held (phantom sell blocked)",
+                                     "proposal_id": _phantom_proposal_lookup.get(ticker),
+                                     "dropped_at": "phantom_sell_guard"})
+    validated = [
+        (r, tx) for r, tx in validated
+        if r.original.action_type != "SELL" or tx["ticker"] in held_tickers
+    ]
+    return validated
+
+
 def execute_approved_actions(
     analysis_result: dict,
     portfolio_id: str = None,
@@ -2579,22 +2600,7 @@ def execute_approved_actions(
             _slippage_bps=_slippage_bps, _trace_id=_trace_id,
         )
 
-        # Filter out sells for tickers not actually held (prevents phantom cash)
-        held_tickers = set(state.positions["ticker"].tolist()) if not state.positions.empty else set()
-        phantom_sells = [tx["ticker"] for r, tx in validated
-                         if r.original.action_type == "SELL" and tx["ticker"] not in held_tickers]
-        if phantom_sells:
-            print(f"  ⚠️  [Guard] Blocked phantom sells for unheld tickers: {phantom_sells}")
-            # Lookup proposal_ids for phantom-sold tickers from the validated list
-            _phantom_proposal_lookup = {tx["ticker"]: r.original.proposal_id for r, tx in validated}
-            for ticker in phantom_sells:
-                dropped_actions.append({"ticker": ticker, "reason": "not held (phantom sell blocked)",
-                                         "proposal_id": _phantom_proposal_lookup.get(ticker),
-                                         "dropped_at": "phantom_sell_guard"})
-        validated = [
-            (r, tx) for r, tx in validated
-            if r.original.action_type != "SELL" or tx["ticker"] in held_tickers
-        ]
+        validated = _drop_phantom_sells(state, validated, dropped_actions)
         transactions = [tx for _, tx in validated]
 
         # Save sells first so cash is updated before buy validation runs
