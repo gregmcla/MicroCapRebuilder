@@ -2095,6 +2095,54 @@ def _prefetch_buy_facts(analysis_result: dict, actions_to_execute: list) -> tupl
     return _buy_sector_map, _buy_facts, _prefetched_sectors
 
 
+def _skip_already_filled(state, _trace_id: str, _prior_transactions: list,
+                         dropped_actions: list, actions_to_execute: list) -> tuple[list, list, list]:
+    """Never replay a filled proposal: returns the prior fills, drops and actions to carry on with."""
+    # Retry/idempotency guard: a proposal already linked to this trace in
+    # the durable transaction ledger is complete, even if a process died
+    # before it could shrink/consume the pending slot. Never replay it.
+    existing_filled_ids: set[str] = set()
+    if _trace_id and not state.transactions.empty:
+        trace_rows = state.transactions
+        if "source_trace_id" in trace_rows.columns:
+            trace_rows = trace_rows[
+                trace_rows["source_trace_id"].astype(str) == _trace_id
+            ]
+        else:
+            trace_rows = trace_rows.iloc[0:0]
+        if "source_proposal_id" in trace_rows.columns:
+            existing_filled_ids = {
+                str(value).strip()
+                for value in trace_rows["source_proposal_id"].tolist()
+                if str(value).strip()
+            }
+        if existing_filled_ids:
+            from serialization import serialize as _serialize
+            recovered = [_serialize(row) for row in trace_rows.to_dict("records")]
+            _prior_transactions = _dedupe_records(
+                _prior_transactions + recovered, "transaction_id"
+            )
+            # A stale claimed payload can reach price validation before the
+            # durable-ledger guard runs. Once the ledger proves a proposal
+            # filled, discard any provisional price/constraint drop for it:
+            # the final trace and journal must never call one proposal both
+            # filled and dropped.
+            dropped_actions = [
+                drop for drop in dropped_actions
+                if str(drop.get("proposal_id") or "") not in existing_filled_ids
+            ]
+            actions_to_execute = [
+                reviewed for reviewed in actions_to_execute
+                if str(reviewed.original.proposal_id or "")
+                not in existing_filled_ids
+            ]
+            print(
+                f"  ↪️  Retry guard: {len(existing_filled_ids)} proposal(s) "
+                "already filled for this trace; not replayed"
+            )
+    return _prior_transactions, dropped_actions, actions_to_execute
+
+
 def execute_approved_actions(
     analysis_result: dict,
     portfolio_id: str = None,
@@ -2241,48 +2289,9 @@ def execute_approved_actions(
     with portfolio_lock(portfolio_id):
         state = load_portfolio_state(fetch_prices=True, portfolio_id=portfolio_id)
 
-        # Retry/idempotency guard: a proposal already linked to this trace in
-        # the durable transaction ledger is complete, even if a process died
-        # before it could shrink/consume the pending slot. Never replay it.
-        existing_filled_ids: set[str] = set()
-        if _trace_id and not state.transactions.empty:
-            trace_rows = state.transactions
-            if "source_trace_id" in trace_rows.columns:
-                trace_rows = trace_rows[
-                    trace_rows["source_trace_id"].astype(str) == _trace_id
-                ]
-            else:
-                trace_rows = trace_rows.iloc[0:0]
-            if "source_proposal_id" in trace_rows.columns:
-                existing_filled_ids = {
-                    str(value).strip()
-                    for value in trace_rows["source_proposal_id"].tolist()
-                    if str(value).strip()
-                }
-            if existing_filled_ids:
-                from serialization import serialize as _serialize
-                recovered = [_serialize(row) for row in trace_rows.to_dict("records")]
-                _prior_transactions = _dedupe_records(
-                    _prior_transactions + recovered, "transaction_id"
-                )
-                # A stale claimed payload can reach price validation before the
-                # durable-ledger guard runs. Once the ledger proves a proposal
-                # filled, discard any provisional price/constraint drop for it:
-                # the final trace and journal must never call one proposal both
-                # filled and dropped.
-                dropped_actions = [
-                    drop for drop in dropped_actions
-                    if str(drop.get("proposal_id") or "") not in existing_filled_ids
-                ]
-                actions_to_execute = [
-                    reviewed for reviewed in actions_to_execute
-                    if str(reviewed.original.proposal_id or "")
-                    not in existing_filled_ids
-                ]
-                print(
-                    f"  ↪️  Retry guard: {len(existing_filled_ids)} proposal(s) "
-                    "already filled for this trace; not replayed"
-                )
+        _prior_transactions, dropped_actions, actions_to_execute = _skip_already_filled(
+            state, _trace_id, _prior_transactions, dropped_actions, actions_to_execute,
+        )
 
         print(f"\n{'='*60}")
         print("EXECUTING APPROVED ACTIONS")
