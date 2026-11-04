@@ -2011,6 +2011,67 @@ def _apply_price_guards(actions_to_execute: list, quotes: _FillQuotes, *,
                         price_rejection_reason=price_rejection_reason)
 
 
+def _drop_unconfirmed_actions(actions_to_execute: list, checks: _PriceChecks, *,
+                              portfolio_id: str | None, dropped_actions: list,
+                              retryable_proposal_ids: set) -> list:
+    """The actions with a confirmed price; records a drop and any blocked-sell alert for the rest."""
+    confirmed_price_ids, bad_data_tickers = checks.confirmed_price_ids, checks.bad_data_tickers
+    temporary_price_ids = checks.temporary_price_ids
+    price_rejection_reason = checks.price_rejection_reason
+    # Drop ANY action (H4: sells included) that didn't get a confirmed live
+    # price. A blocked protective sell is alerted so a human can act — filling
+    # it at a stale price wouldn't protect anything, it would just record a
+    # fictional price in the ledger.
+    before = len(actions_to_execute)
+    blocked_sells = []
+    for r in actions_to_execute:
+        if str(r.original.proposal_id or "") not in confirmed_price_ids:
+            proposal_id = str(r.original.proposal_id or "")
+            reason = price_rejection_reason.get(proposal_id) or (
+                "bad price data"
+                if r.original.ticker in bad_data_tickers
+                else "no trustworthy observed one-minute price"
+            )
+            retryable = proposal_id in temporary_price_ids
+            # Decision drift already has its own terminal record with a more
+            # precise stage; avoid emitting a second generic price drop.
+            if not any(
+                str(drop.get("proposal_id") or "") == proposal_id
+                and drop.get("dropped_at") == "decision_drift"
+                for drop in dropped_actions
+            ):
+                dropped_actions.append({
+                    "ticker": r.original.ticker,
+                    "action_type": r.original.action_type,
+                    "shares": r.original.shares,
+                    "reason": reason,
+                    "proposal_id": r.original.proposal_id,
+                    "dropped_at": "price_validation",
+                    "retryable": retryable,
+                    "retry_reason": (
+                        "TEMPORARY_PRICE_UNAVAILABLE" if retryable else None
+                    ),
+                })
+            if retryable:
+                retryable_proposal_ids.add(proposal_id)
+            if r.original.action_type == "SELL":
+                blocked_sells.append(f"{r.original.ticker} ({reason}; {r.original.reason})")
+    actions_to_execute = [
+        r for r in actions_to_execute
+        if str(r.original.proposal_id or "") in confirmed_price_ids
+    ]
+    skipped = before - len(actions_to_execute)
+    if skipped:
+        print(f"  ⛔ Dropped {skipped} action(s) with no confirmed live price")
+    # Surfaced on the desk's dashboard exception + dock; an execute with no
+    # blocked sell clears it.
+    from execution_alerts import set_alert as _set_alert, BLOCKED_SELL as _BLOCKED_SELL
+    _set_alert(portfolio_id, _BLOCKED_SELL, blocked_sells)
+    if blocked_sells:
+        print(f"  ⚠ SELL(s) BLOCKED on price validation — handle manually if protective: {blocked_sells}")
+    return actions_to_execute
+
+
 def execute_approved_actions(
     analysis_result: dict,
     portfolio_id: str = None,
@@ -2136,61 +2197,12 @@ def execute_approved_actions(
 
     quote_times, quote_sources = quotes.quote_times, quotes.quote_sources
     quote_provenance, public_tickers = quotes.quote_provenance, quotes.public_tickers
-    confirmed_price_ids, bad_data_tickers = checks.confirmed_price_ids, checks.bad_data_tickers
     temporary_price_ids, decision_prices = checks.temporary_price_ids, checks.decision_prices
-    price_rejection_reason = checks.price_rejection_reason
 
-    # Drop ANY action (H4: sells included) that didn't get a confirmed live
-    # price. A blocked protective sell is alerted so a human can act — filling
-    # it at a stale price wouldn't protect anything, it would just record a
-    # fictional price in the ledger.
-    before = len(actions_to_execute)
-    blocked_sells = []
-    for r in actions_to_execute:
-        if str(r.original.proposal_id or "") not in confirmed_price_ids:
-            proposal_id = str(r.original.proposal_id or "")
-            reason = price_rejection_reason.get(proposal_id) or (
-                "bad price data"
-                if r.original.ticker in bad_data_tickers
-                else "no trustworthy observed one-minute price"
-            )
-            retryable = proposal_id in temporary_price_ids
-            # Decision drift already has its own terminal record with a more
-            # precise stage; avoid emitting a second generic price drop.
-            if not any(
-                str(drop.get("proposal_id") or "") == proposal_id
-                and drop.get("dropped_at") == "decision_drift"
-                for drop in dropped_actions
-            ):
-                dropped_actions.append({
-                    "ticker": r.original.ticker,
-                    "action_type": r.original.action_type,
-                    "shares": r.original.shares,
-                    "reason": reason,
-                    "proposal_id": r.original.proposal_id,
-                    "dropped_at": "price_validation",
-                    "retryable": retryable,
-                    "retry_reason": (
-                        "TEMPORARY_PRICE_UNAVAILABLE" if retryable else None
-                    ),
-                })
-            if retryable:
-                retryable_proposal_ids.add(proposal_id)
-            if r.original.action_type == "SELL":
-                blocked_sells.append(f"{r.original.ticker} ({reason}; {r.original.reason})")
-    actions_to_execute = [
-        r for r in actions_to_execute
-        if str(r.original.proposal_id or "") in confirmed_price_ids
-    ]
-    skipped = before - len(actions_to_execute)
-    if skipped:
-        print(f"  ⛔ Dropped {skipped} action(s) with no confirmed live price")
-    # Surfaced on the desk's dashboard exception + dock; an execute with no
-    # blocked sell clears it.
-    from execution_alerts import set_alert as _set_alert, BLOCKED_SELL as _BLOCKED_SELL
-    _set_alert(portfolio_id, _BLOCKED_SELL, blocked_sells)
-    if blocked_sells:
-        print(f"  ⚠ SELL(s) BLOCKED on price validation — handle manually if protective: {blocked_sells}")
+    actions_to_execute = _drop_unconfirmed_actions(
+        actions_to_execute, checks, portfolio_id=portfolio_id, dropped_actions=dropped_actions,
+        retryable_proposal_ids=retryable_proposal_ids,
+    )
 
     # ── Critical section: the FULL read-modify-write cycle runs under the
     # portfolio lock. Loading state before the lock and saving after it was
