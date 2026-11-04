@@ -395,7 +395,19 @@ Current operational edges:
 
 ## Private hosting and development (verified 2026-10-23)
 
-The private OVH VPS is authoritative on the approved immutable v38 release `v38-f364e36f7024`,
+The private OVH VPS is authoritative on the approved immutable v39 release `v39-49bf18c118ca`,
+deployed 2026-11-03 19:15-19:21 ET (r2) from main `c7b10fd4d`. It is review phase 8 (swallowed errors, the whole-repo
+lint, a fail-safe duplicate-fill guard, and a dashboard alert for an unreadable capital-preservation status). Harness 503,
+health green, all timers active, and all desks load.
+
+The first attempt, r1 at 18:48, failed. Its pre-deploy snapshot was the 14th native snapshot, the sealed cap. Deploy
+backups never rotate, and the day had six deploys plus three v35 retries, so health saw `count_cap_reached`, and the
+rollback to v38 failed health for the same reason. With Greg's approval, the store's own journaled rotation pruned to
+policy at about 19:10 ET: 7 native and 9 book snapshots expired, leaving the newest per day. The server was then recovered,
+the alert latch acknowledged after health went green, and r2 run. The release preflight now refuses a deploy without
+room for one more native and one more book snapshot (`backup_count_headroom`).
+
+Before v39, v38 was the release: `v38-f364e36f7024`,
 deployed 2026-11-03 15:33-15:40 ET (11 min clear before the 15:45 tick) from main `3b9cf8267`. Harness 503, health
 green, all timers active. v38 is review phase 7: new BUY rows record `heat_at_entry` (ApeWisdom rank bucket) and
 `market_cap_at_entry_m`, fetched before the desk lock under a deadline and left blank when unknown. It also adds
