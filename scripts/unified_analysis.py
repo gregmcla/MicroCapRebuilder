@@ -2838,6 +2838,44 @@ def _settle_attempt(*, transactions: list, _prior_transactions: list, dropped_ac
     return completed_transactions, terminal_drops, retryable, _execution_progress
 
 
+def _execution_result(*, analysis_result: dict, transactions: list, completed_transactions: list,
+                      dropped_actions: list, _trace_id: str, retryable: bool,
+                      retryable_proposal_ids: set, proposed_buys: int, proposed_sells: int,
+                      executed_buys: int, executed_sells: int, _execution_progress: dict) -> dict:
+    """The dict execute_approved_actions returns."""
+    message = (
+        f"{len(transactions)} trade(s) executed this attempt; "
+        f"{len(retryable_proposal_ids)} proposal(s) remain available to retry."
+        if retryable else
+        f"{len(transactions)} trade(s) executed; batch reached a terminal outcome."
+    )
+    result = {
+        "executed": len(transactions),
+        "completed": len(completed_transactions),
+        "transactions": transactions,
+        "trace_id": _trace_id or None,
+        "retryable": retryable,
+        "terminal": not retryable,
+        "retryable_proposal_ids": sorted(retryable_proposal_ids),
+        "message": message,
+        "execution_summary": {
+            "proposed": {"buys": proposed_buys, "sells": proposed_sells},
+            "executed": {"buys": executed_buys, "sells": executed_sells},
+            "completed": {
+                "buys": len([t for t in completed_transactions if t.get("action") == "BUY"]),
+                "sells": len([t for t in completed_transactions if t.get("action") == "SELL"]),
+            },
+            "dropped": dropped_actions,
+            "ai_mode": analysis_result.get("ai_mode", "unknown"),
+        },
+    }
+    if retryable:
+        # Internal handoff to analysis_service; it is removed before the API
+        # response and persisted only inside the retained pending slot.
+        result["_execution_progress"] = _execution_progress
+    return result
+
+
 def execute_approved_actions(
     analysis_result: dict,
     portfolio_id: str = None,
@@ -3077,37 +3115,13 @@ def execute_approved_actions(
         completed_transactions=completed_transactions, terminal_drops=terminal_drops,
     )
 
-    message = (
-        f"{len(transactions)} trade(s) executed this attempt; "
-        f"{len(retryable_proposal_ids)} proposal(s) remain available to retry."
-        if retryable else
-        f"{len(transactions)} trade(s) executed; batch reached a terminal outcome."
+    return _execution_result(
+        analysis_result=analysis_result, transactions=transactions,
+        completed_transactions=completed_transactions, dropped_actions=dropped_actions,
+        _trace_id=_trace_id, retryable=retryable, retryable_proposal_ids=retryable_proposal_ids,
+        proposed_buys=proposed_buys, proposed_sells=proposed_sells, executed_buys=executed_buys,
+        executed_sells=executed_sells, _execution_progress=_execution_progress,
     )
-    result = {
-        "executed": len(transactions),
-        "completed": len(completed_transactions),
-        "transactions": transactions,
-        "trace_id": _trace_id or None,
-        "retryable": retryable,
-        "terminal": not retryable,
-        "retryable_proposal_ids": sorted(retryable_proposal_ids),
-        "message": message,
-        "execution_summary": {
-            "proposed": {"buys": proposed_buys, "sells": proposed_sells},
-            "executed": {"buys": executed_buys, "sells": executed_sells},
-            "completed": {
-                "buys": len([t for t in completed_transactions if t.get("action") == "BUY"]),
-                "sells": len([t for t in completed_transactions if t.get("action") == "SELL"]),
-            },
-            "dropped": dropped_actions,
-            "ai_mode": analysis_result.get("ai_mode", "unknown"),
-        },
-    }
-    if retryable:
-        # Internal handoff to analysis_service; it is removed before the API
-        # response and persisted only inside the retained pending slot.
-        result["_execution_progress"] = _execution_progress
-    return result
 
 
 # ─── Main ─────────────────────────────────────────────────────────────────────
