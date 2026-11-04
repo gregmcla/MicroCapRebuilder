@@ -2301,6 +2301,61 @@ def _ledger_row(action, shares: int, stop_loss, take_profit, _booked_price: floa
     return tx
 
 
+def _capped_to_holding(state, action, shares: int) -> int:
+    """A sale's shares, capped to the holding. An unheld name is left to the phantom-sell guard."""
+    # Cap to the holding BEFORE the ledger row exists. The engine
+    # above already caps; this backstop used to run after the row
+    # was written, so the ledger could book (and credit cash for)
+    # more shares than the position lost. Unheld names are left to
+    # the phantom-sell guard below.
+    _held = state.positions.loc[state.positions["ticker"] == action.ticker, "shares"] \
+        if not state.positions.empty else ()
+    if len(_held) and 0 < int(_held.iloc[0]) < shares:
+        print(f"  ⚠️  {action.ticker}: capping sell {shares} → {int(_held.iloc[0])} (held)")
+        shares = int(_held.iloc[0])
+    return shares
+
+
+def _buy_shares_that_fit(action, shares: int, available_cash: float, *,
+                         temporarily_unpriced_sells: list, dropped_actions: list,
+                         retryable_proposal_ids: set) -> int | None:
+    """A buy's shares after the size floor and running cash; None means it was dropped."""
+    # BUY: reject micro-positions (AI may modify shares to tiny numbers)
+    min_notional = max(action.price * 5, 250.0)  # at least 5 shares or $250
+    if shares * action.price < min_notional:
+        print(f"  ⏭️  Skipping BUY {action.ticker}: position too small ({shares} shares = ${shares * action.price:.0f} < ${min_notional:.0f} minimum)")
+        dropped_actions.append({"ticker": action.ticker, "reason": "position too small",
+                                 "proposal_id": action.proposal_id, "dropped_at": "size_floor",
+                                 "retryable": False})
+        return None
+    # BUY: cap to what cash can afford
+    if action.price > 0:
+        max_affordable = int(available_cash / action.price)
+    else:
+        max_affordable = 0
+    if max_affordable < 1:
+        _cash_retry = bool(temporarily_unpriced_sells)
+        print(
+            f"  {'⏸️  Retaining' if _cash_retry else '⏭️  Skipping'} "
+            f"BUY {action.ticker}: insufficient cash (need "
+            f"${shares * action.price:,.0f}, have ${available_cash:,.0f})"
+        )
+        dropped_actions.append({"ticker": action.ticker, "reason": "insufficient cash",
+                                 "proposal_id": action.proposal_id, "dropped_at": "cash",
+                                 "retryable": _cash_retry,
+                                 "retry_reason": (
+                                     "DEPENDENT_ON_RETRYABLE_SELLS"
+                                     if _cash_retry else None
+                                 )})
+        if _cash_retry:
+            retryable_proposal_ids.add(str(action.proposal_id or ""))
+        return None
+    if shares > max_affordable:
+        print(f"  ⚠️  {action.ticker}: Capping shares {shares} → {max_affordable} (cash constraint)")
+        shares = max_affordable
+    return shares
+
+
 def _build_cash_checked_rows(state, actions_to_execute: list, *, quotes: _FillQuotes,
                              decision_prices: dict, temporarily_unpriced_sells: list,
                              dropped_actions: list, retryable_proposal_ids: set,
@@ -2321,51 +2376,17 @@ def _build_cash_checked_rows(state, actions_to_execute: list, *, quotes: _FillQu
         take_profit = reviewed.modified_target or action.take_profit
 
         if action.action_type == "SELL":
-            # Cap to the holding BEFORE the ledger row exists. The engine
-            # above already caps; this backstop used to run after the row
-            # was written, so the ledger could book (and credit cash for)
-            # more shares than the position lost. Unheld names are left to
-            # the phantom-sell guard below.
-            _held = state.positions.loc[state.positions["ticker"] == action.ticker, "shares"] \
-                if not state.positions.empty else ()
-            if len(_held) and 0 < int(_held.iloc[0]) < shares:
-                print(f"  ⚠️  {action.ticker}: capping sell {shares} → {int(_held.iloc[0])} (held)")
-                shares = int(_held.iloc[0])
+            shares = _capped_to_holding(state, action, shares)
             available_cash += shares * action.price
         else:
-            # BUY: reject micro-positions (AI may modify shares to tiny numbers)
-            min_notional = max(action.price * 5, 250.0)  # at least 5 shares or $250
-            if shares * action.price < min_notional:
-                print(f"  ⏭️  Skipping BUY {action.ticker}: position too small ({shares} shares = ${shares * action.price:.0f} < ${min_notional:.0f} minimum)")
-                dropped_actions.append({"ticker": action.ticker, "reason": "position too small",
-                                         "proposal_id": action.proposal_id, "dropped_at": "size_floor",
-                                         "retryable": False})
+            shares = _buy_shares_that_fit(
+                action, shares, available_cash,
+                temporarily_unpriced_sells=temporarily_unpriced_sells,
+                dropped_actions=dropped_actions,
+                retryable_proposal_ids=retryable_proposal_ids,
+            )
+            if shares is None:
                 continue
-            # BUY: cap to what cash can afford
-            if action.price > 0:
-                max_affordable = int(available_cash / action.price)
-            else:
-                max_affordable = 0
-            if max_affordable < 1:
-                _cash_retry = bool(temporarily_unpriced_sells)
-                print(
-                    f"  {'⏸️  Retaining' if _cash_retry else '⏭️  Skipping'} "
-                    f"BUY {action.ticker}: insufficient cash (need "
-                    f"${shares * action.price:,.0f}, have ${available_cash:,.0f})"
-                )
-                dropped_actions.append({"ticker": action.ticker, "reason": "insufficient cash",
-                                         "proposal_id": action.proposal_id, "dropped_at": "cash",
-                                         "retryable": _cash_retry,
-                                         "retry_reason": (
-                                             "DEPENDENT_ON_RETRYABLE_SELLS"
-                                             if _cash_retry else None
-                                         )})
-                if _cash_retry:
-                    retryable_proposal_ids.add(str(action.proposal_id or ""))
-                continue
-            if shares > max_affordable:
-                print(f"  ⚠️  {action.ticker}: Capping shares {shares} → {max_affordable} (cash constraint)")
-                shares = max_affordable
             available_cash -= shares * action.price
 
         # Apply the (default-off) slippage model to the booked fill price.
