@@ -1518,6 +1518,27 @@ def _dedupe_records(records: list[dict], *keys: str) -> list[dict]:
     return out
 
 
+def _refuse_without_decision_record(analysis_result: dict, actions_to_execute: list,
+                                    portfolio_id: str | None) -> dict | None:
+    """The refusal to return when there is no saved decision record, else None."""
+    # ── Decision-record gate (review phase 8, Greg 2026-11-03) ──────────────
+    # An analysis whose decision trace failed to save carries no trace_id, so
+    # the replay guard below (filled proposal IDs for this trace) cannot run.
+    # Refuse rather than fill without it; nothing is written.
+    _record_error = analysis_result.get("decision_record_error")
+    if actions_to_execute and _record_error:
+        msg = (
+            "Execution BLOCKED: this analysis has no saved decision record, so the "
+            "guard against filling the same proposal twice cannot run. Nothing was "
+            f"written. Re-run Analyze, then approve again. ({_record_error})"
+        )
+        _diag.error("execute %s: refused, the decision record is missing: %s",
+                    portfolio_id, _record_error)
+        return {"executed": 0, "blocked": True, "blocked_reason": "DECISION RECORD MISSING",
+                "message": msg}
+    return None
+
+
 def execute_approved_actions(
     analysis_result: dict,
     portfolio_id: str = None,
@@ -1581,21 +1602,9 @@ def execute_approved_actions(
                                transactions=[], drops=[])
         return {"executed": 0, "message": "No actions to execute"}
 
-    # ── Decision-record gate (review phase 8, Greg 2026-11-03) ──────────────
-    # An analysis whose decision trace failed to save carries no trace_id, so
-    # the replay guard below (filled proposal IDs for this trace) cannot run.
-    # Refuse rather than fill without it; nothing is written.
-    _record_error = analysis_result.get("decision_record_error")
-    if actions_to_execute and _record_error:
-        msg = (
-            "Execution BLOCKED: this analysis has no saved decision record, so the "
-            "guard against filling the same proposal twice cannot run. Nothing was "
-            f"written. Re-run Analyze, then approve again. ({_record_error})"
-        )
-        _diag.error("execute %s: refused, the decision record is missing: %s",
-                    portfolio_id, _record_error)
-        return {"executed": 0, "blocked": True, "blocked_reason": "DECISION RECORD MISSING",
-                "message": msg}
+    _refusal = _refuse_without_decision_record(analysis_result, actions_to_execute, portfolio_id)
+    if _refusal:
+        return _refusal
 
     # ── Market-status gate (audit 0.1, hardened after CBZ 2026-07-29) ────────
     # Regular hours use the cross-validated Public/yfinance path below.
