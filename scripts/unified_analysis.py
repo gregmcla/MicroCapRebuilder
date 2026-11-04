@@ -1916,6 +1916,25 @@ def _decision_drift_blocks(action, fresh: float, old_price: float, _drift: float
     return False
 
 
+def _refresh_action_to_fresh_price(action, fresh: float, old_price: float) -> None:
+    """Move an action onto the fresh price, in place; a BUY keeps its dollars and % levels."""
+    if action.action_type == "BUY":
+        # Preserve stop/target as % distances from the old price, then rescale
+        stop_pct = (old_price - action.stop_loss) / old_price if old_price > 0 else 0.08
+        target_pct = (action.take_profit - old_price) / old_price if old_price > 0 else 0.20
+        old_dollar_value = action.shares * old_price
+        action.price = round(fresh, 4)
+        action.shares = max(1, int(old_dollar_value / fresh))
+        action.stop_loss = round(fresh * (1 - stop_pct), 2)
+        action.take_profit = round(fresh * (1 + target_pct), 2)
+        print(f"  🔄 {action.ticker}: refreshed BUY price ${old_price:.2f} → ${fresh:.2f} "
+              f"({action.shares} shares, stop ${action.stop_loss:.2f}, target ${action.take_profit:.2f})")
+    else:
+        # For sells, just update the price — no stop/target to rescale
+        action.price = round(fresh, 4)
+        print(f"  🔄 {action.ticker}: refreshed SELL price ${old_price:.2f} → ${fresh:.2f}")
+
+
 @dataclass
 class _PriceChecks:
     """What the price guards decided. A proposal not in ``confirmed_price_ids`` does not fill."""
@@ -1986,21 +2005,7 @@ def _apply_price_guards(actions_to_execute: list, quotes: _FillQuotes, *,
         confirmed_price_ids.add(proposal_id)
         if _drift < 0.001:
             continue  # price hasn't moved meaningfully, skip rescale
-        if action.action_type == "BUY":
-            # Preserve stop/target as % distances from the old price, then rescale
-            stop_pct = (old_price - action.stop_loss) / old_price if old_price > 0 else 0.08
-            target_pct = (action.take_profit - old_price) / old_price if old_price > 0 else 0.20
-            old_dollar_value = action.shares * old_price
-            action.price = round(fresh, 4)
-            action.shares = max(1, int(old_dollar_value / fresh))
-            action.stop_loss = round(fresh * (1 - stop_pct), 2)
-            action.take_profit = round(fresh * (1 + target_pct), 2)
-            print(f"  🔄 {action.ticker}: refreshed BUY price ${old_price:.2f} → ${fresh:.2f} "
-                  f"({action.shares} shares, stop ${action.stop_loss:.2f}, target ${action.take_profit:.2f})")
-        else:
-            # For sells, just update the price — no stop/target to rescale
-            action.price = round(fresh, 4)
-            print(f"  🔄 {action.ticker}: refreshed SELL price ${old_price:.2f} → ${fresh:.2f}")
+        _refresh_action_to_fresh_price(action, fresh, old_price)
     return _PriceChecks(confirmed_price_ids=confirmed_price_ids, bad_data_tickers=bad_data_tickers,
                         temporary_price_ids=temporary_price_ids, decision_prices=decision_prices,
                         price_rejection_reason=price_rejection_reason)
