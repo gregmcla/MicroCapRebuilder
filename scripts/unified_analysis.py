@@ -2208,14 +2208,63 @@ def _recheck_constraints(state, actions_to_execute: list, all_reviewed: list, *,
     return actions_to_execute, temporarily_unpriced_sells
 
 
+def _trade_rationale_json(reviewed, action, *, quotes: _FillQuotes, _off_session: bool) -> str:
+    """The rationale JSON for a ledger row, so the UI can show why the trade was made."""
+    quote_times, quote_sources = quotes.quote_times, quotes.quote_sources
+    quote_provenance, public_tickers = quotes.quote_provenance, quotes.public_tickers
+    # Build trade rationale JSON so the UI can display "why was this trade made"
+    _fs = action.factor_scores or {}
+    _top_factors = sorted(
+        [{"name": k, "score": round(float(v), 1)} for k, v in _fs.items() if k != "composite"],
+        key=lambda x: x["score"], reverse=True
+    )[:3]
+    _ai_decision = reviewed.decision.value if hasattr(reviewed.decision, "value") else str(reviewed.decision)
+    _trade_rationale = json.dumps({
+        "ai_decision": _ai_decision,
+        "ai_confidence": (
+            round(float(reviewed.confidence), 3)
+            if reviewed.confidence is not None else None
+        ),
+        "ai_reasoning": (reviewed.ai_reasoning or "")[:500],
+        "mandate_fit": action.mandate_fit,
+        "ai_model": getattr(reviewed, "ai_model", None) or "",
+        "quant_reason": action.reason or "",
+        "regime": action.regime or "",
+        "top_factors": _top_factors,
+        "fill_price_source": (
+            quote_sources.get(action.ticker, "") if _off_session else
+            "public.com" if action.ticker in public_tickers else
+            "yfinance"
+        ),
+        "fill_quote_at": (
+            quote_times.get(action.ticker, "") if _off_session else ""
+        ),
+        "fill_quote_age_seconds": (
+            (quote_provenance.get(action.ticker) or {}).get("age_seconds")
+            if _off_session else None
+        ),
+        "fill_quote_session": (
+            (quote_provenance.get(action.ticker) or {}).get("quote_session")
+            if _off_session else "OPEN"
+        ),
+        "fill_quote_is_live": (
+            (quote_provenance.get(action.ticker) or {}).get("is_live")
+            if _off_session else True
+        ),
+        "fill_quote_policy": (
+            (quote_provenance.get(action.ticker) or {}).get("policy")
+            if _off_session else "live_cross_checked"
+        ),
+    })
+    return _trade_rationale
+
+
 def _build_cash_checked_rows(state, actions_to_execute: list, *, quotes: _FillQuotes,
                              decision_prices: dict, temporarily_unpriced_sells: list,
                              dropped_actions: list, retryable_proposal_ids: set,
                              _buy_facts, _market_status: str, _off_session: bool,
                              _slippage_bps: float, _trace_id: str) -> list:
     """Sells first, then buys against running cash: a (reviewed, ledger row) pair for each that fits."""
-    quote_times, quote_sources = quotes.quote_times, quotes.quote_sources
-    quote_provenance, public_tickers = quotes.quote_provenance, quotes.public_tickers
     # Sort: sells first so freed cash is available for transaction writes.
     actions_to_execute.sort(key=lambda r: 0 if r.original.action_type == "SELL" else 1)
 
@@ -2284,50 +2333,9 @@ def _build_cash_checked_rows(state, actions_to_execute: list, *, quotes: _FillQu
             _booked_price = action.price * (1 + _adj) if action.action_type == "BUY" \
                 else action.price * (1 - _adj)
 
-        # Build trade rationale JSON so the UI can display "why was this trade made"
-        _fs = action.factor_scores or {}
-        _top_factors = sorted(
-            [{"name": k, "score": round(float(v), 1)} for k, v in _fs.items() if k != "composite"],
-            key=lambda x: x["score"], reverse=True
-        )[:3]
-        _ai_decision = reviewed.decision.value if hasattr(reviewed.decision, "value") else str(reviewed.decision)
-        _trade_rationale = json.dumps({
-            "ai_decision": _ai_decision,
-            "ai_confidence": (
-                round(float(reviewed.confidence), 3)
-                if reviewed.confidence is not None else None
-            ),
-            "ai_reasoning": (reviewed.ai_reasoning or "")[:500],
-            "mandate_fit": action.mandate_fit,
-            "ai_model": getattr(reviewed, "ai_model", None) or "",
-            "quant_reason": action.reason or "",
-            "regime": action.regime or "",
-            "top_factors": _top_factors,
-            "fill_price_source": (
-                quote_sources.get(action.ticker, "") if _off_session else
-                "public.com" if action.ticker in public_tickers else
-                "yfinance"
-            ),
-            "fill_quote_at": (
-                quote_times.get(action.ticker, "") if _off_session else ""
-            ),
-            "fill_quote_age_seconds": (
-                (quote_provenance.get(action.ticker) or {}).get("age_seconds")
-                if _off_session else None
-            ),
-            "fill_quote_session": (
-                (quote_provenance.get(action.ticker) or {}).get("quote_session")
-                if _off_session else "OPEN"
-            ),
-            "fill_quote_is_live": (
-                (quote_provenance.get(action.ticker) or {}).get("is_live")
-                if _off_session else True
-            ),
-            "fill_quote_policy": (
-                (quote_provenance.get(action.ticker) or {}).get("policy")
-                if _off_session else "live_cross_checked"
-            ),
-        })
+        _trade_rationale = _trade_rationale_json(
+            reviewed, action, quotes=quotes, _off_session=_off_session,
+        )
 
         tx = {
             "transaction_id": str(uuid.uuid4())[:8],
