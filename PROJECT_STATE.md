@@ -514,9 +514,10 @@ Phase 9, one way to fetch prices (§8), is merged to main (PR 13, `ffd07989b`, 2
 quotes and company info, and `scripts/price_sanity.py` holds the "price looks wrong" rules, named for purpose
 with their thresholds unchanged. Behaviour-neutral: pin tests stub Yahoo itself and pass unchanged on the
 pre-phase-9 code. `scripts/tests/test_price_layer_boundary.py` fails on any new direct path. Still outside the
-layer: the bar store (scan only), `Ticker.news`, ETF `funds_data`, `scripts/archive/`, and the scan's two
-Public.com calls, which skip the market-closed guard, so moving them would change MAX2's off-session scan (left
-for Greg). The empty news fetch is recorded as a finding only.
+layer: the bar store (scan only), `Ticker.news`, ETF `funds_data` and `scripts/archive/`. A follow-up on main, Greg's
+call and the one deliberate behaviour change (for v40): the scan now asks Public.com in the regular session only
+(`_refresh_live_prices`), so off-session scans use the last close, which changes MAX2's off-session scan inputs. The
+empty news fetch is recorded as a finding only.
 
 Before v34, v33 (`v33-d0c0e1b18fef`) was deployed 2026-11-02 15:48-15:53 ET from main `9a1365f90`; materials are in
 `~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v33-20261102/`; harness 504, health green.

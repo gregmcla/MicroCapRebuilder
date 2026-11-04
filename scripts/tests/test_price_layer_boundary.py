@@ -25,7 +25,6 @@ DOWNLOAD_ALLOWED = {"scripts/price_layer.py"}
 # Modules that may import public_quotes.
 PUBLIC_ALLOWED = {
     "scripts/price_layer.py": "the layer itself",
-    "scripts/stock_discovery.py": "unguarded off-session, a behaviour call left to Greg",
 }
 
 DOWNLOADS = {"cached_download", "uncached_download", "_serialized_download"}

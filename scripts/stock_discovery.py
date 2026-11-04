@@ -29,7 +29,7 @@ import warnings
 
 import numpy as np
 import pandas as pd
-from price_layer import company_info, daily_bars
+from price_layer import company_info, daily_bars, live_quotes, live_quotes_available
 import metadata_cache
 
 warnings.filterwarnings("ignore", category=FutureWarning)
@@ -1522,6 +1522,28 @@ class StockDiscovery:
         # Persist newly fetched info to disk so next scan reuses it
         self._save_disk_info_cache()
 
+    def _refresh_live_prices(self) -> None:
+        """Public.com prices for the universe, regular session only.
+
+        Overwrites only the "today's close" data point used in scoring; OHLCV
+        history from yfinance is still used for all multi-period calculations.
+        Off-session there are no live prices and every reader falls back to the
+        last close: Public.com serves stale quotes then (2026-07-05).
+        """
+        self._live_prices = {}
+        try:
+            from data_freshness import market_status
+
+            status = market_status()
+            if live_quotes_available(status):
+                t0 = time.time()
+                live_prices, failures = live_quotes(self.scan_universe, session_status=status)
+                self._live_prices = live_prices
+                print(f"  Public.com live prices: {len(live_prices)} tickers "
+                      f"({len(failures)} unavailable) in {time.time() - t0:.1f}s")
+        except Exception as e:
+            print(f"  Public.com price refresh skipped: {e}")
+
     def _score_all_universe(self) -> List["DiscoveredStock"]:
         """Score every ticker in the universe directly, bypassing scan gates.
 
@@ -1607,15 +1629,7 @@ class StockDiscovery:
                 print(f"  [scan-health] bars heartbeat skipped: {_he}")
 
         # Phase 1b: Public.com live prices
-        try:
-            from public_quotes import fetch_live_quotes, is_configured as public_configured
-            if public_configured():
-                t0 = time.time()
-                live_prices, failures = fetch_live_quotes(self.scan_universe)
-                self._live_prices = live_prices
-                print(f"  Public.com live prices: {len(live_prices)} tickers in {time.time() - t0:.1f}s")
-        except Exception as e:
-            print(f"  Public.com price refresh skipped: {e}")
+        self._refresh_live_prices()
 
         # Phase 2: Price/volume pre-filter
         def _get_cached_df(ticker: str):
@@ -1955,18 +1969,7 @@ class StockDiscovery:
         print(f"  Price pre-warm done in {time.time() - t0:.1f}s")
 
         # Phase 1b: Refresh current prices via Public.com (real-time, single batch call).
-        # Overwrites only the "today's close" data point used in scoring — OHLCV history
-        # from yfinance is still used for all multi-period calculations.
-        try:
-            from public_quotes import fetch_live_quotes, is_configured as public_configured
-            if public_configured():
-                t0 = time.time()
-                live_prices, failures = fetch_live_quotes(self.scan_universe)
-                self._live_prices = live_prices
-                print(f"  Public.com live prices: {len(live_prices)} tickers "
-                      f"({len(failures)} unavailable) in {time.time() - t0:.1f}s")
-        except Exception as e:
-            print(f"  Public.com price refresh skipped: {e}")
+        self._refresh_live_prices()
 
         # Phase 2: Price/volume pre-filter (no .info calls, just cached price data)
         def _get_cached_df(ticker: str):
