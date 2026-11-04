@@ -2143,9 +2143,10 @@ def _skip_already_filled(state, _trace_id: str, _prior_transactions: list,
     return _prior_transactions, dropped_actions, actions_to_execute
 
 
-def _recheck_constraints(state, actions_to_execute: list, all_reviewed: list, *,
-                         portfolio_id: str | None, sector_map: dict, temporary_price_ids: set,
-                         dropped_actions: list, retryable_proposal_ids: set) -> tuple[list, list]:
+def _recheck_constraints(state, actions_to_execute: list, approved: list, modified: list, *,
+                         portfolio_id: str | None, _buy_sector_map: dict, _prefetched_sectors: dict,
+                         temporary_price_ids: set, dropped_actions: list,
+                         retryable_proposal_ids: set) -> tuple[list, list]:
     """The actions the constraint engine still allows, and the sells a dependent BUY may wait on."""
     # Re-run the exact analyze-time portfolio engine against the locked,
     # current book and fresh execution prices.  The approved share count is
@@ -2160,11 +2161,11 @@ def _recheck_constraints(state, actions_to_execute: list, all_reviewed: list, *,
         actions=actions_to_execute,
         # Sectors looked up just before the lock fill the analysis gaps, so
         # a switched-on sector limit judges the best evidence available.
-        sector_map=sector_map,
+        sector_map={**_buy_sector_map, **_prefetched_sectors},
         execution_recheck=True,
     )
     temporarily_unpriced_sells = [
-        reviewed for reviewed in all_reviewed
+        reviewed for reviewed in (approved + modified)
         if str(reviewed.original.proposal_id or "") in temporary_price_ids
         and reviewed.original.action_type == "SELL"
     ]
@@ -3026,8 +3027,8 @@ def execute_approved_actions(
         print(f"{'='*60}\n")
 
         actions_to_execute, temporarily_unpriced_sells = _recheck_constraints(
-            state, actions_to_execute, approved + modified, portfolio_id=portfolio_id,
-            sector_map={**_buy_sector_map, **_prefetched_sectors},
+            state, actions_to_execute, approved, modified, portfolio_id=portfolio_id,
+            _buy_sector_map=_buy_sector_map, _prefetched_sectors=_prefetched_sectors,
             temporary_price_ids=checks.temporary_price_ids, dropped_actions=dropped_actions,
             retryable_proposal_ids=retryable_proposal_ids,
         )
