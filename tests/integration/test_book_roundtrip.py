@@ -73,3 +73,25 @@ def test_cash_from_the_ledger_is_exact_to_the_cent(seed_portfolio):
     state = load_portfolio_state(fetch_prices=False, portfolio_id=desk.portfolio_id)
     # 1,000,000 + 250,000 deposit - 1,000.50 withdrawal - buys + the sell
     assert round(state.cash, 2) == round(1_000_000 + 250_000 - 1000.5 - 1724.4 - 1487.5 + 155.0, 2)
+
+
+def test_a_long_decimal_in_a_book_is_kept_exactly(seed_portfolio):
+    """pandas 3 reads every CSV number exactly. pandas 2 could nudge the last
+    digits of a long decimal on each rewrite (11235.300000000001 to 11235.3)."""
+    from portfolio_state import load_portfolio_state, save_transactions_batch
+
+    desk = _desk(seed_portfolio)
+    ledger = TRANSACTIONS.replace("1724.4", "1724.4000000000003")
+    desk.transactions_path().write_text(ledger)
+    state = load_portfolio_state(fetch_prices=False, portfolio_id=desk.portfolio_id)
+    assert state.transactions.to_csv(index=False) == ledger
+
+    save_transactions_batch(state, [{
+        "transaction_id": "new00001", "date": "2026-11-04T10:00:00", "ticker": "ABC", "action": "SELL",
+        "shares": 20, "price": 15.5, "total_value": 11235.300000000001, "reason": "SIGNAL",
+    }])
+    written = desk.transactions_path().read_text()
+    assert written.startswith(ledger)
+    reread = load_portfolio_state(fetch_prices=False, portfolio_id=desk.portfolio_id)
+    assert reread.transactions.to_csv(index=False) == written
+    assert "11235.300000000001" in written

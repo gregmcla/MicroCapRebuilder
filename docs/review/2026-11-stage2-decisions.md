@@ -581,6 +581,63 @@ Separately, and **now**: rebuild the Mac's environment from
 
 **Greg's call:** Accepted the recommendation (2026-11-02).
 
+### The pandas upgrade: what it needs from a deploy (phase 11, 2026-11-04)
+
+pandas moves from 2.3.1 to 3.1.1. That is the only line changed in
+`requirements.txt`. Greg's gate: it does not merge or deploy until a 17:00 ET
+ingest has run cleanly on the v40 price layer, so a failure there can't be
+confused with this change.
+
+Every release today shares one installed venv, and `deploy-vNN.py` asserts that
+`requirements.txt` is byte-identical to the previous release. This release can't
+use that path. The release scripts live outside this repo. This is what should
+change, for whoever writes them:
+
+1. **Build a new venv beside the shared one.** Never upgrade the shared one in
+   place: v41 and any rollback run from it. Install with Python 3.12.3 from this
+   release's `requirements.txt`. Then `pip check` must be clean and `pip freeze`
+   must equal `requirements.txt`. It takes about 475 MB.
+2. **Check it before the switch, with the services still on the old venv:**
+   - Run the release harness with the new venv's Python.
+   - Copy each desk's `positions.csv`, `transactions.csv` and
+     `daily_snapshots.csv` aside, read and rewrite the copies with pandas 3, and
+     `cmp` them. Any file MCR wrote must come back identical. A difference means
+     a hand edit (`12.50` becomes `12.5`, on either version) or something new to
+     diagnose. Stop and look.
+   - Read the real bar store with both venvs, read-only, and compare row counts
+     and a checksum of `close`.
+3. **Point only the new release at the new venv.** Its `.venv` points at the new
+   venv, and v41's stays as it is. Replace the byte-identical assertion with a
+   check that the venv a release points at was built from that release's
+   `requirements.txt`. Runtime provenance has to record the venv. Changing only
+   the `current` symlink already fails the provenance checks (`DEVELOPMENT.md`).
+4. **Restart everything that runs Python.** systemd units start
+   `/opt/mcr/current/.venv/bin/python`, so the API and the timers pick up the
+   new venv at their next start. The usual rules still apply: start right after
+   a quarter-hour tick, and check backup headroom.
+5. **Rollback points back at v41 and the old venv.** Keep the old venv until the
+   new release has been through a full cycle: ingest, scan, analyze, execute.
+   Data written by pandas 3 stays readable on 2.3.1, checked in both directions:
+   - Books are plain CSV.
+   - Bar store files keep their column types (`string`, `timestamp[ns]`), because
+     `market_store` pins them.
+   - The one exception is the short-lived bars cache: a frame pickled by pandas 3
+     does not load on pandas 2. `yf_session` already treats that as a corrupt
+     entry, evicts it and refetches, so a rollback costs some refetching. Clearing
+     `yf_cache` during a rollback avoids the burst.
+6. **Watch after go-live:** the first ingest and scan, `TypeError` in the logs,
+   evictions marked "corrupt", and `mcr verify` on every desk after the first
+   trade.
+
+**One thing changes in the books, on purpose.** pandas 3 reads every CSV number
+exactly. pandas 2 could nudge the last digits of a long decimal each time a file
+was rewritten (`11235.300000000001` became `11235.3`). With 3.1.1 those digits
+stay put, and the old behaviour can no longer be selected (`float_precision` has
+no effect). The largest difference measured was $0.00000000001. Rewriting a file
+pandas 2 wrote changes nothing. Running 3,000 random desks through execute with
+pandas 2 patched to read numbers exactly gave identical bytes in all 3,000, so
+this is the only difference found there.
+
 ## 13. CSV files vs a database
 
 **Today.** Each desk's books are three CSV files, written:
