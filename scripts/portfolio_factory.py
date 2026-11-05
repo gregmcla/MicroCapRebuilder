@@ -644,6 +644,7 @@ def recapitalize(portfolio_id: str, amount: float, note: str = "") -> dict:
         )
 
     import pandas as pd
+    from pandas_compat import concat_rows
     from schema import TRANSACTION_COLUMNS, Action
     from portfolio_lock import portfolio_lock
     from portfolio_state import load_portfolio_state
@@ -669,7 +670,7 @@ def recapitalize(portfolio_id: str, amount: float, note: str = "") -> dict:
         })
         if tx_file.exists():
             df = pd.read_csv(tx_file)
-            df = pd.concat([df, pd.DataFrame([row])], ignore_index=True)
+            df = concat_rows([df, pd.DataFrame([row])])
         else:
             df = pd.DataFrame([row], columns=TRANSACTION_COLUMNS)
         tmp = tx_file.with_name(tx_file.name + ".tmp")

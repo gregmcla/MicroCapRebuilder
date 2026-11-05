@@ -534,6 +534,10 @@ empty news fetch is recorded as a finding only.
 Phase 10, splitting `execute_approved_actions` (§3), is merged to main (PR 14, `2eb1f934a`, 2026-11-04; live in
 v41). Pure extraction into named private steps, frozen by a byte-for-byte
 harness (`tests/integration/test_execute_characterization.py`). No guard, threshold, ordering or lock scope changed.
+Phase 11, pandas 2.3.1 to 3.1.1 (§12), is on a branch and neither merged nor deployed. It waits for a clean 17:00 ET
+ingest on the v40 price layer, and it cannot use the normal deploy path because the venv is shared. The deploy needs are
+in `docs/review/2026-11-stage2-decisions.md` §12. `scripts/pandas_compat.py` holds the three rules that keep the books
+the same on both versions; use `concat_rows` and `set_cell` when combining book tables or writing a book cell.
 
 Before v34, v33 (`v33-d0c0e1b18fef`) was deployed 2026-11-02 15:48-15:53 ET from main `9a1365f90`; materials are in
 `~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v33-20261102/`; harness 504, health green.

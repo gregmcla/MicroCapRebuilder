@@ -153,3 +153,32 @@ def test_repair_with_no_reference_history_takes_no_lock_and_writes_nothing(tmp_p
     result = repair_benchmark_history.repair_desk(pid)
     assert result["skipped"] == "no history for ^GSPC"
     assert seen == [] and snaps.read_bytes() == before
+
+
+# ─── A blank or whole-number column takes the value that repairs it ──────────
+
+def test_backfill_sectors_fills_an_all_blank_column(monkeypatch, tmp_path):
+    import backfill_sectors
+    import data_files
+
+    positions = data_files.get_positions_file("desk")
+    positions.parent.mkdir(parents=True, exist_ok=True)
+    positions.write_text("ticker,shares,sector\nAAA,10,\nBBB,5,\n")
+    monkeypatch.setattr(backfill_sectors, "_resolve_sector", lambda ticker: "Energy" if ticker == "AAA" else "")
+    result = backfill_sectors.backfill_portfolio("desk")
+    assert result["still_blank"] == ["BBB"]
+    assert positions.read_text() == "ticker,shares,sector\nAAA,10,Energy\nBBB,5,\n"
+
+
+def test_repair_writes_a_fractional_level_into_a_whole_number_column(tmp_path, monkeypatch):
+    pid = "desk"
+    desk = tmp_path / "portfolios" / pid
+    desk.mkdir(parents=True)
+    (desk / "config.json").write_text(json.dumps({"benchmark_symbol": "^GSPC"}))
+    snaps = desk / "daily_snapshots.csv"
+    snaps.write_text("date,benchmark_value\n2026-10-01,6500\n2026-10-02,179\n2026-10-03,6600\n")
+    monkeypatch.setattr(repair_benchmark_history, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(repair_benchmark_history, "_closes", lambda *a: pd.Series(
+        {"2026-10-01": 6500.0, "2026-10-02": 6550.25, "2026-10-03": 6600.0}))
+    assert repair_benchmark_history.repair_desk(pid)["repaired"] == 1
+    assert snaps.read_text() == "date,benchmark_value\n2026-10-01,6500.0\n2026-10-02,6550.25\n2026-10-03,6600.0\n"

@@ -24,6 +24,7 @@ import pandas as pd
 from price_layer import company_info
 
 from data_files import get_positions_file
+from pandas_compat import set_cell
 
 
 _DATA_DIR = Path(__file__).parent.parent / "data"
@@ -80,7 +81,7 @@ def backfill_portfolio(portfolio_id: str, dry_run: bool = False) -> dict:
         ticker = str(df.at[idx, "ticker"])
         resolved = _resolve_sector(ticker)
         if resolved:
-            df.at[idx, "sector"] = resolved
+            set_cell(df, idx, "sector", resolved)
             filled += 1
             print(f"  ✓ {ticker:10s}  →  {resolved}")
         else:

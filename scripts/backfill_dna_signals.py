@@ -23,6 +23,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 import pandas as pd
 
 from data_files import get_transactions_file
+from pandas_compat import as_text, set_cell
 
 
 _DATA_DIR = Path(__file__).parent.parent / "data"
@@ -79,8 +80,8 @@ def _rows_needing_signals(df: pd.DataFrame):
     if "market_cap_at_entry_m" not in df.columns:
         df["market_cap_at_entry_m"] = ""
     buys_mask = df["action"].astype(str).str.upper() == "BUY"
-    needs_heat = buys_mask & (df["heat_at_entry"].astype(str).isin(["", "nan", "None"]))
-    needs_mcap = buys_mask & (df["market_cap_at_entry_m"].astype(str).isin(["", "nan", "None"]))
+    needs_heat = buys_mask & (as_text(df["heat_at_entry"]).isin(["", "nan", "None"]))
+    needs_mcap = buys_mask & (as_text(df["market_cap_at_entry_m"]).isin(["", "nan", "None"]))
     return df, buys_mask, needs_heat, needs_mcap
 
 
@@ -141,12 +142,12 @@ def backfill_portfolio(portfolio_id: str, dry_run: bool = False) -> dict:
             if needs_heat[idx]:
                 heat = social.get(ticker, "")
                 if heat:
-                    df.at[idx, "heat_at_entry"] = heat
+                    set_cell(df, idx, "heat_at_entry", heat)
                     heat_filled += 1
             if needs_mcap[idx]:
                 mcap = mcap_cache.get(ticker, 0.0)
                 if mcap > 0:
-                    df.at[idx, "market_cap_at_entry_m"] = mcap
+                    set_cell(df, idx, "market_cap_at_entry_m", mcap)
                     mcap_filled += 1
 
         if dry_run:

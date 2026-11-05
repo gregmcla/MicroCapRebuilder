@@ -479,7 +479,7 @@ class StockScorer:
             return 50.0, False
 
         # Calculate daily returns volatility
-        returns = df["Close"].pct_change().dropna()
+        returns = df["Close"].ffill().pct_change().dropna()
         if len(returns) < 5:
             return 50.0, False
 

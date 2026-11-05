@@ -30,6 +30,7 @@ def persist_operative_stops(state) -> int:
     ticker RiskLayer couldn't evaluate keeps its previously-persisted stop
     rather than being nulled.
     """
+    from pandas_compat import set_cell
     from risk_layer import RiskLayer
     import pandas as pd
 
@@ -47,8 +48,8 @@ def persist_operative_stops(state) -> int:
         rec = getattr(sl, "recommended_stop", None)
         if rec is None or float(rec) <= 0:
             continue
-        state.positions.at[idx, "effective_stop"] = round(float(rec), 2)
-        state.positions.at[idx, "effective_stop_type"] = str(sl.stop_type)
+        set_cell(state.positions, idx, "effective_stop", round(float(rec), 2))
+        set_cell(state.positions, idx, "effective_stop_type", str(sl.stop_type))
         updated += 1
     if updated:
         print(f"  Operative stops persisted for {updated}/{state.num_positions} positions")

@@ -47,7 +47,7 @@ narwhals==2.15.0
 numpy==2.3.2
 openai==1.99.1
 packaging==25.0
-pandas==2.3.1
+pandas==3.1.1
 peewee==3.18.2
 pillow==11.3.0
 platformdirs==4.3.8

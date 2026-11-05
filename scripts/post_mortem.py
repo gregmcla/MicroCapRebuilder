@@ -18,6 +18,8 @@ from pathlib import Path
 
 import pandas as pd
 
+from pandas_compat import concat_rows
+
 # ─── Paths ───
 SCRIPT_DIR = Path(__file__).parent
 DATA_DIR = SCRIPT_DIR.parent / "data"
@@ -301,7 +303,7 @@ def save_post_mortem(post_mortem: PostMortem, portfolio_id: str = None):
 
     if target.exists():
         df_existing = pd.read_csv(target)
-        df_combined = pd.concat([df_existing, df_new], ignore_index=True)
+        df_combined = concat_rows([df_existing, df_new])
     else:
         df_combined = df_new
 

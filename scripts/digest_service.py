@@ -8,6 +8,8 @@ derived lifecycle policy permits aggregation.
 import math
 import pandas as pd
 
+from pandas_compat import as_text
+
 
 def _f(v, default=0.0):
     """NaN/inf-safe float coercion (mirrors api/routes/portfolios.py)."""
@@ -351,7 +353,7 @@ def build_recap(txns_by_pid: dict, since: str, movers: list, regime: dict) -> di
     for pid, df in txns_by_pid.items():
         if df is None or df.empty or "action" not in df.columns:
             continue
-        recent = df[df["date"].astype(str) >= since]
+        recent = df[as_text(df["date"]) >= since]
         for _, tx in recent.iterrows():
             entry = {"pid": pid, "ticker": str(tx.get("ticker", "")),
                      "value": _f(tx.get("total_value")), "reason": str(tx.get("reason", ""))}

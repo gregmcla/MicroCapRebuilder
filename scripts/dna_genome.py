@@ -453,6 +453,7 @@ def _measured_catalyst_hunting(pid: str, days: Optional[int]) -> tuple[float, fl
     try:
         from data_files import get_transactions_file
         import pandas as pd
+        from pandas_compat import as_text
         tx_file = get_transactions_file(pid)
         if not tx_file.exists():
             return 30.0, 0.0
@@ -467,7 +468,7 @@ def _measured_catalyst_hunting(pid: str, days: Optional[int]) -> tuple[float, fl
     if days is not None:
         from datetime import date as _date, timedelta as _td
         cutoff = (_date.today() - _td(days=days)).isoformat()
-        buys = buys[buys["date"].astype(str) >= cutoff]
+        buys = buys[as_text(buys["date"]) >= cutoff]
     if buys.empty:
         return 30.0, 0.0
 
