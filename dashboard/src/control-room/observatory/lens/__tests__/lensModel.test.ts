@@ -192,6 +192,19 @@ describe("cases the recorded runs never had", () => {
   });
 });
 
+describe("returning to the tab", () => {
+  it("shows what arrived while hidden with no replay", () => {
+    const planned = '{"allocation_plan":[{"ticker":"AAA","shares":10,"price":10,"stop_loss":9,"take_profit":12,"reasoning":"Good."}]';
+    const base = synth().stages!.slice(0, 3);
+    const clock = new LiveClock();
+    clock.observe(buildRun(synth({ status: "running", elapsed_ms: 11000, stages: base })), 11);
+    clock.skipQueue();
+    const run = buildRun(synth({ status: "running", plan_text: planned, elapsed_ms: 60000, stages: base }));
+    clock.observe(run, 60);
+    expect(frameAt(run, 60, clock).cash).toBe(900);
+  });
+});
+
 describe("name matching", () => {
   const keep = new Set(["AAA", "RS", "AI", "VIX"]);
   it("never names words that look like tickers", () => {

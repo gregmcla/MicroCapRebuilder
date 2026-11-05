@@ -382,6 +382,11 @@ export function buildRun(doc: AnalyzeProgressDoc, trace?: DecisionTraceDoc, pack
   };
 }
 
+export function isFallbackRun(trace: DecisionTraceDoc | undefined, packet: PendingSlot | undefined): boolean {
+  const steps = trace?.steps ?? [];
+  return steps.some((step) => (step.step_name ?? step.name) === "ai_allocator_fallback") || String(packet?.ai_mode ?? "").includes("fallback");
+}
+
 const at = (run: LensRun, name: string) => run.events[name] ?? Infinity;
 
 /** The pacing of a finished run. */
@@ -489,6 +494,17 @@ export class LiveClock implements LensClock {
   }
   litFrac(t: number) {
     return t >= this.t0 ? clamp01((t - this.t0) / 1.5) : 0;
+  }
+
+  clone(): LiveClock {
+    const c = new LiveClock();
+    Object.assign(c, this, { plan: new Map(this.plan), order: [...this.order], notesAt: [...this.notesAt], thoughts: [...this.thoughts] });
+    return c;
+  }
+
+  /** The next document is shown as already there, with no queue: the tab was hidden. */
+  skipQueue() {
+    this.seen = false;
   }
 
   /** Called on each new document. `t` is seconds into the run. */

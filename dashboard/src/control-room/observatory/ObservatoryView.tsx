@@ -1,5 +1,6 @@
-/** The Analyze route owns freshness and packet identity. The Decision Field is
- * a read-only projection; it never launches, approves, or executes an action. */
+/** The Analyze route owns freshness and packet identity. The Lens is a read-only
+ * projection; it never launches, approves, or executes an action. The older Decision
+ * Field stays reachable with ?view=field for one release. */
 import { useEffect, useRef } from "react";
 import {
   useAnalyzeProgress,
@@ -14,6 +15,9 @@ import {
 import { completedTrace, progressMatchesTrace } from "./fieldModel";
 import { pendingPacketMatches, progressBelongsToLaunch } from "./runState";
 import DecisionField from "./DecisionField";
+import LensPhone from "./lens/LensPhone";
+import LensView from "./lens/LensView";
+import { useIsPhone } from "../phone/useIsPhone";
 import type { AnalysisMode } from "../router";
 
 interface Props {
@@ -23,7 +27,11 @@ interface Props {
   launchMs: number | null;
 }
 
+const classicRequested = () =>
+  typeof window !== "undefined" && new URLSearchParams(window.location.hash.split("?")[1] ?? "").get("view") === "field";
+
 function ObservatoryRun({ pid, phase, mode, launchMs }: Props) {
+  const phone = useIsPhone();
   const overview = useOverview();
   const book = useDeskState(pid);
   const watchlist = useWatchlist(pid);
@@ -94,11 +102,31 @@ function ObservatoryRun({ pid, phase, mode, launchMs }: Props) {
     error instanceof Error ? error.message : error ? String(error) : null;
   const sealing =
     !waiting && !running && !failed && freshRoute && !packet && !traceReady;
+  const name = overview.data?.portfolios?.find((p) => p.id === pid)?.name ?? pid;
+  const key = progressForField?.started_at ?? traceId ?? "starting";
+  if (!classicRequested()) {
+    const lensProps = {
+      pid,
+      name,
+      mode,
+      progress: progressForField,
+      trace: traceReady ? trace.data : undefined,
+      packet,
+      scanUniverse: scan?.universe,
+      running,
+      waiting,
+      loading: progress.isPending || (!running && !waiting && recent.isPending),
+      sealing: sealing || (!!traceId && trace.isPending && !packet),
+      failed,
+      connectionError,
+    };
+    return phone ? <LensPhone key={key} {...lensProps} /> : <LensView key={key} {...lensProps} />;
+  }
   return (
     <DecisionField
-      key={progressForField?.started_at ?? traceId ?? "starting"}
+      key={key}
       pid={pid}
-      name={overview.data?.portfolios?.find((p) => p.id === pid)?.name ?? pid}
+      name={name}
       mode={mode}
       book={book.data}
       watchlist={watchlist.data}
