@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from api.deps import serialize, validate_portfolio_id
 
 from portfolio_state import load_portfolio_state, invalidate_regime_cache
+from session_pnl import sold_today_pnl
 
 # In-memory cache for ticker company info (name + description) — 24hr TTL
 from cache_layer import get_logger as _cl_get_logger
@@ -209,8 +210,12 @@ def _serialize_state(state):
     # −$33K). Prefer the live per-position sum; fall back to the snapshot delta
     # only when positions carry no live session data.
     _used_live_session = False
-    if session_status != "closed" and not positions.empty and "regular_session_change" in positions.columns:
-        _rs_sum = float(positions["regular_session_change"].fillna(0).sum())
+    # Shares sold today have left the position sum, so add their move back. Before the
+    # open the position moves are still yesterday's, so today's sales wait for the open.
+    _sold_today = sold_today_pnl(transactions, today) if session_status in ("regular_hours", "after_hours") else 0.0
+    _has_moves = not positions.empty and "regular_session_change" in positions.columns
+    if session_status != "closed" and (_has_moves or _sold_today):
+        _rs_sum = (float(positions["regular_session_change"].fillna(0).sum()) if _has_moves else 0.0) + _sold_today
         regular_session_pnl = round(_rs_sum, 2)
         prior_equity = state.total_equity - regular_session_pnl
         if prior_equity > 0:

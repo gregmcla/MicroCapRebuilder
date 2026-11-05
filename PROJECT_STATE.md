@@ -393,6 +393,11 @@ Current operational edges:
   branches. Do not work inside them or trust their stale `CLAUDE.md` files. Decide
   separately whether to archive/remove them.
 
+Today counts shares sold today (`scripts/session_pnl.py`, 2026-11-05, not deployed until recorded below): the held-position sum from
+audit 1.1 plus sale price against the prior close from the bar store, or against the fill for shares bought today. It's added from the
+open on, not before it. A name with no stored close is left out and logged. Replayed on 2026-11-05's real books, MAX2 goes from -$12,600
+to -$93,136 and the fleet from -$77,769 to -$167,293, against an equity change of -$169,052. The Holdings total still covers held names only.
+
 ## Private hosting and development (verified 2026-10-23)
 
 The private OVH VPS is authoritative on the approved immutable v42 release `v42-4f7bd5654dc6`,

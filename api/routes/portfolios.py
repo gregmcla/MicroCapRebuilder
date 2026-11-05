@@ -18,6 +18,7 @@ from portfolio_registry import (
 )
 from strategy_generator import suggest_config_for_dna
 from portfolio_state import load_portfolio_state
+from session_pnl import sold_today_pnl
 from dataclasses import asdict
 
 DATA_DIR = Path(__file__).parent.parent.parent / "data"
@@ -563,9 +564,14 @@ def get_overview():
             # true market move) over the snapshot's equity-delta day_pnl, which a
             # trade realizing a stale mark can sign-flip.
             _used_live = False
-            if (market_open_today and not state.positions.empty
-                    and "regular_session_change" in state.positions.columns):
-                day_pnl = round(float(state.positions["regular_session_change"].fillna(0).sum()), 2)
+            # Shares sold today have left the position sum, so add their move back. Before
+            # the open the position moves are still yesterday's, so today's sales wait.
+            _sold_today = (sold_today_pnl(state.transactions, date.today())
+                           if market_open_today and session_status != "pre_market" else 0.0)
+            _has_moves = not state.positions.empty and "regular_session_change" in state.positions.columns
+            if market_open_today and (_has_moves or _sold_today):
+                _held = float(state.positions["regular_session_change"].fillna(0).sum()) if _has_moves else 0.0
+                day_pnl = round(_held + _sold_today, 2)
                 _used_live = True
             if not _used_live and market_open_today and len(snapshots) >= 1:
                 today_row = snapshots.iloc[-1]
