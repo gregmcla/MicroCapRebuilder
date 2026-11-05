@@ -65,7 +65,19 @@ export interface PortfolioList {
   default_portfolio: string;
 }
 
+/** Today and after-hours figures, kept apart. The one source for both. */
+export interface SessionFigures {
+  session_date: string | null;
+  is_today: boolean;
+  regular_pnl: number;
+  regular_pct: number;
+  extended_pnl: number;
+  extended_pct: number;
+  extended_kind: "after_hours" | "pre_market" | null;
+}
+
 export interface PortfolioSummary {
+  session?: SessionFigures;
   id: string;
   name: string;
   universe: string;
@@ -100,6 +112,7 @@ export interface CrossPortfolioMover {
 }
 
 export interface OverviewData {
+  session?: SessionFigures;
   total_equity: number;
   total_cash: number;
   total_day_pnl: number;
@@ -384,6 +397,7 @@ export interface PortfolioState {
   price_failures: string[];
   day_pnl: number;
   day_pnl_pct: number;
+  session?: SessionFigures;
   session_status?: SessionStatus;
   regular_session_pnl?: number;
   regular_session_pnl_pct?: number;

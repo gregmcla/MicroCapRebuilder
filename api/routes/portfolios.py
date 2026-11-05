@@ -18,6 +18,7 @@ from portfolio_registry import (
 )
 from strategy_generator import suggest_config_for_dna
 from portfolio_state import load_portfolio_state
+from session_figures import combine_session_figures, last_session_date, session_figures
 from dataclasses import asdict
 
 DATA_DIR = Path(__file__).parent.parent.parent / "data"
@@ -541,6 +542,10 @@ def get_overview():
         session_status = "regular_hours" if date.today().weekday() < 5 else "closed"
 
     needs_live_prices = session_status in ("after_hours", "pre_market")
+    try:
+        session_today = _now_et.date()
+    except NameError:
+        session_today = date.today()
 
     portfolios = list_portfolios(active_only=True)
 
@@ -657,6 +662,10 @@ def get_overview():
                 "session_status": session_status,
                 "regular_session_pnl": round(regular_session_pnl, 2),
                 "extended_hours_pnl": round(extended_hours_pnl, 2),
+                "session": session_figures(
+                    state.positions, state.total_equity, session_status=session_status,
+                    last_session_date=last_session_date(snapshots), today=session_today,
+                ),
                 "all_time_pnl": round(all_time_pnl, 2),
                 "total_return_pct": round(total_return_pct, 2),
                 "net_deposits": round(total_deposits - total_withdrawals, 2),
@@ -687,6 +696,7 @@ def get_overview():
     total_positions = 0
     total_all_time_pnl = 0.0
     total_starting_capital = 0.0
+    session_rows = []
 
     with ThreadPoolExecutor(max_workers=min(len(portfolios), 8)) as pool:
         futures = {pool.submit(_load_one, p): p for p in portfolios}
@@ -705,6 +715,7 @@ def get_overview():
                 total_all_time_pnl += all_time_pnl
                 total_starting_capital += starting_capital
                 total_positions += state.num_positions
+                session_rows.append((summary["session"], state.total_equity))
 
     # Restore deterministic portfolio ordering (futures complete in arrival order).
     portfolio_order = {p.id: i for i, p in enumerate(portfolios)}
@@ -723,6 +734,7 @@ def get_overview():
         "execution_window": execution_window,
         "total_regular_session_pnl": round(total_regular_session_pnl, 2),
         "total_extended_hours_pnl": round(total_extended_hours_pnl, 2),
+        "session": combine_session_figures(session_rows),
         "total_unrealized_pnl": round(total_unrealized_pnl, 2),
         "total_all_time_pnl": round(total_all_time_pnl, 2),
         "total_starting_capital": round(total_starting_capital, 2),
