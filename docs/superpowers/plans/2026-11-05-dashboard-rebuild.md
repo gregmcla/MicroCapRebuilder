@@ -271,7 +271,7 @@ Keep every existing capability. Before removing anything, list and re-home what 
 
 - [ ] **Step 1: Write failing tests:** phone shows the title, funnel, thinking caption and trades as a list; there is no canvas at 375px; sound stays off until the existing sound control is on.
 - [ ] **Step 2: Run:** expected FAIL.
-- [ ] **Step 3: Implement** a reading view on the phone, using `frameAt` so it shares the same truth. Port the sound cues behind the existing Sound control. Sound has never been heard by the builder, so Greg decides whether it ships.
+- [ ] **Step 3: Implement** a reading view on the phone, using `frameAt` so it shares the same truth. Port `lensCues` and `lensNote` from the prototype behind the existing Sound control: no hum or background of any kind, silence between events, each sound tied to one visible event (board ready, PM starts, stock named, trade lands in the book with the pitch climbing as it fills, trade passes, all done). Greg rejected the earlier drone on 2026-11-05 and judges these by ear before they ship; if he still dislikes them, ship without sound.
 - [ ] **Step 4: Run tests.** Expected: PASS.
 - [ ] **Step 5: Commit:** `Add the Lens phone view and sound cues`.
 

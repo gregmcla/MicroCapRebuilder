@@ -17,6 +17,7 @@ import os
 import time
 from dataclasses import dataclass
 from pathlib import Path
+import logging
 from typing import Callable, Optional
 
 import httpx
@@ -195,6 +196,7 @@ def call_openai_response(
     timeout: float,
     on_reasoning: Optional[Callable[[str], None]] = None,
     on_output: Optional[Callable[[int], None]] = None,
+    on_text: Optional[Callable[[str], None]] = None,
 ) -> NormalizedResponse:
     """Call the OpenAI Responses API and preserve MCR's streaming feedback."""
 
@@ -295,6 +297,11 @@ def call_openai_response(
                         output_chars += len(delta)
                         if on_output is not None:
                             on_output(output_chars)
+                        if on_text is not None and delta:
+                            try:
+                                on_text(delta)
+                            except Exception as exc:  # the live view must not touch the call
+                                logging.getLogger(__name__).warning("Plan text progress failed: %s", exc)
                 if response is None:
                     raise OpenAIResponseError(receipt("eof"))
         except OpenAIResponseError:

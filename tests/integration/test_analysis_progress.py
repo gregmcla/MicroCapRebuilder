@@ -94,6 +94,26 @@ def test_streaming_thinking_lands_in_progress_file(
     assert "91-97 band" in doc["thinking"]
 
 
+def test_plan_text_and_brief_land_in_progress_file(
+    seed_portfolio, mock_anthropic, mock_yfinance, mock_public_com, mock_news_off,
+):
+    import analysis_service
+    from analysis_progress import read_progress
+
+    mock_yfinance.prices = {}
+    mock_public_com.prices = {}
+    mock_anthropic.next_response = _alloc_response(thinking_events=True)
+    sp = _seed(seed_portfolio)
+
+    analysis_service.analyze(sp.portfolio_id)
+
+    doc = read_progress(sp.portfolio_id)
+    assert doc["plan_text"] == '{"allocation_plan"'
+    names = [s["name"] for s in doc["stages"]]
+    assert names.index("brief_ready") == names.index("pm_reading") - 1
+    assert "presented" in doc["stages"][names.index("brief_ready")]["payload"]
+
+
 def test_stale_watchlist_scan_appears_in_progress(
     seed_portfolio, mock_anthropic, mock_yfinance, mock_public_com, mock_news_off,
     monkeypatch,

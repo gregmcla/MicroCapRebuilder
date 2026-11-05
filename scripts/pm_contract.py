@@ -4,6 +4,7 @@ from __future__ import annotations
 import contextvars
 import hashlib
 import json
+import logging
 import math
 import queue
 import threading
@@ -157,8 +158,18 @@ def bounded_call(fn, seconds):
     return value
 
 
+def _report_text(on_text, text):
+    """The live view reads the plan text; a failure there must not touch the call."""
+    if on_text is None or not text:
+        return
+    try:
+        on_text(text)
+    except Exception as exc:
+        logging.getLogger(__name__).warning("Plan text progress failed: %s", exc)
+
+
 def call_plan(client, *, prompt, model, effort, on_thinking, on_output,
-              on_attempt, recovery_allowed=lambda: True, sections=None,
+              on_attempt, recovery_allowed=lambda: True, sections=None, on_text=None, on_retry=None,
               input_limit=INPUT_LIMIT, section_limits=None):
     """At most two generation dispatches, only max_tokens permits recovery."""
     # with_options retains credentials without exposing them and disables hidden retries.
@@ -195,6 +206,11 @@ def call_plan(client, *, prompt, model, effort, on_thinking, on_output,
     digest = hashlib.sha256(prompt.encode()).hexdigest()
     for attempt, ceiling, seconds in ((1, PRIMARY_TOKENS, PRIMARY_SECONDS),
                                       (2, RECOVERY_TOKENS, RECOVERY_SECONDS)):
+        if attempt > 1 and on_retry is not None:
+            try:
+                on_retry()  # the retry writes the plan again from the start
+            except Exception as exc:
+                logging.getLogger(__name__).warning("Plan text progress failed: %s", exc)
         started = time.monotonic()
         metadata = dict(attempt=attempt, max_tokens=ceiling, effort=effort or "off",
                         schema_version=SCHEMA_VERSION, prompt_sha256=digest,
@@ -213,6 +229,7 @@ def call_plan(client, *, prompt, model, effort, on_thinking, on_output,
                     elif getattr(delta, "type", "") == "text_delta":
                         chars += len(getattr(delta, "text", "") or "")
                         on_output(chars)
+                        _report_text(on_text, getattr(delta, "text", "") or "")
                 return stream.get_final_message()
         try:
             response = bounded_call(generate, seconds)
