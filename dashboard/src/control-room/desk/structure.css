@@ -96,7 +96,7 @@
   .cr-root.cr-root .contextdrawer.wide { width: auto; }
   .cr-root.cr-root .contextdrawer-body { overflow: visible; height: auto; max-height: none; }
   .cr-root .desk-page, .cr-root .page-host { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
-  .cr-root .desk-page .contextdrawer-close, .cr-root .page-host .contextdrawer-close { display: none; }
+  .cr-root.cr-root .desk-page .contextdrawer-close, .cr-root.cr-root .page-host .contextdrawer-close { display: none; }
   .cr-root .desk-page .frame, .cr-root .page-host .frame { display: block; }
   .cr-root .surface-host.page-host { position: relative; display: block; }
   .cr-root .reader-page { max-width: 820px; padding: 8px 22px 28px; }
