@@ -22,7 +22,7 @@ Nothing here changes what the PM sees, what it decides, or how trades execute.
 
 ## Global Constraints
 
-- Do not start or deploy any release until v42 has finished its first full cycle (through the 5 PM ingest on 2026-11-05) and Greg says go. `git push` does not deploy. Deploys run from the main session using its release scripts.
+- Greg, 2026-11-05: build all three releases now, on branch `worktree-dashboard-rebuild`. Do not deploy any release until Greg says so; the recommendation is to wait for v42's first full cycle (through the 5 PM ingest on 2026-11-05), so a failure can be told apart from a design change. `git push` does not deploy. Deploys run from the main session using its release scripts.
 - One release on the server at a time. The planned yfinance review phase is also waiting on the v42 cycle. Greg chose on 2026-11-05: Release 1 goes first, and yfinance follows after Release 1 has run clean for a full day. They do not ship together.
 - Mac data is stale: run nothing state-changing on it, never run `execute.sh`, no paid model calls locally. Use `dashboard/test-harness/home-preview.html` with its gitignored snapshot, and vendored static fixtures for tests.
 - No change to prompts, candidate selection, validators, execution or trading rules. Progress-feed additions must be exception-proof, as `analysis_progress.py` already is: "progress must never break the pipeline".

@@ -394,7 +394,8 @@ export function replayClock(run: LensRun): LensClock {
   const t0 = at(run, "pm_reading");
   const call = run.callSeconds;
   const tOf = (f: number) => t0 + f * call;
-  const planAt = (i: number) => tOf(run.trades[i]?.off ?? 1);
+  // A run that never reached the PM (a fallback) has trades but no writing to place them in.
+  const planAt = (i: number) => (t0 === Infinity ? at(run, "done") : tOf(run.trades[i]?.off ?? 1));
   const thinkEnd = run.trades.length ? planAt(0) : tOf(run.thesisOff);
   const done = at(run, "done");
   const fl = run.fl;
@@ -420,7 +421,7 @@ export function replayClock(run: LensRun): LensClock {
     decided: at(run, "pm_decided"),
     done,
     end: done + run.trades.length * 2.4 + 16,
-    thesisAt: tOf(run.thesisOff),
+    thesisAt: t0 === Infinity ? done : tOf(run.thesisOff),
     thinkEnd,
     thoughts,
     planAt,
@@ -434,6 +435,10 @@ export function replayClock(run: LensRun): LensClock {
 /** How fast a finished run replays at this point. The waits shrink; every written
  *  beat gets long enough to read. */
 export function speedAt(run: LensRun, t: number, c: LensClock = replayClock(run)): number {
+  return Math.min(60, pace(run, t, c));
+}
+
+function pace(run: LensRun, t: number, c: LensClock): number {
   const fl = run.fl;
   const beats: [number, number][] = [];
   run.trades.forEach((_, i) => beats.push([c.planAt(i), 4.5]));
@@ -555,7 +560,7 @@ export interface LensMoment {
 export function momentAt(run: LensRun, t: number, c: LensClock): LensMoment {
   let pick = -1;
   run.trades.forEach((_, i) => {
-    if (t >= c.planAt(i) && t < c.thesisAt) pick = i;
+    if (t >= c.planAt(i) && t < c.thesisAt && t < c.decided) pick = i;
   });
   let note: LensNote | null = null;
   run.notes.forEach((n, i) => {
@@ -575,8 +580,9 @@ export function momentAt(run: LensRun, t: number, c: LensClock): LensMoment {
   return { pick, note, thesis, pass, thinking, thought };
 }
 
+/** From the end backward, so a run that skipped a stage still reaches its finish. */
 export const stageAt = (c: LensClock, t: number): LensStage =>
-  t < c.scored ? "book" : t < c.t0 ? "discovery" : t < c.decided ? "pm" : t < c.done ? "validation" : "review";
+  t >= c.done ? "review" : t >= c.decided ? "validation" : t >= c.t0 ? "pm" : t >= c.scored ? "discovery" : "book";
 
 const isLanded = (trade: LensTrade) => trade.state !== "rejected";
 const value = (trade: LensTrade) => trade.shares * trade.price;
@@ -607,6 +613,7 @@ function titleAt(run: LensRun, t: number, c: LensClock, q: LensMoment): string {
     return t < c.books ? "Loading the book" : "Scoring the market";
   }
   if (stage === "discovery") {
+    if (!run.candidates) return "No new stocks in this run";
     const briefed = t >= c.scored + Math.min(7, (c.t0 - c.scored) * 0.3);
     if (!briefed) return `${run.candidates} made the board`;
     return run.depth >= run.candidates ? `All ${run.candidates} go into the PM’s brief` : `The top ${run.depth} of ${run.candidates} go into the PM’s brief`;
@@ -680,6 +687,7 @@ function captionAt(run: LensRun, t: number, c: LensClock, q: LensMoment): LensCa
   if (stage === "validation") return plainCaption("The results arrive together when the check finishes.");
   if (stage === "pm") return plainCaption(t < c.callEnd ? `${run.model} is reading a ${run.promptChars.toLocaleString("en-US")}-character brief.` : "Saving its answer.");
   if (stage === "discovery") {
+    if (!run.candidates) return plainCaption("The PM reviews only what this desk already holds.");
     const who = run.depth >= run.candidates ? `All ${run.candidates}` : `The ${run.depth} highest scores`;
     return plainCaption(`${who} go to the PM, with the market backdrop and what this desk already holds.`);
   }

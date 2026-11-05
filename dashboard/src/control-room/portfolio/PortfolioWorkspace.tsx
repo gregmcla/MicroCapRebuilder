@@ -103,6 +103,9 @@ function DesktopWorkspace({ route }: { route: DeskRoute }) {
         <div className="desk-page">
           <PortfolioSettings pid={route.deskId} portfolioName={name} universe={deskMeta?.universe} />
           <div className="settings-last">
+            <a className="dh-tbtn" href={to.commands(route.deskId)} title="Scan status, quote exceptions and every command in one place">
+              All Commands
+            </a>
             <a className="dh-tbtn" href={to.emergency(route.deskId)}>
               Emergency
             </a>

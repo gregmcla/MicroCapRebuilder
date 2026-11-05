@@ -58,6 +58,6 @@ describe("deskTabOf", () => {
     expect(tab(to.intelligence("max"))).toBe("intelligence");
     expect(tab(to.settings("max"))).toBe("settings");
     expect(tab(to.emergency("max"))).toBe("settings");
-    expect(tab(to.commands("max"))).toBe("holdings");
+    expect(tab(to.commands("max"))).toBe("settings");
   });
 });

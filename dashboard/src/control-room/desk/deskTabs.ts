@@ -7,7 +7,7 @@ export type DeskTab = "holdings" | "watchlist" | "history" | "journal" | "intell
 export function deskTabOf(route: Extract<CrRoute, { view: "desk" }>): DeskTab {
   if (route.panel === "journal") return "journal";
   if (route.panel === "intelligence") return "intelligence";
-  if (route.panel === "settings" || route.panel === "emergency") return "settings";
+  if (route.panel === "settings" || route.panel === "emergency" || route.panel === "commands") return "settings";
   if (route.workspace === "watchlist") return "watchlist";
   if (route.workspace === "history") return "history";
   return "holdings";

@@ -192,6 +192,36 @@ describe("cases the recorded runs never had", () => {
   });
 });
 
+describe("runs that skip stages", () => {
+  const noScores = (over: Partial<AnalyzeProgressDoc> = {}) => {
+    const d = synth(over);
+    const scored = d.stages!.find((x) => x.name === "scored")!;
+    scored.payload = { candidates: 0, cast: [] };
+    return d;
+  };
+
+  it("does not say All 0 on a Sells Only run", () => {
+    const run = buildRun(noScores({ mode: "sells_only" }));
+    const clock = replayClock(run);
+    const f = frameAt(run, clock.t0 - 1);
+    expect(f.title).toBe("No new stocks in this run");
+    expect(f.caption.text).toBe("The PM reviews only what this desk already holds.");
+  });
+
+  it("finishes a run that never reached the PM", () => {
+    const d = synth();
+    d.stages = d.stages!.filter((x) => x.name !== "pm_reading" && x.name !== "pm_decided");
+    d.stages[d.stages.length - 1].payload.actions = [{ ticker: "AAA", type: "SELL", shares: 10, price: 10, bucket: "approved" }];
+    const run = buildRun(d);
+    const clock = replayClock(run);
+    const f = frameAt(run, clock.end, clock);
+    expect(f.stage).toBe("review");
+    expect(f.title).toBe("1 trade ready for you");
+    expect(f.cash).toBe(1100);
+    expect(Number.isFinite(speedAt(run, 1, clock))).toBe(true);
+  });
+});
+
 describe("returning to the tab", () => {
   it("shows what arrived while hidden with no replay", () => {
     const planned = '{"allocation_plan":[{"ticker":"AAA","shares":10,"price":10,"stop_loss":9,"take_profit":12,"reasoning":"Good."}]';
