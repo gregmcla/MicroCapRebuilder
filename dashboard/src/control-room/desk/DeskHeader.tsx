@@ -74,7 +74,7 @@ export function DeskActionsView({
   scannedAgo: string | null;
 }) {
   return (
-    <div className="tabacts" role="group" aria-label="Desk actions">
+    <div className="tabacts" role="group" aria-label="Desk Actions">
       <button type="button" className="dh-btn primary" disabled={analyzing} onClick={() => onAnalyze("full")}>
         {analyzing ? "Analyzing…" : "Analyze"}
       </button>
@@ -160,7 +160,7 @@ export function DeskTabs({ pid, name, tab, state }: { pid: string; name: string;
     );
   }, [tab]);
   return (
-    <nav className="dh-tabs" ref={row} aria-label="Desk sections">
+    <nav className="dh-tabs" ref={row} aria-label="Desk Sections">
       {TABS.map(([key, label]) => (
         <a key={key} className={`dh-tab${tab === key ? " on" : ""}`} href={hrefOf(pid, key)} aria-current={tab === key ? "page" : undefined}>
           {label}

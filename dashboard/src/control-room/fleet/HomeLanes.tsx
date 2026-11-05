@@ -381,12 +381,12 @@ function DeskRail({ children, count }: { children: ReactNode; count: number }) {
         {children}
       </div>
       {edge.prev && (
-        <button type="button" className="rail-step prev" onClick={() => page(-1)} aria-label="Earlier desks">
+        <button type="button" className="rail-step prev" onClick={() => page(-1)} aria-label="Earlier Desks">
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5" /></svg>
         </button>
       )}
       {edge.next && (
-        <button type="button" className="rail-step next" onClick={() => page(1)} aria-label="More desks">
+        <button type="button" className="rail-step next" onClick={() => page(1)} aria-label="More Desks">
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5" /></svg>
         </button>
       )}

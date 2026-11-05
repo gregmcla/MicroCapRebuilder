@@ -49,7 +49,7 @@ export default function DeskChart({ pid, hue, priorClose }: { pid: string; hue: 
   return (
     <div className="deskchart">
       <div className="deskchart-head">
-        <div className="deskchart-ranges" role="group" aria-label="Chart range">
+        <div className="deskchart-ranges" role="group" aria-label="Chart Range">
           {CHART_RANGES.map((option) => (
             <button
               key={option.key}

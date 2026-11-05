@@ -182,7 +182,7 @@ export default function ManualTradeFlow({
 
   return (
     <ContextDrawer
-      eyebrow="Protected operator workflow"
+      eyebrow="Protected Operator Workflow"
       title={side === "buy" ? "Manual Buy" : "Manual Sell"}
       meta={portfolioName}
       backHref={phone ? to.commands(pid) : to.desk(pid)}
@@ -200,7 +200,7 @@ export default function ManualTradeFlow({
         </div>
       </div>
 
-      <div className="manual-side-tabs" role="tablist" aria-label="Manual trade side">
+      <div className="manual-side-tabs" role="tablist" aria-label="Manual Trade Side">
         <button
           type="button"
           role="tab"
@@ -221,7 +221,7 @@ export default function ManualTradeFlow({
         </button>
       </div>
 
-      <div className="manual-steps" aria-label="Trade workflow progress">
+      <div className="manual-steps" aria-label="Trade Workflow Progress">
         <span className={step === "input" ? "on" : "done"}><b>1</b> Input</span>
         <i />
         <span className={step === "review" ? "on" : step === "result" ? "done" : ""}><b>2</b> Review</span>
@@ -241,12 +241,12 @@ export default function ManualTradeFlow({
             <div><dt>Notional</dt><dd>{usd(result.total_value, { cents: true })}</dd></div>
             {result.side === "buy" ? (
               <>
-                <div><dt>Fixed stop</dt><dd>{usd(result.stop_loss, { cents: true })}</dd></div>
+                <div><dt>Fixed Stop</dt><dd>{usd(result.stop_loss, { cents: true })}</dd></div>
                 <div><dt>Target</dt><dd>{usd(result.take_profit, { cents: true })}</dd></div>
-                <div><dt>Cash after</dt><dd>{usd(result.remaining_cash, { cents: true })}</dd></div>
+                <div><dt>Cash After</dt><dd>{usd(result.remaining_cash, { cents: true })}</dd></div>
               </>
             ) : (
-              <div><dt>Shares remaining</dt><dd>{result.remaining_shares.toLocaleString()}</dd></div>
+              <div><dt>Shares Remaining</dt><dd>{result.remaining_shares.toLocaleString()}</dd></div>
             )}
           </dl>
           <div className="manual-result-actions">
@@ -258,7 +258,7 @@ export default function ManualTradeFlow({
               setQuoteTicker(null);
               setTickerInput("");
             }}>
-              Start another manual trade
+              Start Another Manual Trade
             </button>
           </div>
         </section>
@@ -295,7 +295,7 @@ export default function ManualTradeFlow({
                     autoComplete="off"
                   />
                   <button type="button" onClick={requestQuote} disabled={!tickerInput.trim()}>
-                    Fetch quote
+                    Fetch Quote
                   </button>
                 </div>
               )}
@@ -312,7 +312,7 @@ export default function ManualTradeFlow({
             ) : quote.data ? (
               <div className="manual-quote">
                 <div>
-                  <span className="microlabel">Current fetched quote</span>
+                  <span className="microlabel">Current Fetched Quote</span>
                   <b>{quote.data.ticker}</b>
                   <p>{quote.data.name}{quote.data.sector ? ` · ${quote.data.sector}` : ""}</p>
                 </div>
@@ -351,7 +351,7 @@ export default function ManualTradeFlow({
                     </small>
                   </div>
                   <div className="manual-field">
-                    <label>Estimated notional</label>
+                    <label>Estimated Notional</label>
                     <output>{usd(notional, { cents: true })}</output>
                     <small>Final fill uses the endpoint’s fetched market price.</small>
                   </div>
@@ -377,12 +377,12 @@ export default function ManualTradeFlow({
 
           {quote.data ? (
             <section className="manual-impact">
-              <span className="microlabel">Portfolio impact estimate</span>
+              <span className="microlabel">Portfolio Impact Estimate</span>
               <dl>
-                <div><dt>Cash now</dt><dd>{usd(quote.data.available_cash, { cents: true })}</dd></div>
+                <div><dt>Cash Now</dt><dd>{usd(quote.data.available_cash, { cents: true })}</dd></div>
                 <div><dt>{side === "buy" ? "Cost" : "Proceeds"}</dt><dd className={side === "buy" ? "neg" : "pos"}>{side === "buy" ? "−" : "+"}{usd(notional, { cents: true })}</dd></div>
-                <div><dt>Estimated cash after</dt><dd>{usd(resultingCash, { cents: true })}</dd></div>
-                <div><dt>Resulting position</dt><dd>{resultingShares.toLocaleString()} shares</dd></div>
+                <div><dt>Estimated Cash After</dt><dd>{usd(resultingCash, { cents: true })}</dd></div>
+                <div><dt>Resulting Position</dt><dd>{resultingShares.toLocaleString()} shares</dd></div>
               </dl>
               {!valid && integerShares > 0 ? (
                 <p className="manual-validation" role="alert">
@@ -400,7 +400,7 @@ export default function ManualTradeFlow({
 
           {step === "review" && quote.data && valid ? (
             <section className="manual-confirmation">
-              <span className="microlabel">Final review</span>
+              <span className="microlabel">Final Review</span>
               <h3>
                 Confirm Manual {side === "buy" ? "Buy" : "Sell"}
               </h3>
@@ -410,7 +410,7 @@ export default function ManualTradeFlow({
                 not part of PM proposal execution.
               </p>
               <div className="manual-confirm-line">
-                <button type="button" onClick={() => setStep("input")}>Back to ticket</button>
+                <button type="button" onClick={() => setStep("input")}>Back to Ticket</button>
                 <button
                   type="button"
                   className={side === "sell" ? "danger" : "confirm"}

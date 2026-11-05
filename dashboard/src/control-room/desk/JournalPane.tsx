@@ -96,7 +96,7 @@ export default function JournalPane({
         ) : invalidVersion ? (
           <div className="journal-error">
             <b>Journal version not found</b>
-            <a href={to.journal(deskId)}>Open latest</a>
+            <a href={to.journal(deskId)}>Open Latest</a>
           </div>
         ) : parts.prose ? (
           <div className="prose phone-prose" dangerouslySetInnerHTML={{ __html: journalHtml(parts.prose) }} />
@@ -104,18 +104,18 @@ export default function JournalPane({
           <p className="phone-summary">No journal yet. The PM writes the first entry at its first cycle.</p>
         )}
         <details className="phone-fold">
-          <summary>Ledger record and trace</summary>
+          <summary>Ledger Record and Trace</summary>
           {parts.ledger ? <div className="prose" dangerouslySetInnerHTML={{ __html: journalHtml(parts.ledger) }} /> : null}
           {traceId ? (
             <a className="phone-link" href={to.intelligence(deskId, "record", { trace: traceId })}>
-              Decision trace<i>›</i>
+              Decision Trace<i>›</i>
             </a>
           ) : null}
           <a className="phone-link" href={latest}>
-            Link to this session<i>›</i>
+            Link to This Session<i>›</i>
           </a>
         </details>
-        <nav className="phone-pager" aria-label="Journal sessions">
+        <nav className="phone-pager" aria-label="Journal Sessions">
           {olderIndex >= 0 ? (
             <a href={to.journal(deskId, versions[olderIndex].id)}>‹ Session {sessionNo - 1}</a>
           ) : (
@@ -159,10 +159,10 @@ export default function JournalPane({
           Back to dock (Esc)
         </a>
       </div>
-      <div className="journal-legend" aria-label="Journal provenance legend">
+      <div className="journal-legend" aria-label="Journal Provenance Legend">
         <span><i className="pm" />PM-authored prose</span>
-        <span><i className="stamp" />Machine stamp</span>
-        <span><i className="execution" />Execution record</span>
+        <span><i className="stamp" />Machine Stamp</span>
+        <span><i className="execution" />Execution Record</span>
         <a href={selected ? to.journal(deskId, selected.id) : to.journal(deskId)}>
           {selected ? "Version deep link" : "Latest deep link"}
         </a>
@@ -181,7 +181,7 @@ export default function JournalPane({
             <div className="journal-error">
               <b>Journal version not found</b>
               <p>The requested version identifier is not in the current append-only history.</p>
-              <a href={to.journal(deskId)}>Open latest</a>
+              <a href={to.journal(deskId)}>Open Latest</a>
             </div>
           ) : html ? (
             <span dangerouslySetInnerHTML={{ __html: html }} />

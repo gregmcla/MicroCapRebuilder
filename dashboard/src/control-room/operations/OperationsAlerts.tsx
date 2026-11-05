@@ -20,7 +20,7 @@ export function OperationsAlertsView({ items, lights, pid }: { items: Obligation
   const notes = lights.filter((l) => l.led !== "ok");
   if (!shown.length && !notes.length) return null;
   return (
-    <section className="ops-alerts" aria-label="Needs attention">
+    <section className="ops-alerts" aria-label="Needs Attention">
       <h3>Needs Attention</h3>
       {shown.map((o) => (
         <a key={`${o.kind}:${o.portfolio_id}:${o.headline}`} className="ops-alert" href={hrefOf(o)}>

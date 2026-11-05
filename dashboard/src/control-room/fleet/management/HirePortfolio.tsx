@@ -171,7 +171,7 @@ export default function HirePortfolio({
           <div><dt>Status</dt><dd>{result.status}</dd></div>
           <div><dt>Universe</dt><dd>{result.universe}</dd></div>
           <div><dt>Lineage</dt><dd>{result.lineage || "fresh mandate"}</dd></div>
-          <div><dt>Day zero</dt><dd>{String(result.day_zero ?? "started")}</dd></div>
+          <div><dt>Day Zero</dt><dd>{String(result.day_zero ?? "started")}</dd></div>
         </dl>
         <div className="hire-result-actions">
           <button
@@ -184,7 +184,7 @@ export default function HirePortfolio({
               setResult(null);
             }}
           >
-            Open another portfolio
+            Open Another Portfolio
           </button>
           <a href={to.desk(result.id)}>Go to Portfolio →</a>
         </div>
@@ -198,7 +198,7 @@ export default function HirePortfolio({
     <section className="hire-flow">
       <header className="hire-flow-head">
         <div>
-          <span className="microlabel">Hiring desk</span>
+          <span className="microlabel">Hiring Desk</span>
           <h3>{isReview ? "Review before portfolio birth" : "Open a new portfolio"}</h3>
         </div>
         <p>
@@ -209,13 +209,13 @@ export default function HirePortfolio({
       </header>
 
       {!isReview ? (
-        <div className="hire-kind" role="tablist" aria-label="Portfolio creation mode">
+        <div className="hire-kind" role="tablist" aria-label="Portfolio Creation Mode">
           <button type="button" role="tab" aria-selected={kind === "fresh"} className={kind === "fresh" ? "on" : ""} onClick={() => switchKind("fresh")}>
-            <b>Fresh mandate</b>
+            <b>Fresh Mandate</b>
             <span>Interview a new investing objective.</span>
           </button>
           <button type="button" role="tab" aria-selected={kind === "fork"} className={kind === "fork" ? "on" : ""} onClick={() => switchKind("fork")}>
-            <b>Fork a portfolio</b>
+            <b>Fork a Portfolio</b>
             <span>Inherit rails, learning, and journal wisdom.</span>
           </button>
         </div>
@@ -244,7 +244,7 @@ export default function HirePortfolio({
             </label>
             {kind === "fork" ? (
               <label>
-                <span>Parent portfolio</span>
+                <span>Parent Portfolio</span>
                 <select
                   value={parentId}
                   onChange={(event) => {
@@ -252,7 +252,7 @@ export default function HirePortfolio({
                     setPortfolioId(slug(`${event.target.value}-fork`));
                   }}
                 >
-                  <option value="">Select parent</option>
+                  <option value="">Select Parent</option>
                   {portfolios.filter((item) => item.status !== "retired").map((item) => (
                     <option key={item.id} value={item.id}>{item.name} · {item.status}</option>
                   ))}
@@ -325,7 +325,7 @@ export default function HirePortfolio({
                 <textarea rows={6} value={interview.refined_dna} onChange={(event) => setInterview({ ...interview, refined_dna: event.target.value })} />
               </label>
               <label>
-                <span>Portfolio name</span>
+                <span>Portfolio Name</span>
                 <input value={interview.name} onChange={(event) => setInterview({ ...interview, name: event.target.value })} />
               </label>
               <label>
@@ -339,7 +339,7 @@ export default function HirePortfolio({
                 </select>
               </label>
               <label>
-                <span>Starting capital</span>
+                <span>Starting Capital</span>
                 <input value={capital} onChange={(event) => setCapital(event.target.value)} />
               </label>
               <label>
@@ -365,9 +365,9 @@ export default function HirePortfolio({
           ) : (
             <dl className="fork-review-contract">
               <div><dt>New ID</dt><dd><code>{portfolioId}</code></dd></div>
-              <div><dt>Starting capital</dt><dd>${startingCapital.toLocaleString()}</dd></div>
-              <div><dt>Initial status</dt><dd>{incubate ? "incubating · execution locked" : "active"}</dd></div>
-              <div><dt>Mandate amendment</dt><dd>{mandate.trim() || "None — exact parent mandate"}</dd></div>
+              <div><dt>Starting Capital</dt><dd>${startingCapital.toLocaleString()}</dd></div>
+              <div><dt>Initial Status</dt><dd>{incubate ? "incubating · execution locked" : "active"}</dd></div>
+              <div><dt>Mandate Amendment</dt><dd>{mandate.trim() || "None — exact parent mandate"}</dd></div>
             </dl>
           )}
           <label className="hire-incubate">

@@ -347,6 +347,19 @@ bounds and an enabled screener's market-cap bounds; conflicting explicit edits f
 Completed scan counts are recovered from durable health records when the API has
 no in-memory job, including after restart or a CLI scan; failed records stay visible.
 
+Dashboard rebuild (branch `worktree-dashboard-rebuild`, 2026-11-05, plan in
+`docs/superpowers/plans/2026-11-05-dashboard-rebuild.md`; not deployed until recorded in the hosting section):
+Today and after hours come from one source (`scripts/session_figures.py`, the `session`
+block on overview and state). The ledger sorts by any column, with dollars beside percents.
+Analyze is The Lens (`observatory/lens/`), a read-only projection built from the progress
+document; the feed gained `plan_text` (bounded tail), a `brief_ready` stage (`presented`,
+`regime`, `macro`, `facts`) and a `scoring` counter, none of which change the prompt or the
+plan. The older Decision Field stays at `?view=field` for one release. On desktop, a row of
+desks replaces the Fleet menu, one desk header holds the numbers and actions, drawers are
+pages or the side column (`ContextDrawer` keeps its props and is inline there), and the
+Decision Dock's content moved to Trade Review and the top of Operations. The phone keeps
+its sheets, with a brighter flat palette and home-screen tags (`public/manifest.json`).
+
 The Observatory (2026-09-26) fits the animation to its stage, adapts name density,
 expands securities/event details on demand, and offers full-window Focus view.
 Escape closes evidence or exits focus. Receipt-driven light paths follow named

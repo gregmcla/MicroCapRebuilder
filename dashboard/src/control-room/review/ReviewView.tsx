@@ -350,7 +350,7 @@ export default function ReviewView({
     <div className="frame">
       {phone ? (
         // The phone stacks the review first; the desk is a tap away.
-        <main className="ctxcol" aria-label="Portfolio context" />
+        <main className="ctxcol" aria-label="Portfolio Context" />
       ) : (
         <main className="deskfield grid-focus review-desk" aria-label={`Portfolio — ${name}`}>
           {summary && state ? (
@@ -656,7 +656,7 @@ export default function ReviewView({
                       className={"switch" + (model.armed ? " on" : "")}
                       role="switch"
                       aria-checked={model.armed}
-                      aria-label="Arm execution"
+                      aria-label="Arm Execution"
                       onClick={() => {
                         const next = !model.armed;
                         play(next ? "arm" : "disarm");
@@ -792,7 +792,7 @@ function ResultPanel({
             event.preventDefault();
             window.location.reload();
           }}>RETRY RETAINED PROPOSALS →</a>
-          <a href={to.fleet}>BACK TO FLEET</a>
+          <a href={to.fleet}>Back to Fleet</a>
         </div>
       </div>
     );
@@ -839,7 +839,7 @@ function ResultPanel({
         <b>Execute failed — nothing was recorded</b>
         {body.detail ?? body.message ?? `HTTP ${result!.status}`}
         <div className="nextaction" style={{ marginTop: 10 }}>
-          <a href={to.fleet}>BACK TO FLEET</a>
+          <a href={to.fleet}>Back to Fleet</a>
         </div>
       </div>
     );
@@ -970,7 +970,7 @@ function FillList({
               event.preventDefault();
               window.location.reload();
             }}>RETRY RETAINED PROPOSALS →</a>
-            {fills.length ? <a href={to.desk(pid)}>VIEW COMPLETED FILLS</a> : null}
+            {fills.length ? <a href={to.desk(pid)}>View Completed Fills</a> : null}
           </div>
         </>
       ) : (
@@ -984,7 +984,7 @@ function FillList({
           </p>
           <div className="nextaction">
             <a href={to.desk(pid)}>VIEW THE UPDATED BOOK →</a>
-            <a href={to.commands(pid)}>NEW ANALYZE</a>
+            <a href={to.commands(pid)}>New Analyze</a>
           </div>
         </>
       )}
@@ -1015,7 +1015,7 @@ function ConflictPanel({ pid, name, detail }: { pid: string; name: string; detai
         </p>
         <div className="nextaction">
           <a href={to.desk(pid)}>VIEW {name} — THE EXECUTED BOOK →</a>
-          <a href={to.fleet}>BACK TO FLEET</a>
+          <a href={to.fleet}>Back to Fleet</a>
         </div>
       </div>
     </>

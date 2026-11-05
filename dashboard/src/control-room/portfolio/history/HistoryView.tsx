@@ -77,14 +77,14 @@ export default function HistoryView({ pid }: { pid: string }) {
   const metrics = performance.data?.metrics;
 
   return (
-    <main className="history-surface" aria-label="Portfolio history">
+    <main className="history-surface" aria-label="Portfolio History">
       <header className="history-head">
         <div>
-          <span className="microlabel">Portfolio record</span>
+          <span className="microlabel">Portfolio Record</span>
           <h1>History</h1>
           <p>Performance, completed trades, and raw book snapshots in chronological context.</p>
         </div>
-        <div className="history-ranges" aria-label="History range">
+        <div className="history-ranges" aria-label="History Range">
           {(["1M", "3M", "YTD", "ALL"] as HistoryRange[]).map((value) => (
             <button key={value} type="button" className={range === value ? "on" : ""} onClick={() => setRange(value)}>
               {value}
@@ -107,13 +107,13 @@ export default function HistoryView({ pid }: { pid: string }) {
           <span>{range} · through {snapshots.at(-1)?.date ?? "no recorded session"}</span>
         </div>
         <div className="history-facts">
-          <div><span>Starting capital</span><b>{facts.start == null ? "Unavailable" : usd(facts.start)}</b></div>
-          <div><span>Current equity</span><b>{facts.current == null ? "Unavailable" : usd(facts.current)}</b></div>
-          <div><span>Total return</span><b className={facts.returnPct == null ? "" : sgn(facts.returnPct)}>{facts.returnPct == null ? "Unavailable" : pct(facts.returnPct)}</b></div>
-          <div><span>Peak equity</span><b>{facts.peak == null ? "Unavailable" : usd(facts.peak)}</b><small>{facts.peakDate || ""}</small></div>
-          <div><span>Max drawdown</span><b className="neg">{facts.maxDrawdownPct == null ? "Unavailable" : pct(facts.maxDrawdownPct)}</b></div>
+          <div><span>Starting Capital</span><b>{facts.start == null ? "Unavailable" : usd(facts.start)}</b></div>
+          <div><span>Current Equity</span><b>{facts.current == null ? "Unavailable" : usd(facts.current)}</b></div>
+          <div><span>Total Return</span><b className={facts.returnPct == null ? "" : sgn(facts.returnPct)}>{facts.returnPct == null ? "Unavailable" : pct(facts.returnPct)}</b></div>
+          <div><span>Peak Equity</span><b>{facts.peak == null ? "Unavailable" : usd(facts.peak)}</b><small>{facts.peakDate || ""}</small></div>
+          <div><span>Max Drawdown</span><b className="neg">{facts.maxDrawdownPct == null ? "Unavailable" : pct(facts.maxDrawdownPct)}</b></div>
           <div><span>Sharpe</span><b>{metrics?.sharpe_ratio == null ? "Unavailable" : metrics.sharpe_ratio.toFixed(2)}</b></div>
-          <div><span>Benchmark return</span><b>{metrics?.benchmark_return_pct == null ? "Unavailable" : pct(metrics.benchmark_return_pct)}</b></div>
+          <div><span>Benchmark Return</span><b>{metrics?.benchmark_return_pct == null ? "Unavailable" : pct(metrics.benchmark_return_pct)}</b></div>
           <div><span>Alpha</span><b className={metrics?.alpha_pct == null ? "" : sgn(metrics.alpha_pct)}>{metrics?.alpha_pct == null ? "Unavailable" : pct(metrics.alpha_pct)}</b></div>
         </div>
         <HistoryCurve snapshots={snapshots} range={range} />
@@ -121,7 +121,7 @@ export default function HistoryView({ pid }: { pid: string }) {
           <div className="history-source-error partial">
             <b>Analytics source unavailable; snapshot history remains live</b>
             <span>{performance.error instanceof Error ? performance.error.message : "Unknown analytics error"}</span>
-            <button type="button" onClick={() => performance.refetch()}>Retry analytics</button>
+            <button type="button" onClick={() => performance.refetch()}>Retry Analytics</button>
           </div>
         ) : performance.isLoading ? (
           <div className="history-loading">Reading performance analytics…</div>
@@ -134,14 +134,14 @@ export default function HistoryView({ pid }: { pid: string }) {
 
       <section className="history-trades">
         <div className="history-section-title">
-          <span className="microlabel">Completed trades</span>
+          <span className="microlabel">Completed Trades</span>
           <span>{trades.length} closed records</span>
         </div>
         {reviews.isError ? (
           <div className="history-source-error">
             <b>Completed-trade source unavailable</b>
             <span>{reviews.error instanceof Error ? reviews.error.message : "Unknown source error"}</span>
-            <button type="button" onClick={() => reviews.refetch()}>Retry trades</button>
+            <button type="button" onClick={() => reviews.refetch()}>Retry Trades</button>
           </div>
         ) : reviews.isLoading ? (
           <div className="history-loading">Reading completed trades…</div>
@@ -159,7 +159,7 @@ export default function HistoryView({ pid }: { pid: string }) {
                   <span>{trade.exit_reason || "Exit reason unavailable"}</span>
                 </a>
                 <details>
-                  <summary>Decision context</summary>
+                  <summary>Decision Context</summary>
                   <div>
                     <p><b>Entry:</b> {trade.entry_ai_reasoning || "Entry reasoning unavailable."}</p>
                     <p><b>Exit:</b> {trade.exit_ai_reasoning || "Exit reasoning unavailable."}</p>
@@ -177,7 +177,7 @@ export default function HistoryView({ pid }: { pid: string }) {
 
       <section className="history-snapshots">
         <div className="history-section-title">
-          <span className="microlabel">Raw snapshots</span>
+          <span className="microlabel">Raw Snapshots</span>
           <span>{state?.snapshots.length ?? 0} book records</span>
         </div>
         {stateQuery.isLoading ? (

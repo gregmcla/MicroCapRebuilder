@@ -79,7 +79,7 @@ export default function RecordView({
 
   return (
     <div className="intel-view record-view">
-      <section className="record-controls" aria-label="Record filters">
+      <section className="record-controls" aria-label="Record Filters">
         <div className="record-kind">
           {(["all", "trades", "decisions"] as RecordKind[]).map((value) => (
             <button key={value} type="button" className={kind === value ? "on" : ""} onClick={() => setKind(value)}>
@@ -120,7 +120,7 @@ export default function RecordView({
       {traceId ? (
         <section className="intel-panel trace-detail">
           <header>
-            <span className="microlabel">Decision trace</span>
+            <span className="microlabel">Decision Trace</span>
             <a href={to.intelligence(pid, "record", { ticker: tickerFilter || null })}>Close trace ×</a>
           </header>
           {trace.isError ? (
@@ -157,7 +157,7 @@ export default function RecordView({
               </div>
               <div className="trace-execution">
                 <div>
-                  <span className="microlabel">Execution record</span>
+                  <span className="microlabel">Execution Record</span>
                   <div className="action-filter">
                     {(["ALL", "BUY", "SELL"] as const).map((value) => (
                       <button key={value} type="button" className={action === value ? "on" : ""} onClick={() => setAction(value)}>{value}</button>
@@ -191,7 +191,7 @@ export default function RecordView({
         {kind !== "decisions" ? (
           <article className="intel-panel record-column">
             <header>
-              <span className="microlabel">Completed trades</span>
+              <span className="microlabel">Completed Trades</span>
               <span>{trades.length} OF {reviews.data?.trades.length ?? "—"}</span>
             </header>
             {reviews.isError ? (
@@ -227,7 +227,7 @@ export default function RecordView({
         {kind !== "trades" ? (
           <article className="intel-panel record-column">
             <header>
-              <span className="microlabel">Decision traces</span>
+              <span className="microlabel">Decision Traces</span>
               <span>{traces.length} OF {decisions.data?.length ?? "—"}</span>
             </header>
             {decisions.isError ? (

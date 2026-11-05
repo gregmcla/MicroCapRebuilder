@@ -21,7 +21,7 @@ export default function FleetHomeSummary({
   const { obligations, signals } = useHomeSignals(desks, statusById, stateById);
 
   return (
-    <main className="fleet-command-home home-v4" aria-label="Fleet home">
+    <main className="fleet-command-home home-v4" aria-label="Fleet Home">
       <HomeLanes
         overview={overview}
         desks={desks}

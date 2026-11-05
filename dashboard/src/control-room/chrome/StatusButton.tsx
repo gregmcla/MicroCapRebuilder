@@ -76,7 +76,7 @@ export default function StatusButton() {
         {warnings.length ? warnings.map((l) => l.label).join("  ") : "Status ✓"}
       </button>
       {open && anchor && (
-        <div ref={panel} className="statuspanel" role="dialog" aria-label="System status" style={anchor}>
+        <div ref={panel} className="statuspanel" role="dialog" aria-label="System Status" style={anchor}>
           {lights.map((light) => (
             <section key={light.key}>
               <h4>

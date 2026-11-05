@@ -48,7 +48,7 @@ export default function LearningView({
       <section className="intel-learning-grid">
         <article className="intel-panel factor-panel">
           <header>
-            <span className="microlabel">Measured factor efficacy</span>
+            <span className="microlabel">Measured Factor Efficacy</span>
             <span>
               {efficacy.data
                 ? `${efficacy.data.lookback_days ?? "—"}D · ${efficacy.data.benchmark ?? "benchmark unspecified"}`
@@ -62,7 +62,7 @@ export default function LearningView({
           ) : (
             <>
               <div className="factor-head">
-                <span>Factor</span><span>Verdict</span><span>IC mean</span><span>n</span><span>Win rate</span><span>P&L contribution</span>
+                <span>Factor</span><span>Verdict</span><span>IC mean</span><span>n</span><span>Win Rate</span><span>P&L contribution</span>
               </div>
               <div className="factor-rows">
                 {factorRows.map((row) => (
@@ -126,7 +126,7 @@ export default function LearningView({
 
       <section className="intel-panel observation-panel">
         <header>
-          <span className="microlabel">Learning memory</span>
+          <span className="microlabel">Learning Memory</span>
           <span>{brief.data?.observations?.length ?? 0} CLAIMS · READ-ONLY</span>
         </header>
         {brief.isError ? (
@@ -155,12 +155,12 @@ export default function LearningView({
 
       <section className="intel-panel lineage-panel">
         <header>
-          <span className="microlabel">Position lineage</span>
+          <span className="microlabel">Position Lineage</span>
           <span>{selectedTicker ? `${selectedTicker} · ${lineage.data?.events.length ?? "—"} events` : "No ticker"}</span>
         </header>
         <div className="lineage-layout">
-          <nav aria-label="Choose position lineage">
-            <span className="microlabel">Held positions</span>
+          <nav aria-label="Choose Position Lineage">
+            <span className="microlabel">Held Positions</span>
             {held.map((item) => (
               <a
                 key={item}

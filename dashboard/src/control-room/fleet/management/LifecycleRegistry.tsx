@@ -186,7 +186,7 @@ export default function LifecycleRegistry({
     <section className="registry-management">
       <header className="registry-head">
         <div>
-          <span className="microlabel">Canonical portfolio registry</span>
+          <span className="microlabel">Canonical Portfolio Registry</span>
           <h3>{portfolios.length} persisted portfolios</h3>
         </div>
         <p>Paused and retired records remain visible here so lifecycle state can never strand a portfolio.</p>
@@ -202,7 +202,7 @@ export default function LifecycleRegistry({
         </div>
       ) : (
         <div className="registry-layout">
-          <div className="registry-list" role="listbox" aria-label="Portfolio registry">
+          <div className="registry-list" role="listbox" aria-label="Portfolio Registry">
             {portfolios.map((portfolio) => (
               <button
                 key={portfolio.id}
@@ -227,7 +227,7 @@ export default function LifecycleRegistry({
               <>
                 <header>
                   <div>
-                    <span className="microlabel">Selected portfolio</span>
+                    <span className="microlabel">Selected Portfolio</span>
                     <h4>{selected.name}</h4>
                     <code>{selected.id}</code>
                   </div>
@@ -235,8 +235,8 @@ export default function LifecycleRegistry({
                 </header>
                 <p className="registry-status-copy">{STATUS_COPY[selected.status]}</p>
                 <dl className="registry-facts">
-                  <div><dt>Starting capital</dt><dd>{usd(selected.starting_capital, { cents: true })}</dd></div>
-                  <div><dt>Current cash</dt><dd>{state.isLoading ? "Loading…" : state.data ? usd(state.data.cash, { cents: true }) : "Unavailable"}</dd></div>
+                  <div><dt>Starting Capital</dt><dd>{usd(selected.starting_capital, { cents: true })}</dd></div>
+                  <div><dt>Current Cash</dt><dd>{state.isLoading ? "Loading…" : state.data ? usd(state.data.cash, { cents: true }) : "Unavailable"}</dd></div>
                   <div><dt>Rotation</dt><dd>{selected.in_rotation ? "included" : "excluded"}</dd></div>
                   <div><dt>Execution</dt><dd>{selected.can_execute ? "eligible" : "locked"}</dd></div>
                   <div><dt>Aggregates</dt><dd>{selected.counts_toward_aggregates ? "included" : "excluded"}</dd></div>
@@ -284,7 +284,7 @@ export default function LifecycleRegistry({
 
                 {pending?.type === "lifecycle" ? (
                   <section ref={confirmationRef} className="registry-confirm">
-                    <span className="microlabel">Review lifecycle transition</span>
+                    <span className="microlabel">Review Lifecycle Transition</span>
                     <h5>{lifecycleLabel}</h5>
                     <p>
                       {pending.verb === "promote"
@@ -313,10 +313,10 @@ export default function LifecycleRegistry({
 
                 {pending?.type === "rename" ? (
                   <section ref={confirmationRef} className="registry-confirm">
-                    <span className="microlabel">Review display-name change</span>
-                    <h5>Rename portfolio</h5>
+                    <span className="microlabel">Review Display-Name Change</span>
+                    <h5>Rename Portfolio</h5>
                     <label>
-                      <span>New display name</span>
+                      <span>New Display Name</span>
                       <input value={renameValue} onChange={(event) => setRenameValue(event.target.value)} />
                     </label>
                     <dl>
@@ -340,7 +340,7 @@ export default function LifecycleRegistry({
 
                 {pending?.type === "capital" ? (
                   <section ref={confirmationRef} className="registry-confirm">
-                    <span className="microlabel">Review capital ledger event</span>
+                    <span className="microlabel">Review Capital Ledger Event</span>
                     <h5>{pending.direction === "deposit" ? "Deposit capital" : "Withdraw cash"}</h5>
                     <div className="registry-capital-fields">
                       <label>
@@ -353,9 +353,9 @@ export default function LifecycleRegistry({
                       </label>
                     </div>
                     <dl>
-                      <div><dt>Cash now</dt><dd>{state.data ? usd(state.data.cash, { cents: true }) : "Unavailable"}</dd></div>
-                      <div><dt>Ledger event</dt><dd>{signedAmount < 0 ? "−" : "+"}{usd(amount, { cents: true })}</dd></div>
-                      <div><dt>Estimated cash after</dt><dd>{state.data ? usd(state.data.cash + signedAmount, { cents: true }) : "Unavailable"}</dd></div>
+                      <div><dt>Cash Now</dt><dd>{state.data ? usd(state.data.cash, { cents: true }) : "Unavailable"}</dd></div>
+                      <div><dt>Ledger Event</dt><dd>{signedAmount < 0 ? "−" : "+"}{usd(amount, { cents: true })}</dd></div>
+                      <div><dt>Estimated Cash After</dt><dd>{state.data ? usd(state.data.cash + signedAmount, { cents: true }) : "Unavailable"}</dd></div>
                     </dl>
                     {capitalInvalid && amount > 0 ? (
                       <p className="registry-field-error">
@@ -399,7 +399,7 @@ export default function LifecycleRegistry({
                         disabled={busy || deleteConfirmation !== selected.name}
                         onClick={() => deleteMutation.mutate(selected.id)}
                       >
-                        Delete permanently
+                        Delete Permanently
                       </button>
                     </div>
                   </section>
