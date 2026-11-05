@@ -347,8 +347,8 @@ bounds and an enabled screener's market-cap bounds; conflicting explicit edits f
 Completed scan counts are recovered from durable health records when the API has
 no in-memory job, including after restart or a CLI scan; failed records stay visible.
 
-Dashboard rebuild (branch `worktree-dashboard-rebuild`, 2026-11-05, plan in
-`docs/superpowers/plans/2026-11-05-dashboard-rebuild.md`; not deployed until recorded in the hosting section):
+Dashboard rebuild (merged to main 2026-11-05, plan in
+`docs/superpowers/plans/2026-11-05-dashboard-rebuild.md`; live in v43):
 Today and after hours come from one source (`scripts/session_figures.py`, the `session`
 block on overview and state). The ledger sorts by any column, with dollars beside percents.
 Analyze is The Lens (`observatory/lens/`), a read-only projection built from the progress
@@ -408,7 +408,19 @@ Current operational edges:
 
 ## Private hosting and development (verified 2026-10-23)
 
-The private OVH VPS is authoritative on the approved immutable v42 release `v42-4f7bd5654dc6`,
+The private OVH VPS is authoritative on the approved immutable v43 release `v43-9a3c897c9796`,
+deployed 2026-11-05 12:00-12:06 ET from main `574f19bd0`, during market hours (Greg's call, before v42's first ingest).
+It is the dashboard rebuild, all three parts together. It reuses v42's venv and pandas 3.1.1; requirements are unchanged.
+Harness 761 passed, 2 skipped, 3 deselected. After the switch, API state is identical for every desk, `mcr verify`
+reconciles on all 6 listed desks, health is green, and Home and the MAX2 page load in Chrome with no console errors.
+The Lens has not yet run on a real Analyze. v42 passed its 06:30 and 09:35 scans and 09:32 and 12:00 updates (no
+`TypeError` or traceback in the job logs), but has made no trade, and its first ingest on pandas 3 runs on v43 at 17:00.
+Rollback to v42:
+`systemd-run --unit=mcr-rollback-v43 -p RuntimeMaxSec=15min --wait --collect /opt/mcr/venvs/v42-pandas-3.1.1/bin/python -B /var/tmp/mcr-v43-input/deploy-v43.py rollback`.
+Going back to pandas 2 is then a second step, v42's rollback below. Materials are in
+`~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v43-20261105/`.
+
+Before v43, v42 was the release: `v42-4f7bd5654dc6`,
 deployed 2026-11-04 19:15-19:22 ET from main `4fd3d3780`. It is review phase 11: pandas 2.3.1 to 3.1.1, and the first
 release with its own venv, `/opt/mcr/venvs/v42-pandas-3.1.1`. v41 and earlier keep the shared venv under
 `/opt/mcr/releases/v3-8e522aebbf60/.venv`; keep it until v42 has been through a full ingest, scan, analyze and trade.
