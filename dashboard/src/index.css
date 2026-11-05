@@ -219,11 +219,6 @@
   background: linear-gradient(to bottom, var(--surface-2), var(--surface-1));
 }
 
-/* The phone is one flat colour to the edges, so iOS has nothing to blur against. */
-@media (max-width: 760px) {
-  html, body, #root { background-color: #17162A !important; }
-}
-
 /* ── Base styles ── */
 html, body, #root {
   margin: 0;

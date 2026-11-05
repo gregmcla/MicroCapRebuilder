@@ -11,8 +11,6 @@ import BottomStrip from "./chrome/BottomStrip";
 import FleetView from "./fleet/FleetView";
 import ReviewView from "./review/ReviewView";
 import ObservatoryView from "./observatory/ObservatoryView";
-import OperationsAlerts from "./operations/OperationsAlerts";
-import "./desk/structure.css";
 import PortfolioWorkspace from "./portfolio/PortfolioWorkspace";
 import ParityHarness from "./parity/ParityHarness";
 import PortfolioManagement from "./fleet/management/PortfolioManagement";
@@ -56,7 +54,7 @@ class CrErrorBoundary extends Component<{ children: ReactNode }, EBState> {
           padding: 40,
         }}
       >
-        <p style={{ fontSize: 13, fontWeight: 600, color: "var(--red)" }}>Render Error</p>
+        <p style={{ fontSize: 13, fontWeight: 600, color: "var(--red)" }}>Render error</p>
         <p style={{ fontSize: 11.5, color: "var(--ink-2)", maxWidth: 480, textAlign: "center" }}>
           {error.message}
         </p>
@@ -70,7 +68,7 @@ class CrErrorBoundary extends Component<{ children: ReactNode }, EBState> {
             color: "var(--ink-2)",
           }}
         >
-          Try Again
+          Try again
         </button>
       </div>
     );
@@ -79,14 +77,7 @@ class CrErrorBoundary extends Component<{ children: ReactNode }, EBState> {
 
 type FleetRoute = Extract<CrRoute, { view: "fleet" }>;
 
-function FleetRouteView({ route, phone }: { route: FleetRoute; phone: boolean }) {
-  if (!phone && route.panel === "manage") {
-    return (
-      <div className="surface-host page-host">
-        <PortfolioManagement />
-      </div>
-    );
-  }
+function FleetRouteView({ route }: { route: FleetRoute }) {
   return (
     <div className="surface-host">
       <FleetView />
@@ -95,15 +86,7 @@ function FleetRouteView({ route, phone }: { route: FleetRoute; phone: boolean })
   );
 }
 
-function OperationsRouteView({ pid, phone }: { pid: string | null; phone: boolean }) {
-  if (!phone) {
-    return (
-      <div className="surface-host page-host">
-        <OperationsAlerts pid={pid} />
-        <OperationsLedger pid={pid} />
-      </div>
-    );
-  }
+function OperationsRouteView({ pid }: { pid: string | null }) {
   return (
     <div className="surface-host">
       <FleetView />
@@ -117,11 +100,11 @@ function OperationsRouteView({ pid, phone }: { pid: string | null; phone: boolea
 function RoutePage({ route, phone = false }: { route: CrRoute; phone?: boolean }) {
   switch (route.view) {
     case "fleet":
-      return phone && route.panel === null ? <PhoneHome /> : <FleetRouteView route={route} phone={phone} />;
+      return phone && route.panel === null ? <PhoneHome /> : <FleetRouteView route={route} />;
     case "desk":
       return <PortfolioWorkspace route={route} />;
     case "operations":
-      return <OperationsRouteView pid={route.pid} phone={phone} />;
+      return <OperationsRouteView pid={route.pid} />;
     case "review":
       return <ReviewView pid={route.pid} urlState={route.state} mode={route.mode} />;
     case "observatory":
@@ -156,7 +139,7 @@ export default function ControlRoomApp() {
     <div className={"cr-root" + (isObs ? " cr-obs" : "")}>
       {SANDBOX ? (
         <div className="cr-sandbox-badge" role="status" title="Local sandbox: copied data, paid AI off unless enabled">
-          Dev Sandbox
+          DEV SANDBOX
         </div>
       ) : null}
       <CrErrorBoundary>

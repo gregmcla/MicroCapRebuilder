@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import type { OverviewData, PortfolioState, PortfolioSummary, SessionFigures } from "../../../lib/types";
+import type { OverviewData, PortfolioState, PortfolioSummary } from "../../../lib/types";
 import type { Obligation } from "../../lib/types";
 import { PhoneDeskView } from "../PhoneDesk";
 import { PhoneHomeView } from "../PhoneHome";
@@ -9,7 +9,7 @@ const desk = (id: string, name: string, equity: number, ret: number): PortfolioS
   ({ id, name, equity, total_return_pct: ret, num_positions: 0, sparkline: [100, 101, 102], status: "active" }) as PortfolioSummary;
 
 const desks = [
-  { ...desk("max", "MAX", 5690441, 13.81), session: { session_date: "2026-10-28", is_today: false, regular_pnl: 14000, regular_pct: 0.25, extended_pnl: 0, extended_pct: 0, extended_kind: null } } as PortfolioSummary,
+  desk("max", "MAX", 5690441, 13.81),
   desk("asymmetric-catalyst-hunters", "Asymmetric Catalyst", 1158261, 15.83),
   desk("max2", "MAX2", 5573834, 11.48),
   desk("agenteconomy", "Agentic Economy", 1002530, 0.25),
@@ -39,16 +39,14 @@ const overview = {
 
 const pending = { kind: "pending_batch", portfolio_id: "max", name: "MAX", headline: "", batch: { mode: "full", trace_id: null, buys: 7, sells: 0, total: 7 } } as unknown as Obligation;
 
-const figures: SessionFigures = { session_date: "2026-10-28", is_today: false, regular_pnl: 50646, regular_pct: 0.35, extended_pnl: 0, extended_pct: 0, extended_kind: null };
-
-function render(obligations: Obligation[] = [pending], f: SessionFigures = figures) {
+function render(obligations: Obligation[] = [pending]) {
   return renderToStaticMarkup(
     <PhoneHomeView
       overview={overview}
       desks={desks}
       stateById={stateById}
       obligations={obligations}
-      headline={{ ytd: 10.95, figures: f }}
+      headline={{ ytd: 10.95, session: { label: "Tue 28 Oct session", pnl: 50646 }, sessionPct: 0.35 }}
       curve={{ book: [100, 110, 120.31], spy: [100, 105, 114.54] }}
       range="ALL"
       onRange={() => {}}
@@ -57,41 +55,14 @@ function render(obligations: Obligation[] = [pending], f: SessionFigures = figur
 }
 
 describe("PhoneHomeView", () => {
-  it("leads with Net P&L, then Today with percent and dollars", () => {
-    const html = render();
-    expect(html).toContain("Net P&amp;L, All Time");
-    expect(html.indexOf("Net P&amp;L")).toBeLessThan(html.indexOf(">Wed<") === -1 ? html.length : html.indexOf(">Wed<"));
-    expect(html).toContain("+0.35%");
-    expect(html).toContain("+$50,646");
-  });
-
-  it("does not show the gap to the S&P", () => {
-    expect(render()).not.toContain("vs S&amp;P");
-  });
-
-  it("lists every desk in roster order with Today and a labelled All-Time", () => {
+  it("lists every desk in roster order with value, return and the gap to the S&P", () => {
     const html = render();
     const order = desks.map((d) => html.indexOf(`>${d.name}<`));
     expect(order.every((i) => i >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     expect(html).toContain("$5.69M");
-    expect(html).toContain("All-Time");
     expect(html).toContain("+13.8%");
-    expect(html).toContain("+0.25%");
-  });
-
-  it("never truncates a desk name in the markup", () => {
-    expect(render()).toContain(">Asymmetric Catalyst<");
-  });
-
-  it("keeps the book chart behind a Performance row", () => {
-    expect(render()).toContain("Performance");
-  });
-
-  it("shows the after-hours line only with an extended kind", () => {
-    expect(render()).not.toContain("After Hours");
-    const withExt = { ...figures, extended_kind: "after_hours" as const, extended_pnl: 10, extended_pct: 0.1 };
-    expect(render([pending], withExt)).toContain("After Hours");
+    expect(html).toContain("−0.1");
   });
 
   it("puts the waiting trades and the near-stop holdings under the numbers", () => {
@@ -100,6 +71,14 @@ describe("PhoneHomeView", () => {
     expect(html).toContain("TRMD");
     expect(html).toContain("1.7%");
     expect(html.indexOf("waiting for your review")).toBeGreaterThan(html.indexOf("+$1,423,556"));
+  });
+
+  it("never prints a 0.0% day move while the market is closed", () => {
+    expect(render()).not.toMatch(/[+−-]0\.0%/);
+  });
+
+  it("shows No holdings for a desk with nothing held", () => {
+    expect(render([])).toContain("No holdings");
   });
 
   it("links a running Analyze back to its live view", () => {
@@ -119,6 +98,7 @@ describe("PhoneDeskView", () => {
         state={stateById.get(pid)}
         obligations={obligations}
         journal={null}
+        marketOpen={false}
       />,
     );
   const running = { kind: "analysis_running", portfolio_id: "max", name: "MAX", headline: "" } as unknown as Obligation;

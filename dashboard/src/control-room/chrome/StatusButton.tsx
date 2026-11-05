@@ -2,30 +2,9 @@
  *  shows the worst light and any warnings; open, every light with a line per
  *  desk that is not clean. */
 import { useEffect, useRef, useState } from "react";
-import { to } from "../router";
-import { useFocusPid } from "./useFocusPid";
-import { useIntegrity, type IntegrityLight } from "./useIntegrity";
+import { useIntegrity } from "./useIntegrity";
 
 const RANK = { fault: 3, warn: 2, info: 1, ok: 0, off: 0 } as const;
-
-/** `SCAN 4✓ 1⚠` reads Scan: 4 of 5 OK. */
-function plainWord(l: IntegrityLight): string {
-  const name = l.key[0].toUpperCase() + l.key.slice(1);
-  const m = /(\d+)✓ (\d+)⚠/.exec(l.label);
-  return m ? `${name}: ${m[1]} of ${Number(m[1]) + Number(m[2])} OK` : `${name}: Needs a Look`;
-}
-
-/** Desktop: the same lights as a link to where their detail now lives. */
-export function StatusLink() {
-  const lights = useIntegrity();
-  const focusPid = useFocusPid();
-  const warnings = lights.filter((l) => l.led !== "ok");
-  return (
-    <a className="statuslink" href={to.operations(focusPid ?? undefined)} title="Quotes, scan, portfolios and ledgers, in Operations">
-      {warnings.length ? warnings.map(plainWord).join("  ") : "All Clear"}
-    </a>
-  );
-}
 
 export default function StatusButton() {
   const lights = useIntegrity();
@@ -76,7 +55,7 @@ export default function StatusButton() {
         {warnings.length ? warnings.map((l) => l.label).join("  ") : "Status ✓"}
       </button>
       {open && anchor && (
-        <div ref={panel} className="statuspanel" role="dialog" aria-label="System Status" style={anchor}>
+        <div ref={panel} className="statuspanel" role="dialog" aria-label="System status" style={anchor}>
           {lights.map((light) => (
             <section key={light.key}>
               <h4>

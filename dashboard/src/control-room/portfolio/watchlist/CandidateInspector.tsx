@@ -46,7 +46,7 @@ export default function CandidateInspector({ pid, ticker: tickerProp }: { pid: s
 
   return (
     <ContextDrawer
-      eyebrow="Candidate Inspector"
+      eyebrow="Candidate inspector"
       title={ticker}
       meta="Stage 4.4 · not a PM proposal"
       backHref={to.watchlist(pid)}
@@ -79,7 +79,7 @@ export default function CandidateInspector({ pid, ticker: tickerProp }: { pid: s
         {section === "candidate" ? (
           <>
             <header className="inspector-section-head">
-              <span className="microlabel">Opportunity Evidence</span>
+              <span className="microlabel">Opportunity evidence</span>
               <p>Scored discovery evidence. This candidate is not a PM recommendation or proposal.</p>
             </header>
             {watchlist.isError ? (
@@ -99,19 +99,19 @@ export default function CandidateInspector({ pid, ticker: tickerProp }: { pid: s
                   </div>
                 </div>
                 <div className="inspector-facts">
-                  <Fact label="Raw Score" value={candidate.score.toFixed(1)} />
+                  <Fact label="Raw score" value={candidate.score.toFixed(1)} />
                   <Fact
-                    label="Score Change"
+                    label="Score change"
                     value={candidate.score_delta == null ? "Unavailable" : `${candidate.score_delta > 0 ? "+" : ""}${candidate.score_delta.toFixed(1)} pts`}
                     tone={candidate.score_delta == null ? undefined : sgn(candidate.score_delta)}
                   />
                   <Fact label="Sector" value={candidate.sector || "Unavailable"} />
                   <Fact label="Added" value={candidate.added_date || "Unavailable"} />
-                  <Fact label="Social Heat" value={candidate.social_heat || "Not supplied"} />
-                  <Fact label="Social Rank" value={candidate.social_rank == null ? "Not supplied" : String(candidate.social_rank)} />
+                  <Fact label="Social heat" value={candidate.social_heat || "Not supplied"} />
+                  <Fact label="Social rank" value={candidate.social_rank == null ? "Not supplied" : String(candidate.social_rank)} />
                 </div>
                 <div className="candidate-notes">
-                  <span className="microlabel">Discovery Rationale / Notes</span>
+                  <span className="microlabel">Discovery rationale / notes</span>
                   <p>{candidate.notes || "No candidate notes were supplied by the current watchlist contract."}</p>
                 </div>
               </>
@@ -143,9 +143,9 @@ export default function CandidateInspector({ pid, ticker: tickerProp }: { pid: s
                 </div>
                 <div className="inspector-facts">
                   <Fact label="Price" value={usd(quote.data.price, { cents: true })} />
-                  <Fact label="Previous Close" value={quote.data.prev_close == null ? "Unavailable" : usd(quote.data.prev_close, { cents: true })} />
-                  <Fact label="Available Cash" value={usd(quote.data.available_cash, { cents: true })} />
-                  <Fact label="Suggested Shares" value={quote.data.suggested_shares.toLocaleString()} />
+                  <Fact label="Previous close" value={quote.data.prev_close == null ? "Unavailable" : usd(quote.data.prev_close, { cents: true })} />
+                  <Fact label="Available cash" value={usd(quote.data.available_cash, { cents: true })} />
+                  <Fact label="Suggested shares" value={quote.data.suggested_shares.toLocaleString()} />
                 </div>
               </>
             ) : null}
@@ -155,10 +155,10 @@ export default function CandidateInspector({ pid, ticker: tickerProp }: { pid: s
         {section === "chart" ? (
           <>
             <header className="inspector-section-head">
-              <span className="microlabel">Market Record</span>
+              <span className="microlabel">Market record</span>
               <p>Historical OHLC evidence for context. It does not imply a PM recommendation.</p>
             </header>
-            <div className="position-chart-ranges" aria-label="Candidate Chart Range">
+            <div className="position-chart-ranges" aria-label="Candidate chart range">
               {RANGES.map((value) => (
                 <button key={value} type="button" className={range === value ? "on" : ""} onClick={() => setRange(value)}>
                   {value}
@@ -184,7 +184,7 @@ export default function CandidateInspector({ pid, ticker: tickerProp }: { pid: s
         {section === "company" ? (
           <>
             <header className="inspector-section-head">
-              <span className="microlabel">Issuer Profile</span>
+              <span className="microlabel">Issuer profile</span>
               <p>Company fields from the existing position-info source.</p>
             </header>
             {info.isError ? (
@@ -205,10 +205,10 @@ export default function CandidateInspector({ pid, ticker: tickerProp }: { pid: s
                 <div className="inspector-facts company">
                   <Fact label="Sector" value={info.data.sector || "Unavailable"} />
                   <Fact label="Industry" value={info.data.industry || "Unavailable"} />
-                  <Fact label="Market Cap" value={info.data.market_cap == null ? "Unavailable" : usd(info.data.market_cap, { compact: true })} />
-                  <Fact label="Analyst Rating" value={info.data.analyst_rating || "Unavailable"} />
-                  <Fact label="52-Week High" value={info.data.week_52_high == null ? "Unavailable" : usd(info.data.week_52_high, { cents: true })} />
-                  <Fact label="52-Week Low" value={info.data.week_52_low == null ? "Unavailable" : usd(info.data.week_52_low, { cents: true })} />
+                  <Fact label="Market cap" value={info.data.market_cap == null ? "Unavailable" : usd(info.data.market_cap, { compact: true })} />
+                  <Fact label="Analyst rating" value={info.data.analyst_rating || "Unavailable"} />
+                  <Fact label="52-week high" value={info.data.week_52_high == null ? "Unavailable" : usd(info.data.week_52_high, { cents: true })} />
+                  <Fact label="52-week low" value={info.data.week_52_low == null ? "Unavailable" : usd(info.data.week_52_low, { cents: true })} />
                 </div>
               </>
             ) : null}
@@ -218,7 +218,7 @@ export default function CandidateInspector({ pid, ticker: tickerProp }: { pid: s
         {section === "action" ? (
           <>
             <header className="inspector-section-head">
-              <span className="microlabel">Protected Action</span>
+              <span className="microlabel">Protected action</span>
               <p>Manual Buy is operator-initiated and remains outside the current PM proposal batch.</p>
             </header>
             <div className="inspector-action-boundary">

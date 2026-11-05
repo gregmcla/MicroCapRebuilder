@@ -29,7 +29,7 @@ export default function SnapshotView({ pid }: { pid: string }) {
       <div className="intel-state error">
         <b>Portfolio intelligence unavailable</b>
         <span>{query.error instanceof Error ? query.error.message : "Unknown source error"}</span>
-        <button type="button" onClick={() => query.refetch()}>Retry Source</button>
+        <button type="button" onClick={() => query.refetch()}>Retry source</button>
       </div>
     );
   }
@@ -41,7 +41,7 @@ export default function SnapshotView({ pid }: { pid: string }) {
     <div className="intel-view snapshot-view">
       <section className="intel-hero">
         <div>
-          <span className="microlabel">Strategy Health</span>
+          <span className="microlabel">Strategy health</span>
           <strong className={scoreTone(health?.score)}>
             {health ? Math.round(health.score) : "—"}
           </strong>
@@ -49,7 +49,7 @@ export default function SnapshotView({ pid }: { pid: string }) {
           <small>{health?.grade_description ?? "No health classification supplied"}</small>
         </div>
         <div>
-          <span className="microlabel">Risk Control</span>
+          <span className="microlabel">Risk control</span>
           <strong className={scoreTone(risk?.overall_score)}>
             {risk ? Math.round(risk.overall_score) : "—"}
           </strong>
@@ -57,7 +57,7 @@ export default function SnapshotView({ pid }: { pid: string }) {
           <small>Higher score means stronger control</small>
         </div>
         <div>
-          <span className="microlabel">Total Return</span>
+          <span className="microlabel">Total return</span>
           <strong className={sgn(brief.total_return_pct)}>{pct(brief.total_return_pct)}</strong>
           <b>{metrics?.days_tracked == null ? "Recorded history" : `${metrics.days_tracked} days tracked`}</b>
           <small>{metrics?.benchmark_return_pct == null ? "Benchmark unavailable" : `${pct(metrics.benchmark_return_pct)} benchmark`}</small>
@@ -75,7 +75,7 @@ export default function SnapshotView({ pid }: { pid: string }) {
       <section className="intel-snapshot-grid">
         <article className="intel-panel health-panel">
           <header>
-            <span className="microlabel">Health Assessment</span>
+            <span className="microlabel">Health assessment</span>
             <span>{health?.pivot_recommended ? "Pivot flagged" : "No pivot flag"}</span>
           </header>
           <p className="intel-lede">{health?.diagnosis ?? "No health diagnosis supplied."}</p>
@@ -102,7 +102,7 @@ export default function SnapshotView({ pid }: { pid: string }) {
         </article>
 
         <article className="intel-panel posture-panel">
-          <header><span className="microlabel">Current Posture</span><span>Live Aggregate</span></header>
+          <header><span className="microlabel">Current posture</span><span>LIVE AGGREGATE</span></header>
           <div className="posture-facts">
             <div><span>Deployed</span><b>{pct(brief.deployed_pct, { sign: false })}</b></div>
             <div><span>Cash</span><b>{pct(brief.cash_pct, { sign: false })}</b></div>
@@ -112,7 +112,7 @@ export default function SnapshotView({ pid }: { pid: string }) {
             <div><span>Volatility</span><b>{metrics?.volatility_annual == null ? "—" : pct(metrics.volatility_annual, { sign: false })}</b></div>
           </div>
           <div className="near-stop">
-            <span className="microlabel">Positions Near Stop</span>
+            <span className="microlabel">Positions near stop</span>
             <div>
               {brief.positions_near_stop?.length
                 ? brief.positions_near_stop.map((ticker) => (
@@ -125,7 +125,7 @@ export default function SnapshotView({ pid }: { pid: string }) {
         </article>
 
         <article className="intel-panel risk-panel">
-          <header><span className="microlabel">Risk Components</span><span>{risk?.risk_level ?? "UNAVAILABLE"}</span></header>
+          <header><span className="microlabel">Risk components</span><span>{risk?.risk_level ?? "UNAVAILABLE"}</span></header>
           <p className="intel-lede">{risk?.narrative ?? "No risk narrative supplied."}</p>
           <div className="risk-components">
             {(risk?.components ?? []).map((component) => (
@@ -139,7 +139,7 @@ export default function SnapshotView({ pid }: { pid: string }) {
         </article>
 
         <article className="intel-panel sector-panel">
-          <header><span className="microlabel">Sector Allocation</span><span>{sectors.length} CLASSIFIED</span></header>
+          <header><span className="microlabel">Sector allocation</span><span>{sectors.length} CLASSIFIED</span></header>
           <div className="sector-bars">
             {sectors.map(([name, item]) => (
               <div key={name}>
@@ -167,7 +167,7 @@ export default function SnapshotView({ pid }: { pid: string }) {
           </div>
         </article>
         <article className="intel-panel">
-          <header><span className="microlabel">Recommended Actions</span><span>SOURCE-PRODUCED</span></header>
+          <header><span className="microlabel">Recommended actions</span><span>SOURCE-PRODUCED</span></header>
           <ol className="recommendation-list">
             {[...(risk?.recommended_actions ?? []), ...(health?.recommendations ?? [])]
               .filter((item, index, all) => all.indexOf(item) === index)

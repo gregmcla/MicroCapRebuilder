@@ -1,88 +1,58 @@
-/** Phone desk page, read top to bottom: value, Today split from after hours, what
- *  waits for you, a sortable holdings table, the PM's latest words, the desk's sparkline,
- *  then its other sections. */
+/** Phone desk page, read top to bottom: the desk's value in four lines, what
+ *  waits for you, holdings nearest-stop first on one shared stop-to-target
+ *  scale, the PM's latest words, then the desk's other sections. */
 
 import { useState } from "react";
-import type { PortfolioState, PortfolioSummary, Position, SessionFigures } from "../../lib/types";
-import { loadSort, nextSort, saveSort, sortRows, type LedgerKey, type LedgerSort } from "../desk/ledgerModel";
+import type { PortfolioState, PortfolioSummary, Position } from "../../lib/types";
+import { lastSession, sessionLabel } from "../fleet/homeModel";
 import { pct, sgn, usd } from "../lib/format";
 import { useDeskState, useJournal, useObligations, useOverview } from "../lib/hooks";
-import { extendedLabel, moveTone, sessionFiguresOf, sessionLabel } from "../lib/sessionFigures";
 import { heldDays } from "../portfolio/position-inspector/derive";
 import { sparkPath } from "../lib/sparkmath";
 import type { Obligation } from "../lib/types";
 import { to } from "../router";
-import { PhoneDay } from "./PhoneHome";
 import PhoneTop from "./PhoneTop";
+import RangeBar from "./RangeBar";
+import { holdingRange, isNear } from "./rangeMath";
 import { firstProse } from "./journalText";
 
-function Th({ k, label, sort, onSort, left }: { k: LedgerKey; label: string; sort: LedgerSort; onSort: (k: LedgerKey) => void; left?: boolean }) {
-  const on = sort.key === k;
+
+function HoldingRow({ p, pid }: { p: Position; pid: string }) {
+  const r = holdingRange(p);
   return (
-    <th className={left ? "left" : undefined} aria-sort={on ? (sort.dir < 0 ? "descending" : "ascending") : "none"}>
-      <button type="button" onClick={() => onSort(k)}>
-        {label}
-        {on ? (sort.dir < 0 ? " ▼" : " ▲") : ""}
-      </button>
-    </th>
+    <a className="phone-holding" href={to.position(pid, p.ticker)}>
+      <span className="phone-h1 mono">
+        <span className={`phone-tk${isNear(r.stopPct) ? " near" : ""}`}>{p.ticker}</span>
+        <span>{usd(p.market_value, { compact: true })}</span>
+        <span className={sgn(p.unrealized_pnl_pct)}>{pct(p.unrealized_pnl_pct, { dp: 1 })}</span>
+      </span>
+      <RangeBar stopPct={r.stopPct} targetPct={r.targetPct} entryPct={r.entryPct} trailing={`${heldDays(p.entry_date) ?? "—"}d`} />
+    </a>
   );
 }
 
-export function PhoneHoldingsTable({
-  pid,
-  positions,
-  figures,
-  sort,
-  onSort,
-}: {
-  pid: string;
-  positions: Position[];
-  figures: SessionFigures;
-  sort: LedgerSort;
-  onSort: (k: LedgerKey) => void;
-}) {
-  const kind = extendedLabel(figures);
-  const shortExt = kind === "Pre-Market" ? "Pre" : "After";
+function HoldingsTable({ positions }: { positions: Position[] }) {
   return (
-    <table className="ptab" data-no-swipe>
+    <table className="phone-table mono" data-no-swipe>
       <thead>
         <tr>
-          <Th k="pos" label="Name" sort={sort} onSort={onSort} left />
-          <Th k="val" label="Value" sort={sort} onSort={onSort} />
-          <Th k="reg" label={sessionLabel(figures)} sort={sort} onSort={onSort} />
-          <Th k="open" label="Open" sort={sort} onSort={onSort} />
-          <Th k="stop" label="Stop" sort={sort} onSort={onSort} />
+          <th>Pos</th>
+          <th>Value</th>
+          <th>P&amp;L</th>
+          <th>Stop</th>
+          <th>Held</th>
         </tr>
       </thead>
       <tbody>
-        {sortRows(positions, sort).map((p) => {
-          const held = heldDays(p.entry_date);
-          const reg = p.regular_session_change_pct ?? p.day_change_pct;
-          const regUsd = p.regular_session_change ?? p.day_change;
-          return (
-            <tr key={`${p.ticker}:${pid}`} data-k={p.ticker}>
-              <td className="left tk">
-                <a href={to.position(pid, p.ticker)}>{p.ticker}</a>
-                <small>{held == null ? "" : `${held}d`}</small>
-              </td>
-              <td>{usd(p.market_value, { compact: true })}</td>
-              <td className={reg == null ? "" : moveTone(reg)}>
-                {reg == null ? "—" : pct(reg)}
-                {regUsd == null ? null : <small>{usd(regUsd, { sign: true, compact: true })}</small>}
-                {kind && p.extended_hours_change_pct ? (
-                  <small className="eh">
-                    {shortExt} {pct(p.extended_hours_change_pct)}
-                  </small>
-                ) : null}
-              </td>
-              <td className={moveTone(p.unrealized_pnl_pct, 1)}>
-                {pct(p.unrealized_pnl_pct, { dp: 1 })}
-                <small>{usd(p.unrealized_pnl, { sign: true, compact: true })}</small>
-              </td>
-              <td className={(p.stop_distance_pct ?? 99) < 3 ? "near" : ""}>{p.stop_distance_pct == null ? "—" : `${p.stop_distance_pct.toFixed(1)}%`}</td>
-            </tr>
-          );
-        })}
+        {positions.map((p) => (
+          <tr key={p.ticker}>
+            <td>{p.ticker}</td>
+            <td>{usd(p.market_value, { compact: true })}</td>
+            <td className={sgn(p.unrealized_pnl_pct)}>{pct(p.unrealized_pnl_pct, { dp: 1 })}</td>
+            <td>{p.stop_distance_pct != null ? `−${p.stop_distance_pct.toFixed(1)}` : ""}</td>
+            <td>{heldDays(p.entry_date) ?? "—"}d</td>
+          </tr>
+        ))}
       </tbody>
     </table>
   );
@@ -103,35 +73,23 @@ export function PhoneDeskView({
   state,
   obligations,
   journal,
+  marketOpen,
 }: {
   pid: string;
   summary: PortfolioSummary | undefined;
   state: PortfolioState | undefined;
   obligations: Obligation[];
   journal: string | null;
+  marketOpen: boolean;
 }) {
-  const [sort, setSort] = useState<LedgerSort>(loadSort);
-  const onSort = (k: LedgerKey) => {
-    const next = nextSort(sort, k);
-    setSort(next);
-    saveSort(next);
-  };
+  const [table, setTable] = useState(false);
   const name = summary?.name ?? pid;
-  const positions = state?.positions ?? [];
+  const positions = [...(state?.positions ?? [])].sort((a, b) => (a.stop_distance_pct ?? 99) - (b.stop_distance_pct ?? 99));
   const review = obligations.find((o) => o.kind === "pending_batch" && o.portfolio_id === pid);
   const running = obligations.some((o) => o.kind === "analysis_running" && o.portfolio_id === pid);
-  const figures = summary
-    ? sessionFiguresOf({
-        session: state?.session ?? summary.session,
-        equity: summary.equity,
-        regular: summary.regular_session_pnl ?? summary.day_pnl ?? 0,
-        extended: summary.extended_hours_pnl ?? 0,
-        status: summary.session_status,
-      })
-    : null;
-  const openPnl = positions.reduce((sum, p) => sum + p.unrealized_pnl, 0);
-  const openCost = positions.reduce((sum, p) => sum + p.market_value - p.unrealized_pnl, 0);
-  const openPct = openCost > 0 ? (openPnl / openCost) * 100 : 0;
+  const last = lastSession(state?.snapshots);
+  const move = marketOpen ? { label: "today", pnl: summary?.day_pnl ?? 0 } : last ? { label: `${sessionLabel(last.date)} session`, pnl: last.day_pnl } : null;
+  const spx = state?.spx_return_pct;
   const prose = journal ? firstProse(journal) : null;
   const spark = summary?.sparkline ?? [];
 
@@ -139,24 +97,12 @@ export function PhoneDeskView({
     <div className="phone-deskpage">
       <h2 className="phone-deskname">{name}</h2>
       <div className="phone-title mono">{summary ? usd(summary.equity) : "—"}</div>
-      {figures ? <PhoneDay figures={figures} label={sessionLabel(figures)} /> : null}
       {summary ? (
-        <div className="phone-stats">
-          <div>
-            <span className="phone-lbl">All-Time</span>
-            <b className={`mono ${sgn(summary.total_return_pct)}`}>{pct(summary.total_return_pct)}</b>
-            {summary.all_time_pnl != null ? <em className={`mono ${sgn(summary.all_time_pnl)}`}>{usd(summary.all_time_pnl, { sign: true, compact: true })}</em> : null}
-          </div>
-          <div>
-            <span className="phone-lbl">Open P&amp;L</span>
-            <b className={`mono ${sgn(openPnl)}`}>{pct(openPct)}</b>
-            <em className={`mono ${sgn(openPnl)}`}>{usd(openPnl, { sign: true, compact: true })}</em>
-          </div>
-          <div>
-            <span className="phone-lbl">Cash</span>
-            <b className="mono">{usd(summary.cash, { compact: true })}</b>
-          </div>
-        </div>
+        <p className="phone-summary mono">
+          {move && move.pnl !== 0 ? <span className={sgn(move.pnl)}>{usd(move.pnl, { sign: true, compact: true })} {move.label} · </span> : null}
+          <span className={sgn(summary.total_return_pct)}>{pct(summary.total_return_pct)}</span> since start
+          {spx != null ? ` · S&P ${pct(spx)}` : ""} · cash {usd(summary.cash, { compact: true })}
+        </p>
       ) : null}
 
       {running || review ? (
@@ -182,22 +128,38 @@ export function PhoneDeskView({
 
       <div className="phone-sec">
         <h3>Holdings</h3>
+        <button type="button" className="phone-textlink" onClick={() => setTable((t) => !t)}>
+          {table ? "Rows" : "Table"}
+        </button>
       </div>
-      {!positions.length || !figures ? (
+      {!positions.length ? (
         <p className="phone-summary">No holdings.</p>
+      ) : table ? (
+        <HoldingsTable positions={positions} />
       ) : (
-        <PhoneHoldingsTable pid={pid} positions={positions} figures={figures} sort={sort} onSort={onSort} />
+        <>
+          <div className="phone-hcols">
+            <span>Nearest stop first</span>
+            <span>Value</span>
+            <span>Return</span>
+          </div>
+          <div className="phone-holdings">
+            {positions.map((p) => (
+              <HoldingRow key={`${p.ticker}:${pid}`} p={p} pid={pid} />
+            ))}
+          </div>
+        </>
       )}
 
       {prose ? (
         <>
           <div className="phone-sec">
-            <h3>Latest From the PM</h3>
+            <h3>Latest from the PM</h3>
           </div>
           <p className="phone-prose-excerpt">{prose}</p>
           <div className="phone-links">
             <a className="phone-link" href={to.journal(pid)}>
-              Read the Journal<i>›</i>
+              Read the journal<i>›</i>
             </a>
           </div>
         </>
@@ -246,6 +208,7 @@ export default function PhoneDesk({ pid }: { pid: string }) {
         state={state}
         obligations={obligations?.items ?? []}
         journal={typeof journal?.content === "string" ? journal.content : null}
+        marketOpen={overview?.session_status === "regular_hours"}
       />
     </div>
   );

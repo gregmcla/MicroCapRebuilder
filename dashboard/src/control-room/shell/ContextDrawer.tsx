@@ -1,7 +1,5 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { play } from "../../lib/sounds";
-import { PHONE_QUERY, useIsPhone } from "../phone/useIsPhone";
-import { escapeCloses } from "./escapeCloses";
 
 export default function ContextDrawer({
   eyebrow,
@@ -21,16 +19,13 @@ export default function ContextDrawer({
   className?: string;
 }) {
   const closeRef = useRef<HTMLAnchorElement>(null);
-  const phone = useIsPhone();
 
   useEffect(() => {
-    // On desktop this is page content; only the phone's sheet opens as an event.
-    if (window.matchMedia?.(PHONE_QUERY).matches) play("drawerOpen");
+    play("drawerOpen");
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const focusFrame = requestAnimationFrame(() => closeRef.current?.focus());
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
-      if (!escapeCloses({ phone: !!window.matchMedia?.(PHONE_QUERY).matches, closeVisible: closeRef.current?.offsetParent != null })) return;
       event.preventDefault();
       play("drawerClose");
       window.location.hash = backHref.startsWith("#") ? backHref.slice(1) : backHref;
@@ -46,8 +41,8 @@ export default function ContextDrawer({
   return (
     <aside
       className={`contextdrawer${wide ? " wide" : ""}${className ? ` ${className}` : ""}`}
-      role={phone ? "dialog" : undefined}
-      aria-modal={phone ? "false" : undefined}
+      role="dialog"
+      aria-modal="false"
       aria-label={title}
     >
       <header className="contextdrawer-head">

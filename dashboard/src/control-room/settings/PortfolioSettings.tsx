@@ -324,7 +324,7 @@ export default function PortfolioSettings({
 
   return (
     <ContextDrawer
-      eyebrow="Portfolio Configuration"
+      eyebrow="Portfolio configuration"
       title="Settings"
       meta={portfolioName}
       backHref={to.commands(pid)}
@@ -333,7 +333,7 @@ export default function PortfolioSettings({
     >
       <div className="settings-intro">
         <div>
-          <span className="microlabel">Validated Configuration Contract</span>
+          <span className="microlabel">Validated configuration contract</span>
           <h3>{portfolioName}</h3>
         </div>
         <p>
@@ -361,7 +361,7 @@ export default function PortfolioSettings({
             {nameChanged ? (
               <article className={nameError ? "invalid" : ""}>
                 <div>
-                  <b>Portfolio Name</b>
+                  <b>Portfolio name</b>
                   <code>registry name</code>
                 </div>
                 <dl>
@@ -454,7 +454,7 @@ export default function PortfolioSettings({
             </div>
           ) : null}
           <div className="settings-actions">
-            <button type="button" onClick={() => setReviewing(false)}>Back to Settings</button>
+            <button type="button" onClick={() => setReviewing(false)}>Back to settings</button>
             <button
               type="button"
               className="save"
@@ -499,7 +499,7 @@ export default function PortfolioSettings({
               </header>
               <div className="settings-fields">
                 <label>
-                  <span>Portfolio Name</span>
+                  <span>Portfolio name</span>
                   <input
                     type="text"
                     value={nameDraft ?? portfolioName}
@@ -515,7 +515,7 @@ export default function PortfolioSettings({
                   <code>registry universe</code>
                 </label>
                 <label>
-                  <span>Starting Capital</span>
+                  <span>Starting capital</span>
                   <input type="text" value={money(readPath(config.data ?? {}, "starting_capital"))} readOnly disabled />
                   <small>Set at creation. Changing it would restate the desk’s returns, so it is read-only.</small>
                   <code>starting_capital</code>

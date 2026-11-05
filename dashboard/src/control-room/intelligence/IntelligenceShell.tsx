@@ -40,7 +40,7 @@ export default function IntelligenceShell({
   if (phone) {
     // One page on a phone: the three sections stacked, no tab row.
     return (
-      <ContextDrawer eyebrow="Portfolio Intelligence" title={portfolioName} backHref={backHref} wide className="intelligence-drawer phone-intel">
+      <ContextDrawer eyebrow="Portfolio intelligence" title={portfolioName} backHref={backHref} wide className="intelligence-drawer phone-intel">
         <h3 className="phone-intel-head">Snapshot</h3>
         <SnapshotView pid={pid} />
         <h3 className="phone-intel-head">Learning</h3>
@@ -52,14 +52,14 @@ export default function IntelligenceShell({
   }
   return (
     <ContextDrawer
-      eyebrow="Portfolio Intelligence"
+      eyebrow="Portfolio intelligence"
       title={`${portfolioName} — ${LABELS[section].title}`}
       meta="Read-only evidence"
       backHref={backHref}
       wide
       className="intelligence-drawer"
     >
-      <nav className="drawer-tabs intelligence-tabs" aria-label="Intelligence Section">
+      <nav className="drawer-tabs intelligence-tabs" aria-label="Intelligence section">
         {(["snapshot", "learning", "record"] as IntelligenceSection[]).map((item) => (
           <a
             key={item}

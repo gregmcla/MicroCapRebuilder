@@ -41,7 +41,7 @@ export default function PortfolioCommands({
 
   return (
     <ContextDrawer
-      eyebrow="Portfolio Command Surface"
+      eyebrow="Portfolio command surface"
       title={portfolioName}
       meta={pid}
       backHref={to.desk(pid)}
@@ -51,7 +51,7 @@ export default function PortfolioCommands({
       <div className="command-intro">
         <span className="led ok" aria-hidden="true" />
         <div>
-          <b>Operator Controls</b>
+          <b>Operator controls</b>
           <p>
             Routine book maintenance and decision formation. Execute remains inside Trade Review,
             after proposal decisions and feasibility checks.
@@ -62,7 +62,7 @@ export default function PortfolioCommands({
       <section className="command-section" aria-labelledby="analysis-command-title">
         <div className="command-section-head">
           <div>
-            <span className="microlabel">Decision Formation</span>
+            <span className="microlabel">Decision formation</span>
             <h3 id="analysis-command-title">Analyze in the Observatory</h3>
           </div>
           <span className={`command-state ${analyzing ? "running" : ""}`}>
@@ -92,7 +92,7 @@ export default function PortfolioCommands({
             Mode ▾
           </button>
           {modeMenuOpen ? (
-            <div className="command-mode-menu" role="menu" aria-label="Analyze Mode">
+            <div className="command-mode-menu" role="menu" aria-label="Analyze mode">
               {(["full", "buys_only", "sells_only"] as AnalysisMode[]).map((mode) => (
                 <button
                   key={mode}
@@ -114,9 +114,9 @@ export default function PortfolioCommands({
           ) : null}
         </div>
         <div className="command-freshness">
-          <span>Selected Slot</span>
+          <span>Selected slot</span>
           <b>{MODE_LABEL[analysisMode]}</b>
-          <span>Server Status</span>
+          <span>Server status</span>
           <b>{progress.data?.status ?? "idle"}</b>
         </div>
       </section>
@@ -124,8 +124,8 @@ export default function PortfolioCommands({
       <section className="command-section" aria-labelledby="maintenance-command-title">
         <div className="command-section-head">
           <div>
-            <span className="microlabel">Book Maintenance</span>
-            <h3 id="maintenance-command-title">Refresh Market State</h3>
+            <span className="microlabel">Book maintenance</span>
+            <h3 id="maintenance-command-title">Refresh market state</h3>
           </div>
         </div>
         <div className="command-action-grid">
@@ -138,8 +138,8 @@ export default function PortfolioCommands({
             </div>
             <p>Fetch quotes, persist the guarded book update, and record today’s snapshot.</p>
             <dl>
-              <div><dt>Current Freshness</dt><dd>{sourceTime(state.data?.timestamp)}</dd></div>
-              <div><dt>Quote Exceptions</dt><dd>{state.data?.price_failures?.length ?? 0}</dd></div>
+              <div><dt>Current freshness</dt><dd>{sourceTime(state.data?.timestamp)}</dd></div>
+              <div><dt>Quote exceptions</dt><dd>{state.data?.price_failures?.length ?? 0}</dd></div>
             </dl>
             {updateFailures.length ? (
               <div className="command-inline-error">
@@ -166,7 +166,7 @@ export default function PortfolioCommands({
             </div>
             <p>Rebuild the candidate board from the portfolio’s configured universe and filters.</p>
             <dl>
-              <div><dt>Last Completed</dt><dd>{sourceTime(scan.data?.finished_at || scan.data?.last_scanned)}</dd></div>
+              <div><dt>Last completed</dt><dd>{sourceTime(scan.data?.finished_at || scan.data?.last_scanned)}</dd></div>
               <div><dt>Status</dt><dd>{scan.data?.status ?? "unknown"}</dd></div>
             </dl>
             {scanError ? <div className="command-inline-error">{scanError}</div> : null}
@@ -187,8 +187,8 @@ export default function PortfolioCommands({
       <section className="command-section command-destinations" aria-labelledby="portfolio-tools-title">
         <div className="command-section-head">
           <div>
-            <span className="microlabel">Protected Workflows</span>
-            <h3 id="portfolio-tools-title">Portfolio Tools</h3>
+            <span className="microlabel">Protected workflows</span>
+            <h3 id="portfolio-tools-title">Portfolio tools</h3>
           </div>
         </div>
         <a href={to.manualTrade(pid, "buy")}>
@@ -206,7 +206,7 @@ export default function PortfolioCommands({
       </section>
 
       <div className="command-emergency-gate">
-        <span className="microlabel">Separated Emergency Boundary</span>
+        <span className="microlabel">Separated emergency boundary</span>
         <p>Close Every Position is deliberately kept outside routine commands.</p>
         <a href={to.emergency(pid)}>Open Emergency Actions →</a>
       </div>

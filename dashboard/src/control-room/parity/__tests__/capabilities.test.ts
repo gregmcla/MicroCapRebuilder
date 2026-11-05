@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   APPROVED_CAPABILITY_IDS,
-  CAPABILITY_HOME,
   CONTROL_ROOM_CAPABILITIES,
   capabilityCounts,
 } from "../capabilities";
@@ -26,14 +25,6 @@ describe("Control Room capability parity manifest", () => {
   it("gives every retained capability a destination and implementation stage", () => {
     const retained = CONTROL_ROOM_CAPABILITIES.filter((item) => item.status !== "excluded");
     expect(retained.every((item) => item.destination && item.stage)).toBe(true);
-  });
-
-  it("declares a new home for every capability that is kept", () => {
-    const homes = new Set(["row", "header", "tab", "side", "page", "strip"]);
-    for (const item of CONTROL_ROOM_CAPABILITIES) {
-      if (item.status === "excluded") continue;
-      expect(homes.has(CAPABILITY_HOME[item.id] ?? ""), item.id).toBe(true);
-    }
   });
 
   it("reports totals without losing manifest rows", () => {

@@ -16,6 +16,8 @@ import {
   usePending,
   useStatusVector,
   useDecisionTrace,
+  useDecisionsRecent,
+  useFactorEfficacy,
   useLatestCall,
 } from "../lib/hooks";
 import type {
@@ -28,7 +30,7 @@ import type {
   ReviewedAction,
 } from "../lib/types";
 import { age, num, usd } from "../lib/format";
-import { DeskHeaderView } from "../desk/DeskHeader";
+import { deskCodes } from "../lib/derive";
 import FocusTile from "../desk/FocusTile";
 import DnaBlock from "../desk/DnaBlock";
 import { DESK_HUES } from "../fleet/homeModel";
@@ -96,6 +98,8 @@ export default function ReviewView({
   const { data: overview } = useOverview();
   const { data: vector } = useStatusVector();
   const { data: state } = useDeskState(pid);
+  const { data: efficacy } = useFactorEfficacy(pid);
+  const { data: recent } = useDecisionsRecent(pid);
   const { data: latestCall } = useLatestCall(pid);
   const { data: slot } = usePending(pid, mode);
   const fallbackSlot = (slot?.ai_mode ?? "").includes("fallback");
@@ -336,7 +340,9 @@ export default function ReviewView({
   const inRotation = (overview?.portfolios ?? []).filter(
     (p) => p.status !== "retired" && p.status !== "paused",
   );
+  const codes = deskCodes(inRotation.map((p) => p.id));
   const status = (vector?.desks ?? []).find((s) => s.portfolio_id === pid);
+  const lastCycle = Array.isArray(recent) && recent.length ? recent[0] : undefined;
   const hue = DESK_HUES[Math.max(0, inRotation.findIndex((p) => p.id === pid)) % DESK_HUES.length];
   // Only the thesis written for this batch: a newer or older run's thesis
   // must never sit above these trades.
@@ -350,14 +356,20 @@ export default function ReviewView({
     <div className="frame">
       {phone ? (
         // The phone stacks the review first; the desk is a tap away.
-        <main className="ctxcol" aria-label="Portfolio Context" />
+        <main className="ctxcol" aria-label="Portfolio context" />
       ) : (
         <main className="deskfield grid-focus review-desk" aria-label={`Portfolio — ${name}`}>
           {summary && state ? (
-            <div className="review-context">
-              <DeskHeaderView summary={summary} state={state} />
-              <FocusTile summary={summary} state={state} status={status} hue={hue} side={null} />
-            </div>
+            <FocusTile
+              summary={summary}
+              state={state}
+              status={status}
+              code={codes[pid] ?? ""}
+              efficacy={efficacy}
+              lastCycle={lastCycle}
+              totalTrades={state.transactions?.length ?? null}
+              hue={hue}
+            />
           ) : (
             <div className="tile focus" style={{ alignItems: "center", justifyContent: "center" }}>
               <span style={{ color: "var(--ink-3)", fontSize: 12 }}>Loading the book…</span>
@@ -656,7 +668,7 @@ export default function ReviewView({
                       className={"switch" + (model.armed ? " on" : "")}
                       role="switch"
                       aria-checked={model.armed}
-                      aria-label="Arm Execution"
+                      aria-label="Arm execution"
                       onClick={() => {
                         const next = !model.armed;
                         play(next ? "arm" : "disarm");
@@ -792,7 +804,7 @@ function ResultPanel({
             event.preventDefault();
             window.location.reload();
           }}>RETRY RETAINED PROPOSALS →</a>
-          <a href={to.fleet}>Back to Fleet</a>
+          <a href={to.fleet}>BACK TO FLEET</a>
         </div>
       </div>
     );
@@ -839,7 +851,7 @@ function ResultPanel({
         <b>Execute failed — nothing was recorded</b>
         {body.detail ?? body.message ?? `HTTP ${result!.status}`}
         <div className="nextaction" style={{ marginTop: 10 }}>
-          <a href={to.fleet}>Back to Fleet</a>
+          <a href={to.fleet}>BACK TO FLEET</a>
         </div>
       </div>
     );
@@ -970,7 +982,7 @@ function FillList({
               event.preventDefault();
               window.location.reload();
             }}>RETRY RETAINED PROPOSALS →</a>
-            {fills.length ? <a href={to.desk(pid)}>View Completed Fills</a> : null}
+            {fills.length ? <a href={to.desk(pid)}>VIEW COMPLETED FILLS</a> : null}
           </div>
         </>
       ) : (
@@ -984,7 +996,7 @@ function FillList({
           </p>
           <div className="nextaction">
             <a href={to.desk(pid)}>VIEW THE UPDATED BOOK →</a>
-            <a href={to.commands(pid)}>New Analyze</a>
+            <a href={to.commands(pid)}>NEW ANALYZE</a>
           </div>
         </>
       )}
@@ -1015,7 +1027,7 @@ function ConflictPanel({ pid, name, detail }: { pid: string; name: string; detai
         </p>
         <div className="nextaction">
           <a href={to.desk(pid)}>VIEW {name} — THE EXECUTED BOOK →</a>
-          <a href={to.fleet}>Back to Fleet</a>
+          <a href={to.fleet}>BACK TO FLEET</a>
         </div>
       </div>
     </>

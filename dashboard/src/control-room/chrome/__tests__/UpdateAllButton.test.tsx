@@ -46,7 +46,7 @@ describe("top bar Update all", () => {
 
   it("is enabled when idle with desks in rotation", () => {
     const html = render(bulk());
-    expect(html).toContain("Update All</button>");
+    expect(html).toContain("Update all</button>");
     expect(html).not.toContain("disabled");
   });
 
@@ -65,7 +65,7 @@ describe("top bar Update all", () => {
     expect(updateAllState({ job: scan, portfolios })).toMatchObject({
       busy: false,
       disabled: true,
-      label: "Update All",
+      label: "Update all",
       title: "Wait for Scan All to finish",
     });
     expect(updateAllState({ job: null, portfolios: [] }).disabled).toBe(true);

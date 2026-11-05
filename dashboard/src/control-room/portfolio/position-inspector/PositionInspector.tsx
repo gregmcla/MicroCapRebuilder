@@ -185,7 +185,7 @@ function PositionSection({
   return (
     <>
       <SectionHead
-        label="Verified Holding"
+        label="Verified holding"
         detail="Current portfolio state. Values are not filled when the quote contract is missing."
       />
       <div className={`quote-integrity ${quote.state}`}>
@@ -195,47 +195,38 @@ function PositionSection({
       </div>
       <div className="inspector-facts primary">
         <Fact
-          label="Current Price"
+          label="Current price"
           value={position.current_price > 0 ? usd(position.current_price, { cents: true }) : "Unavailable"}
         />
         <Fact label="Shares" value={fmtNumber(position.shares)} />
-        <Fact label="Average Cost" value={usd(position.avg_cost_basis, { cents: true })} />
-        <Fact label="Market Value" value={usd(position.market_value)} />
+        <Fact label="Average cost" value={usd(position.avg_cost_basis, { cents: true })} />
+        <Fact label="Market value" value={usd(position.market_value)} />
         <Fact
           label="Unrealized P&L"
           value={`${usd(position.unrealized_pnl, { sign: true })} · ${pct(position.unrealized_pnl_pct)}`}
           tone={sgn(position.unrealized_pnl)}
         />
         <Fact
-          label="Today"
-          value={(() => {
-            const dayPct = position.regular_session_change_pct ?? position.day_change_pct;
-            const dayUsd = position.regular_session_change ?? position.day_change;
-            if (dayPct == null) return "Unavailable";
-            return `${pct(dayPct, { dp: 2 })}${dayUsd == null ? "" : ` · ${usd(dayUsd, { cents: true, sign: true })}`}`;
-          })()}
-          tone={(() => {
-            const dayPct = position.regular_session_change_pct ?? position.day_change_pct;
-            return dayPct == null ? undefined : sgn(dayPct);
-          })()}
+          label="Day move"
+          value={
+            position.day_change_pct == null
+              ? "Unavailable"
+              : `${pct(position.day_change_pct, { dp: 2 })}${
+                  position.day_change == null
+                    ? ""
+                    : ` · ${usd(position.day_change, { cents: true, sign: true })}`
+                }`
+          }
+          tone={position.day_change_pct == null ? undefined : sgn(position.day_change_pct)}
         />
-        {position.extended_hours_change_pct ? (
-          <Fact
-            label="After Hours"
-            value={`${pct(position.extended_hours_change_pct, { dp: 2 })}${
-              position.extended_hours_change == null ? "" : ` · ${usd(position.extended_hours_change, { cents: true, sign: true })}`
-            }`}
-            tone={sgn(position.extended_hours_change_pct)}
-          />
-        ) : null}
       </div>
       <div className="inspector-context-line">
         <Fact
-          label="Total-Equity Allocation"
+          label="Total-equity allocation"
           value={allocation.equityPct == null ? "Unavailable" : pct(allocation.equityPct, { sign: false })}
         />
         <Fact
-          label="Invested-Book Concentration"
+          label="Invested-book concentration"
           value={allocation.investedPct == null ? "Unavailable" : pct(allocation.investedPct, { sign: false })}
         />
         <Fact label="Held" value={held == null ? "Unavailable" : `${held} days`} />
@@ -260,10 +251,10 @@ function ChartSection({
   return (
     <>
       <SectionHead
-        label="Market Record"
+        label="Market record"
         detail="OHLC intervals, moving averages, and the book’s entry, target, and operative stop."
       />
-      <div className="position-chart-ranges" aria-label="Chart Range">
+      <div className="position-chart-ranges" aria-label="Chart range">
         {CHART_RANGES.map((value) => (
           <button
             key={value}
@@ -323,12 +314,12 @@ function ThesisSection({
                   : pct(rationale.ai_confidence * 100, { sign: false })}
               </dd>
             </div>
-            <div><dt>Quant Record</dt><dd>{rationale.quant_reason || "Unavailable"}</dd></div>
+            <div><dt>Quant record</dt><dd>{rationale.quant_reason || "Unavailable"}</dd></div>
             <div><dt>Regime</dt><dd>{rationale.regime || "Unavailable"}</dd></div>
           </dl>
           {rationale.mandate_fit ? (
             <div className="mandate-evidence">
-              <span className="microlabel">Mandate Fit</span>
+              <span className="microlabel">Mandate fit</span>
               <p>{rationale.mandate_fit.reasoning}</p>
               {rationale.mandate_fit.dna_quote ? <q>{rationale.mandate_fit.dna_quote}</q> : null}
             </div>
@@ -359,12 +350,12 @@ function ThesisSection({
       )}
       <div className="inspector-evidence-ledger">
         <div>
-          <span className="microlabel">Latest Entry Context</span>
+          <span className="microlabel">Latest entry context</span>
           <p>{transactionContext(latestBuy, "No buy rationale is present in the loaded transaction record.")}</p>
           {latestBuy ? <small>{fmtDate(latestBuy.date, true)}</small> : null}
         </div>
         <div>
-          <span className="microlabel">Latest Sell Reasoning</span>
+          <span className="microlabel">Latest sell reasoning</span>
           <p>{transactionContext(latestSell, "No sell reasoning is present for this ticker.")}</p>
           {latestSell ? <small>{fmtDate(latestSell.date, true)}</small> : null}
         </div>
@@ -394,17 +385,17 @@ function RiskSection({
   return (
     <>
       <SectionHead
-        label="Operative Risk"
+        label="Operative risk"
         detail="Position controls first; portfolio-level risk supplies context, not a substitute."
       />
       {position ? (
         <>
           <div className="inspector-facts primary risk">
             <Fact
-              label="Operative Stop"
+              label="Operative stop"
               value={stop?.price == null ? "Not armed" : usd(stop.price, { cents: true })}
             />
-            <Fact label="Stop Type" value={stop?.type ?? "Unavailable"} />
+            <Fact label="Stop type" value={stop?.type ?? "Unavailable"} />
             <Fact
               label="Distance"
               value={stop?.distancePct == null ? "Unavailable" : `−${Math.abs(stop.distancePct).toFixed(1)}%`}
@@ -479,7 +470,7 @@ function CompanySection({
   return (
     <>
       <SectionHead
-        label="Issuer Profile"
+        label="Issuer profile"
         detail="Fundamental fields supplied by the existing position-info contract."
       />
       <div className="company-identity">
@@ -492,14 +483,14 @@ function CompanySection({
       <div className="inspector-facts company">
         <Fact label="Sector" value={info.sector || "Unavailable"} />
         <Fact label="Industry" value={info.industry || "Unavailable"} />
-        <Fact label="Market Cap" value={fmtMarketCap(info.market_cap)} />
+        <Fact label="Market cap" value={fmtMarketCap(info.market_cap)} />
         <Fact label="Employees" value={fmtNumber(info.employees)} />
         <Fact label="Trailing P/E" value={fmtNumber(info.trailing_pe)} />
         <Fact label="Forward P/E" value={fmtNumber(info.forward_pe)} />
-        <Fact label="52-Week High" value={info.week_52_high == null ? "Unavailable" : usd(info.week_52_high, { cents: true })} />
-        <Fact label="52-Week Low" value={info.week_52_low == null ? "Unavailable" : usd(info.week_52_low, { cents: true })} />
-        <Fact label="Analyst Target" value={info.analyst_target == null ? "Unavailable" : usd(info.analyst_target, { cents: true })} />
-        <Fact label="Analyst Rating" value={info.analyst_rating || "Unavailable"} />
+        <Fact label="52-week high" value={info.week_52_high == null ? "Unavailable" : usd(info.week_52_high, { cents: true })} />
+        <Fact label="52-week low" value={info.week_52_low == null ? "Unavailable" : usd(info.week_52_low, { cents: true })} />
+        <Fact label="Analyst target" value={info.analyst_target == null ? "Unavailable" : usd(info.analyst_target, { cents: true })} />
+        <Fact label="Analyst rating" value={info.analyst_rating || "Unavailable"} />
         <Fact label="Beta" value={fmtNumber(info.beta)} />
         <Fact label="Float" value="Not provided by current contract" />
       </div>
@@ -540,7 +531,7 @@ function RecordSection({
   return (
     <>
       <SectionHead
-        label="Evidence Ledger"
+        label="Evidence ledger"
         detail="Book transactions, PM decision cycles, and ticker lineage remain separately attributable."
       />
       <div className="record-summary-line">
@@ -558,7 +549,7 @@ function RecordSection({
         <EmptyEvidence>No transactions for this ticker are present in the loaded state record.</EmptyEvidence>
       )}
       <div className="record-source">
-        <span className="microlabel">Decision Traces</span>
+        <span className="microlabel">Decision traces</span>
         {decisionsQuery.isError ? (
           <SourceFailure source="ticker decision traces" error={decisionsQuery.error} retry={() => decisionsQuery.refetch()} />
         ) : decisionsQuery.isLoading ? (
@@ -576,17 +567,17 @@ function RecordSection({
         )}
       </div>
       <div className="record-source">
-        <span className="microlabel">Lineage Summary</span>
+        <span className="microlabel">Lineage summary</span>
         {lineageQuery.isError ? (
           <SourceFailure source="ticker lineage" error={lineageQuery.error} retry={() => lineageQuery.refetch()} />
         ) : lineageQuery.isLoading ? (
           <SourceLoading source="ticker lineage" />
         ) : lineageQuery.data ? (
           <div className="lineage-facts">
-            <Fact label="First Seen" value={fmtDate(lineageQuery.data.first_seen)} />
-            <Fact label="First Bought" value={fmtDate(lineageQuery.data.first_bought)} />
-            <Fact label="Last Traded" value={fmtDate(lineageQuery.data.last_traded)} />
-            <Fact label="Closed Trades" value={fmtNumber(lineageQuery.data.total_trades)} />
+            <Fact label="First seen" value={fmtDate(lineageQuery.data.first_seen)} />
+            <Fact label="First bought" value={fmtDate(lineageQuery.data.first_bought)} />
+            <Fact label="Last traded" value={fmtDate(lineageQuery.data.last_traded)} />
+            <Fact label="Closed trades" value={fmtNumber(lineageQuery.data.total_trades)} />
             <Fact
               label="Realized P&L"
               value={usd(lineageQuery.data.total_pnl, { sign: true })}
@@ -606,7 +597,7 @@ function ActionsSection({ held, pid, ticker }: { held: boolean; pid: string; tic
   return (
     <>
       <SectionHead
-        label="Protected Actions"
+        label="Protected actions"
         detail="Trading controls leave this evidence surface and pass through the Manual Trade review and confirmation boundary."
       />
       <div className="inspector-action-boundary">

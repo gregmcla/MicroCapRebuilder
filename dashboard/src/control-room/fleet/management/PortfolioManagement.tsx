@@ -32,7 +32,7 @@ const OPERATIONS: Array<{
   {
     kind: "analyze",
     label: "Analyze All",
-    detail: "Run each PM sequentially. Proposals go only to Trade Review.",
+    detail: "Run each PM sequentially. Proposals flow only to Decision Dock and Trade Review.",
     warning: "This uses the configured PM model and writes proposal batches. It never executes trades.",
   },
 ];
@@ -98,14 +98,14 @@ export default function PortfolioManagement() {
 
   return (
     <ContextDrawer
-      eyebrow="Fleet Control"
+      eyebrow="Fleet control"
       title="Portfolio Management"
       meta={meta}
       backHref={to.fleet}
       wide
       className="portfolio-management-drawer"
     >
-      <nav className="management-local-nav" aria-label="Portfolio Management Sections">
+      <nav className="management-local-nav" aria-label="Portfolio management sections">
         <button type="button" className={section === "bulk" ? "on" : ""} onClick={() => setSection("bulk")}>
           Bulk Operations
         </button>
@@ -119,9 +119,9 @@ export default function PortfolioManagement() {
 
       {section === "bulk" ? (
         <div className="management-surface">
-          <section className="management-command-list" aria-label="Bulk Portfolio Operations">
+          <section className="management-command-list" aria-label="Bulk portfolio operations">
             <header>
-              <span className="microlabel">Bulk Operations</span>
+              <span className="microlabel">Bulk operations</span>
               <h3>{portfolios.length} portfolios in registry order</h3>
               <p>One failure remains visible and never erases successful portfolio results.</p>
             </header>
@@ -197,7 +197,7 @@ export default function PortfolioManagement() {
           )}
 
           <section className="management-next-actions">
-            <span className="microlabel">Portfolio Lifecycle</span>
+            <span className="microlabel">Portfolio lifecycle</span>
             <h3>Open, fork, or govern a portfolio</h3>
             <p>Creation and lifecycle changes live in their own reviewed workflows, separate from fleet-wide jobs.</p>
             <div>

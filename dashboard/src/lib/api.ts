@@ -57,8 +57,6 @@ export interface AnalyzeProgressDoc {
   typical_call_ms?: { p25: number; p50: number; p75: number; p90: number; n: number } | null;
   stages?: AnalyzeStage[];
   thinking?: string;
-  /** The reply as it is being written. Tail kept, so long plans lose their start. */
-  plan_text?: string;
   output_chars?: number;
   /** Live X-of-Y progress within a long stage (e.g. scan scoring). */
   counters?: Record<string, { current: number; total: number | null }>;

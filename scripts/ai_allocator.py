@@ -94,28 +94,6 @@ def _presented_candidates(scored_candidates: list, full_watchlist: bool) -> list
     return list(scored_candidates if full_watchlist else scored_candidates[:50])
 
 
-_BRIEF_FACT_KEYS = {"pm": "price_momentum", "eg": "earnings_growth_score", "q": "quality_score",
-                    "vt": "value_timing", "vol": "volume_score", "calm": "volatility_score"}
-
-
-def _brief_payload(scored_candidates: list, full_watchlist: bool, regime, prompt: str) -> dict:
-    """What the PM's brief holds, for the live view: read from the same values
-    the prompt prints. Reads only, so it cannot change the prompt."""
-    presented = _presented_candidates(scored_candidates, full_watchlist)
-    facts = {}
-    for c in presented:
-        values = {str(f.get("field")): f.get("value") for f in (c.get("evidence_facts") or []) if isinstance(f, dict)}
-        if values:
-            facts[c.get("ticker")] = {"ind": values.get("industry") or "",
-                                      **{short: values.get(field) for short, field in _BRIEF_FACT_KEYS.items()}}
-    macro = []
-    line = re.search(r"INDICATORS: ([^\n]+)", prompt or "")
-    if line:
-        for name, value in re.findall(r"(WTI Crude|Brent|VIX|US 10Y) \$([\d.,]+)", line.group(1)):
-            macro.append([name, f"{value}%" if name == "US 10Y" else value if name == "VIX" else f"${value}"])
-    return {"presented": len(presented), "regime": regime, "macro": macro, "facts": facts}
-
-
 # ─── Main Entry Point ─────────────────────────────────────────────────────────
 
 def run_ai_allocation(
@@ -394,10 +372,7 @@ def run_ai_allocation(
         # Progress: the PM starts reading. Real payload only.
         try:
             from analysis_progress import emit_stage as _emit_stage, \
-                emit_thinking as _emit_thinking, emit_output_progress as _emit_out, \
-                emit_plan_text as _emit_plan, emit_plan_reset as _emit_plan_reset
-            _emit_stage("brief_ready", **_brief_payload(
-                scored_candidates, full_watchlist, getattr(regime, "value", None), prompt))
+                emit_thinking as _emit_thinking, emit_output_progress as _emit_out
             _emit_stage("pm_reading",
                         prompt_chars=len(prompt),
                         candidates=len(scored_candidates),
@@ -408,8 +383,6 @@ def run_ai_allocation(
                             state.portfolio_id, _emit_exc)
             def _emit_thinking(_): pass
             def _emit_out(_): pass
-            def _emit_plan(_): pass
-            def _emit_plan_reset(): pass
 
         if provider == "openai":
             try:
@@ -422,7 +395,6 @@ def run_ai_allocation(
                     timeout=(600.0 if effort else 180.0),
                     on_reasoning=_emit_thinking,
                     on_output=_emit_out,
-                    on_text=_emit_plan,
                 )
             except OpenAIResponseError as exc:
                 if trace is not None:
@@ -477,8 +449,8 @@ def run_ai_allocation(
                         step_name="ai_allocator_call", model=model, **receipt))
             response = call_plan(
                 client, prompt=prompt, model=model, effort=effort,
-                on_thinking=_emit_thinking, on_output=_emit_out, on_text=_emit_plan,
-                on_retry=_emit_plan_reset, on_attempt=_record_attempt, recovery_allowed=_recovery_allowed,
+                on_thinking=_emit_thinking, on_output=_emit_out,
+                on_attempt=_record_attempt, recovery_allowed=_recovery_allowed,
                 sections=_prompt_sections,
             )
         # Adaptive thinking may prepend thinking block(s) — grab the text block,

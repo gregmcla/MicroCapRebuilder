@@ -18,16 +18,18 @@ export default function FleetHomeSummary({
   statusById: Map<string, DeskStatus>;
   stateById: Map<string, PortfolioState>;
 }) {
+  const marketOpen = overview?.session_status === "regular_hours";
   const { obligations, signals } = useHomeSignals(desks, statusById, stateById);
 
   return (
-    <main className="fleet-command-home home-v4" aria-label="Fleet Home">
+    <main className="fleet-command-home home-v4" aria-label="Fleet home">
       <HomeLanes
         overview={overview}
         desks={desks}
         stateById={stateById}
         obligations={obligations}
         signals={signals}
+        marketOpen={marketOpen}
       />
     </main>
   );

@@ -512,16 +512,9 @@ def _run_ai_driven_analysis(
             print(f"  Scoring {len(candidates)} watchlist candidate(s) for AI input...")
             _scored_at = datetime.now().astimezone()
             scorer = StockScorer(config=state.config)
-            try:
-                from analysis_progress import emit_counter as _emit_scoring
-                _emit_scoring("scoring", 0, len(candidates))
-            except Exception as _emit_exc:
-                _diag.warning("analyze %s: scoring progress failed: %s", state.portfolio_id, _emit_exc)
-                def _emit_scoring(*_a): pass
             scored_results = scorer.score_watchlist(
                 candidates, info_cache=info_cache, bars=_store_scoring_bars(candidates),
             )
-            _emit_scoring("scoring", len(candidates), len(candidates))
             for s in scored_results:
                 if s:
                     current_scores = {
@@ -695,9 +688,8 @@ def _run_ai_driven_analysis(
     try:
         from analysis_progress import emit_stage as _emit
         _top = sorted(scored_candidates, key=lambda c: c.get("composite_score", 0), reverse=True)[:3]
-        # The board for the Analyze view: up to 300 scored candidates, with their
-        # real composite score and sector (when known). The PM may see fewer: the
-        # brief_ready stage says how many it was actually given.
+        # Full cast for the Observatory sky: every candidate the PM will see,
+        # with its real composite score and sector (when known).
         try:
             _smap = _build_sector_map(state)
         except Exception as _smap_exc:

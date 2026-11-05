@@ -32,8 +32,6 @@ DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 # Bound the live thinking transcript kept in the file — pollers re-read the
 # whole file every ~500ms, so keep it cheap.
 MAX_THINKING_CHARS = 6000
-# The plan text as it is written, for the live view. Tail kept, same reason.
-MAX_PLAN_CHARS = 20000
 
 # A `running` doc is only ever cleared from inside the owning process, so a
 # process that dies abruptly (OOM kill, uvicorn restart, SIGKILL) leaves it
@@ -183,27 +181,6 @@ class ProgressEmitter:
         except Exception:
             pass
 
-    def plan_text_chunk(self, text: str) -> None:
-        """Append the reply as it is written (bounded, tail kept)."""
-        try:
-            if not text:
-                return
-            combined = (self.doc.get("plan_text") or "") + text
-            if len(combined) > MAX_PLAN_CHARS:
-                combined = combined[-MAX_PLAN_CHARS:]
-            self.doc["plan_text"] = combined
-            self._flush(force=False)
-        except Exception:
-            pass
-
-    def plan_text_reset(self) -> None:
-        """A failed attempt's words do not carry into its retry."""
-        try:
-            self.doc["plan_text"] = ""
-            self._flush(force=False)
-        except Exception:
-            pass
-
     def counter(self, name: str, current: int, total: Optional[int] = None) -> None:
         """Live X-of-Y progress within a long stage (e.g. scan scoring).
 
@@ -272,18 +249,6 @@ def emit_thinking(text: str) -> None:
     em = _current.get()
     if em is not None:
         em.thinking_chunk(text)
-
-
-def emit_plan_text(text: str) -> None:
-    em = _current.get()
-    if em is not None:
-        em.plan_text_chunk(text)
-
-
-def emit_plan_reset() -> None:
-    em = _current.get()
-    if em is not None:
-        em.plan_text_reset()
 
 
 def emit_counter(name: str, current: int, total: Optional[int] = None) -> None:

@@ -46,7 +46,7 @@ describe("Journal on a phone", () => {
     const html = renderToStaticMarkup(<JournalPane deskId="max" deskName="MAX" phone />);
     expect(html.indexOf("No exposure thesis")).toBeGreaterThan(-1);
     expect(html.indexOf("No exposure thesis")).toBeLessThan(html.indexOf("LEDGER AT WRITE TIME"));
-    expect(html).toMatch(/<details[^>]*>\s*<summary[^>]*>Ledger Record and Trace/);
+    expect(html).toMatch(/<details[^>]*>\s*<summary[^>]*>Ledger record and trace/);
     expect(html).toContain("47 of 47");
     expect(html).toContain("Session 46");
     expect(html).not.toContain("Back to dock");

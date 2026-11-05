@@ -347,19 +347,6 @@ bounds and an enabled screener's market-cap bounds; conflicting explicit edits f
 Completed scan counts are recovered from durable health records when the API has
 no in-memory job, including after restart or a CLI scan; failed records stay visible.
 
-Dashboard rebuild (merged to main 2026-11-05, plan in
-`docs/superpowers/plans/2026-11-05-dashboard-rebuild.md`; live in v43):
-Today and after hours come from one source (`scripts/session_figures.py`, the `session`
-block on overview and state). The ledger sorts by any column, with dollars beside percents.
-Analyze is The Lens (`observatory/lens/`), a read-only projection built from the progress
-document; the feed gained `plan_text` (bounded tail), a `brief_ready` stage (`presented`,
-`regime`, `macro`, `facts`) and a `scoring` counter, none of which change the prompt or the
-plan. The older Decision Field stays at `?view=field` for one release. On desktop, a row of
-desks replaces the Fleet menu, one desk header holds the numbers and actions, drawers are
-pages or the side column (`ContextDrawer` keeps its props and is inline there), and the
-Decision Dock's content moved to Trade Review and the top of Operations. The phone keeps
-its sheets, with a brighter flat palette and home-screen tags (`public/manifest.json`).
-
 The Observatory (2026-09-26) fits the animation to its stage, adapts name density,
 expands securities/event details on demand, and offers full-window Focus view.
 Escape closes evidence or exits focus. Receipt-driven light paths follow named
@@ -408,20 +395,12 @@ Current operational edges:
 
 ## Private hosting and development (verified 2026-10-23)
 
-The private OVH VPS is authoritative on the approved immutable v43 release `v43-9a3c897c9796`,
-deployed 2026-11-05 12:00-12:06 ET from main `574f19bd0`, during market hours (Greg's call, before v42's first ingest).
-It is the dashboard rebuild, all three parts together. It reuses v42's venv and pandas 3.1.1; requirements are unchanged.
-Harness 761 passed, 2 skipped, 3 deselected. After the switch, API state is identical for every desk, `mcr verify`
-reconciles on all 6 listed desks, health is green, and Home and the MAX2 page load in Chrome with no console errors.
-The Lens has not yet run on a real Analyze. v42 passed its 06:30 and 09:35 scans and 09:32 and 12:00 updates (no
-`TypeError` or traceback in the job logs), but has made no trade, and its first ingest on pandas 3 runs on v43 at 17:00.
-Rollback to v42:
-`systemd-run --unit=mcr-rollback-v43 -p RuntimeMaxSec=15min --wait --collect /opt/mcr/venvs/v42-pandas-3.1.1/bin/python -B /var/tmp/mcr-v43-input/deploy-v43.py rollback`.
-Going back to pandas 2 is then a second step, v42's rollback below. Materials are in
-`~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v43-20261105/`.
-
-Before v43, v42 was the release: `v42-4f7bd5654dc6`,
-deployed 2026-11-04 19:15-19:22 ET from main `4fd3d3780`. It is review phase 11: pandas 2.3.1 to 3.1.1, and the first
+The private OVH VPS is authoritative on the approved immutable v42 release `v42-4f7bd5654dc6`,
+deployed 2026-11-04 19:15-19:22 ET from main `4fd3d3780`. v43 (`v43-9a3c897c9796`, all three parts of the dashboard rebuild
+together) was live 2026-11-05 12:00-13:17 ET and rolled back at Greg's request. Portfolio state wasn't rolled back: the MAX and
+MAX2 trades made on v43 stand, every desk reconciles on v42, and health is green. The rebuild is reverted on main, and its
+commits remain on main's history and on local branch `worktree-dashboard-rebuild` (`574f19bd0`). Greg will decide what he
+wants from it later. Materials are in `~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v43-20261105/`; the next release is v44. It is review phase 11: pandas 2.3.1 to 3.1.1, and the first
 release with its own venv, `/opt/mcr/venvs/v42-pandas-3.1.1`. v41 and earlier keep the shared venv under
 `/opt/mcr/releases/v3-8e522aebbf60/.venv`; keep it until v42 has been through a full ingest, scan, analyze and trade.
 Harness 707 passed, 2 skipped, 3 deselected, run with the new venv. Before the switch, read-only on the real data with

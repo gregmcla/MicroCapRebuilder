@@ -45,7 +45,7 @@ export default function WatchlistView({ pid }: { pid: string }) {
   const result = scan.data?.result;
 
   return (
-    <main className="watchlist-surface" aria-label="Portfolio Watchlist">
+    <main className="watchlist-surface" aria-label="Portfolio watchlist">
       <header className="watchlist-head">
         <div>
           <span className="microlabel">PM opportunity set</span>
@@ -96,15 +96,15 @@ export default function WatchlistView({ pid }: { pid: string }) {
 
       <div className="watchlist-facts">
         <div><span>Board</span><b>{watchlist.data?.total ?? "—"}</b></div>
-        <div><span>Held on Board</span><b>{candidates.filter((row) => held.has(row.ticker.toUpperCase())).length}</b></div>
+        <div><span>Held on board</span><b>{candidates.filter((row) => held.has(row.ticker.toUpperCase())).length}</b></div>
         <div><span>Evaluated</span><b>{result?.evaluated ?? "Not in last status"}</b></div>
         <div><span>Discovered</span><b>{result?.discovered ?? "Not in last status"}</b></div>
-        <div><span>Active After Scan</span><b>{result?.total_active ?? watchlist.data?.total ?? "—"}</b></div>
+        <div><span>Active after scan</span><b>{result?.total_active ?? watchlist.data?.total ?? "—"}</b></div>
       </div>
 
       <div className="watchlist-controls">
         <span>{candidates.length} verified rows</span>
-        <div aria-label="Sort Watchlist">
+        <div aria-label="Sort watchlist">
           {(["rank", "delta", "ticker"] as WatchlistSort[]).map((value) => (
             <button
               key={value}
@@ -123,7 +123,7 @@ export default function WatchlistView({ pid }: { pid: string }) {
         <div className="watchlist-empty failure">
           <b>Watchlist source unavailable</b>
           <p>{watchlist.error instanceof Error ? watchlist.error.message : "Unknown source error"}</p>
-          <button type="button" onClick={() => watchlist.refetch()}>Retry Watchlist</button>
+          <button type="button" onClick={() => watchlist.refetch()}>Retry watchlist</button>
         </div>
       ) : watchlist.isLoading ? (
         <div className="watchlist-empty">Reading scored candidates…</div>
@@ -137,7 +137,7 @@ export default function WatchlistView({ pid }: { pid: string }) {
                 <th>Score</th>
                 <th>Δ score</th>
                 <th>Sector</th>
-                <th>Discovery Source</th>
+                <th>Discovery source</th>
                 <th>Added</th>
                 <th>Heat</th>
                 <th>Evidence</th>
@@ -153,7 +153,7 @@ export default function WatchlistView({ pid }: { pid: string }) {
                       <a href={to.position(pid, candidate.ticker, "watchlist")}>
                         {candidate.ticker}
                       </a>
-                      {isHeld ? <span className="held-mark">Held</span> : null}
+                      {isHeld ? <span className="held-mark">HELD</span> : null}
                     </td>
                     <td className={candidate.score >= 70 ? "pos" : ""}>
                       {(candidate.blended ?? candidate.score).toFixed(1)}

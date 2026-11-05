@@ -50,7 +50,7 @@ export default function EmergencyActions({
 
   return (
     <ContextDrawer
-      eyebrow="Isolated Emergency Boundary"
+      eyebrow="Isolated emergency boundary"
       title="Emergency Actions"
       meta={portfolioName}
       backHref={to.commands(pid)}
@@ -60,7 +60,7 @@ export default function EmergencyActions({
       <div className="emergency-header">
         <span aria-hidden="true">!</span>
         <div>
-          <span className="microlabel">Destructive Portfolio Action</span>
+          <span className="microlabel">Destructive portfolio action</span>
           <h3>Close Every Position</h3>
           <p>This command is intentionally separated from Update, Scan, Analyze, and Manual Trade.</p>
         </div>
@@ -68,11 +68,11 @@ export default function EmergencyActions({
 
       {step === "result" && mutation.data ? (
         <section className="emergency-result" aria-live="polite">
-          <span className="microlabel">Atomic Endpoint Response</span>
+          <span className="microlabel">Atomic endpoint response</span>
           <h3>{mutation.data.closed} positions closed</h3>
           <p>{mutation.data.message}</p>
           <dl>
-            <div><dt>Total Proceeds</dt><dd>{usd(mutation.data.total_value, { cents: true })}</dd></div>
+            <div><dt>Total proceeds</dt><dd>{usd(mutation.data.total_value, { cents: true })}</dd></div>
             <div><dt>Recorded P&amp;L</dt><dd>{usd(mutation.data.total_pnl, { sign: true, cents: true })}</dd></div>
           </dl>
           <div className="emergency-receipts">
@@ -99,13 +99,13 @@ export default function EmergencyActions({
             <dl>
               <div><dt>Environment</dt><dd>{environmentLabel}</dd></div>
               <div><dt>Portfolio ID</dt><dd><code>{pid}</code></dd></div>
-              <div><dt>Current Equity</dt><dd>{usd(state.data?.total_equity ?? 0, { cents: true })}</dd></div>
-              <div><dt>Positions Value</dt><dd>{usd(state.data?.positions_value ?? 0, { cents: true })}</dd></div>
+              <div><dt>Current equity</dt><dd>{usd(state.data?.total_equity ?? 0, { cents: true })}</dd></div>
+              <div><dt>Positions value</dt><dd>{usd(state.data?.positions_value ?? 0, { cents: true })}</dd></div>
             </dl>
           </section>
           <section className="emergency-position-list">
             <header>
-              <span>Position</span><span>Shares Submitted</span><span>Current Ledger Value</span>
+              <span>Position</span><span>Shares submitted</span><span>Current ledger value</span>
             </header>
             {state.isLoading ? (
               <p>Loading the exact position scope…</p>
@@ -170,7 +170,7 @@ export default function EmergencyActions({
             </div>
           ) : null}
           <div className="emergency-confirm-actions">
-            <button type="button" onClick={() => setStep("scope")}>Back to Scope</button>
+            <button type="button" onClick={() => setStep("scope")}>Back to scope</button>
             <button
               type="button"
               className="danger"

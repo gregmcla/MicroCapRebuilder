@@ -10,7 +10,6 @@ from fastapi import APIRouter, Depends, HTTPException
 from api.deps import serialize, validate_portfolio_id
 
 from portfolio_state import load_portfolio_state, invalidate_regime_cache
-from session_figures import last_session_date, now_status, session_figures
 
 # In-memory cache for ticker company info (name + description) — 24hr TTL
 from cache_layer import get_logger as _cl_get_logger
@@ -165,17 +164,6 @@ def _compute_position_alphas(positions_df, config) -> dict:
 def _pm_model(config: dict) -> str:
     from schema import CLAUDE_MODEL
     return str(config.get("ai_model") or CLAUDE_MODEL).strip()
-
-
-def _session_block(state, fallback_status: str, fallback_today: date) -> dict:
-    """The Today and after-hours figures, on the holiday-aware market clock."""
-    try:
-        status, today = now_status()
-    except Exception as exc:
-        logging.getLogger(__name__).warning("Market clock unavailable for session figures: %s", exc)
-        status, today = fallback_status, fallback_today
-    return session_figures(state.positions, state.total_equity, session_status=status,
-                           last_session_date=last_session_date(state.snapshots), today=today)
 
 
 def _serialize_state(state):
@@ -425,7 +413,6 @@ def _serialize_state(state):
         "day_pnl": day_pnl,
         "day_pnl_pct": day_pnl_pct,
         "session_status": session_status,
-        "session": _session_block(state, session_status, today),
         "regular_session_pnl": regular_session_pnl,
         "regular_session_pnl_pct": regular_session_pnl_pct,
         "extended_hours_pnl": extended_hours_pnl,

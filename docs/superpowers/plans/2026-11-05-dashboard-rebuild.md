@@ -22,7 +22,7 @@ Nothing here changes what the PM sees, what it decides, or how trades execute.
 
 ## Global Constraints
 
-- Greg, 2026-11-05: build all three releases now, on branch `worktree-dashboard-rebuild`. Do not deploy any release until Greg says so; the recommendation is to wait for v42's first full cycle (through the 5 PM ingest on 2026-11-05), so a failure can be told apart from a design change. `git push` does not deploy. Deploys run from the main session using its release scripts.
+- Do not start or deploy any release until v42 has finished its first full cycle (through the 5 PM ingest on 2026-11-05) and Greg says go. `git push` does not deploy. Deploys run from the main session using its release scripts.
 - One release on the server at a time. The planned yfinance review phase is also waiting on the v42 cycle. Greg chose on 2026-11-05: Release 1 goes first, and yfinance follows after Release 1 has run clean for a full day. They do not ship together.
 - Mac data is stale: run nothing state-changing on it, never run `execute.sh`, no paid model calls locally. Use `dashboard/test-harness/home-preview.html` with its gitignored snapshot, and vendored static fixtures for tests.
 - No change to prompts, candidate selection, validators, execution or trading rules. Progress-feed additions must be exception-proof, as `analysis_progress.py` already is: "progress must never break the pipeline".
@@ -271,7 +271,7 @@ Keep every existing capability. Before removing anything, list and re-home what 
 
 - [ ] **Step 1: Write failing tests:** phone shows the title, funnel, thinking caption and trades as a list; there is no canvas at 375px; sound stays off until the existing sound control is on.
 - [ ] **Step 2: Run:** expected FAIL.
-- [ ] **Step 3: Implement** a reading view on the phone, using `frameAt` so it shares the same truth. Port `lensCues` and `lensNote` from the prototype behind the existing Sound control: no hum or background of any kind, silence between events, each sound tied to one visible event (board ready, PM starts, stock named, trade lands in the book with the pitch climbing as it fills, trade passes, all done). Greg rejected the earlier drone on 2026-11-05 and judges these by ear before they ship; if he still dislikes them, ship without sound.
+- [ ] **Step 3: Implement** a reading view on the phone, using `frameAt` so it shares the same truth. Port the sound cues behind the existing Sound control. Sound has never been heard by the builder, so Greg decides whether it ships.
 - [ ] **Step 4: Run tests.** Expected: PASS.
 - [ ] **Step 5: Commit:** `Add the Lens phone view and sound cues`.
 

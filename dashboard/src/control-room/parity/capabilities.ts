@@ -110,48 +110,6 @@ export const CONTROL_ROOM_CAPABILITIES: ControlRoomCapability[] = [
   { id: "portfolio-lifecycle", label: "Portfolio create and lifecycle management", area: "Management", destination: "Fleet → Portfolio Management", stage: "4.8", status: "live", mutation: true },
 ];
 
-/** Where each capability lands in the desktop structure. The acceptance list for it. */
-export const CAPABILITY_HOME: Partial<Record<CapabilityId, "row" | "header" | "tab" | "side" | "page" | "strip">> = {
-  "fleet-core": "page",
-  "fleet-briefing": "page",
-  "fleet-performance": "page",
-  "fleet-comparison": "page",
-  "fleet-movers": "page",
-  "fleet-exposure": "page",
-  "fleet-dna": "page",
-  "model-comparison": "page",
-  "since-yesterday": "page",
-  "bulk-update": "row",
-  "bulk-scan": "page",
-  "bulk-analyze": "page",
-  "portfolio-positions": "tab",
-  "position-inspector": "side",
-  "company-info": "side",
-  "trade-review": "row",
-  watchlist: "tab",
-  activity: "page",
-  journal: "tab",
-  logs: "page",
-  history: "tab",
-  "manual-buy": "side",
-  "manual-sell": "side",
-  "portfolio-settings": "tab",
-  "intel-performance": "tab",
-  "intel-risk": "tab",
-  "intel-factors": "tab",
-  "intel-dna": "tab",
-  "intel-lineage": "tab",
-  "intel-trades": "tab",
-  "intel-decisions": "tab",
-  "update-prices": "header",
-  scan: "header",
-  "analyze-full": "header",
-  "analyze-buys": "header",
-  "analyze-sells": "header",
-  "emergency-close": "tab",
-  "portfolio-lifecycle": "page",
-};
-
 export function capabilityCounts(
   capabilities: readonly ControlRoomCapability[],
 ): Record<CapabilityStatus, number> {
