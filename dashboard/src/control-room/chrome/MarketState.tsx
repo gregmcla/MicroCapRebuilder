@@ -15,7 +15,7 @@ export default function MarketState({ className = "" }: { className?: string }) 
   return (
     <span className={`mktstate ${open ? "open" : "closed"} ${className}`.trim()} title={`Market ${open ? "open" : "closed"} · ${etShort()}`}>
       <i aria-hidden="true" />
-      {open ? "Market open" : "Market closed"}
+      {open ? "Market Open" : "Market Closed"}
     </span>
   );
 }

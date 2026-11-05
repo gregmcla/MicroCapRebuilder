@@ -18,6 +18,7 @@ import MainNav from "./MainNav";
 import UpdateAllButton from "./UpdateAllButton";
 import { useFocusPid } from "./useFocusPid";
 import MarketState from "./MarketState";
+import DeskRow from "./DeskRow";
 import McrMark from "./McrMark";
 import { useIntegrity } from "./useIntegrity";
 
@@ -31,7 +32,7 @@ function etClock(): string {
   }).format(new Date());
 }
 
-function Clock() {
+export function Clock() {
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const [t, setT] = useState(etClock());
   const ref = useRef<number | null>(null);
@@ -49,7 +50,7 @@ function Clock() {
   );
 }
 
-function SoundControl() {
+export function SoundControl() {
   const mode = useSyncExternalStore(subscribeSoundMode, getSoundMode, getSoundMode);
   const changeMode = () => {
     const next = cycleSoundMode();
@@ -91,6 +92,7 @@ export default function Topbar() {
           </a>
         ) : null}
       </div>
+      <DeskRow />
       <MainNav className="topnav" />
       <UpdateAllButton className="topupdate" />
       {/* Phone only: market state and the warnings among the integrity lights. */}

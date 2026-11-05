@@ -1,5 +1,6 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { play } from "../../lib/sounds";
+import { PHONE_QUERY } from "../phone/useIsPhone";
 
 export default function ContextDrawer({
   eyebrow,
@@ -21,7 +22,8 @@ export default function ContextDrawer({
   const closeRef = useRef<HTMLAnchorElement>(null);
 
   useEffect(() => {
-    play("drawerOpen");
+    // On desktop this is page content; only the phone's sheet opens as an event.
+    if (window.matchMedia?.(PHONE_QUERY).matches) play("drawerOpen");
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const focusFrame = requestAnimationFrame(() => closeRef.current?.focus());
     const onKey = (event: KeyboardEvent) => {

@@ -26,7 +26,7 @@
   position: relative; display: grid; grid-template-columns: minmax(300px, 0.8fr) minmax(0, 1.7fr); gap: 40px; align-items: stretch;
   padding-bottom: 14px; border-bottom: 1px solid var(--line);
 }
-.cr-root .lanes-total { display: flex; flex-direction: column; justify-content: center; padding-top: 6px; }
+.cr-root .lanes-total { display: flex; flex-direction: column; justify-content: center; padding-top: 14px; }
 /* The fleet's three readings: all-time large, session and cash beside each
    other beneath it, unlabelled; each value carries its percent. */
 .cr-root .lanes-stats { display: grid; grid-template-columns: repeat(2, max-content); gap: 16px 36px; }

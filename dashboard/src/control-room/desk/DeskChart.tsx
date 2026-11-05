@@ -69,7 +69,7 @@ export default function DeskChart({ pid, hue, priorClose }: { pid: string; hue: 
         ) : null}
       </div>
       {series ? (
-        <svg className="deskchart-plot" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img"
+        <svg key={range} className="deskchart-plot" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img"
           aria-label={`Equity ${pct(series.changePct)} over ${range === "ALL" ? "all time" : range}`}>
           <defs>
             <linearGradient id={fill} x1="0" y1="0" x2="0" y2="1">

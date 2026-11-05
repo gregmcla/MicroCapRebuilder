@@ -4888,5 +4888,5 @@
 .cr-root .lt .q { color: var(--ink-3); }
 .cr-root .lt .near { color: var(--signal-strong); }
 .cr-root .lt .hc-range { display: inline-block; position: relative; width: 48px; height: 10px; vertical-align: middle; margin: 0 7px 0 0; }
-.cr-root .two { display: inline-grid; grid-template-columns: 56px 72px; text-align: right; }
+.cr-root .two { display: inline-grid; grid-template-columns: 56px 70px; text-align: right; }
 .cr-root .two span:last-child { opacity: .82; }

@@ -5,6 +5,7 @@ import { useCandidateQuote, useDeskState } from "../lib/hooks";
 import { crApi } from "../lib/api";
 import { usd } from "../lib/format";
 import { to, type ManualTradeSide } from "../router";
+import { useIsPhone } from "../phone/useIsPhone";
 
 type TradeResult =
   | {
@@ -68,6 +69,7 @@ export default function ManualTradeFlow({
   initialSide: ManualTradeSide;
   initialTicker: string | null;
 }) {
+  const phone = useIsPhone();
   const queryClient = useQueryClient();
   const state = useDeskState(pid);
   const [side, setSide] = useState<ManualTradeSide>(initialSide);
@@ -183,7 +185,7 @@ export default function ManualTradeFlow({
       eyebrow="Protected operator workflow"
       title={side === "buy" ? "Manual Buy" : "Manual Sell"}
       meta={portfolioName}
-      backHref={to.commands(pid)}
+      backHref={phone ? to.commands(pid) : to.desk(pid)}
       wide
       className="manual-trade-drawer"
     >

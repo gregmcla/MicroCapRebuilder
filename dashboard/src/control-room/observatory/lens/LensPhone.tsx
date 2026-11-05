@@ -21,7 +21,7 @@ export default function LensPhone(props: LensViewProps) {
   const shown = run.trades.map((tr, i) => ({ tr, i })).filter(({ i }) => t >= k.planAt(i));
   return (
     <section className="lens-phone" aria-label={`${name} Analyze`}>
-      <a className="lens-back" href={to.commands(pid)}>
+      <a className="lens-back" href={to.desk(pid)}>
         ← {name}
       </a>
       <h2>{lost ? "Connection lost" : hasRun ? frame.title : props.waiting ? "Starting the run" : "No run to show yet"}</h2>
@@ -37,7 +37,7 @@ export default function LensPhone(props: LensViewProps) {
         </div>
       ) : null}
       {complete(run.status) && isFallbackRun(trace, packet) ? <AnalysisFallbackNotice hasProposals={run.trades.length > 0} /> : null}
-      <p className="lens-phone-cap">{lost ? `The screen stopped here because updates stopped arriving: ${connectionError}` : hasRun ? <CaptionText caption={frame.caption} /> : null}</p>
+      <p className="lens-phone-cap">{lost ? `The screen stopped here because updates stopped arriving: ${connectionError}` : hasRun ? <CaptionText caption={{ ...frame.caption, text: frame.caption.text.replace(" Hover any name to read it.", "") }} /> : null}</p>
       {shown.length ? (
         <ul className="lens-trades">
           {shown.map(({ tr, i }) => (

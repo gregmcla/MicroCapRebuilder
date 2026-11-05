@@ -11,6 +11,8 @@ import BottomStrip from "./chrome/BottomStrip";
 import FleetView from "./fleet/FleetView";
 import ReviewView from "./review/ReviewView";
 import ObservatoryView from "./observatory/ObservatoryView";
+import OperationsAlerts from "./operations/OperationsAlerts";
+import "./desk/structure.css";
 import PortfolioWorkspace from "./portfolio/PortfolioWorkspace";
 import ParityHarness from "./parity/ParityHarness";
 import PortfolioManagement from "./fleet/management/PortfolioManagement";
@@ -77,7 +79,14 @@ class CrErrorBoundary extends Component<{ children: ReactNode }, EBState> {
 
 type FleetRoute = Extract<CrRoute, { view: "fleet" }>;
 
-function FleetRouteView({ route }: { route: FleetRoute }) {
+function FleetRouteView({ route, phone }: { route: FleetRoute; phone: boolean }) {
+  if (!phone && route.panel === "manage") {
+    return (
+      <div className="surface-host page-host">
+        <PortfolioManagement />
+      </div>
+    );
+  }
   return (
     <div className="surface-host">
       <FleetView />
@@ -86,7 +95,15 @@ function FleetRouteView({ route }: { route: FleetRoute }) {
   );
 }
 
-function OperationsRouteView({ pid }: { pid: string | null }) {
+function OperationsRouteView({ pid, phone }: { pid: string | null; phone: boolean }) {
+  if (!phone) {
+    return (
+      <div className="surface-host page-host">
+        <OperationsAlerts pid={pid} />
+        <OperationsLedger pid={pid} />
+      </div>
+    );
+  }
   return (
     <div className="surface-host">
       <FleetView />
@@ -100,11 +117,11 @@ function OperationsRouteView({ pid }: { pid: string | null }) {
 function RoutePage({ route, phone = false }: { route: CrRoute; phone?: boolean }) {
   switch (route.view) {
     case "fleet":
-      return phone && route.panel === null ? <PhoneHome /> : <FleetRouteView route={route} />;
+      return phone && route.panel === null ? <PhoneHome /> : <FleetRouteView route={route} phone={phone} />;
     case "desk":
       return <PortfolioWorkspace route={route} />;
     case "operations":
-      return <OperationsRouteView pid={route.pid} />;
+      return <OperationsRouteView pid={route.pid} phone={phone} />;
     case "review":
       return <ReviewView pid={route.pid} urlState={route.state} mode={route.mode} />;
     case "observatory":

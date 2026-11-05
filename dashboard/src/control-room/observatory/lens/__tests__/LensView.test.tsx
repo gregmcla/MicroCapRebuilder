@@ -66,6 +66,7 @@ describe("LensPhone", () => {
     expect(html).toContain("Portfolio Manager");
     expect(html).toContain("Buy FRO");
     expect(html).not.toContain("<canvas");
+    expect(html).not.toContain("Hover");
   });
 });
 

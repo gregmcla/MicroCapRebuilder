@@ -159,7 +159,7 @@ export default function LensView(props: LensViewProps) {
   return (
     <section className="lens" aria-label={`${name} Analyze`} tabIndex={-1} onKeyDown={onKey}>
       <header className="lens-head">
-        <a className="lens-back" href={to.commands(pid)} aria-label={`Return to ${name} commands`}>
+        <a className="lens-back" href={to.desk(pid)} aria-label={`Return to ${name}`}>
           ← {name}
         </a>
         <span className="lens-mode">{MODE_LABEL[mode]}</span>

@@ -11,7 +11,7 @@ export function updateAllState({ job, portfolios }: Pick<BulkOperationsValue, "j
   return {
     busy: updating,
     disabled: running || !portfolios.length,
-    label: updating ? "Updating" : "Update all",
+    label: updating ? "Updating" : "Update All",
     progress: updating ? `${counts.done}/${counts.total}` : null,
     title: updating
       ? `Updating every desk: ${counts.done}/${counts.total}`

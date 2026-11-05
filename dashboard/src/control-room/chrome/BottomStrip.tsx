@@ -6,7 +6,8 @@ import { useIndices, useOverview } from "../lib/hooks";
 import { pct } from "../lib/format";
 import MainNav from "./MainNav";
 import MarketState from "./MarketState";
-import StatusButton from "./StatusButton";
+import StatusButton, { StatusLink } from "./StatusButton";
+import { Clock, SoundControl } from "./Topbar";
 
 function Benchmark({ label, value, change }: { label: string; value: string; change?: number }) {
   return (
@@ -37,9 +38,14 @@ export default function BottomStrip() {
             <Benchmark label="VIX" value={indices.vix.value.toFixed(2)} />
           </>
         )}
-        {regime && <Benchmark label="Regime" value={regime.toUpperCase()} />}
+        {regime && <Benchmark label="Regime" value={regime[0].toUpperCase() + regime.slice(1).toLowerCase()} />}
       </div>
       <StatusButton />
+      <div className="strip-right desktop-only">
+        <StatusLink />
+        <SoundControl />
+        <Clock />
+      </div>
       <MainNav className="viewnav" />
     </footer>
   );
