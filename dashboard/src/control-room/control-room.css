@@ -4868,3 +4868,25 @@
 .cr-root .lanes-cardnote span { color: var(--ink-3); font-size: 13px; }
 .cr-root .lane-alltime { color: var(--ink-3); font-size: 13px; font-weight: 500; white-space: nowrap; }
 .cr-root .lane-alltime b { font: 500 13.5px var(--mono); }
+
+/* ---------- The ledger ---------- */
+.cr-root .ltwrap { overflow-x: auto; min-width: 0; }
+.cr-root .lt { width: 100%; border-collapse: collapse; }
+.cr-root .lt th { font: 500 13px/1.2 var(--sans); color: var(--ink-3); text-align: right; padding: 0; border-bottom: 1px solid var(--line-2); white-space: nowrap; }
+.cr-root .lt th button { padding: 8px 8px 8px 2px; color: inherit; font-weight: 500; width: 100%; text-align: inherit; background: none; border: 0; cursor: pointer; }
+.cr-root .lt th button:hover { color: var(--ink); }
+.cr-root .lt th[aria-sort]:not([aria-sort=none]) { color: var(--ink); }
+.cr-root .lt th.left, .cr-root .lt td.left { text-align: left; }
+.cr-root .lt td { padding: 7px 8px 7px 2px; border-bottom: 1px solid var(--line); text-align: right; font: 400 14px/1.25 var(--mono); white-space: nowrap; transition: background-color .12s ease-out; }
+.cr-root .lt .tk { font-weight: 600; color: var(--ink); }
+.cr-root .lt tbody tr { cursor: pointer; }
+.cr-root .lt tbody tr:hover td { background: var(--panel); }
+.cr-root .lt tbody tr.sel td { background: var(--panel-2); }
+.cr-root .lt tfoot td { border-bottom: 0; border-top: 1px solid var(--line-2); color: var(--ink); font-weight: 500; }
+.cr-root .lt tfoot td.left { font-family: var(--sans); color: var(--ink-3); }
+.cr-root .lt .lt-empty { text-align: center; color: var(--ink-3); padding: 14px; font-family: var(--sans); white-space: normal; }
+.cr-root .lt .q { color: var(--ink-3); }
+.cr-root .lt .near { color: var(--signal-strong); }
+.cr-root .lt .hc-range { display: inline-block; position: relative; width: 48px; height: 10px; vertical-align: middle; margin: 0 7px 0 0; }
+.cr-root .two { display: inline-grid; grid-template-columns: 56px 72px; text-align: right; }
+.cr-root .two span:last-child { opacity: .82; }

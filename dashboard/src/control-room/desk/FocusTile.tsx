@@ -1,118 +1,20 @@
 /** Focused desk instrument — port of b-common.js tile() focus branch.
  *  Its book, its exceptions, its factor verdicts, its DNA, its last cycle. */
 
-import { useState } from "react";
-import type { PortfolioState, PortfolioSummary, Position } from "../../lib/types";
+import type { PortfolioState, PortfolioSummary } from "../../lib/types";
 import type { DeskStatus, DecisionTraceSummaryLite, FactorEfficacyDoc } from "../lib/types";
 import { pct, sgn, usd } from "../lib/format";
 import { sessionFiguresOf } from "../lib/sessionFigures";
 import { TodayFigure } from "../chrome/TodayFigure";
-import { deskCalc, isHot, prettyModel, stopDistance } from "../lib/derive";
+import { deskCalc, prettyModel, stopDistance } from "../lib/derive";
 import { Statusline } from "../fleet/DeskTile";
-import { heldDays, quoteIntegrity } from "../portfolio/position-inspector/derive";
 import { to } from "../router";
-import { ViewSwitcher, type CollectionView } from "../chrome/ViewSwitcher";
+import Ledger from "./Ledger";
 import DeskChart from "./DeskChart";
 import DnaBlock from "./DnaBlock";
 import DeskActions from "./DeskActions";
 import { glassPointer } from "../lib/glassPointer";
 import type { CSSProperties } from "react";
-
-/** Stop on the left, target on the right, a tick at the entry price and a dot
- * at today's price; the stretch from stop to price burns red when it is short
- * and the position is losing. */
-function StopRange({ position, hot }: { position: Position; hot: boolean }) {
-  const stop = position.effective_stop || position.stop_loss;
-  const price = position.current_price;
-  const entry = position.avg_cost_basis;
-  if (!stop || !price) return <span className="hc-range none" />;
-  const lo = Math.min(stop, price, entry);
-  const hi = Math.max(position.take_profit || Math.max(price, entry) * 1.12, price, entry);
-  const at = (v: number) => `${(((v - lo) / (hi - lo || 1)) * 100).toFixed(2)}%`;
-  return (
-    <span
-      className={`hc-range${hot ? " near" : ""}`}
-      title={`Stop ${usd(stop, { cents: true })} · Entry ${usd(entry, { cents: true })} · Now ${usd(price, { cents: true })}${position.take_profit ? ` · Target ${usd(position.take_profit, { cents: true })}` : ""}`}
-      aria-hidden="true"
-    >
-      <i className="track" />
-      <i
-        className="fuse"
-        style={{ left: at(Math.min(stop, price)), width: `calc(${at(Math.max(stop, price))} - ${at(Math.min(stop, price))})` }}
-      />
-      <i className="stop" style={{ left: at(stop) }} />
-      {position.take_profit ? <i className="target" style={{ left: at(position.take_profit) }} /> : null}
-      <i className="entry" style={{ left: at(entry) }} />
-      <i className={`now ${sgn(position.unrealized_pnl)}`} style={{ left: at(price) }} />
-    </span>
-  );
-}
-
-function HoldingCard({
-  portfolioId,
-  state,
-  position,
-  selected,
-}: {
-  portfolioId: string;
-  state: PortfolioState;
-  position: Position;
-  selected: boolean;
-}) {
-  const stop = stopDistance(position);
-  const hot = isHot(position);
-  const quote = quoteIntegrity(state, position);
-  const held = heldDays(position.entry_date);
-  const quoteValue = quote.state === "failed"
-    ? "FAILED"
-    : quote.state === "missing"
-      ? "NO QUOTE"
-      : quote.state === "stale"
-        ? "STALE"
-        : position.day_change_pct == null
-          ? "UNAVAILABLE"
-          : pct(position.day_change_pct, { dp: 1 });
-
-  return (
-    <a
-      {...glassPointer(5)}
-      className={[
-        "holding-card",
-        hot ? "hot" : "",
-        quote.state !== "current" ? `quote-${quote.state}` : "",
-        selected ? "selected" : "",
-      ].filter(Boolean).join(" ")}
-      href={to.position(portfolioId, position.ticker)}
-      aria-label={`Inspect ${position.ticker} position`}
-    >
-      <header>
-        <strong>{position.ticker}</strong>
-        <em className={`hc-return mono ${sgn(position.unrealized_pnl)}`}>{pct(position.unrealized_pnl_pct, { dp: 1 })}</em>
-        <b className="mono">{usd(position.market_value, { compact: true })}</b>
-      </header>
-      <div className="hc-line">
-        <span className={sgn(position.unrealized_pnl)}>
-          <b className="mono">{usd(position.unrealized_pnl, { sign: true, compact: true })}</b>
-          <small>open</small>
-        </span>
-        <span
-          className={quote.state === "current" && position.day_change_pct != null ? sgn(position.day_change_pct) : "quote-label"}
-          title={quote.state === "current" ? undefined : quote.label}
-        >
-          <b className="mono">{quoteValue}</b>
-          <small>today</small>
-        </span>
-      </div>
-      <StopRange position={position} hot={hot} />
-      <div className="hc-foot">
-        <span className={hot ? "warning" : ""} title="Distance above the stop">
-          {stop == null ? "No stop" : stop < 0 ? `${Math.abs(stop).toFixed(1)}% below stop` : `${stop.toFixed(1)}% to stop`}
-        </span>
-        <span title="Days held">{held == null ? "" : `${held}d`}</span>
-      </div>
-    </a>
-  );
-}
 
 export default function FocusTile({
   summary,
@@ -135,7 +37,6 @@ export default function FocusTile({
   totalTrades: number | null;
   selectedTicker?: string | null;
 }) {
-  const [holdingsView, setHoldingsView] = useState<CollectionView>("cards");
   const id = summary.id;
   const calc = deskCalc(state);
   const rows = [...state.positions].sort((a, b) => b.market_value - a.market_value);
@@ -173,9 +74,6 @@ export default function FocusTile({
     .filter(Boolean)
     .join(" ");
 
-  // Cards fill the book area: up to 4 across one row, 5-8 across two rows,
-  // more than 8 at 4 across. The stylesheet drops a column when space is short.
-  const cardColumns = rows.length <= 4 ? Math.max(1, rows.length) : rows.length <= 8 ? Math.ceil(rows.length / 2) : 4;
   const stopRows = rows
     .filter((p) => stopDistance(p) != null)
     .sort((a, b) => stopDistance(a)! - stopDistance(b)!)
@@ -228,107 +126,12 @@ export default function FocusTile({
               </span>
             </span>
             <DeskActions pid={id} name={summary.name} />
-            <ViewSwitcher value={holdingsView} onChange={setHoldingsView} label="Holdings display" />
           </header>
-          {holdingsView === "ledger" ? <div className="microtable">
-            <table>
-              <thead>
-                <tr>
-                  <th>Pos</th>
-                  <th>Value</th>
-                  <th>Day / quote</th>
-                  <th>P&amp;L%</th>
-                  <th>Stop</th>
-                  <th>Held</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((p) => {
-                  const sd = stopDistance(p);
-                  const hot = isHot(p);
-                  const quote = quoteIntegrity(state, p);
-                  const isSelected = selectedTicker?.toUpperCase() === p.ticker.toUpperCase();
-                  const href = to.position(id, p.ticker);
-                  const held = heldDays(p.entry_date);
-                  return (
-                    <tr
-                      key={p.ticker}
-                      role="link"
-                      tabIndex={0}
-                      aria-label={`Inspect ${p.ticker} position`}
-                      className={[
-                        hot ? "hot" : "",
-                        quote.state !== "current" ? `quote-${quote.state}` : "",
-                        isSelected ? "selected" : "",
-                      ].filter(Boolean).join(" ")}
-                      onClick={() => {
-                        window.location.hash = href.slice(1);
-                      }}
-                      onKeyDown={(event) => {
-                        if (event.key !== "Enter" && event.key !== " ") return;
-                        event.preventDefault();
-                        window.location.hash = href.slice(1);
-                      }}
-                    >
-                      <td className="tk">
-                        {p.ticker}
-                        {hot ? " ⚠" : ""}
-                        {quote.state === "stale" ? " ⧗" : ""}
-                      </td>
-                      <td>{usd(p.market_value, { compact: true })}</td>
-                      <td
-                        className={
-                          quote.state === "current" && p.day_change_pct != null
-                            ? sgn(p.day_change_pct)
-                            : "quote-label"
-                        }
-                        title={quote.state === "current" ? undefined : quote.label}
-                      >
-                        {quote.state === "failed"
-                          ? "FAILED"
-                          : quote.state === "missing"
-                            ? "NO QUOTE"
-                            : quote.state === "stale"
-                              ? "STALE"
-                              : p.day_change_pct == null
-                                ? "UNAVAILABLE"
-                                : pct(p.day_change_pct, { dp: 1 })}
-                      </td>
-                      <td className={sgn(p.unrealized_pnl)}>{pct(p.unrealized_pnl_pct, { dp: 1 })}</td>
-                      <td>{sd == null ? "—" : "−" + sd.toFixed(1) + "%"}</td>
-                      <td>{held == null ? "—" : `${held}d`}</td>
-                    </tr>
-                  );
-                })}
-                {rows.length === 0 ? (
-                  <tr>
-                    <td colSpan={6} style={{ textAlign: "center", color: "var(--ink-3)", padding: 14 }}>
-                      No positions — incubating; the PM researches but cannot execute
-                    </td>
-                  </tr>
-                ) : null}
-              </tbody>
-            </table>
-          </div> : (
-            <div className="holding-card-grid" data-cols={cardColumns}>
-              {rows.map((position) => (
-                <HoldingCard
-                  key={position.ticker}
-                  portfolioId={id}
-                  state={state}
-                  position={position}
-                  selected={selectedTicker?.toUpperCase() === position.ticker.toUpperCase()}
-                />
-              ))}
-              {rows.length === 0 ? (
-                <div className="holding-card-empty">No positions — incubating; the PM researches but cannot execute</div>
-              ) : null}
-            </div>
-          )}
+          <Ledger pid={id} state={state} figures={figures} selectedTicker={selectedTicker} />
         </div>
         <div className="sidepanel">
           <div className="sideblock stoprows">
-            <span className="microlabel">Closest to stop · ⚠ loser</span>
+            <span className="microlabel">Closest to Stop · ⚠ Loser</span>
             {stopRows.length ? (
               stopRows.map((p) => {
                 const sd = stopDistance(p)!;
@@ -352,14 +155,14 @@ export default function FocusTile({
                 );
               })
             ) : (
-              <div style={{ fontSize: 11, color: "var(--ink-3)" }}>no stops armed</div>
+              <div style={{ fontSize: 13, color: "var(--ink-3)" }}>No stops armed</div>
             )}
           </div>
           {notable.length ? (
             <details className="quiet sideblock">
               <summary>
                 <span className="microlabel">
-                  Factor verdicts — {efficacy?.lookback_days ?? 45}d
+                  Factor Verdicts, {efficacy?.lookback_days ?? 45}d
                 </span>
               </summary>
               <div className="factorlamps" style={{ marginTop: 7 }}>
@@ -389,12 +192,12 @@ export default function FocusTile({
             <details className="quiet sideblock">
               <summary>
                 <span className="microlabel">
-                  Last cycle · <time>{(lastCycle.started_at ?? lastCycle.timestamp)?.slice(11, 16) ?? "—"}</time>
+                  Last Cycle · <time>{(lastCycle.started_at ?? lastCycle.timestamp)?.slice(11, 16) ?? "—"}</time>
                 </span>
               </summary>
               <div style={{ marginTop: 6 }}>
                 <div className="kvrow">
-                  <span>Proposed → approved</span>
+                  <span>Proposed → Approved</span>
                   <span className="mono">
                     {lastCycle.final_summary?.total_proposed ??
                       lastCycle.proposal_ids?.length ??
@@ -403,7 +206,7 @@ export default function FocusTile({
                   </span>
                 </div>
                 <div className="kvrow">
-                  <span>Vetoed by you</span>
+                  <span>Vetoed by You</span>
                   <span className="mono">
                     {lastCycle.final_summary?.vetoed ?? lastCycle.vetoed ?? 0}
                   </span>
@@ -418,7 +221,7 @@ export default function FocusTile({
             </details>
           ) : null}
           <a className="journalbtn" href={to.journal(id)}>
-            Open journal — Reading view (J)
+            Open Journal (J)
           </a>
         </div>
       </div>
