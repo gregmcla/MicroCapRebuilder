@@ -18,6 +18,27 @@ describe("Operations Ledger derivations", () => {
     expect(filterOperations(rows, "ALL", "max")).toEqual([]);
   });
 
+  it("shows a ledger total to the cent, whatever digits the book holds", () => {
+    const rows = transactionRows(
+      [
+        {
+          transaction_id: "tx-2",
+          date: "2026-07-30T10:00:00",
+          ticker: "ABBV",
+          action: "BUY",
+          shares: 90,
+          price: 124.84,
+          total_value: 11235.300000000001,
+          stop_loss: null,
+          take_profit: null,
+          reason: "approved",
+        },
+      ],
+      "max2",
+    );
+    expect(rows[0].meta).toMatchObject({ total_value: 11235.3 });
+  });
+
   it("preserves transaction trace and proposal provenance", () => {
     const rows = transactionRows(
       [

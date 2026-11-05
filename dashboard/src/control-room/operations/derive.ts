@@ -57,7 +57,7 @@ export function transactionRows(
     meta: {
       transaction_id: transaction.transaction_id,
       proposal_id: transaction.source_proposal_id,
-      total_value: transaction.total_value,
+      total_value: Math.round(transaction.total_value * 100) / 100,
     },
     ticker: transaction.ticker,
     traceId: transaction.source_trace_id,
