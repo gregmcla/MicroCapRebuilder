@@ -207,18 +207,27 @@ function PositionSection({
           tone={sgn(position.unrealized_pnl)}
         />
         <Fact
-          label="Day move"
-          value={
-            position.day_change_pct == null
-              ? "Unavailable"
-              : `${pct(position.day_change_pct, { dp: 2 })}${
-                  position.day_change == null
-                    ? ""
-                    : ` · ${usd(position.day_change, { cents: true, sign: true })}`
-                }`
-          }
-          tone={position.day_change_pct == null ? undefined : sgn(position.day_change_pct)}
+          label="Today"
+          value={(() => {
+            const dayPct = position.regular_session_change_pct ?? position.day_change_pct;
+            const dayUsd = position.regular_session_change ?? position.day_change;
+            if (dayPct == null) return "Unavailable";
+            return `${pct(dayPct, { dp: 2 })}${dayUsd == null ? "" : ` · ${usd(dayUsd, { cents: true, sign: true })}`}`;
+          })()}
+          tone={(() => {
+            const dayPct = position.regular_session_change_pct ?? position.day_change_pct;
+            return dayPct == null ? undefined : sgn(dayPct);
+          })()}
         />
+        {position.extended_hours_change_pct ? (
+          <Fact
+            label="After Hours"
+            value={`${pct(position.extended_hours_change_pct, { dp: 2 })}${
+              position.extended_hours_change == null ? "" : ` · ${usd(position.extended_hours_change, { cents: true, sign: true })}`
+            }`}
+            tone={sgn(position.extended_hours_change_pct)}
+          />
+        ) : null}
       </div>
       <div className="inspector-context-line">
         <Fact

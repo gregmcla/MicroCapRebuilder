@@ -5,6 +5,8 @@ import { useState } from "react";
 import type { PortfolioState, PortfolioSummary, Position } from "../../lib/types";
 import type { DeskStatus, DecisionTraceSummaryLite, FactorEfficacyDoc } from "../lib/types";
 import { pct, sgn, usd } from "../lib/format";
+import { sessionFiguresOf } from "../lib/sessionFigures";
+import { TodayFigure } from "../chrome/TodayFigure";
 import { deskCalc, isHot, prettyModel, stopDistance } from "../lib/derive";
 import { Statusline } from "../fleet/DeskTile";
 import { heldDays, quoteIntegrity } from "../portfolio/position-inspector/derive";
@@ -140,10 +142,15 @@ export default function FocusTile({
   const aiModel =
     state.pm_model ?? (typeof state.config?.ai_model === "string" ? (state.config.ai_model as string) : null);
   const displayDayPnl = summary.day_pnl ?? calc.dayPnl;
-  const displayDayPct =
-    summary.equity !== displayDayPnl
-      ? (displayDayPnl / (summary.equity - displayDayPnl)) * 100
-      : calc.dayPct;
+  const figures = sessionFiguresOf({
+    session: state.session ?? summary.session,
+    equity: summary.equity,
+    regular: state.regular_session_pnl ?? displayDayPnl,
+    extended: state.extended_hours_pnl ?? 0,
+    status: state.session_status,
+  });
+  const openCost = state.positions.reduce((sum, p) => sum + p.market_value - p.unrealized_pnl, 0);
+  const openPct = openCost > 0 ? (calc.openPnl / openCost) * 100 : 0;
 
   const lampOrder = efficacy?.factors
     ? Object.entries(efficacy.factors)
@@ -190,23 +197,18 @@ export default function FocusTile({
         <div className="focus-equity">
           <div className="eq">{usd(calc.equity)}</div>
         </div>
-        <div className="focus-readouts">
-          <div className="readout">
-            <span className="microlabel">All-time</span>
-            <span className={"val " + sgn(calc.allTime)}>{pct(calc.allTime)}</span>
+        <div className="figs">
+          <div className="figc">
+            <span className="l">All-Time</span>
+            <b className={sgn(calc.allTime)}>{pct(calc.allTime)}</b>
+            {summary.all_time_pnl != null && <em className={sgn(summary.all_time_pnl)}>{usd(summary.all_time_pnl, { sign: true })}</em>}
           </div>
-          <div className="readout">
-            <span className="microlabel">Open P&amp;L</span>
-            <span className={"val " + sgn(calc.openPnl)}>
-              {usd(calc.openPnl, { sign: true, compact: true })}
-            </span>
+          <div className="figc">
+            <span className="l">Open P&amp;L</span>
+            <b className={sgn(calc.openPnl)}>{pct(openPct)}</b>
+            <em className={sgn(calc.openPnl)}>{usd(calc.openPnl, { sign: true })}</em>
           </div>
-          <div className="readout today">
-            <span className="microlabel">Today</span>
-            <span className={"val " + sgn(displayDayPnl)}>
-              {usd(displayDayPnl, { sign: true })} · {pct(displayDayPct)}
-            </span>
-          </div>
+          <TodayFigure figures={figures} size="desk" />
         </div>
         <DnaBlock config={state.config} className="focus-dna" />
         <DeskChart pid={id} hue={hue} priorClose={summary.equity - displayDayPnl} />

@@ -18,7 +18,6 @@ export default function FleetHomeSummary({
   statusById: Map<string, DeskStatus>;
   stateById: Map<string, PortfolioState>;
 }) {
-  const marketOpen = overview?.session_status === "regular_hours";
   const { obligations, signals } = useHomeSignals(desks, statusById, stateById);
 
   return (
@@ -29,7 +28,6 @@ export default function FleetHomeSummary({
         stateById={stateById}
         obligations={obligations}
         signals={signals}
-        marketOpen={marketOpen}
       />
     </main>
   );

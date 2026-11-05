@@ -4,10 +4,11 @@
 
 import { useQueries } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
-import type { OverviewData, PortfolioState, PortfolioSummary } from "../../lib/types";
+import type { OverviewData, PortfolioState, PortfolioSummary, SessionFigures } from "../../lib/types";
 import { useFleetHeadline } from "../fleet/useFleetHeadline";
 import { DESK_HUES, PROBLEM_KINDS } from "../fleet/homeModel";
 import { crApi } from "../lib/api";
+import { sessionLabel } from "../lib/sessionFigures";
 import { pct, sgn, usd } from "../lib/format";
 import { useDigest, useObligations, useOverview } from "../lib/hooks";
 import { sparkPath } from "../lib/sparkmath";
@@ -22,8 +23,7 @@ const NEAR_STOP = 3;
 
 interface Headline {
   ytd: number | null;
-  session: { label: string; pnl: number } | null;
-  sessionPct: number;
+  figures: SessionFigures | null;
 }
 
 const signed = (n: number, dp = 1) => (n > 0 ? "+" : n < 0 ? "−" : "") + Math.abs(n).toFixed(dp);
@@ -96,10 +96,10 @@ export function PhoneHomeView({
           <span className="phone-lbl">Book</span>
           <b className="mono">{usd(overview.total_equity, { compact: true })}</b>
         </div>
-        {headline.session ? (
+        {headline.figures ? (
           <div>
-            <span className="phone-lbl">{headline.session.label}</span>
-            <b className={`mono ${sgn(headline.session.pnl)}`}>{usd(headline.session.pnl, { sign: true, compact: true })}</b>
+            <span className="phone-lbl">{sessionLabel(headline.figures)}</span>
+            <b className={`mono ${sgn(headline.figures.regular_pnl)}`}>{usd(headline.figures.regular_pnl, { sign: true, compact: true })}</b>
           </div>
         ) : null}
       </div>
@@ -250,8 +250,7 @@ export default function PhoneHome() {
     });
     return m;
   }, [desks, results]);
-  const marketOpen = overview?.session_status === "regular_hours";
-  const headline = useFleetHeadline(overview, desks, stateById, marketOpen);
+  const headline = useFleetHeadline(overview, desks);
   return (
     <div className="phone-page">
       <PhoneTop />

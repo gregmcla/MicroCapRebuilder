@@ -46,7 +46,7 @@ function render(obligations: Obligation[] = [pending]) {
       desks={desks}
       stateById={stateById}
       obligations={obligations}
-      headline={{ ytd: 10.95, session: { label: "Tue 28 Oct session", pnl: 50646 }, sessionPct: 0.35 }}
+      headline={{ ytd: 10.95, figures: { session_date: "2026-10-28", is_today: false, regular_pnl: 50646, regular_pct: 0.35, extended_pnl: 0, extended_pct: 0, extended_kind: null } }}
       curve={{ book: [100, 110, 120.31], spy: [100, 105, 114.54] }}
       range="ALL"
       onRange={() => {}}
