@@ -395,7 +395,22 @@ Current operational edges:
 
 ## Private hosting and development (verified 2026-10-23)
 
-The private OVH VPS is authoritative on the approved immutable v41 release `v41-3e2e23958258`,
+The private OVH VPS is authoritative on the approved immutable v42 release `v42-4f7bd5654dc6`,
+deployed 2026-11-04 19:15-19:22 ET from main `4fd3d3780`. It is review phase 11: pandas 2.3.1 to 3.1.1, and the first
+release with its own venv, `/opt/mcr/venvs/v42-pandas-3.1.1`. v41 and earlier keep the shared venv under
+`/opt/mcr/releases/v3-8e522aebbf60/.venv`; keep it until v42 has been through a full ingest, scan, analyze and trade.
+Harness 707 passed, 2 skipped, 3 deselected, run with the new venv. Before the switch, read-only on the real data with
+both versions: all 21 book files rewrite byte-identical, bar store rows and checksums match, 401 sampled cache pickles
+load, and the startup state check passes. After it, the API returned identical state for every desk, `mcr verify`
+reconciles on all 6 listed desks, and health is green. As of 19:31 ET no scan, update, ingest or trade had run on
+pandas 3 (the 19:30 catch-up found nothing to do). Rollback:
+`systemd-run --unit=mcr-rollback-v42 -p RuntimeMaxSec=15min --wait --collect /opt/mcr/releases/v3-8e522aebbf60/.venv/bin/python -B /var/tmp/mcr-v42-input/deploy-v42.py rollback`,
+then clear `yf_cache` if pandas 3 has written to it (those pickles don't load on pandas 2; each is evicted and refetched).
+Run the deploy process from the old venv's real path, never through `/opt/mcr/current/.venv`: the swap repoints that
+path, and later imports would mix the two pandas versions. Materials are in
+`~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v42-20261104/`.
+
+Before v42, v41 was the release: `v41-3e2e23958258`,
 deployed 2026-11-04 10:47-10:53 ET from main `2eb1f934a`, during market hours (Greg's call, after about an hour of
 v40's first session). It is review phase 10: only `scripts/unified_analysis.py` changed. Harness 637 passed, 2 skipped,
 3 deselected. Health green, all timers active, all desks load. The phase 10 characterization tests are not in the
@@ -534,9 +549,8 @@ empty news fetch is recorded as a finding only.
 Phase 10, splitting `execute_approved_actions` (§3), is merged to main (PR 14, `2eb1f934a`, 2026-11-04; live in
 v41). Pure extraction into named private steps, frozen by a byte-for-byte
 harness (`tests/integration/test_execute_characterization.py`). No guard, threshold, ordering or lock scope changed.
-Phase 11, pandas 2.3.1 to 3.1.1 (§12), is on a branch and neither merged nor deployed. It waits for a clean 17:00 ET
-ingest on the v40 price layer, and it cannot use the normal deploy path because the venv is shared. The deploy needs are
-in `docs/review/2026-11-stage2-decisions.md` §12. `scripts/pandas_compat.py` holds the three rules that keep the books
+Phase 11, pandas 2.3.1 to 3.1.1 (§12), is merged to main (PR 15, `4fd3d3780`, 2026-11-04; live in v42), after the
+17:00 ET ingest ran clean on the v40 price layer. `scripts/pandas_compat.py` holds the three rules that keep the books
 the same on both versions; use `concat_rows` and `set_cell` when combining book tables or writing a book cell.
 
 Before v34, v33 (`v33-d0c0e1b18fef`) was deployed 2026-11-02 15:48-15:53 ET from main `9a1365f90`; materials are in

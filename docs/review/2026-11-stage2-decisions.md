@@ -638,6 +638,11 @@ pandas 2 wrote changes nothing. Running 3,000 random desks through execute with
 pandas 2 patched to read numbers exactly gave identical bytes in all 3,000, so
 this is the only difference found there.
 
+**Greg's call:** Accepted the long-decimal change (2026-11-04). Merged as PR 15 and
+deployed as v42 the same evening, following the steps above with one addition: the
+deploy process runs from the old venv's real path, because the release swap repoints
+`/opt/mcr/current/.venv` and later imports would otherwise mix the two pandas versions.
+
 ## 13. CSV files vs a database
 
 **Today.** Each desk's books are three CSV files, written:
