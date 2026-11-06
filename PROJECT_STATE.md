@@ -238,6 +238,11 @@ The ledger preserves rejected and malformed proposals, fallback origin, exact
 cohorts, and terminal disposition. Readers and writers use shared/exclusive locks;
 batch writes are atomic; retries reuse stable IDs only for the same facts.
 
+What-if grading is off by default as of 2026-11-05 (`MCR_INGEST_RUN_GRADING=1` turns it on, takes effect in the next release;
+until then v42 still runs it nightly). All 222,861 outcomes written were `MISSING_BENCHMARK_BARS` with no return, and at about
+77 minutes and 3.5 GB a night it was OOM-killed on 2026-11-05 at 18:38 ET. Cycles and cohorts are still recorded. The server has a
+4 GB swap file since that night. Its description below applies when it is on.
+
 Post-ingest grading uses the local market store. BUY is positive direction;
 SELL/TRIM is avoided-long-exposure direction. It grades the board and decision
 funnel, not only winners that executed. Missing outcomes may be superseded when

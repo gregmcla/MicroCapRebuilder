@@ -43,7 +43,7 @@ with log.open("a") as f:
 '''
 
 KNOBS = ("MCR_INGEST_TIMEOUT_SECONDS", "MCR_INGEST_JOB_BUDGET_SECONDS",
-         "MCR_INGEST_SKIP_GRADING", "MCR_GRADING_TERM_GRACE_SECONDS")
+         "MCR_INGEST_SKIP_GRADING", "MCR_INGEST_RUN_GRADING", "MCR_GRADING_TERM_GRACE_SECONDS")
 
 
 @pytest.fixture
@@ -73,7 +73,7 @@ def run(repo, *args, **env):
 
 
 def test_record_is_kept_when_grading_hits_the_job_deadline(repo):
-    rc, log, calls = run(repo, MCR_INGEST_JOB_BUDGET_SECONDS="3",
+    rc, log, calls = run(repo, MCR_INGEST_RUN_GRADING="1", MCR_INGEST_JOB_BUDGET_SECONDS="3",
                          MCR_GRADING_TERM_GRACE_SECONDS="5", STUB_GRADE_SECONDS="60")
     assert rc == 0, log
     assert calls == ["--skip-grading", "--grade-only", "grade-terminated"]
@@ -82,7 +82,7 @@ def test_record_is_kept_when_grading_hits_the_job_deadline(repo):
 
 
 def test_grading_runs_to_completion_inside_the_budget(repo):
-    rc, log, calls = run(repo, MCR_INGEST_JOB_BUDGET_SECONDS="60")
+    rc, log, calls = run(repo, MCR_INGEST_RUN_GRADING="1", MCR_INGEST_JOB_BUDGET_SECONDS="60")
     assert rc == 0, log
     assert calls == ["--skip-grading", "--grade-only", "grade-finished"]
     assert "EVALUATION GRADING COMPLETE" in log
@@ -99,8 +99,16 @@ def test_timed_out_ingest_never_reports_an_older_record(repo):
     assert not any("--grade-only" in c for c in calls)
 
 
-def test_catchup_ingest_skips_grading(repo):
-    rc, log, calls = run(repo, MCR_INGEST_SKIP_GRADING="1")
+def test_grading_is_off_by_default(repo):
+    rc, log, calls = run(repo)
+    assert rc == 0, log
+    assert calls == ["--skip-grading"]
+    assert "EVALUATION GRADING OFF" in log
+    assert 'VERDICT: {"ts": "this-run"' in log
+
+
+def test_catchup_ingest_skips_grading_even_when_turned_on(repo):
+    rc, log, calls = run(repo, MCR_INGEST_SKIP_GRADING="1", MCR_INGEST_RUN_GRADING="1")
     assert rc == 0, log
     assert calls == ["--skip-grading"]
     assert "EVALUATION GRADING SKIPPED" in log

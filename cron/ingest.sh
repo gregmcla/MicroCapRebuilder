@@ -145,9 +145,11 @@ record_count() {
 RECORDS_BEFORE=$(record_count)
 
 # The full ingest appends its record and leaves grading to the step below.
-# Catch-up sets MCR_INGEST_SKIP_GRADING=1 so a replayed ingest cannot crowd
-# out the scan/update tasks that share its unit; grading is idempotent and the
-# next scheduled ingest picks it up.
+# What-if grading is off unless MCR_INGEST_RUN_GRADING=1: every result it has
+# written is empty, and it took about 77 minutes and 3.5 GB a night, which got it
+# killed for memory on 2026-11-05. The raw records it would grade are still written,
+# and it is idempotent, so turning it back on later picks those up.
+# Catch-up also sets MCR_INGEST_SKIP_GRADING=1, which wins over the setting above.
 INGEST_ARGS=("$@")
 FULL_INGEST=0
 if [ "${1:-}" != "--fundamentals-only" ]; then
@@ -189,7 +191,9 @@ if [ "$FULL_INGEST" -eq 1 ]; then
     if [ "$RC" -ne 0 ]; then
         log "EVALUATION GRADING SKIPPED: the ingest did not complete"
     elif [ "${MCR_INGEST_SKIP_GRADING:-0}" = "1" ]; then
-        log "EVALUATION GRADING SKIPPED (MCR_INGEST_SKIP_GRADING=1); the next scheduled ingest grades"
+        log "EVALUATION GRADING SKIPPED (MCR_INGEST_SKIP_GRADING=1)"
+    elif [ "${MCR_INGEST_RUN_GRADING:-0}" != "1" ]; then
+        log "EVALUATION GRADING OFF (set MCR_INGEST_RUN_GRADING=1 to run it)"
     else
         REMAINING=$(( JOB_BUDGET_SECONDS - ($(date +%s) - JOB_START) ))
         if [ "$REMAINING" -le 0 ]; then
