@@ -1,0 +1,652 @@
+// The Liquid Metal shell: the WebGL world plus the React around it. Reads the same hooks and calls
+// the same actions as Classic; only the presentation is new.
+import { useQueries, useQuery } from "@tanstack/react-query";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import "./world.css";
+import type { PortfolioState } from "../../lib/types";
+import { usePortfolioCommandActions } from "../commands/usePortfolioCommandActions";
+import { useFleetHeadline } from "../fleet/useFleetHeadline";
+import { useBulkOperations } from "../fleet/management/useBulkOperations";
+import { crApi } from "../lib/api";
+import { pct, usd } from "../lib/format";
+import { useDigest, useIndices, useObligations, useOverview, useStatusVector, useWatchlist } from "../lib/hooks";
+import { to, type CrRoute } from "../router";
+import { createWorldScene, sectorCss, type QuickJob, type SceneLens, type SceneTab, type SceneView, type WorldScene } from "./engine/scene";
+import { buildSceneDesks, nextMove, sessionLabel } from "./model";
+import OperationsWindow from "./OperationsWindow";
+import { setWorldOn } from "./worldSwitch";
+import WorldToasts from "./WorldToasts";
+
+const LENSES: [SceneLens, string][] = [
+  ["size", "Size"],
+  ["sector", "Sector"],
+  ["gain", "Gain Or Loss"],
+  ["stop", "Stop"],
+];
+const LENS_NOTE: Record<SceneLens, string> = {
+  size: "",
+  sector: "",
+  gain: "Gains Above, Losses Below. Farther From The PM Means A Bigger Move.",
+  stop: "Closer To The PM Means Closer To Its Stop.",
+};
+type DeskTab = "list" | "record" | "health" | "pm" | "journal";
+const go = (hash: string) => {
+  location.hash = hash;
+};
+
+function Logo() {
+  return (
+    <a className="lm-logo" href={to.fleet} aria-label="MCR, go to Home">
+      <svg viewBox="0 0 60 20" role="img" aria-hidden="true">
+        <defs>
+          <linearGradient id="lm-mcr-m" x1="0" y1="1" x2="1" y2="0">
+            <stop offset="0" stopColor="#6F5FD0" />
+            <stop offset=".55" stopColor="#A896FF" />
+            <stop offset="1" stopColor="#E6E0FF" />
+          </linearGradient>
+          <radialGradient id="lm-mcr-d" cx=".36" cy=".3" r=".8">
+            <stop offset="0" stopColor="#FFFFFF" />
+            <stop offset=".32" stopColor="#C1B6FF" />
+            <stop offset=".78" stopColor="#5D4FB8" />
+            <stop offset="1" stopColor="#2A2358" />
+          </radialGradient>
+        </defs>
+        <path className="m" d="M2 18 V4 L9.5 13 L17 4 V18" stroke="url(#lm-mcr-m)" />
+        <path className="cr" d="M34 6.2 A7.3 7.3 0 1 0 34 15.8" />
+        <path className="cr" d="M40.5 18 V4 H46.5 A4.4 4.4 0 0 1 46.5 12.8 H40.5 M45.8 12.8 L51.5 18" />
+        <circle className="tick" cx="56.5" cy="4" r="2.5" fill="url(#lm-mcr-d)" />
+      </svg>
+    </a>
+  );
+}
+
+function Spark({ values }: { values: number[] }) {
+  if (values.length < 2) return <div className="lm-note">No points for this range.</div>;
+  const lo = Math.min(...values);
+  const hi = Math.max(...values);
+  const rg = hi - lo || 1;
+  const pts = values.map((y, i) => `${((i / (values.length - 1)) * 300).toFixed(1)},${(40 - ((y - lo) / rg) * 36).toFixed(1)}`).join(" ");
+  return (
+    <svg style={{ display: "block", width: "100%", height: 46, marginTop: 6 }} viewBox="0 0 300 44" preserveAspectRatio="none" aria-hidden="true">
+      <polyline points={pts} fill="none" stroke="rgba(255,255,255,.62)" strokeWidth="1.4" vectorEffect="non-scaling-stroke" />
+    </svg>
+  );
+}
+
+type ChartRange = "1D" | "1W" | "1M" | "All";
+function DeskChart({ pid }: { pid: string }) {
+  const [range, setRange] = useState<ChartRange>("1M");
+  const curve = useQuery({ queryKey: ["cr", "equity-curve", pid], queryFn: () => crApi.equityCurve(pid), staleTime: 300_000, refetchInterval: 300_000 });
+  const intra = useQuery({ queryKey: ["cr", "equity-intraday", pid], queryFn: () => crApi.equityIntraday(pid), enabled: range === "1D", staleTime: 300_000, refetchInterval: range === "1D" ? 300_000 : false, meta: { silentError: true } });
+  const all = (curve.data?.points ?? []).map((p) => p.total_equity);
+  const values = range === "1D" ? (intra.data?.points ?? []).map((p) => p.equity) : range === "1W" ? all.slice(-6) : range === "1M" ? all.slice(-22) : all;
+  const change = values.length > 1 ? (values[values.length - 1] / values[0] - 1) * 100 : null;
+  return (
+    <>
+      <div className="lm-seg" style={{ background: "none", padding: 0, marginTop: 12, display: "flex" }}>
+        {(["1D", "1W", "1M", "All"] as ChartRange[]).map((r) => (
+          <button key={r} type="button" style={{ fontSize: 13.5, padding: "3px 8px" }} aria-current={range === r} onClick={() => setRange(r)}>
+            {r}
+          </button>
+        ))}
+        {change != null ? (
+          <span className={change >= 0 ? "pos" : "neg"} style={{ marginLeft: "auto", fontSize: 13.5, padding: "3px 0" }}>
+            {pct(change)}
+          </span>
+        ) : null}
+      </div>
+      <Spark values={values} />
+    </>
+  );
+}
+
+function DeskActionsRow({ pid, name, onJob }: { pid: string; name: string; onJob(k: QuickJob): void }) {
+  const a = usePortfolioCommandActions(pid, name);
+  const [modes, setModes] = useState(false);
+  const scanBusy = a.scanning || a.scanMutation.isPending;
+  const updateBusy = a.updateMutation.isPending;
+  return (
+    <>
+      <div className="lm-acts">
+        <button type="button" className="lm-btn pri" disabled={a.analyzing} onClick={() => a.launchAnalysis("full")}>
+          {a.analyzing ? "Analyzing…" : "Analyze"}
+        </button>
+        <button type="button" className="lm-btn" aria-expanded={modes} onClick={() => setModes(!modes)}>
+          Mode
+        </button>
+        <button
+          type="button"
+          className="lm-btn"
+          disabled={scanBusy}
+          onClick={() => {
+            onJob("scan");
+            a.scanMutation.mutate();
+          }}
+        >
+          {scanBusy ? "Scanning…" : "Scan"}
+        </button>
+        <button
+          type="button"
+          className="lm-btn"
+          disabled={updateBusy}
+          onClick={() => {
+            onJob("update");
+            a.updateMutation.mutate();
+          }}
+        >
+          {updateBusy ? "Updating…" : "Update"}
+        </button>
+      </div>
+      {modes ? (
+        <div className="lm-acts a2">
+          <button type="button" className="lm-btn" onClick={() => a.launchAnalysis("full")}>Full</button>
+          <button type="button" className="lm-btn" onClick={() => a.launchAnalysis("buys_only")}>Buys Only</button>
+          <button type="button" className="lm-btn" onClick={() => a.launchAnalysis("sells_only")}>Sells Only</button>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+export default function WorldApp({ route }: { route: CrRoute }) {
+  const glRef = useRef<HTMLCanvasElement>(null);
+  const ovRef = useRef<HTMLCanvasElement>(null);
+  const hitsRef = useRef<HTMLDivElement>(null);
+  const depthRef = useRef<HTMLDivElement>(null);
+  const hudRef = useRef<HTMLDivElement>(null);
+  const topRef = useRef<HTMLElement>(null);
+  const hintRef = useRef<HTMLDivElement>(null);
+  const nextRef = useRef<HTMLDivElement>(null);
+  const sceneRef = useRef<WorldScene | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [settled, setSettled] = useState<{ view: SceneView; deskId: string | null }>({ view: "fleet", deskId: null });
+  const [win, setWin] = useState<"ops" | null>(null);
+  const [tab, setTab] = useState<SceneTab>("book");
+  const [lens, setLensState] = useState<SceneLens>("size");
+  const [deskTab, setDeskTab] = useState<DeskTab>("list");
+  const winRef = useRef(win);
+  winRef.current = win;
+  const settledRef = useRef(settled);
+  settledRef.current = settled;
+
+  const routeDesk = route.view === "desk" ? route.deskId : null;
+
+  // ---------- Data, the same hooks Classic reads
+  const { data: overview } = useOverview();
+  const { data: vector } = useStatusVector();
+  const { data: oblDoc } = useObligations();
+  const { data: indices } = useIndices();
+  const { data: digest } = useDigest("3M");
+  const obligations = useMemo(() => oblDoc?.items ?? [], [oblDoc]);
+  const desks = useMemo(() => (overview?.portfolios ?? []).filter((p) => p.status !== "retired"), [overview]);
+  const liveDesks = useMemo(() => desks.filter((d) => d.status !== "paused"), [desks]);
+  const statusById = useMemo(() => new Map((vector?.desks ?? []).map((d) => [d.portfolio_id, d])), [vector]);
+  const stateResults = useQueries({
+    queries: desks.map((d) => ({ queryKey: ["cr", "state", d.id], queryFn: () => crApi.state(d.id), refetchInterval: 30000, staleTime: 15000 })),
+  });
+  const stateStamp = stateResults.map((r) => r.dataUpdatedAt).join("|");
+  const stateById = useMemo(() => {
+    const m = new Map<string, PortfolioState>();
+    desks.forEach((d, i) => {
+      const st = stateResults[i]?.data;
+      if (st) m.set(d.id, st);
+    });
+    return m;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- stateResults is a new array each render; the stamp tracks its data
+  }, [desks, stateStamp]);
+  const marketOpen = overview?.execution_window?.market_status === "OPEN";
+  const headline = useFleetHeadline(overview, liveDesks, stateById, marketOpen);
+  const watch = useWatchlist(settled.view === "desk" ? settled.deskId : routeDesk);
+  const bulk = useBulkOperations();
+
+  // ---------- Scene
+  useEffect(() => {
+    if (!glRef.current || !ovRef.current || !hitsRef.current) return;
+    let scene: WorldScene;
+    try {
+      scene = createWorldScene(glRef.current, ovRef.current, hitsRef.current, {
+        onDesk: (id) => go(to.desk(id)),
+        onHolding: (ticker) => {
+          const id = settledRef.current.deskId;
+          if (id) go(to.position(id, ticker));
+        },
+        onEmpty: () => {
+          if (winRef.current) return;
+          const el = depthRef.current;
+          if (el && el.scrollTop > 40) {
+            el.scrollTo({ top: 0, behavior: "smooth" });
+            return;
+          }
+          if (settledRef.current.view === "desk") go(to.fleet);
+        },
+        onSettled: (view, deskId) => {
+          setSettled({ view, deskId });
+          setDeskTab("list");
+          if (view === "fleet") {
+            setTab("book");
+            setLensState("size");
+          }
+        },
+        onLost: (reason) => setFailed(reason),
+      });
+    } catch (err) {
+      console.error("[world] could not start the scene", err);
+      queueMicrotask(() => setFailed(err instanceof Error ? err.message : String(err)));
+      return;
+    }
+    sceneRef.current = scene;
+    return () => {
+      scene.destroy();
+      sceneRef.current = null;
+    };
+  }, []);
+
+  const sceneDesks = useMemo(() => {
+    const cand = new Map<string, { ticker: string; score: number; sector: string; held: boolean }[]>();
+    const id = settled.deskId ?? routeDesk;
+    if (id && watch.data) {
+      const held = new Set((stateById.get(id)?.positions ?? []).map((p) => p.ticker));
+      cand.set(
+        id,
+        (watch.data.candidates ?? []).slice(0, 24).map((c) => ({ ticker: c.ticker, score: c.score ?? 0, sector: c.sector ?? "", held: held.has(c.ticker) })),
+      );
+    }
+    return buildSceneDesks(desks, stateById, statusById, obligations, cand);
+  }, [desks, stateById, statusById, obligations, watch.data, settled.deskId, routeDesk]);
+
+  useEffect(() => {
+    sceneRef.current?.setDesks(sceneDesks);
+  }, [sceneDesks]);
+
+  // The route drives the world, so links, Back and reloads all work.
+  const haveDesks = sceneDesks.length > 0;
+  useEffect(() => {
+    const s = sceneRef.current;
+    if (!s || !haveDesks) return;
+    if (routeDesk) s.goDesk(routeDesk);
+    else s.goFleet();
+  }, [routeDesk, haveDesks]);
+  useEffect(() => {
+    sceneRef.current?.setTab(tab);
+  }, [tab]);
+  useEffect(() => {
+    sceneRef.current?.setDimmed(!!win);
+  }, [win]);
+
+  // ---------- Scroll
+  const onScroll = useCallback(() => {
+    const el = depthRef.current;
+    if (!el) return;
+    const sc = el.scrollTop;
+    const anchor = el.querySelector(".lm-strip") ?? el.querySelector(".lm-sec");
+    let dx = 60;
+    let dy = 100;
+    if (anchor) {
+      const r = anchor.getBoundingClientRect();
+      dx = Math.max(r.left - 40, 30);
+      dy = Math.min(Math.max(r.top + 17, 96), innerHeight - 60);
+    }
+    sceneRef.current?.setScroll(sc, dx, dy);
+    if (hudRef.current) hudRef.current.style.transform = sc ? `translateY(${-sc}px)` : "";
+    topRef.current?.classList.toggle("deep", sc > 16);
+    if (hintRef.current) hintRef.current.style.opacity = sc < 30 ? "1" : "0";
+    if (nextRef.current) nextRef.current.style.opacity = sc < 30 ? "1" : "0";
+    const wrap = el.querySelector(".lm-stripw");
+    const sp = el.querySelector<HTMLElement>(".lm-spacer");
+    if (wrap && sp) wrap.classList.toggle("stuck", sc >= sp.offsetHeight - 2);
+  }, []);
+  useEffect(() => {
+    const el = depthRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (winRef.current) return;
+      if (e.target instanceof Node && el.contains(e.target)) return;
+      el.scrollTop += e.deltaY;
+    };
+    addEventListener("wheel", onWheel, { passive: true });
+    return () => removeEventListener("wheel", onWheel);
+  }, []);
+  useEffect(() => {
+    depthRef.current?.scrollTo({ top: 0 });
+    onScroll();
+  }, [settled.view, settled.deskId, onScroll]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (winRef.current) setWin(null);
+      else if (settledRef.current.view === "desk") go(to.fleet);
+    };
+    addEventListener("keydown", onKey);
+    return () => removeEventListener("keydown", onKey);
+  }, []);
+
+  const quick = useCallback((k: QuickJob) => sceneRef.current?.quick(k), []);
+
+  if (failed)
+    return (
+      <div className="lm" style={{ display: "grid", placeItems: "center" }}>
+        <div style={{ maxWidth: 480, textAlign: "center" }}>
+          <p style={{ fontSize: 17 }}>The new view couldn’t start: {failed}</p>
+          <button
+            type="button"
+            className="lm-btn pri"
+            onClick={() => {
+              setWorldOn(false);
+              location.reload();
+            }}
+          >
+            Open Classic View
+          </button>
+        </div>
+      </div>
+    );
+
+  const view = settled.view;
+  const desk = settled.deskId ? desks.find((d) => d.id === settled.deskId) : null;
+  const deskState = desk ? stateById.get(desk.id) : undefined;
+  const session = sessionLabel(overview?.execution_window?.market_status);
+  const regime = desks.find((d) => d.regime)?.regime;
+  const nm = nextMove(liveDesks, stateById, obligations, {
+    review: (id) => to.review(id),
+    analyze: (id) => to.observatory(id, "running"),
+    desk: (id) => to.desk(id),
+  });
+  const alerts = obligations.length;
+  const at = overview?.total_all_time_pnl ?? 0;
+  const dayP = headline.session?.pnl ?? overview?.total_day_pnl ?? 0;
+  const updating = bulk.job?.status === "running" && bulk.job.kind === "update";
+  const showFleet = view === "fleet" && !routeDesk;
+  const showDesk = view === "desk" && !!desk && routeDesk === desk.id;
+
+  const secs = new Map<string, number>();
+  (deskState?.positions ?? []).forEach((p) => {
+    const k = (p as { sector?: string | null }).sector || "Other";
+    secs.set(k, (secs.get(k) ?? 0) + p.market_value);
+  });
+  const secTot = [...secs.values()].reduce((a, b) => a + b, 0) || 1;
+  const deskFacts: ReactNode = desk ? (
+    <>
+      <dl className="lm-dl">
+        <dt>All-Time</dt>
+        <dd className={(desk.all_time_pnl ?? 0) >= 0 ? "pos" : "neg"}>{usd(desk.all_time_pnl ?? 0, { sign: true })}</dd>
+        <dt>Cash</dt>
+        <dd>{usd(desk.cash)}</dd>
+        <dt>Holdings</dt>
+        <dd>{desk.num_positions}</dd>
+        <dt>Regular Session</dt>
+        <dd className={(desk.regular_session_pnl ?? 0) >= 0 ? "pos" : "neg"}>{usd(desk.regular_session_pnl ?? 0, { sign: true })}</dd>
+        <dt>After Hours</dt>
+        <dd className={(desk.extended_hours_pnl ?? 0) >= 0 ? "pos" : "neg"}>{usd(desk.extended_hours_pnl ?? 0, { sign: true })}</dd>
+      </dl>
+      <div className="lm-secs">
+        {[...secs.entries()]
+          .sort((a, b) => b[1] - a[1])
+          .map(([k, v]) => (
+            <span key={k} style={{ color: sectorCss(k) }}>
+              {k.replace("Consumer ", "").replace("Communication Services", "Communication").replace("Financial Services", "Financials").replace("Basic Materials", "Materials")} {Math.round((v / secTot) * 100)}%
+            </span>
+          ))}
+      </div>
+    </>
+  ) : null;
+  const status = desk ? statusById.get(desk.id) : undefined;
+  const problem = status?.exceptions?.find((e) => !e.info);
+
+  return (
+    <div className="lm">
+      <canvas ref={glRef} className="gl" />
+      <canvas ref={ovRef} className="ov" />
+      <div ref={hitsRef} className="hits" />
+
+      <header ref={topRef} className={`lm-top ${routeDesk ? "dk" : ""}`}>
+        <Logo />
+        {routeDesk ? (
+          <nav className="lm-crumbs" aria-label="Where you are">
+            <a href={to.fleet}>Fleet</a>
+            <span style={{ opacity: 0.5 }}>/</span>
+            <b>{desks.find((d) => d.id === routeDesk)?.name ?? routeDesk}</b>
+          </nav>
+        ) : null}
+        <nav className="lm-nav" aria-label="Sections">
+          {showDesk ? (
+            <>
+              <button type="button" aria-current={tab === "book"} onClick={() => setTab("book")}>Book</button>
+              <button type="button" aria-current={tab === "watch"} onClick={() => setTab("watch")}>Watchlist</button>
+              <a href={desk ? to.commands(desk.id) : "#"}>Controls</a>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                const el = depthRef.current;
+                const t = el?.querySelector<HTMLElement>(".lm-sec");
+                if (el && t) el.scrollTo({ top: t.offsetTop - 84, behavior: "smooth" });
+              }}
+            >
+              Fleet
+            </button>
+          )}
+          <button type="button" aria-current={win === "ops"} onClick={() => setWin("ops")}>Operations</button>
+        </nav>
+        <span className="lm-sp" />
+        <div className="lm-mkt">
+          {session ? <span>{session}</span> : null}
+          {regime ? (
+            <span>
+              <i>Regime</i> {regime.charAt(0) + regime.slice(1).toLowerCase()}
+            </span>
+          ) : null}
+          {indices?.sp500 ? (
+            <span>
+              <i>S&amp;P 500</i> {Math.round(indices.sp500.value).toLocaleString("en-US")} <em className={indices.sp500.change_pct >= 0 ? "pos" : "neg"}>{pct(indices.sp500.change_pct, { dp: 1 })}</em>
+            </span>
+          ) : null}
+          {indices?.russell2000 ? (
+            <span>
+              <i>Russell</i> {Math.round(indices.russell2000.value).toLocaleString("en-US")} <em className={indices.russell2000.change_pct >= 0 ? "pos" : "neg"}>{pct(indices.russell2000.change_pct, { dp: 1 })}</em>
+            </span>
+          ) : null}
+          {indices?.vix ? (
+            <span>
+              <i>VIX</i> {indices.vix.value.toFixed(1)} <em>{pct(indices.vix.change_pct, { dp: 1 })}</em>
+            </span>
+          ) : null}
+        </div>
+        <button type="button" className="lm-btn sm" onClick={() => setWin("ops")}>
+          {alerts ? (
+            <>
+              <i className="lm-adot" />
+              {alerts} Alert{alerts === 1 ? "" : "s"}
+            </>
+          ) : (
+            "Status OK"
+          )}
+        </button>
+      </header>
+
+      {showFleet && overview ? (
+        <>
+          <div ref={hudRef} className={`lm-corner ${bulk.job?.status === "running" ? "open" : ""}`}>
+            <div className="hq" tabIndex={0} aria-label="Fleet numbers">
+              <h1 className={at >= 0 ? "pos" : "neg"}>{usd(at, { sign: true })}</h1>
+              <div className={`day ${dayP >= 0 ? "pos" : "neg"}`}>
+                {usd(dayP, { sign: true })}
+                <span>{headline.session?.label ?? "Today"}</span>
+              </div>
+            </div>
+            <div className="hx">
+              {headline.ytd != null ? (
+                <div className="ytd">
+                  <span>Year To Date</span> <b>{pct(headline.ytd, { dp: 1 })}</b>
+                </div>
+              ) : null}
+              <div className="lm-acts">
+                <button
+                  type="button"
+                  className="lm-btn"
+                  disabled={bulk.job?.status === "running" || !bulk.portfolios.length}
+                  onClick={() => {
+                    quick("updateall");
+                    bulk.start("update");
+                  }}
+                >
+                  {updating ? "Updating…" : "Update All"}
+                </button>
+                <a className="lm-btn" href={to.fleetManage} style={{ textDecoration: "none" }}>Scan All</a>
+                <a className="lm-btn" href={to.fleetManage} style={{ textDecoration: "none" }}>Analyze All</a>
+              </div>
+              <div className="lm-acts a2">
+                <a className="lm-btn" href={to.fleetManage} style={{ textDecoration: "none" }}>New Desk</a>
+              </div>
+            </div>
+          </div>
+          <div ref={nextRef} className={`lm-next ${nm.action ? "" : "quiet"}`}>
+            <span>{nm.text}</span>
+            {nm.action && nm.href ? <a href={nm.href}>{nm.action}</a> : null}
+          </div>
+          <div ref={hintRef} className="lm-hint">Scroll For Fleet</div>
+        </>
+      ) : null}
+
+      {showDesk && desk ? (
+        <>
+          <div ref={hudRef} className="lm-hud">
+            <div className="ey" style={{ color: sceneDesks.find((d) => d.id === desk.id)?.text }}>
+              {desk.name}
+              {desk.status === "incubating" ? ", Incubating" : desk.status === "paused" ? ", Paused" : ""}
+            </div>
+            <div className="lm-hnum" tabIndex={0}>
+              <h1>{usd(desk.equity)}</h1>
+              <div className={`day ${desk.day_pnl >= 0 ? "pos" : "neg"}`}>
+                {usd(desk.day_pnl, { sign: true })}
+                <span>Today</span>
+              </div>
+              <div className="lm-hmore">{deskFacts}</div>
+            </div>
+            <DeskChart pid={desk.id} />
+            {problem ? <div className="stl">{problem.text.replace(/^⚠\s*/, "")}</div> : null}
+            {tab === "book" && desk.num_positions > 1 ? (
+              <>
+                <div className="lm-seg lensg">
+                  {LENSES.map(([k, l]) => (
+                    <button
+                      key={k}
+                      type="button"
+                      aria-current={lens === k}
+                      onClick={() => {
+                        setLensState(k);
+                        sceneRef.current?.setLens(k);
+                      }}
+                    >
+                      {l}
+                    </button>
+                  ))}
+                </div>
+                {LENS_NOTE[lens] ? <div className="lm-note" style={{ marginTop: 7 }}>{LENS_NOTE[lens]}</div> : null}
+              </>
+            ) : null}
+            <DeskActionsRow pid={desk.id} name={desk.name} onJob={quick} />
+          </div>
+          <div ref={hintRef} className="lm-hint l">Scroll For Book, Record, Health, The PM And Journal</div>
+        </>
+      ) : null}
+
+      <div ref={depthRef} className="lm-depth" onScroll={onScroll}>
+        <div className="lm-spacer" />
+        {showFleet && overview ? (
+          <section className="lm-sec">
+            <h2>Fleet</h2>
+            <div className="lm-stats">
+              <div><b>{usd(overview.total_equity)}</b><span>Fleet Equity</span></div>
+              <div><b>{usd(overview.total_cash)}, {overview.total_equity ? ((overview.total_cash / overview.total_equity) * 100).toFixed(0) : 0}%</b><span>Cash</span></div>
+              {overview.total_regular_session_pnl != null ? (
+                <div><b className={overview.total_regular_session_pnl >= 0 ? "pos" : "neg"}>{usd(overview.total_regular_session_pnl, { sign: true })}</b><span>Regular Session</span></div>
+              ) : null}
+              {overview.total_extended_hours_pnl != null ? (
+                <div><b className={overview.total_extended_hours_pnl >= 0 ? "pos" : "neg"}>{usd(overview.total_extended_hours_pnl, { sign: true })}</b><span>After Hours</span></div>
+              ) : null}
+            </div>
+            <table className="lm-tb">
+              <thead>
+                <tr>
+                  <th>Desk</th>
+                  <th>Status</th>
+                  <th className="r">Equity</th>
+                  <th className="r">Today</th>
+                  <th className="r">All-Time</th>
+                  <th className="r">Vs Benchmark</th>
+                </tr>
+              </thead>
+              <tbody>
+                {sceneDesks.map((s) => {
+                  const d = desks.find((x) => x.id === s.id);
+                  if (!d) return null;
+                  const f = digest?.portfolios?.find((p) => p.id === d.id);
+                  return (
+                    <tr key={d.id} tabIndex={0} onClick={() => go(to.desk(d.id))} onKeyDown={(e) => e.key === "Enter" && go(to.desk(d.id))}>
+                      <td style={{ color: s.text, fontWeight: 600 }}>{d.name}</td>
+                      <td>{d.status ? d.status.charAt(0).toUpperCase() + d.status.slice(1) : ""}</td>
+                      <td className="r">{usd(d.equity)}</td>
+                      <td className={`r ${d.day_pnl >= 0 ? "pos" : "neg"}`}>{usd(d.day_pnl, { sign: true })}</td>
+                      <td className={`r ${(d.all_time_pnl ?? 0) >= 0 ? "pos" : "neg"}`}>{usd(d.all_time_pnl ?? 0, { sign: true })}</td>
+                      <td className="r">{f?.vs_bench_pct != null ? pct(f.vs_bench_pct, { dp: 1 }) : ""}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            <div className="lm-acts">
+              <a className="lm-btn" href={to.fleetManage} style={{ textDecoration: "none" }}>Manage Desks</a>
+            </div>
+          </section>
+        ) : null}
+        {showDesk && desk ? (
+          <>
+            <div className="lm-stripw">
+              <nav className="lm-seg lm-strip" aria-label="Desk sections">
+                {(
+                  [
+                    ["list", tab === "watch" ? "Watchlist" : "Book"],
+                    ["record", "Record"],
+                    ["health", "Health"],
+                    ["pm", "The PM"],
+                    ["journal", "Journal"],
+                  ] as [DeskTab, string][]
+                ).map(([k, l]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    aria-current={deskTab === k}
+                    onClick={() => {
+                      setDeskTab(k);
+                      const el = depthRef.current;
+                      const sp = el?.querySelector<HTMLElement>(".lm-spacer");
+                      if (el && sp) el.scrollTo({ top: sp.offsetHeight, behavior: "smooth" });
+                    }}
+                  >
+                    {l}
+                  </button>
+                ))}
+              </nav>
+            </div>
+            <div className="lm-body">
+              <section className="lm-sec">
+                <p className="lm-lead">This tab comes in the next stage of the build. Everything here still works in Classic for now.</p>
+                <a className="lm-btn" href={to.history(desk.id)} style={{ textDecoration: "none" }}>Open In Classic</a>
+              </section>
+            </div>
+          </>
+        ) : null}
+        <div className="lm-tail" />
+      </div>
+
+      {win === "ops" ? (
+        <>
+          <div className="lm-scrim" onClick={() => setWin(null)} />
+          <OperationsWindow desks={sceneDesks} obligations={obligations} onClose={() => setWin(null)} />
+        </>
+      ) : null}
+      <WorldToasts />
+    </div>
+  );
+}

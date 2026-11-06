@@ -1,6 +1,6 @@
 /** Control Room — MCR's production operator shell. */
 
-import { Component, useEffect, type ReactNode } from "react";
+import { Component, useEffect, useState, type ReactNode } from "react";
 import "./control-room.css";
 import {
   useCrRoute,
@@ -19,6 +19,8 @@ import OperationsLedger from "./operations/OperationsLedger";
 import PhoneHome from "./phone/PhoneHome";
 import PhoneShell from "./phone/PhoneShell";
 import { useIsPhone } from "./phone/useIsPhone";
+import WorldApp from "./world/WorldApp";
+import { readWorldSwitch, worldHandles } from "./world/worldSwitch";
 // Manage, Operations and Trade Review restyled in Home's language.
 import "./surfaces.css";
 // Last, so the phone layout overrides every component sheet imported above.
@@ -124,6 +126,7 @@ function RoutePage({ route, phone = false }: { route: CrRoute; phone?: boolean }
 export default function ControlRoomApp() {
   const [route] = useCrRoute();
   const phone = useIsPhone();
+  const [worldOn] = useState(readWorldSwitch);
 
   /* arrival motion (sparklines draw in once) — prototype enliven() */
   useEffect(() => {
@@ -144,7 +147,9 @@ export default function ControlRoomApp() {
       ) : null}
       <CrErrorBoundary>
         <BulkOperationsProvider>
-          {phone && !isObs ? (
+          {worldOn && !phone && worldHandles(route) ? (
+            <WorldApp route={route} />
+          ) : phone && !isObs ? (
             <PhoneShell route={route}>
               <RoutePage route={route} phone />
             </PhoneShell>
