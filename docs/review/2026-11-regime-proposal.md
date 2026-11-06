@@ -276,6 +276,12 @@ Timing is also Greg's call: regime work starts after the review's remaining phas
 - **Housekeeping:** delete `should_buy_new_positions` and the all-1.0 multiplier. Use each desk's own benchmark in `strategy_health`, `risk_scoreboard` and the digest.
 - **Switches:** per desk, defaulting ON.
 
+## On/off switch (2026-11-06)
+
+Greg asked to be able to turn the regime off per desk and see how a desk runs without it, ahead of the redesign above. Added as `regime.enabled` in Desk Settings, on by default, so no desk changes until someone flips it. See "Market regime switch" in `PROJECT_STATE.md` for exactly what off does. The Trend and Risk-weather work above is still to do.
+
+Live reading, 2026-11-06 (read-only, 76 holdings on 7 desks): the regime stop is the operative stop on 57. Of 781 sales in the ledgers, 7 name a regime stop in their stated reason (4 in July, 3 in November), which is too few to say whether it has helped or hurt. Older sales recorded as `STOP_LOSS` don't name which stop fired.
+
 ## Sources
 
 - **Code:** `scripts/market_regime.py`, `risk_layer.py`, `ai_allocator.py`, `reflection.py`, `stock_scorer.py`, `unified_analysis.py`, `portfolio_state.py`, `capital_preservation.py`, `config_keys.py`, `strategy_health.py`, `risk_scoreboard.py`, `digest_service.py`, `bayesian_weights.py`, `factor_learning.py`, `post_mortem.py` and `api/routes/*`. Line numbers are as of commit `b313c4a9a`.

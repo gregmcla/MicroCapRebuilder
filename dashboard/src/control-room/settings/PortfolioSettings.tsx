@@ -116,6 +116,15 @@ const GROUPS: GroupDef[] = [
         max: 1000,
         step: 0.1,
       },
+      {
+        path: "regime.enabled",
+        label: "Market Regime",
+        detail:
+          "On: the PM sees the market regime, and a regime stop can tighten a position's stop. " +
+          "Off: both are removed, so a position's stop comes from the PM's stop, the trailing stop or the volatility stop. " +
+          "The label is still recorded on trades for comparison.",
+        kind: "switch",
+      },
     ],
   },
   {

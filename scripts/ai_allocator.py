@@ -23,7 +23,7 @@ from datetime import date, datetime, timedelta, timezone
 
 from enhanced_structures import ProposedAction
 from ai_review import ReviewedAction, ReviewDecision, get_ai_client
-from market_regime import MarketRegime, RegimeAnalysis
+from market_regime import MarketRegime, RegimeAnalysis, regime_enabled
 from schema import CLAUDE_MODEL, DEFAULT_AI_EFFORT
 from llm_provider import (
     OpenAIResponseError,
@@ -1417,8 +1417,12 @@ def _build_allocation_prompt(
             + "  since exit. Re-buying yesterday's losers is the most common avoidable mistake.\n"
         )
 
-    # Regime context block — rich market data for Claude's judgment
-    if regime_analysis is not None:
+    # Regime context block — rich market data for Claude's judgment. Left out
+    # entirely on a desk with the regime switched off.
+    _regime_on = regime_enabled(state.config)
+    if not _regime_on:
+        regime_block = ""
+    elif regime_analysis is not None:
         gap = regime_analysis.sma_200_gap_pct
         ret_20d = regime_analysis.recent_return_20d
         gap_dir = "above" if gap >= 0 else "below"
@@ -1433,6 +1437,13 @@ def _build_allocation_prompt(
         )
     else:
         regime_block = f"MARKET REGIME: {regime.value}\n"
+
+    if _regime_on:
+        _stop_candidates = "your fixed stop, a trailing stop, a volatility stop, and a regime stop"
+        _stop_governs = " (currently the regime stop governs every position)"
+    else:
+        _stop_candidates = "your fixed stop, a trailing stop, and a volatility stop"
+        _stop_governs = ""
 
     # Portfolio limits are rails, not deployment instructions. The old block
     # converted `initial_deployment_target_pct=90` into "deploy 90% THIS CYCLE"
@@ -1678,7 +1689,8 @@ def _build_allocation_prompt(
             _portfolio_obs = read_observations(portfolio_id)
             _shared_obs = read_shared_observations()
             _observations_block = format_observations_block(
-                _portfolio_obs, regime=(state.regime.value if state.regime else "UNKNOWN"),
+                _portfolio_obs,
+                regime=(None if not _regime_on else state.regime.value if state.regime else "UNKNOWN"),
                 shared=_shared_obs,
                 target_dna_id=dna_fingerprint(state.config),
                 allow_cross_dna=False,
@@ -1932,7 +1944,7 @@ PORTFOLIO STATE:
 {_sizing_block}{mode_directive}{preservation_directive}
 HARD CONSTRAINTS (non-negotiable):
 1. Total cost of ALL buys MUST NOT exceed available cash: ${available_cash:,.2f}
-2. Every BUY entry in allocation_plan MUST include stop_loss and take_profit. NOTE: your stop_loss is a STARTING point — from the next cycle on, the risk layer sets the OPERATIVE stop as the TIGHTEST of your fixed stop, a trailing stop, a volatility stop, and a regime stop, so the position is usually protected TIGHTER than the number you set (currently the regime stop governs every position). Set an honest stop; the system will not run it looser than you asked.
+2. Every BUY entry in allocation_plan MUST include stop_loss and take_profit. NOTE: your stop_loss is a STARTING point — from the next cycle on, the risk layer sets the OPERATIVE stop as the TIGHTEST of {_stop_candidates}, so the position is usually protected TIGHTER than the number you set{_stop_governs}. Set an honest stop; the system will not run it looser than you asked.
 {_position_constraint_line}3. "shares" must be positive integers (whole shares only)
 4. Use each candidate's decision_price. During an active session, candidates without a trusted current quote have already been removed.
 5. Every BUY must include mandate_fit. Copy a short, exact dna_quote from YOUR MANDATE and cite one or more typed_facts shown for that candidate. Every citation must repeat the exact displayed field, JSON value, kind, and one displayed semantic. Do not use memory or unstated facts. Citations authenticate what you read; without an explicit system-authored requirement they are labeled CITED_NOT_PROVEN, never VERIFIED and never proof that the stock fits. If the displayed facts cannot support your claim, do not buy it.

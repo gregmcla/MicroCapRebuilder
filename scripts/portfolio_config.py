@@ -226,6 +226,14 @@ class PortfolioConfigV5(BaseModel):
             if key in (execution or {}) and not isinstance(execution[key], bool):
                 raise ValueError(f"execution.{key} must be true or false")
 
+        # Market regime switch. Optional and on when absent; a present value
+        # must be a real boolean, like the protective-sell switches above.
+        regime_cfg = value.get("regime")
+        if regime_cfg is not None and not isinstance(regime_cfg, dict):
+            raise ValueError("regime must be an object")
+        if "enabled" in (regime_cfg or {}) and not isinstance(regime_cfg["enabled"], bool):
+            raise ValueError("regime.enabled must be true or false")
+
         forbidden_secrets = {
             "api_key", "openai_api_key", "anthropic_api_key", "llm_api_key"
         }.intersection(value)

@@ -167,6 +167,22 @@ describe("PM model", () => {
   });
 });
 
+describe("market regime switch", () => {
+  const field: FieldDef = { path: "regime.enabled", label: "Market Regime", detail: "", kind: "switch" };
+
+  it("reads on for a desk that has never set it, and off only when explicitly false", () => {
+    expect(switchValue({}, field)).toBe(true);
+    expect(switchValue({ regime: { enabled: true } }, field)).toBe(true);
+    expect(switchValue({ regime: { enabled: false } }, field)).toBe(false);
+  });
+
+  it("is no edit until flipped, and flipping off writes the nested key", () => {
+    expect(settingsChanges({}, {}, [field])).toEqual([]);
+    const changes = settingsChanges({}, { "regime.enabled": "false" }, [field]);
+    expect(changesToSave(changes)).toEqual({ regime: { enabled: false } });
+  });
+});
+
 describe("risk control switches", () => {
   const field = (path: string) => RISK_CONTROL_FIELDS.find((item) => item.path === path)!;
   const sector = field("constraint_enforcement.sector_limit_pct");

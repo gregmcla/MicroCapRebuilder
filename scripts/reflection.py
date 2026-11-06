@@ -122,7 +122,7 @@ def write_shared_observations(observations: List[Dict[str, Any]]) -> None:
     _atomic_write_json(f, payload)
 
 
-def format_observations_block(observations: List[Dict[str, Any]], regime: str,
+def format_observations_block(observations: List[Dict[str, Any]], regime: Optional[str],
                               shared: Optional[List[Dict[str, Any]]] = None,
                               *, target_dna_id: Optional[str] = None,
                               allow_cross_dna: bool = False) -> str:
@@ -136,9 +136,12 @@ def format_observations_block(observations: List[Dict[str, Any]], regime: str,
     from the desk's own trades and apply across regimes, so they are always
     shown (tagged with their origin regime when it differs). Model-asserted
     observations stay regime-gated to avoid cross-regime noise.
+
+    ``regime=None`` means the desk has the regime switched off: nothing is
+    gated on the label and the block doesn't mention it.
     """
     def _regime_ok(o):
-        return o.get("regime") in (regime, "ALL")
+        return regime is None or o.get("regime") in (regime, "ALL")
 
     def _is_ledger(o):
         return o.get("stats_source") == "ledger"
@@ -168,10 +171,12 @@ def format_observations_block(observations: List[Dict[str, Any]], regime: str,
         return "" if o.get("stats_source") == "ledger" else ", UNVERIFIED"
 
     if take:
-        lines.append(f"\nOBSERVATIONS FROM YOUR OWN HISTORY (current regime {regime} + ALL + ledger-grounded rules from any regime):")
+        lines.append("\nOBSERVATIONS FROM YOUR OWN HISTORY:" if regime is None else
+                     f"\nOBSERVATIONS FROM YOUR OWN HISTORY (current regime {regime} + ALL + ledger-grounded rules from any regime):")
         for o in take:
             _origin = o.get("regime")
-            _regime_note = f", from {_origin}" if _origin and _origin not in (regime, "ALL") else ""
+            _regime_note = (f", from {_origin}"
+                            if regime is not None and _origin and _origin not in (regime, "ALL") else "")
             lines.append(
                 f"  [{o['id']}] (n={o.get('sample_size',0)}, win={o.get('win_rate',0):.0%}{_verified(o)}{_regime_note}) "
                 f"{o.get('claim','')}"
@@ -179,7 +184,7 @@ def format_observations_block(observations: List[Dict[str, Any]], regime: str,
     if shared:
         s_matches = [
             o for o in shared
-            if o.get("regime") in (regime, "ALL")
+            if _regime_ok(o)
             and observation_is_live(
                 o,
                 target_dna_id=target_dna_id,
@@ -235,8 +240,10 @@ def build_reflection_prompt(portfolio_id: str, regime: str,
         f"win={o.get('win_rate',0):.0%} from={','.join(o.get('portfolios',[]))} :: {o.get('claim','')}"
         for o in shared_observations
     ) or "  (none yet)"
+    _regime_line = ("This desk does not use a market regime. Tag every new observation ALL."
+                    if regime == "ALL" else f"Current market regime: {regime}")
     return f"""You are curating the trading memory for portfolio "{portfolio_id}".
-Current market regime: {regime}
+{_regime_line}
 
 These observations are statistical claims you've previously made about your own
 behavior. Each one has an id, a regime tag, a sample size, a win rate, and a

@@ -210,6 +210,16 @@ def get_regime_analysis(
     )
 
 
+def regime_enabled(config: Optional[dict]) -> bool:
+    """Whether the market regime affects this desk's decisions (default on).
+
+    Off (``regime.enabled: false``) removes the regime stop and the PM's market
+    regime block. The label is still calculated and recorded on trades, so a
+    desk with it off can be compared with one that has it on.
+    """
+    return ((config or {}).get("regime") or {}).get("enabled") is not False
+
+
 def get_position_size_multiplier(regime: MarketRegime) -> float:
     """
     Get position size multiplier based on market regime.

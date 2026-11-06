@@ -44,10 +44,20 @@ def test_switching_all_four_on_saves_and_projects_the_limits(desk):
     assert cfg["execution"]["protective_sells_skip_drift_guard"] is True
 
 
+def test_market_regime_switch_saves_as_a_boolean(desk):
+    sp, client = desk
+    r = client.put(f"/api/portfolios/{sp.portfolio_id}/config",
+                   json={"changes": {"regime": {"enabled": False}}})
+    assert r.status_code == 200, r.text
+    assert _config(sp)["regime"]["enabled"] is False
+
+
 @pytest.mark.parametrize("changes", [
     {"constraint_enforcement": {"sector_limit_pct": "advisory"}},
     {"constraint_enforcement": {"max_correlated_positions": "hard"}},
     {"execution": {"protective_sells_on_crash_days": "yes"}},
+    {"regime": {"enabled": "no"}},
+    {"regime": False},
     {"enhanced_trading": {"layer3": {"top3_limit_pct": 0}}},
 ])
 def test_invalid_values_are_refused_and_nothing_is_written(desk, changes):

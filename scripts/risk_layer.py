@@ -20,7 +20,7 @@ from enhanced_structures import (
 )
 from stock_scorer import StockScorer
 from portfolio_state import PortfolioState
-from market_regime import MarketRegime
+from market_regime import MarketRegime, regime_enabled
 from capital_preservation import get_preservation_status
 from logging_setup import get_logger as _get_diag_logger
 from price_layer import daily_bars
@@ -157,8 +157,10 @@ class RiskLayer:
                     current_price, entry_price, atr_pct=atr_pct
                 )
 
-            regime_stop = self._calculate_regime_stop(
-                entry_price, state.regime
+            # Per-desk switch: with the regime off, this stop is not a candidate.
+            regime_stop = (
+                self._calculate_regime_stop(entry_price, state.regime)
+                if regime_enabled(self.config) else None
             )
 
             # Determine best stop to use (most conservative)
@@ -261,14 +263,14 @@ class RiskLayer:
 
     def _determine_stop_type(
         self, fixed: float, trailing: Optional[float],
-        volatility: Optional[float], regime: float, recommended: float
+        volatility: Optional[float], regime: Optional[float], recommended: float
     ) -> str:
         """Determine which stop type is being used."""
         if trailing and abs(trailing - recommended) < 0.01:
             return "trailing"
         elif volatility and abs(volatility - recommended) < 0.01:
             return "volatility"
-        elif abs(regime - recommended) < 0.01:
+        elif regime is not None and abs(regime - recommended) < 0.01:
             return "regime"
         else:
             return "fixed"

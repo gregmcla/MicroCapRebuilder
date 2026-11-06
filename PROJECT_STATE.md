@@ -110,6 +110,14 @@ regular close, so the forced off-session drift guard (2%) dropped any buy whose
 after-hours print had moved, even with no move between analyze and commit (JAKK
 2026-10-22: $29.05 close vs $30.30 print, zero fills, slot consumed).
 
+**Market regime switch (`regime.enabled`, per desk, on when absent).** Off removes
+the regime stop from the tightest-of-four operative stop and leaves the MARKET
+REGIME block and the regime-stop wording out of the PM prompt; PM lessons stop being
+filtered by label. The label is still calculated and recorded on trades and shown in
+the dashboard, so desks can be compared. Off does not restore the PM's own stop: the
+volatility stop (entry -8%, or -10% above 5% ATR) still applies. MAX2's 5/5/5 lives in
+`regime_stops`, so off removes its 5% stop too.
+
 ## PM response contract (2026-09-07)
 
 MAX2 routes PM allocation through OpenAI `gpt-5.6-sol` and its post-execution

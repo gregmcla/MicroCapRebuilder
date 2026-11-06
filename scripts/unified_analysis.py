@@ -30,7 +30,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from stock_scorer import StockScorer
-from market_regime import get_position_size_multiplier
+from market_regime import get_position_size_multiplier, regime_enabled
 from enhanced_structures import ProposedAction
 from analytics import PortfolioAnalytics
 from ai_review import ReviewDecision
@@ -2595,7 +2595,11 @@ def _reflect_after_execute(state, transactions: list, portfolio_id: str | None) 
                     break
             _recent = get_recent_trade_details(portfolio_id, limit=15)
             if _recent:
-                run_reflection(portfolio_id, _refl_regime or "UNKNOWN", _recent)
+                run_reflection(
+                    portfolio_id,
+                    (_refl_regime or "UNKNOWN") if regime_enabled(state.config) else "ALL",
+                    _recent,
+                )
     except Exception as e:
         _diag.warning("reflection for %s skipped after execute: %s", portfolio_id, e)
 

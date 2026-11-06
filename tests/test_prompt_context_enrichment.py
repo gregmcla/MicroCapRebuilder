@@ -148,6 +148,34 @@ def _run_prompt(prompt_extras=None, entry_date=None, portfolio_id="test"):
     return prompt
 
 
+def _regime_prompt(config_regime):
+    from ai_allocator import _build_allocation_prompt
+    from market_regime import MarketRegime
+    state = _make_state()
+    state.config = dict(state.config, **config_regime)
+    with patch("ai_allocator.get_macro_context", return_value=""):
+        prompt, _blocks = _build_allocation_prompt(
+            state=state, layer1_sells=[], scored_candidates=[], sector_map={},
+            regime=MarketRegime.SIDEWAYS, strategy_dna="Test strategy",
+            available_cash=50000.0, portfolio_id="test",
+        )
+    return prompt
+
+
+def test_prompt_has_regime_block_and_regime_stop_when_on():
+    prompt = _regime_prompt({})
+    assert "MARKET REGIME: SIDEWAYS" in prompt
+    assert "and a regime stop" in prompt
+    assert "currently the regime stop governs every position" in prompt
+
+
+def test_prompt_never_mentions_the_regime_when_switched_off():
+    prompt = _regime_prompt({"regime": {"enabled": False}})
+    assert "regime" not in prompt.lower(), [
+        line for line in prompt.splitlines() if "regime" in line.lower()]
+    assert "TIGHTEST of your fixed stop, a trailing stop, and a volatility stop" in prompt
+
+
 def test_prompt_includes_days_held_when_entry_date_set():
     """Position lines must include (Xd held) when entry_date is available."""
     entry = (date.today() - timedelta(days=20)).isoformat()
