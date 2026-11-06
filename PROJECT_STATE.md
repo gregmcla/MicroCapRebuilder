@@ -411,8 +411,9 @@ pandas 3.1.1. Harness 740 passed, 2 skipped, 3 deselected. After the switch, API
 reconciles on all 6 listed desks, and health is green. Rollback to v42:
 `systemd-run --unit=mcr-rollback-v44 -p RuntimeMaxSec=15min --wait --collect /opt/mcr/venvs/v42-pandas-3.1.1/bin/python -B /var/tmp/mcr-v44-input/deploy-v44.py rollback`.
 Materials are in `~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v44-20261105/`; the next release is v45.
-Free disk is 14.7 GiB after this deploy and deploy preflight needs over 15, so the next release needs room first: about 33 GB sits in old
-`/var/lib/mcr-*` deploy and test folders. Greg decides what goes. The server has a 2 GB swap file (`/swapfile`, in fstab, `vm.swappiness=10`), added 2026-11-05.
+Free disk is 36 GiB since 2026-11-05 19:44 ET: the deploy copies v8 to v40 (43 folders, 26.7 GB) are compressed to 4.8 GB in
+`/var/lib/mcr-old-deploys-20261105/` (`CONTENTS.txt`, `SHA256SUMS`, unpack with `zstd -d --long=27`), each batch compared to its originals first.
+Copies v41 to v44 stay in place for rollback. Deploys add about 0.7 GB each and never rotate. The server has a 2 GB swap file (`/swapfile`, in fstab, `vm.swappiness=10`), added 2026-11-05.
 
 Before v44, v42 was the release: `v42-4f7bd5654dc6`,
 deployed 2026-11-04 19:15-19:22 ET from main `4fd3d3780`. v43 (`v43-9a3c897c9796`, all three parts of the dashboard rebuild
