@@ -11,6 +11,7 @@ import {
 import { pct, sgn, usd } from "../lib/format";
 import { to } from "../router";
 import { labelize, lineageEventSummary, mergeFactorRows } from "./derive";
+import LessonsPanel from "./LessonsPanel";
 
 function eventTrace(event: BaseLineageEvent): string | null {
   for (const key of ["trace_id", "source_trace_id"]) {
@@ -124,34 +125,7 @@ export default function LearningView({
         </article>
       </section>
 
-      <section className="intel-panel observation-panel">
-        <header>
-          <span className="microlabel">Learning memory</span>
-          <span>{brief.data?.observations?.length ?? 0} CLAIMS · READ-ONLY</span>
-        </header>
-        {brief.isError ? (
-          <div className="intel-inline-error">Aggregate learning source unavailable.</div>
-        ) : (
-          <div className="observation-list">
-            {(brief.data?.observations ?? []).slice(0, 6).map((observation) => (
-              <article key={observation.id}>
-                <div>
-                  <span className={`learning-state ${observation.state?.toLowerCase() ?? ""}`}>
-                    {observation.state ?? "STATE UNSUPPLIED"}
-                  </span>
-                  <b>{observation.regime}</b>
-                  <small>n={observation.sample_size} · {pct(observation.win_rate * 100)} win rate</small>
-                </div>
-                <p>{observation.claim}</p>
-                <footer>
-                  <span>{observation.provenance ?? "provenance unavailable"}</span>
-                  <span>updated {observation.last_updated.replace("T", " ").slice(0, 19)}</span>
-                </footer>
-              </article>
-            ))}
-          </div>
-        )}
-      </section>
+      <LessonsPanel pid={pid} />
 
       <section className="intel-panel lineage-panel">
         <header>

@@ -79,8 +79,8 @@ def history_hidden_before(portfolio_id: Optional[str]) -> Optional[str]:
 
 
 def _is_approved_lesson(observation: dict) -> bool:
-    from learning_state import LearningState, observation_state
-    return observation_state(observation) is LearningState.PROMOTED
+    from learning_state import OPERATOR_APPROVAL_KEY, LearningState, observation_state
+    return observation_state(observation) is LearningState.PROMOTED or OPERATOR_APPROVAL_KEY in observation
 
 
 def _read_lessons(portfolio_id: str) -> tuple[Optional[dict], list]:

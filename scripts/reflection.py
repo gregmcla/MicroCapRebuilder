@@ -27,6 +27,7 @@ from typing import Any, Dict, List, Optional
 
 from ai_review import get_ai_client
 from learning_state import (
+    operator_approval_is_valid,
     LearningState,
     _atomic_write_json,
     _learning_lock,
@@ -146,20 +147,26 @@ def format_observations_block(observations: List[Dict[str, Any]], regime: Option
     def _is_ledger(o):
         return o.get("stats_source") == "ledger"
 
+    def _operator_approved(o):
+        return operator_approval_is_valid(o, target_dna_id=target_dna_id)
+
     # State is fail-closed: legacy records with no state are QUARANTINED.  New
     # reflection output is SHADOW.  Neither reaches a PM prompt.
     matches = [
         o for o in observations
-        if observation_is_live(
-            o,
-            target_dna_id=target_dna_id,
-            allow_cross_dna=False,
+        if _operator_approved(o) or (
+            observation_is_live(
+                o,
+                target_dna_id=target_dna_id,
+                allow_cross_dna=False,
+            )
+            and (_regime_ok(o) or _is_ledger(o))
         )
-        and (_regime_ok(o) or _is_ledger(o))
     ]
     # Prioritize ledger-grounded, then sample size — so grounded rules are never
     # crowded out of the prompt by the OBSERVATIONS_IN_PROMPT cap.
-    matches.sort(key=lambda o: (_is_ledger(o), o.get("sample_size") or 0), reverse=True)
+    matches.sort(key=lambda o: (_operator_approved(o), _is_ledger(o), o.get("sample_size") or 0),
+                 reverse=True)
     take = matches[:OBSERVATIONS_IN_PROMPT]
     if not take and not shared:
         return ""
@@ -175,10 +182,11 @@ def format_observations_block(observations: List[Dict[str, Any]], regime: Option
                      f"\nOBSERVATIONS FROM YOUR OWN HISTORY (current regime {regime} + ALL + ledger-grounded rules from any regime):")
         for o in take:
             _origin = o.get("regime")
+            _approved_note = ", approved by your operator" if _operator_approved(o) else ""
             _regime_note = (f", from {_origin}"
                             if regime is not None and _origin and _origin not in (regime, "ALL") else "")
             lines.append(
-                f"  [{o['id']}] (n={o.get('sample_size',0)}, win={o.get('win_rate',0):.0%}{_verified(o)}{_regime_note}) "
+                f"  [{o['id']}] (n={o.get('sample_size',0)}, win={o.get('win_rate',0):.0%}{_verified(o)}{_approved_note}{_regime_note}) "
                 f"{o.get('claim','')}"
             )
     if shared:
@@ -456,6 +464,7 @@ def apply_curation_operations(existing: List[Dict[str, Any]], ops: Dict[str, lis
         target["artifact_type"] = "observation"
         target["state"] = LearningState.SHADOW.value
         target["supersedes"] = oid
+        target.pop("operator_approval", None)  # Approval is for what the operator read.
         target["first_seen"] = now
         target["state_history"] = _shadow_history(
             now, "reflection proposed an observation revision",

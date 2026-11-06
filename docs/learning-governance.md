@@ -60,6 +60,17 @@ Weight candidates retain their own ledger-input provenance and do not need an
 observation `stats_source` field. All other promoted observations must carry
 `stats_source=ledger` and name their source desk.
 
+## Operator approval
+
+Separately from promotion, the desk's operator can approve a lesson for that desk's
+PM, and demote it again, from the Learning view (Greg, 2026-11-06; no lesson had ever
+been promoted). It is a person's judgment rather than evidence: it never changes a
+lesson's state, never touches the evaluation ledger, and is labelled in the PM's brief.
+It reaches the PM only while Memory is on. It lapses if the lesson's wording or the
+desk's strategy DNA changes, and a retired lesson can't use it. Reflection cannot
+grant it, and its revisions arrive as new unapproved records. Decisions are appended
+to `lesson_decisions.jsonl` in the desk (`scripts/lesson_decisions.py`).
+
 ## Cross-desk evidence
 
 Cross-DNA transfer is disabled. Shared observations are retained as source-

@@ -516,6 +516,37 @@ def transition_record(
     return updated
 
 
+OPERATOR_APPROVAL_KEY = "operator_approval"
+
+
+def lesson_claim_fingerprint(observation: Mapping[str, Any]) -> str:
+    return hashlib.sha256(str(observation.get("claim") or "").encode("utf-8")).hexdigest()
+
+
+def operator_approval_is_valid(
+    observation: Mapping[str, Any],
+    *,
+    target_dna_id: str | None,
+) -> bool:
+    """The desk operator chose to show this exact lesson to this desk's PM.
+
+    Greg, 2026-11-06. This is a person's judgment, not evidence, so it is kept apart
+    from ledger-bound promotion and never changes a lesson's state. It lapses if
+    the claim text or the desk's strategy DNA changes, and a retired lesson can't
+    use it. Reflection can't grant it: every revision it makes is a new record.
+    """
+    approval = observation.get(OPERATOR_APPROVAL_KEY)
+    if not isinstance(approval, Mapping) or not target_dna_id:
+        return False
+    if observation_state(observation) is LearningState.RETIRED:
+        return False
+    approved_by = str(approval.get("approved_by") or "").strip()
+    if not approved_by or _is_model_authority(approved_by):
+        return False
+    return (approval.get("dna_id") == target_dna_id
+            and approval.get("claim_sha256") == lesson_claim_fingerprint(observation))
+
+
 def observation_is_live(
     observation: Mapping[str, Any],
     *,

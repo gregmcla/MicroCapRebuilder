@@ -315,6 +315,33 @@ def get_journal(portfolio_id: str = Depends(validate_portfolio_id)):
     }
 
 
+class LessonDecisionRequest(BaseModel):
+    decision: str  # approve | demote
+
+
+@router.get("/{portfolio_id}/lessons")
+def get_lessons(portfolio_id: str = Depends(validate_portfolio_id)):
+    """This desk's lessons and which of them reach its PM."""
+    from lesson_decisions import lessons_view
+    return lessons_view(portfolio_id)
+
+
+@router.post("/{portfolio_id}/lessons/{lesson_id}/decision")
+def decide_on_lesson(
+    lesson_id: str,
+    req: LessonDecisionRequest,
+    portfolio_id: str = Depends(validate_portfolio_id),
+):
+    """Approve a lesson for this desk's PM, or demote it (scripts/lesson_decisions.py)."""
+    from lesson_decisions import LessonDecisionRefused, LessonNotFound, decide_lesson
+    try:
+        return decide_lesson(portfolio_id, lesson_id, req.decision)
+    except LessonNotFound:
+        raise HTTPException(status_code=404, detail="Lesson not found.")
+    except LessonDecisionRefused as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
 class ClearMemoryRequest(BaseModel):
     notes: bool = False
     lessons: bool = False

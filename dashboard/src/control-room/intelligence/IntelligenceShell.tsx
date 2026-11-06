@@ -54,7 +54,7 @@ export default function IntelligenceShell({
     <ContextDrawer
       eyebrow="Portfolio intelligence"
       title={`${portfolioName} — ${LABELS[section].title}`}
-      meta="Read-only evidence"
+      meta={section === "learning" ? "Evidence And Lessons" : "Read-only evidence"}
       backHref={backHref}
       wide
       className="intelligence-drawer"

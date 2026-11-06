@@ -118,6 +118,8 @@ the dashboard, so desks can be compared. Off does not restore the PM's own stop:
 volatility stop (entry -8%, or -10% above 5% ATR) still applies. MAX2's 5/5/5 lives in
 `regime_stops`, so off removes its 5% stop too.
 
+**Lesson approval (2026-11-06).** The Learning view lets the operator approve or demote each lesson. An approved lesson reaches that desk's PM while Memory is on, labelled as approved by the operator, and lapses if its wording or the desk's DNA changes. Ledger-bound promotion is unchanged and has never fired. See `docs/learning-governance.md`.
+
 ## PM response contract (2026-09-07)
 
 MAX2 routes PM allocation through OpenAI `gpt-5.6-sol` and its post-execution

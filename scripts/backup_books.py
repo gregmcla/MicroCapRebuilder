@@ -46,6 +46,7 @@ BOOK_FILES = (
     "memory_archive",  # Clear Memory: what was moved aside, so it can be undone
     "memory_clears.jsonl",  # Clear Memory: who cleared what and when
     "memory_cutoff.json",  # Clear Memory: history hidden from the PM before this day
+    "lesson_decisions.jsonl",  # who approved or demoted which lesson, and when
 )
 SHARED_BOOK_FILES = (
     "portfolios.json",

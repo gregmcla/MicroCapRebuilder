@@ -102,6 +102,10 @@ export const crApi = {
   config: (pid: string) => api.getPortfolioConfig(pid),
   updateConfig: (pid: string, changes: Record<string, unknown>) =>
     api.updatePortfolioConfig(pid, changes),
+  lessons: (pid: string) => apiGet<import("../intelligence/lessons").LessonsView>(`/portfolios/${pid}/lessons`),
+  decideLesson: (pid: string, lessonId: string, decision: "approve" | "demote") =>
+    apiPost<{ lesson_id: string; status: string }>(
+      `/portfolios/${pid}/lessons/${encodeURIComponent(lessonId)}/decision`, { decision }),
   memory: (pid: string) =>
     apiGet<import("../settings/clearMemoryPlan").MemorySummary>(`/portfolios/${pid}/memory`),
   clearMemory: (pid: string, choice: import("../settings/clearMemoryPlan").ClearMemoryChoice) =>
