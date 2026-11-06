@@ -3,7 +3,7 @@ import { formatDay, optionCount, resultLines, type MemorySummary } from "../clea
 
 const summary: MemorySummary = {
   has_journal: true, journal_versions: 42, write_ups_owed: 1, proposal_notes: 0,
-  lessons: 15, lessons_kept: 0, history_hidden_before: null, last_cleared_at: null,
+  lessons: 15, lessons_approved: 0, history_hidden_before: null, last_cleared_at: null,
 };
 
 describe("optionCount", () => {
@@ -12,16 +12,17 @@ describe("optionCount", () => {
   });
   it("counts only what is there", () => {
     expect(optionCount("notes", summary)).toBe("A journal, 42 past versions, 1 write-up owed.");
-    expect(optionCount("lessons", summary)).toBe("15 lessons to clear.");
+    expect(optionCount("lessons", summary)).toBe(
+      "15 lessons to clear. None are approved, so none reach Analyze today.");
   });
   it("says when there is nothing to clear", () => {
     const empty = { ...summary, has_journal: false, journal_versions: 0, write_ups_owed: 0, lessons: 0 };
     expect(optionCount("notes", empty)).toBe("No notes to clear.");
     expect(optionCount("lessons", empty)).toBe("No lessons to clear.");
   });
-  it("names approved lessons as staying", () => {
-    expect(optionCount("lessons", { ...summary, lessons_kept: 1 })).toBe(
-      "15 lessons to clear. 1 approved lesson would stay.");
+  it("says when approved lessons would go too", () => {
+    expect(optionCount("lessons", { ...summary, lessons_approved: 1 })).toBe(
+      "15 lessons to clear, including 1 approved. Approved lessons can reach Analyze, and clearing them stops that.");
   });
   it("mentions an earlier history cutoff", () => {
     expect(optionCount("history", summary)).toBe("");
@@ -35,8 +36,8 @@ describe("resultLines", () => {
   it("reports only what was chosen", () => {
     expect(resultLines({
       ...base, options: { notes: false, lessons: true, history: false },
-      counts: { lessons: 2, lessons_kept: 1 },
-    })).toEqual(["2 lessons cleared. 1 approved lesson kept."]);
+      counts: { lessons: 2, lessons_approved: 1 },
+    })).toEqual(["2 lessons cleared, including 1 approved."]);
   });
   it("reports all three", () => {
     expect(resultLines({

@@ -107,17 +107,19 @@ def test_the_journal_view_starts_over_without_showing_the_marker(desk, client):
     assert doc["content"] is None and doc["versions"] == [] and doc["total_versions"] == 0
 
 
-def test_lessons_keep_the_promotion_pipeline_as_it_was(desk, client):
+def test_lessons_clear_every_state_and_leave_the_evaluation_ledger_alone(desk, client):
     d = desk.portfolio_dir
-    before = json.loads((d / "observations.json").read_text())
+    before = (d / "observations.json").read_bytes()
+    ledger = (d / "evaluation/ledger.jsonl").read_bytes()
     r = client.post(f"/api/portfolios/{desk.portfolio_id}/memory/clear", json={"lessons": True})
     assert r.status_code == 200, r.text
-    after = json.loads((d / "observations.json").read_text())
-    assert [o["id"] for o in after["observations"]] == ["o3", "o4"]
-    assert after["observations"] == before["observations"][2:], "records byte-identical"
-    assert r.json()["counts"] == {"lessons": 2, "lessons_kept": 2}
-    assert json.loads((d / r.json()["archive"] / "observations.json").read_text()) == before
+    assert not (d / "observations.json").exists()
+    assert r.json()["counts"] == {"lessons": 4, "lessons_approved": 1}
+    assert (d / r.json()["archive"] / "observations.json").read_bytes() == before, "moved verbatim"
+    assert (d / "evaluation/ledger.jsonl").read_bytes() == ledger
     assert (d / "journal.md").exists(), "notes not chosen"
+    from reflection import read_observations
+    assert read_observations(desk.portfolio_id) == []
 
 
 def test_all_three_at_once(desk, client):
@@ -132,7 +134,7 @@ def test_all_three_at_once(desk, client):
     from memory_clear import memory_summary
     summary = memory_summary(desk.portfolio_id)
     assert summary["has_journal"] is False and summary["journal_versions"] == 0
-    assert summary["lessons"] == 0 and summary["lessons_kept"] == 2
+    assert summary["lessons"] == 0 and summary["lessons_approved"] == 0
     assert summary["history_hidden_before"] == datetime.now().date().isoformat()
     assert summary["last_cleared_at"] == r.json()["cleared_at"]
 

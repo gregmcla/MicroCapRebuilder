@@ -7,7 +7,7 @@ export interface MemorySummary {
   write_ups_owed: number;
   proposal_notes: number;
   lessons: number;
-  lessons_kept: number;
+  lessons_approved: number;
   history_hidden_before: string | null;
   last_cleared_at: string | null;
 }
@@ -26,7 +26,7 @@ export interface ClearMemoryResult {
     write_ups?: number;
     proposal_notes?: number;
     lessons?: number;
-    lessons_kept?: number;
+    lessons_approved?: number;
   };
   archive: string | null;
   history_hidden_before: string | null;
@@ -35,8 +35,7 @@ export interface ClearMemoryResult {
 export type ClearMemoryOption = keyof ClearMemoryChoice;
 
 export const ALWAYS_KEPT =
-  "Always kept: trades, positions, daily values, the evaluation record, approved lessons, " +
-  "Strategy DNA and settings.";
+  "Always kept: trades, positions, daily values, the evaluation record, Strategy DNA and settings.";
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 
@@ -51,11 +50,12 @@ export const OPTIONS: { id: ClearMemoryOption; label: string; detail: string; co
   },
   {
     id: "lessons",
-    label: "Unapproved Lessons",
+    label: "Lessons",
     detail:
-      "Lessons it drew from its own trades. Only approved lessons reach Analyze, so this " +
-      "changes the lessons it writes next, not its next Analyze.",
-    consequence: "Unapproved lessons are cleared. Approved ones stay.",
+      "Every lesson on this desk, approved or not. Only approved lessons reach Analyze; " +
+      "the others shape the lessons it writes next.",
+    consequence:
+      "Every lesson on this desk is cleared, including approved ones. The evaluation record keeps its history.",
   },
   {
     id: "history",
@@ -77,8 +77,12 @@ export function optionCount(option: ClearMemoryOption, summary: MemorySummary | 
       : "";
   }
   if (option === "lessons") {
-    const kept = summary.lessons_kept ? ` ${plural(summary.lessons_kept, "approved lesson")} would stay.` : "";
-    return `${summary.lessons ? plural(summary.lessons, "lesson") : "No lessons"} to clear.${kept}`;
+    if (!summary.lessons) return "No lessons to clear.";
+    const count = plural(summary.lessons, "lesson");
+    return summary.lessons_approved
+      ? `${count} to clear, including ${summary.lessons_approved.toLocaleString()} approved. ` +
+          "Approved lessons can reach Analyze, and clearing them stops that."
+      : `${count} to clear. None are approved, so none reach Analyze today.`;
   }
   const parts = [
     summary.has_journal ? "A journal" : "",
@@ -103,8 +107,8 @@ export function resultLines(result: ClearMemoryResult): string[] {
     lines.push(`Notes cleared: ${plural(counts.journal_versions ?? 0, "journal version")}${owed}${waiting}.`);
   }
   if (options.lessons) {
-    const kept = counts.lessons_kept ? ` ${plural(counts.lessons_kept, "approved lesson")} kept.` : "";
-    lines.push(`${plural(counts.lessons ?? 0, "lesson")} cleared.${kept}`);
+    const approved = counts.lessons_approved ? `, including ${counts.lessons_approved.toLocaleString()} approved` : "";
+    lines.push(`${plural(counts.lessons ?? 0, "lesson")} cleared${approved}.`);
   }
   if (options.history && result.history_hidden_before) {
     lines.push(`The PM no longer sees anything from before ${formatDay(result.history_hidden_before)}.`);

@@ -555,3 +555,61 @@ def test_migration_quarantines_unverified_and_dead_sources_without_deleting(tmp_
         assert path.read_bytes() == before
     assert (active / "learning" / "baseline_weights.json").exists()
     assert migrate_learning_state(root, write=False, now="2026-01-02Z")["requires_write"] is False
+
+
+def test_cleared_promoted_lesson_stays_dead_until_a_person_moves_it_back(tmp_path, monkeypatch):
+    """Clear Memory moves approved lessons too. The ledger keeps the approval
+    event, so this proves that event alone can never bring the lesson back."""
+    import analysis_service
+    import memory_clear
+    import portfolio_journal
+    from reflection import format_observations_block, read_observations
+
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(analysis_service, "PORTFOLIOS_DIR", tmp_path / "portfolios")
+    monkeypatch.setattr(portfolio_journal, "DATA_DIR", tmp_path)
+    config, _, _, ledger, artifact = _promotion_case(tmp_path)
+    transition_observation(
+        "p1", "o1", "PROMOTED", actor="operator:greg", reason="approved",
+        evidence=artifact, approved_by="operator:greg", root=tmp_path,
+        now="2026-10-01T12:00:00Z",
+    )
+    dna_id = dna_fingerprint(config)
+    claim = "quality signal persists out of sample"
+
+    def prompt_block():
+        return format_observations_block(read_observations("p1"), regime=None, target_dna_id=dna_id)
+
+    assert claim in prompt_block(), "control: this record really is live"
+    pdir = tmp_path / "portfolios" / "p1"
+    before_ledger = ledger.read_bytes()
+    before_lessons = (pdir / "observations.json").read_bytes()
+
+    record = memory_clear.clear_memory("p1", lessons=True)
+
+    assert record["counts"] == {"lessons": 1, "lessons_approved": 1}
+    archived = pdir / record["archive"] / "observations.json"
+    assert archived.read_bytes() == before_lessons, "moved verbatim, still marked PROMOTED"
+    assert ledger.read_bytes() == before_ledger, "the approval event stays in the ledger"
+    assert read_events(ledger, verify=True)[-1].event_type == EventType.PROMOTION_EVIDENCE.value
+    assert read_observations("p1") == [] and prompt_block() == ""
+    with pytest.raises(LearningStateError):
+        transition_observation(
+            "p1", "o1", "RETIRED", actor="operator:greg", reason="gone", root=tmp_path)
+
+    # Migration, the one job that walks every desk's lessons, cannot see the archive.
+    migrate_learning_state(tmp_path, write=True)
+    assert not (pdir / "observations.json").exists()
+    assert archived.read_bytes() == before_lessons
+
+    # The same id again, or a bare PROMOTED label, has no authority.
+    for state in ("SHADOW", "PROMOTED"):
+        (pdir / "observations.json").write_text(json.dumps({"observations": [{
+            "id": "o1", "state": state, "claim": claim, "stats_source": "ledger",
+            "source_portfolio_id": "p1", "source_dna_id": dna_id,
+        }]}))
+        assert prompt_block() == ""
+
+    # Undo: a person moves the file back, and it passes the ledger checks as before.
+    archived.replace(pdir / "observations.json")
+    assert claim in prompt_block()

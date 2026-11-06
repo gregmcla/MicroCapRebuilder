@@ -12,8 +12,11 @@ Three independent options:
            write-ups, each holding the old draft) and the draft on any proposals
            waiting for approval, which would otherwise be written back into the
            fresh journal when they execute.
-  lessons  observations.json, except records in the promotion pipeline
-           (VALIDATING, PROMOTED), whose state is governed and stays as it is.
+  lessons  observations.json: every lesson on this desk, approved or not (Greg,
+           2026-11-06, to reset MAX). Records move verbatim. Nothing reads the
+           archive, and the evaluation ledger never recreates a record, so a
+           promoted lesson comes back only if a person moves the file back. Even
+           then it passes the same ledger checks as any promoted record, on every read.
   history  Hide what the books say about the time before today from the PM:
            closed trades, rejections, re-entry notes, performance and learned
            weights. The books are not touched. A small cutoff file does this, so
@@ -75,9 +78,9 @@ def history_hidden_before(portfolio_id: Optional[str]) -> Optional[str]:
         return None
 
 
-def _is_kept_lesson(observation: dict) -> bool:
+def _is_approved_lesson(observation: dict) -> bool:
     from learning_state import LearningState, observation_state
-    return observation_state(observation) in (LearningState.VALIDATING, LearningState.PROMOTED)
+    return observation_state(observation) is LearningState.PROMOTED
 
 
 def _read_lessons(portfolio_id: str) -> tuple[Optional[dict], list]:
@@ -125,7 +128,6 @@ def memory_summary(portfolio_id: str) -> dict:
     import journal_finalizer as jf
     desk = _desk_dir(portfolio_id)
     _, lessons = _read_lessons(portfolio_id)
-    kept = sum(1 for o in lessons if _is_kept_lesson(o))
     versions = sum(
         1 for e in pj._history_entries(portfolio_id) if e.get("source") != MARKER_SOURCE
     )
@@ -146,8 +148,8 @@ def memory_summary(portfolio_id: str) -> dict:
             1 for _, _, slot in _waiting_slots(portfolio_id)
             if (slot.get("pending_journal") or {}).get("draft")
         ),
-        "lessons": len(lessons) - kept,
-        "lessons_kept": kept,
+        "lessons": len(lessons),
+        "lessons_approved": sum(1 for o in lessons if _is_approved_lesson(o)),
         "history_hidden_before": history_hidden_before(portfolio_id),
         "last_cleared_at": last_cleared_at,
     }
@@ -310,25 +312,18 @@ def _clear_notes(portfolio_id: str, changes: _Changes, cleared_at: str) -> dict:
             "proposal_notes": proposal_notes}
 
 
-def _clear_lessons(portfolio_id: str, changes: _Changes, cleared_at: str) -> dict:
-    from learning_state import _atomic_write_json, _learning_lock
+def _clear_lessons(portfolio_id: str, changes: _Changes) -> dict:
+    from learning_state import _learning_lock
     from reflection import _obs_file
 
     path = _obs_file(portfolio_id)
     with _learning_lock(portfolio_id):
         payload, lessons = _read_lessons(portfolio_id)
         if payload is None:
-            return {"lessons": 0, "lessons_kept": 0}
-        kept = [o for o in lessons if _is_kept_lesson(o)]
+            return {"lessons": 0, "lessons_approved": 0}
         changes.move(path, path.name)
-        if kept:
-            changes.remember(path)
-            _atomic_write_json(path, {
-                "updated": cleared_at,
-                "cycle_count": int(payload.get("cycle_count") or 0),
-                "observations": kept,
-            })
-    return {"lessons": len(lessons) - len(kept), "lessons_kept": len(kept)}
+    return {"lessons": len(lessons),
+            "lessons_approved": sum(1 for o in lessons if _is_approved_lesson(o))}
 
 
 def _hide_history(portfolio_id: str, changes: _Changes, cleared_at: str) -> None:
@@ -370,7 +365,7 @@ def clear_memory(portfolio_id: str, *, notes: bool = False, lessons: bool = Fals
                 with _journal_quiet(portfolio_id):
                     counts.update(_clear_notes(portfolio_id, changes, cleared_at))
             if lessons:
-                counts.update(_clear_lessons(portfolio_id, changes, cleared_at))
+                counts.update(_clear_lessons(portfolio_id, changes))
             if history:
                 _hide_history(portfolio_id, changes, cleared_at)
 

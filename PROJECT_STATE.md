@@ -221,13 +221,15 @@ Single-name caps are desk-specific, with no MCR-wide 25% ceiling; `max`, `max2`,
 `reality-override`, `asymmetric-catalyst-hunters`, and
 `unloved-microcap-cash-cows` currently use 55%.
 
-**Clear Memory (Desk Settings, Memory section; on main, not deployed; for v46).**
+**Clear Memory (Desk Settings, Memory section; live in v46; the all-lessons change below is on main for the next release).**
 The Memory switch withholds memory; this resets it, per desk, only when someone
 confirms it. `scripts/memory_clear.py`, `POST /api/portfolios/{id}/memory/clear` with
 any of three options. `notes`: `journal.md`, `journal_history.jsonl`,
 `journal_pending/*.json`, and the draft on waiting proposals (claims stay, so a later
-execute still records what filled). `lessons`: `observations.json` except VALIDATING
-and PROMOTED records. `history`: writes `memory_cutoff.json`, which hides closed trades,
+execute still records what filled). `lessons`: all of `observations.json`, including
+VALIDATING and PROMOTED records (Greg, 2026-11-06, to reset MAX). The ledger keeps any
+approval event, nothing recreates a record from it, and nothing reads the archive, so a
+promoted lesson returns only if a person moves the file back. `history`: writes `memory_cutoff.json`, which hides closed trades,
 rejections and re-entry notes dated before the clear day from the PM and from post-trade
 reflection, and hides performance and learned-weights notes for as long as the file
 exists. Factor efficacy, a measure of the market, stays. Never touched: the books,
