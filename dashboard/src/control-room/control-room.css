@@ -4021,6 +4021,33 @@
 .cr-root .settings-switch .switch.on::after { transform: translateX(19px); }
 .cr-root .settings-switch-row b { color: var(--ink-3); font-family: var(--sans); font-size: 12px; letter-spacing: 0; }
 .cr-root .settings-switch-row b.on { color: var(--green); }
+/* Clear Memory: the Memory section's one action. Sits under the switch, full width. */
+.cr-root .clear-memory { grid-column: 1 / -1; min-width: 0; padding-top: 16px; border-top: 1px solid var(--line); color: var(--ink-2); font-size: 13px; line-height: 1.5; }
+.cr-root .clear-memory-title { display: block; color: var(--ink); font-size: 14px; font-weight: 650; }
+.cr-root .clear-memory > p { max-width: 70ch; margin-top: 8px; color: var(--ink-3); font-size: 13px; line-height: 1.5; }
+.cr-root .clear-memory > p code { display: inline; color: var(--ink-2); font-size: 12.5px; }
+.cr-root .clear-memory > ul { max-width: 70ch; margin-top: 10px; padding-left: 18px; }
+.cr-root .clear-memory > ul li { margin-top: 5px; }
+.cr-root .clear-memory button { min-height: 36px; padding: 0 14px; border: 1px solid var(--line-2); color: var(--ink-2); font-size: 13px; font-weight: 600; text-transform: none; }
+.cr-root .clear-memory button:disabled { opacity: .4; cursor: not-allowed; }
+.cr-root .clear-memory > button { margin-top: 12px; }
+.cr-root .clear-memory-options { margin-top: 10px; }
+.cr-root .settings-fields .clear-memory-options label { display: grid; grid-template-columns: auto 1fr; align-items: start; gap: 10px; padding: 12px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
+.cr-root .settings-fields .clear-memory-options label > input { width: auto; min-height: 0; margin-top: 4px; accent-color: var(--amber); }
+.cr-root .settings-fields .clear-memory-options label > span { margin: 0; color: var(--ink-3); font-size: 13px; font-weight: 400; line-height: 1.5; }
+.cr-root .clear-memory-options b { display: block; color: var(--ink); font-size: 13px; font-weight: 650; }
+.cr-root .clear-memory-options span span { display: block; margin-top: 3px; max-width: 70ch; }
+.cr-root .clear-memory-options em { display: block; margin-top: 4px; color: var(--ink-2); font-style: normal; }
+.cr-root .settings-fields .clear-memory-name { display: block; max-width: 340px; margin-top: 16px; }
+.cr-root .settings-fields .clear-memory-name > span { color: var(--ink-2); font-size: 13px; font-weight: 400; }
+.cr-root .clear-memory-name b { color: var(--ink); font-weight: 650; }
+.cr-root .settings-fields .clear-memory-name input { font-size: 13px; }
+.cr-root .clear-memory-error { max-width: 70ch; margin-top: 14px; padding: 11px 13px; background: var(--red-dim); }
+.cr-root .clear-memory-error b { color: var(--red); font-size: 13px; }
+.cr-root .clear-memory-error p { margin-top: 4px; color: var(--ink-2); font-size: 13px; }
+.cr-root .clear-memory-actions { display: flex; gap: 10px; max-width: 70ch; margin-top: 16px; }
+.cr-root .clear-memory button.go { margin-left: auto; color: var(--ink); }
+.cr-root .clear-memory button.danger { margin-left: auto; border-color: var(--red-dim); color: var(--red); }
 .cr-root .settings-group.lifecycle a { display: inline-block; margin-top: 14px; color: var(--blue); font-size: 11.5px; }
 .cr-root .settings-review { padding: 10px 0 20px; }
 .cr-root .settings-review h3 { margin-top: 7px; color: var(--ink); font-family: var(--serif); font-size: 21px; }

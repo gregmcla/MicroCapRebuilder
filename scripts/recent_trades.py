@@ -114,6 +114,15 @@ def get_recent_trade_details(portfolio_id: str, limit: int = 15) -> List[Dict[st
         return []
 
     pm["close_date"] = pd.to_datetime(pm["close_date"], errors="coerce", format="mixed")
+    # Clear Memory's history option: trades closed before that day stay in the
+    # books but no longer reach the PM or its post-trade reflection.
+    from memory_clear import history_hidden_before
+    hidden_before = history_hidden_before(portfolio_id)
+    if hidden_before:
+        pm = pm[pm["close_date"].map(
+            lambda d: not pd.isna(d) and d.date().isoformat() >= hidden_before)]
+        if pm.empty:
+            return []
     pm = pm.sort_values("close_date", ascending=False).head(limit)
 
     buys = tx[tx["action"] == "BUY"].set_index("transaction_id", drop=False)

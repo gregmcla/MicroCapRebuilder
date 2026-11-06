@@ -288,6 +288,7 @@ def get_journal(portfolio_id: str = Depends(validate_portfolio_id)):
     The journal is rewritten wholesale by the allocator each update, so the
     history file is the PM's thinking evolving version by version.
     """
+    from memory_clear import MARKER_SOURCE
     from portfolio_journal import read_journal
     content = read_journal(portfolio_id)
     history = []
@@ -299,9 +300,12 @@ def get_journal(portfolio_id: str = Depends(validate_portfolio_id)):
                     line = line.strip()
                     if line:
                         try:
-                            history.append(json.loads(line))
+                            entry = json.loads(line)
                         except json.JSONDecodeError:
                             continue
+                        # Clear Memory's marker is not a version of the journal.
+                        if entry.get("source") != MARKER_SOURCE:
+                            history.append(entry)
         except OSError:
             pass
     return {
@@ -309,6 +313,37 @@ def get_journal(portfolio_id: str = Depends(validate_portfolio_id)):
         "versions": history[-50:],  # bound the payload; newest last
         "total_versions": len(history),
     }
+
+
+class ClearMemoryRequest(BaseModel):
+    notes: bool = False
+    lessons: bool = False
+    history: bool = False
+
+
+@router.get("/{portfolio_id}/memory")
+def get_memory_summary(portfolio_id: str = Depends(validate_portfolio_id)):
+    """What Clear Memory would act on right now."""
+    from memory_clear import memory_summary
+    return memory_summary(portfolio_id)
+
+
+@router.post("/{portfolio_id}/memory/clear")
+def clear_desk_memory(
+    req: ClearMemoryRequest,
+    portfolio_id: str = Depends(validate_portfolio_id),
+):
+    """Reset the chosen parts of what this desk's PM remembers (scripts/memory_clear.py).
+
+    Files move to a dated archive in the desk. The books are never touched.
+    """
+    from memory_clear import MemoryClearRefused, clear_memory
+    try:
+        return clear_memory(portfolio_id, notes=req.notes, lessons=req.lessons, history=req.history)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except MemoryClearRefused as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
 
 
 @router.get("/{portfolio_id}/config")

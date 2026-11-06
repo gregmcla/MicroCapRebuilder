@@ -36,6 +36,8 @@ data/portfolios/*/evaluation/
 # Governed learning runtime: immutable baselines, shadow candidates, locks,
 # validation evidence, and lifecycle audit history. Backed up by backup_books.
 data/portfolios/*/learning/
+# Clear Memory: cleared journals and lessons, moved aside so they can be undone.
+data/portfolios/*/memory_archive/
 data/pipeline_status/
 data/telegram/
 data/yf_cache/

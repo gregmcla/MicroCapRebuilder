@@ -14,6 +14,7 @@ import {
 } from "./settingsDraft";
 import { derivationToSave, proposalPlan, type DnaProposal } from "./dnaProposal";
 import { RISK_CONTROL_FIELDS } from "./riskControls";
+import ClearMemory from "./ClearMemory";
 
 interface GroupDef {
   id: string;
@@ -639,6 +640,7 @@ export default function PortfolioSettings({
                       </label>
                     );
                   })}
+                  {group.id === "memory" ? <ClearMemory pid={pid} portfolioName={portfolioName} /> : null}
                 </div>
               </section>
             ))}

@@ -102,6 +102,11 @@ export const crApi = {
   config: (pid: string) => api.getPortfolioConfig(pid),
   updateConfig: (pid: string, changes: Record<string, unknown>) =>
     api.updatePortfolioConfig(pid, changes),
+  memory: (pid: string) =>
+    apiGet<import("../settings/clearMemoryPlan").MemorySummary>(`/portfolios/${pid}/memory`),
+  clearMemory: (pid: string, choice: import("../settings/clearMemoryPlan").ClearMemoryChoice) =>
+    apiPost<import("../settings/clearMemoryPlan").ClearMemoryResult>(
+      `/portfolios/${pid}/memory/clear`, choice),
   /** One AI interview call; reads only. Owner applies via updateConfig. */
   proposeDnaSettings: (pid: string, strategyDna: string) =>
     apiPost<import("../settings/dnaProposal").DnaProposal>(

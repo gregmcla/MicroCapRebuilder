@@ -1100,6 +1100,19 @@ def _build_allocation_prompt(
 
     memory_enabled = bool(state.config.get("memory_enabled", True))
     journal_enabled = bool(state.config.get("journal_enabled", True))
+    # Clear Memory's history option: None on a desk that never used it.
+    _history_hidden_before = None
+    if memory_enabled and portfolio_id:
+        from memory_clear import history_hidden_before
+        _history_hidden_before = history_hidden_before(portfolio_id)
+
+    def _visible_reentry(c: dict):
+        """A past exit is memory: none with the Memory switch off, none from
+        before a Clear Memory that hid history (the mechanical guard still applies)."""
+        rc = c.get("reentry_context") if memory_enabled else None
+        if rc and _history_hidden_before and str(rc.get("exit_date") or "") < _history_hidden_before:
+            return None
+        return rc
 
     if mode == "buys_only":
         mode_directive = (
@@ -1322,9 +1335,7 @@ def _build_allocation_prompt(
                 f"| fact_provenance={_typed_provenance}{_overlap_str(sector)}"
             )
 
-            # A past exit is memory: with the desk Memory switch off the PM
-            # sees no re-entry history (the mechanical guard still applies).
-            rc = c.get("reentry_context") if memory_enabled else None
+            rc = _visible_reentry(c)
             if rc is not None:
                 try:
                     cand_lines.append(_format_reentry_block(rc).rstrip())
@@ -1367,9 +1378,7 @@ def _build_allocation_prompt(
                 f"    fact_provenance: {_typed_provenance}"
             )
 
-            # A past exit is memory: with the desk Memory switch off the PM
-            # sees no re-entry history (the mechanical guard still applies).
-            rc = c.get("reentry_context") if memory_enabled else None
+            rc = _visible_reentry(c)
             if rc is not None:
                 try:
                     cand_lines.append(_format_reentry_block(rc).rstrip())
@@ -1534,7 +1543,8 @@ def _build_allocation_prompt(
             _cash_idle_note = " (bought today)"
         else:
             _last_buy_str = (date.today() - timedelta(days=_days_idle)).isoformat()
-            _cash_idle_note = f" (idle {_days_idle}d — last buy {_last_buy_str})"
+            if not (_history_hidden_before and _last_buy_str < _history_hidden_before):
+                _cash_idle_note = f" (idle {_days_idle}d — last buy {_last_buy_str})"
 
     # ─── New context blocks ──────────────────────────────────────────────────────
     _perf_block = ""
@@ -1578,7 +1588,7 @@ def _build_allocation_prompt(
         _factor_summary = prompt_extras.get("factor_summary")
 
         # PORTFOLIO PERFORMANCE — only when >= 5 completed trades AND metrics available
-        if memory_enabled and _stats and _stats.total_trades >= 5 and _metrics:
+        if memory_enabled and not _history_hidden_before and _stats and _stats.total_trades >= 5 and _metrics:
             _rr = round(abs(_stats.avg_win_pct / _stats.avg_loss_pct), 2) if _stats.avg_loss_pct != 0.0 else float("inf")
             _perf_block = (
                 f"PORTFOLIO PERFORMANCE:\n"
@@ -1600,7 +1610,7 @@ def _build_allocation_prompt(
         # Replace it with the learner's ACTUAL weights — the real signal, already
         # baked into the composite scores the model sees.
         _learned_w = ((state.config.get("scoring", {}) or {}).get("default_weights", {})) or {}
-        if memory_enabled and _learned_w and _stats and _stats.total_trades >= 10:
+        if memory_enabled and not _history_hidden_before and _learned_w and _stats and _stats.total_trades >= 10:
             _ranked = sorted(_learned_w.items(), key=lambda kv: kv[1], reverse=True)
             _f_lines = [f"    {k:<18} weight {v:.0%}" for k, v in _ranked]
             if str(portfolio_id or "").strip().lower() == "asymmetric-catalyst-hunters":

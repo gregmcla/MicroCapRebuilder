@@ -221,6 +221,23 @@ Single-name caps are desk-specific, with no MCR-wide 25% ceiling; `max`, `max2`,
 `reality-override`, `asymmetric-catalyst-hunters`, and
 `unloved-microcap-cash-cows` currently use 55%.
 
+**Clear Memory (Desk Settings, Memory section; on main, not deployed; for v46).**
+The Memory switch withholds memory; this resets it, per desk, only when someone
+confirms it. `scripts/memory_clear.py`, `POST /api/portfolios/{id}/memory/clear` with
+any of three options. `notes`: `journal.md`, `journal_history.jsonl`,
+`journal_pending/*.json`, and the draft on waiting proposals (claims stay, so a later
+execute still records what filled). `lessons`: `observations.json` except VALIDATING
+and PROMOTED records. `history`: writes `memory_cutoff.json`, which hides closed trades,
+rejections and re-entry notes dated before the clear day from the PM and from post-trade
+reflection, and hides performance and learned-weights notes for as long as the file
+exists. Factor efficacy, a measure of the market, stays. Never touched: the books,
+post-mortems, `evaluation/ledger.jsonl`, `learning/`, `decisions/`, `config.json`, shared
+observations. Files move to `memory_archive/<stamp>/` (with `manifest.json`) and each
+clear appends to `memory_clears.jsonl`; all three are in the book backups. There is no
+login identity, so the record says `dashboard`. Refused with a 409 while Analyze, execute
+or a journal write-up runs. Any failure puts every change back. Undo is by hand with the
+API stopped: move files back per the manifest, and move `memory_cutoff.json` aside.
+
 Durable outcomes distinguish intentional hold, validation rejection, operator
 rejection, filled/partially filled, execution dropped, system fallback, superseded,
 and incubating research. Recovery files are atomic and keyed by trace ID. A failed

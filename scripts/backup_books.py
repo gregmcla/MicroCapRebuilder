@@ -43,6 +43,9 @@ BOOK_FILES = (
     "observations.json",  # audit 3.1: learned rules, gitignored, else unrecoverable
     "learning",  # governed baselines, shadow candidates, and state history
     "evaluation",  # hash-chained evidence + immutable promotion approvals
+    "memory_archive",  # Clear Memory: what was moved aside, so it can be undone
+    "memory_clears.jsonl",  # Clear Memory: who cleared what and when
+    "memory_cutoff.json",  # Clear Memory: history hidden from the PM before this day
 )
 SHARED_BOOK_FILES = (
     "portfolios.json",

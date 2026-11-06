@@ -62,6 +62,9 @@ def recent_vetoes(portfolio_id: str,
         return []
 
     cutoff = (date.today() - timedelta(days=lookback_days)).isoformat()
+    # Clear Memory's history option: older rejections stop reaching the PM.
+    from memory_clear import history_hidden_before
+    cutoff = max(cutoff, history_hidden_before(portfolio_id) or cutoff)
     agg: Dict[tuple, dict] = {}
 
     for f in sorted(ddir.glob("*.json")):
