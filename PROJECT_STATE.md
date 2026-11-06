@@ -238,10 +238,9 @@ The ledger preserves rejected and malformed proposals, fallback origin, exact
 cohorts, and terminal disposition. Readers and writers use shared/exclusive locks;
 batch writes are atomic; retries reuse stable IDs only for the same facts.
 
-What-if grading is off by default as of 2026-11-05 (`MCR_INGEST_RUN_GRADING=1` turns it on, takes effect in the next release;
-until then v42 still runs it nightly). All 222,861 outcomes written were `MISSING_BENCHMARK_BARS` with no return, and at about
-77 minutes and 3.5 GB a night it was OOM-killed on 2026-11-05 at 18:38 ET. Cycles and cohorts are still recorded. The server has a
-4 GB swap file since that night. Its description below applies when it is on.
+What-if grading is off by default as of v44, 2026-11-05 (`MCR_INGEST_RUN_GRADING=1` turns it on). All 222,861 outcomes written were `MISSING_BENCHMARK_BARS` with no return, and at about
+77 minutes and 3.5 GB a night it was OOM-killed on 2026-11-05 at 18:38 ET. Cycles and cohorts are still recorded. Its description
+below applies when it is on.
 
 Post-ingest grading uses the local market store. BUY is positive direction;
 SELL/TRIM is avoided-long-exposure direction. It grades the board and decision
@@ -398,19 +397,29 @@ Current operational edges:
   branches. Do not work inside them or trust their stale `CLAUDE.md` files. Decide
   separately whether to archive/remove them.
 
-Today counts shares sold today (`scripts/session_pnl.py`, 2026-11-05, not deployed until recorded below): the held-position sum from
+Today counts shares sold today (`scripts/session_pnl.py`, 2026-11-05, live in v44): the held-position sum from
 audit 1.1 plus sale price against the prior close from the bar store, or against the fill for shares bought today. It's added from the
 open on, not before it. A name with no stored close is left out and logged. Replayed on 2026-11-05's real books, MAX2 goes from -$12,600
 to -$93,136 and the fleet from -$77,769 to -$167,293, against an equity change of -$169,052. The Holdings total still covers held names only.
 
 ## Private hosting and development (verified 2026-10-23)
 
-The private OVH VPS is authoritative on the approved immutable v42 release `v42-4f7bd5654dc6`,
+The private OVH VPS is authoritative on the approved immutable v44 release `v44-ccbcbf5eb587`,
+deployed 2026-11-05 19:15-19:22 ET from main `33357f2e3`, at Greg's request as a one-off during his hold on deploys for design work.
+It has two changes and no dashboard change: Today counts shares sold today, and nightly what-if grading is off. It uses v42's venv and
+pandas 3.1.1. Harness 740 passed, 2 skipped, 3 deselected. After the switch, API state is identical for every desk, `mcr verify`
+reconciles on all 6 listed desks, and health is green. Rollback to v42:
+`systemd-run --unit=mcr-rollback-v44 -p RuntimeMaxSec=15min --wait --collect /opt/mcr/venvs/v42-pandas-3.1.1/bin/python -B /var/tmp/mcr-v44-input/deploy-v44.py rollback`.
+Materials are in `~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v44-20261105/`; the next release is v45.
+Free disk is 14.7 GiB after this deploy and deploy preflight needs over 15, so the next release needs room first: about 33 GB sits in old
+`/var/lib/mcr-*` deploy and test folders. Greg decides what goes. The server has a 2 GB swap file (`/swapfile`, in fstab, `vm.swappiness=10`), added 2026-11-05.
+
+Before v44, v42 was the release: `v42-4f7bd5654dc6`,
 deployed 2026-11-04 19:15-19:22 ET from main `4fd3d3780`. v43 (`v43-9a3c897c9796`, all three parts of the dashboard rebuild
 together) was live 2026-11-05 12:00-13:17 ET and rolled back at Greg's request. Portfolio state wasn't rolled back: the MAX and
 MAX2 trades made on v43 stand, every desk reconciles on v42, and health is green. The rebuild is reverted on main, and its
-commits remain on main's history and on local branch `worktree-dashboard-rebuild` (`574f19bd0`). Greg will decide what he
-wants from it later. Materials are in `~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v43-20261105/`; the next release is v44. It is review phase 11: pandas 2.3.1 to 3.1.1, and the first
+commits remain on main's history and on local branch `worktree-dashboard-rebuild`. Greg will decide what he wants from it later.
+Materials are in `~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v43-20261105/`. It is review phase 11: pandas 2.3.1 to 3.1.1, and the first
 release with its own venv, `/opt/mcr/venvs/v42-pandas-3.1.1`. v41 and earlier keep the shared venv under
 `/opt/mcr/releases/v3-8e522aebbf60/.venv`; keep it until v42 has been through a full ingest, scan, analyze and trade.
 Harness 707 passed, 2 skipped, 3 deselected, run with the new venv. Before the switch, read-only on the real data with
