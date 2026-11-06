@@ -267,3 +267,61 @@ def test_aborted_scan_is_visible(tmp_path, monkeypatch):
     sh.begin("max", universe_intended=3000, board_before=431, config={})
     h = sh.read("max")
     assert h["status"] == sh.STATUS_RUNNING  # never silently 'idle'
+
+
+def _held_threads(n, name=None):
+    """n live threads blocked until the returned release() is called."""
+    import threading
+    stop = threading.Event()
+    ts = [threading.Thread(target=stop.wait, daemon=True, name=name) for _ in range(n)]
+    for t in ts:
+        t.start()
+
+    def release():
+        stop.set()
+        for t in ts:
+            t.join(timeout=2)
+    return release
+
+
+def test_api_request_workers_are_not_a_thread_leak(tmp_path, monkeypatch):
+    monkeypatch.setattr(sh, "history_path", lambda pid: tmp_path / "history.jsonl")
+    store = {}
+    monkeypatch.setattr(sh, "_write", lambda pid, h: store.__setitem__(pid, dict(h)))
+    monkeypatch.setattr(sh, "read", lambda pid: dict(store[pid]) if pid in store else None)
+    sh.begin("d", 100, 10)
+    release = _held_threads(12, name="AnyIO worker thread")
+    try:
+        h = sh.finish("d", bars_covered=100, board_after=10)
+    finally:
+        release()
+    assert h["thread_delta"] == 0
+    assert h["status"] == sh.STATUS_HEALTHY, h["reasons"]
+
+
+def test_download_threads_that_outlive_a_scan_still_flag(tmp_path, monkeypatch):
+    monkeypatch.setattr(sh, "history_path", lambda pid: tmp_path / "history.jsonl")
+    store = {}
+    monkeypatch.setattr(sh, "_write", lambda pid, h: store.__setitem__(pid, dict(h)))
+    monkeypatch.setattr(sh, "read", lambda pid: dict(store[pid]) if pid in store else None)
+    sh.begin("d", 100, 10)
+    release = _held_threads(12)
+    try:
+        h = sh.finish("d", bars_covered=100, board_after=10)
+    finally:
+        release()
+    assert h["thread_delta"] == 12
+    assert h["status"] == sh.STATUS_DEGRADED
+    assert any("thread leak" in r for r in h["reasons"])
+
+
+def test_the_worker_name_matches_the_real_server_pool():
+    """Pins the name to anyio itself, so an upgrade that renames it fails here."""
+    import threading
+
+    import anyio
+
+    async def main():
+        return await anyio.to_thread.run_sync(lambda: threading.current_thread().name)
+
+    assert anyio.run(main).startswith(sh._SERVER_WORKER_PREFIX)

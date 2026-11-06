@@ -20,7 +20,8 @@ and rules on a set of mechanical gates:
   G2  scored ratio    far below this desk's trailing-median scored ratio
   G3  board delta     the active board swung more than the allowed fraction
   G4  wall clock      the scan exceeded its time budget
-  G6  thread delta    the download-thread leak returned (end-start threads)
+  G6  thread delta    the download-thread leak returned (end-start threads,
+                      not counting the API's request workers)
 
 (G5, the heartbeat-gap liveness check, is `is_stalled()` — a runtime probe for
 `mcr doctor` and the watchdog, not a finish-time gate.)
@@ -45,6 +46,7 @@ from typing import Optional
 STATUS_RUNNING = "running"
 STATUS_HEALTHY = "healthy"
 STATUS_DEGRADED = "degraded"
+_SERVER_WORKER_PREFIX = "AnyIO worker thread"
 STATUS_ABORTED = "aborted"
 
 DEFAULTS = {
@@ -157,6 +159,18 @@ def recovery_reason(portfolio_id: str, thin_board: Optional[int] = None):
 
 # ── lifecycle ──────────────────────────────────────────────────────────────────
 
+def _scan_thread_count() -> int:
+    """Live threads, leaving out the API's request workers.
+
+    A scan started from the API (a settings save, the Scan button) runs inside
+    the server process, whose request pool grows with ordinary dashboard traffic
+    and after every restart. Those workers are not download threads, so counting
+    them flagged healthy scans as a leak (MAX2, 2026-11-06: 3 to 13 on an API
+    that had just restarted). Anything else that outlives a scan still counts.
+    """
+    return sum(1 for t in threading.enumerate() if not t.name.startswith(_SERVER_WORKER_PREFIX))
+
+
 def begin(portfolio_id: str, universe_intended: int, board_before: Optional[int],
           config: Optional[dict] = None, pid: Optional[int] = None,
           now: Optional[datetime] = None) -> dict:
@@ -176,7 +190,7 @@ def begin(portfolio_id: str, universe_intended: int, board_before: Optional[int]
         "budget_seconds": cfg["budget_seconds"],
         "universe": int(universe_intended),
         "board_before": board_before,
-        "thread_start": threading.active_count(),
+        "thread_start": _scan_thread_count(),
         "bars_covered": None,
         "scored": None,
         "survivors": None,
@@ -228,7 +242,7 @@ def finish(portfolio_id: str, config: Optional[dict] = None,
     started = _parse(health.get("started_at"))
     elapsed = (t - started).total_seconds() if started else float(final_fields.get("elapsed_seconds") or 0)
     health["elapsed_seconds"] = round(elapsed, 1)
-    health["thread_end"] = threading.active_count()
+    health["thread_end"] = _scan_thread_count()
     if health.get("thread_start") is not None:
         health["thread_delta"] = health["thread_end"] - health["thread_start"]
     else:
