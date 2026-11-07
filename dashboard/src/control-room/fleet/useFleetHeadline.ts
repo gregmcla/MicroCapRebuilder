@@ -5,7 +5,7 @@
 import { useQueries } from "@tanstack/react-query";
 import type { OverviewData, PortfolioState, PortfolioSummary } from "../../lib/types";
 import { crApi } from "../lib/api";
-import { lastSession, sessionLabel, ytdReturn } from "./homeModel";
+import { lastSession, sessionLabel, sessionMove, ytdReturn } from "./homeModel";
 
 export function useFleetHeadline(
   overview: OverviewData | undefined,
@@ -15,7 +15,7 @@ export function useFleetHeadline(
 ) {
   const sessions = desks.map((d) => lastSession(stateById.get(d.id)?.snapshots)).filter((s): s is NonNullable<typeof s> => !!s);
   const lastDate = sessions.map((s) => s.date).sort().at(-1);
-  const lastPnl = sessions.filter((s) => s.date === lastDate).reduce((sum, s) => sum + s.day_pnl, 0);
+  const lastPnl = sessions.filter((s) => s.date === lastDate).reduce((sum, s) => sum + sessionMove(s).pnl, 0);
   // Today while the market is open, else the last full session; the percent
   // is against the equity the day started with.
   // Year to date: the same histories the desk cards draw (shared cache).

@@ -136,7 +136,8 @@ def test_replaces_moves_the_booked_sale_and_restates_history(seed_portfolio, moc
     from data_files import get_daily_snapshots_file
     cash_after = 100_000.0 - float(txns.loc[buy_i, "total_value"]) + old_total
     _snaps([["2026-10-14", 1.0, held * 18.0, 1.0 + held * 18.0, 0.0, 0.0, 1.0],
-            ["2026-10-23", cash_after, 0.0, cash_after, 0.0, 0.0, 1.0]]).to_csv(get_daily_snapshots_file(sp.portfolio_id), index=False)
+            ["2026-10-23", cash_after, 0.0, cash_after, 0.0, 0.0, 1.0]]).assign(regular_session_pnl=-1.0).to_csv(
+        get_daily_snapshots_file(sp.portfolio_id), index=False)
     monkeypatch.setattr(mcr, "_closes_by_day", lambda t, since: [("2026-10-12", 25.0), ("2026-10-14", 18.0)])
 
     rc = _run(["correct", "sell", "PBRA", "--portfolio", sp.portfolio_id, "--price", "25.00",
@@ -155,6 +156,8 @@ def test_replaces_moves_the_booked_sale_and_restates_history(seed_portfolio, moc
     assert abs(load_portfolio_state(fetch_prices=False, portfolio_id=sp.portfolio_id).cash - (cash_after + gain)) < 0.01
     snaps = pd.read_csv(get_daily_snapshots_file(sp.portfolio_id)).set_index("date")
     assert abs(snaps.loc["2026-10-14", "total_equity"] - (1.0 + held * 25.0)) < 0.01
+    # A restated day's saved session number is out of date, so it goes blank (Home then uses day_pnl).
+    assert snaps["regular_session_pnl"].isna().all()
     assert abs(snaps.loc["2026-10-23", "total_equity"] - (cash_after + gain)) < 0.01
     backups = list(get_daily_snapshots_file(sp.portfolio_id).parent.glob("*.precorrection.csv"))
     assert {b.name.split(".")[0] for b in backups} == {"transactions", "daily_snapshots"}

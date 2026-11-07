@@ -14,6 +14,7 @@ import { glassPointer } from "../lib/glassPointer";
 import {
   DESK_HUES,
   lastSession,
+  sessionMove,
   sessionDates,
   allTimeCurve,
   shortDate,
@@ -295,7 +296,7 @@ function DeskInstrument({
   const day = marketOpen
     ? { pnl: summary.day_pnl, pct: opened > 0 ? (summary.day_pnl / opened) * 100 : 0 }
     : session
-      ? { pnl: session.day_pnl, pct: session.day_pnl_pct }
+      ? sessionMove(session)
       : null;
   const href = to.desk(summary.id);
   const open = (e: MouseEvent<HTMLElement>) => {

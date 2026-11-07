@@ -1,13 +1,29 @@
 import { describe, expect, it } from "vitest";
 import type { PortfolioState, Position, Snapshot } from "../../../lib/types";
 import type { DeskStatus, Obligation } from "../../lib/types";
-import { allTimeCurve, deskSignal, lastSession, sessionDates, sessionLabel, ytdReturn } from "../homeModel";
+import { allTimeCurve, deskSignal, lastSession, sessionDates, sessionLabel, sessionMove, ytdReturn } from "../homeModel";
 
 const snap = (date: string, total_equity: number, benchmark_value: number | null, day_pnl = 0): Snapshot => ({
   date, total_equity, benchmark_value, day_pnl, cash: 0, positions_value: total_equity, day_pnl_pct: 0,
 });
 const pos = (ticker: string, current_price: number, stop_loss: number, unrealized_pnl: number): Position =>
   ({ ticker, current_price, stop_loss, unrealized_pnl, effective_stop: null }) as unknown as Position;
+
+describe("sessionMove", () => {
+  it("uses the saved regular-session number, which leaves out after-hours prices", () => {
+    const row = { ...snap("2026-11-06", 5_276_820, 1, -11_370), regular_session_pnl: -14_249 };
+    const move = sessionMove(row);
+    expect(move.pnl).toBe(-14_249);
+    expect(move.pct).toBeCloseTo((-14_249 / (5_276_820 + 14_249)) * 100, 6);
+  });
+  it("falls back to the equity change on rows that have none", () => {
+    expect(sessionMove({ ...snap("2026-10-22", 100, 1, -5), day_pnl_pct: -4.76 })).toEqual({ pnl: -5, pct: -4.76 });
+    expect(sessionMove({ ...snap("2026-10-22", 100, 1, -5), day_pnl_pct: -4.76, regular_session_pnl: null }).pnl).toBe(-5);
+  });
+  it("counts a flat session as flat, not as missing", () => {
+    expect(sessionMove({ ...snap("2026-11-06", 100, 1, -5), regular_session_pnl: 0 }).pnl).toBe(0);
+  });
+});
 
 describe("lastSession", () => {
   it("skips weekend snapshots, which record off-session commits, not a session", () => {

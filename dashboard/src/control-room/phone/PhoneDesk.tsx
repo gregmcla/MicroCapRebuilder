@@ -4,7 +4,7 @@
 
 import { useState } from "react";
 import type { PortfolioState, PortfolioSummary, Position } from "../../lib/types";
-import { lastSession, sessionLabel } from "../fleet/homeModel";
+import { lastSession, sessionLabel, sessionMove } from "../fleet/homeModel";
 import { pct, sgn, usd } from "../lib/format";
 import { useDeskState, useJournal, useObligations, useOverview } from "../lib/hooks";
 import { heldDays } from "../portfolio/position-inspector/derive";
@@ -88,7 +88,7 @@ export function PhoneDeskView({
   const review = obligations.find((o) => o.kind === "pending_batch" && o.portfolio_id === pid);
   const running = obligations.some((o) => o.kind === "analysis_running" && o.portfolio_id === pid);
   const last = lastSession(state?.snapshots);
-  const move = marketOpen ? { label: "today", pnl: summary?.day_pnl ?? 0 } : last ? { label: `${sessionLabel(last.date)} session`, pnl: last.day_pnl } : null;
+  const move = marketOpen ? { label: "today", pnl: summary?.day_pnl ?? 0 } : last ? { label: `${sessionLabel(last.date)} session`, pnl: sessionMove(last).pnl } : null;
   const spx = state?.spx_return_pct;
   const prose = journal ? firstProse(journal) : null;
   const spark = summary?.sparkline ?? [];
