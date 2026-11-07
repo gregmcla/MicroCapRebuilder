@@ -137,9 +137,10 @@ export default function ControlRoomApp() {
   }, [route.view]);
 
   const isObs = route.view === "observatory";
+  const inWorld = worldOn && !phone && worldHandles(route);
 
   return (
-    <div className={"cr-root" + (isObs ? " cr-obs" : "")}>
+    <div className={inWorld ? "lm-root" : "cr-root" + (isObs ? " cr-obs" : "")}>
       {SANDBOX ? (
         <div className="cr-sandbox-badge" role="status" title="Local sandbox: copied data, paid AI off unless enabled">
           DEV SANDBOX
@@ -147,7 +148,7 @@ export default function ControlRoomApp() {
       ) : null}
       <CrErrorBoundary>
         <BulkOperationsProvider>
-          {worldOn && !phone && worldHandles(route) ? (
+          {inWorld ? (
             <WorldApp route={route} />
           ) : phone && !isObs ? (
             <PhoneShell route={route}>

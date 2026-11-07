@@ -8,14 +8,25 @@ import { usePortfolioCommandActions } from "../commands/usePortfolioCommandActio
 import { useFleetHeadline } from "../fleet/useFleetHeadline";
 import { useBulkOperations } from "../fleet/management/useBulkOperations";
 import { crApi } from "../lib/api";
+import { play } from "../../lib/sounds";
 import { pct, usd } from "../lib/format";
 import { useDigest, useIndices, useObligations, useOverview, useStatusVector, useWatchlist } from "../lib/hooks";
 import { to, type CrRoute } from "../router";
 import { createWorldScene, sectorCss, type QuickJob, type SceneLens, type SceneTab, type SceneView, type WorldScene } from "./engine/scene";
 import { buildSceneDesks, nextMove, sessionLabel } from "./model";
 import OperationsWindow from "./OperationsWindow";
+import PositionView from "./PositionView";
 import { setWorldOn } from "./worldSwitch";
 import WorldToasts from "./WorldToasts";
+import BookTab from "./sections/BookTab";
+import HealthTab from "./sections/HealthTab";
+import JournalTab from "./sections/JournalTab";
+import PmTab from "./sections/PmTab";
+import RecordTab from "./sections/RecordTab";
+import WatchlistTab from "./sections/WatchlistTab";
+import ControlsWindow from "./windows/ControlsWindow";
+import EmergencyWindow from "./windows/EmergencyWindow";
+import ManualTradeWindow from "./windows/ManualTradeWindow";
 
 const LENSES: [SceneLens, string][] = [
   ["size", "Size"],
@@ -33,6 +44,13 @@ type DeskTab = "list" | "record" | "health" | "pm" | "journal";
 const go = (hash: string) => {
   location.hash = hash;
 };
+function deepTab(r: Extract<CrRoute, { view: "desk" }>): { tab?: SceneTab; deskTab?: DeskTab } | null {
+  if (r.panel === "journal") return { deskTab: "journal" };
+  if (r.panel === "intelligence") return { deskTab: r.intelligenceSection === "snapshot" ? "health" : r.intelligenceSection === "learning" ? "pm" : "record" };
+  if (r.workspace === "watchlist") return { tab: "watch", deskTab: "list" };
+  if (r.workspace === "history") return { deskTab: "record" };
+  return null;
+}
 
 function Logo() {
   return (
@@ -119,6 +137,7 @@ function DeskActionsRow({ pid, name, onJob }: { pid: string; name: string; onJob
           className="lm-btn"
           disabled={scanBusy}
           onClick={() => {
+            play("scan");
             onJob("scan");
             a.scanMutation.mutate();
           }}
@@ -130,6 +149,7 @@ function DeskActionsRow({ pid, name, onJob }: { pid: string; name: string; onJob
           className="lm-btn"
           disabled={updateBusy}
           onClick={() => {
+            play("update");
             onJob("update");
             a.updateMutation.mutate();
           }}
@@ -164,10 +184,30 @@ export default function WorldApp({ route }: { route: CrRoute }) {
   const [tab, setTab] = useState<SceneTab>("book");
   const [lens, setLensState] = useState<SceneLens>("size");
   const [deskTab, setDeskTab] = useState<DeskTab>("list");
-  const winRef = useRef(win);
-  winRef.current = win;
+  const routeDeskRoute = route.view === "desk" ? route : null;
+  const panel = routeDeskRoute?.panel ?? null;
+  const routeWin = panel === "commands" || panel === "settings" || panel === "manual" || panel === "emergency" ? panel : null;
+  const winRef = useRef<string | null>(win);
+  winRef.current = win ?? routeWin;
+  // Links into a tab (Watchlist, Record, Journal and so on) open that tab below the world.
+  const deepKey = routeDeskRoute ? `${routeDeskRoute.deskId}|${routeDeskRoute.workspace}|${panel}|${routeDeskRoute.intelligenceSection}|${routeDeskRoute.intelligenceTrace}` : "";
+  const [seenDeep, setSeenDeep] = useState("");
+  const pendingDeep = useRef(false);
+  if (deepKey !== seenDeep) {
+    setSeenDeep(deepKey);
+    const t = routeDeskRoute ? deepTab(routeDeskRoute) : null;
+    if (t) {
+      if (t.tab) setTab(t.tab);
+      if (t.deskTab) {
+        setDeskTab(t.deskTab);
+        pendingDeep.current = true;
+      }
+    }
+  }
   const settledRef = useRef(settled);
   settledRef.current = settled;
+  const routeRef = useRef(route);
+  routeRef.current = route;
 
   const routeDesk = route.view === "desk" ? route.deskId : null;
 
@@ -206,12 +246,17 @@ export default function WorldApp({ route }: { route: CrRoute }) {
     try {
       scene = createWorldScene(glRef.current, ovRef.current, hitsRef.current, {
         onDesk: (id) => go(to.desk(id)),
-        onHolding: (ticker) => {
+        onHolding: (ticker, kind) => {
           const id = settledRef.current.deskId;
-          if (id) go(to.position(id, ticker));
+          if (id) go(kind === "watch" ? to.position(id, ticker, "watchlist") : to.position(id, ticker));
         },
         onEmpty: () => {
           if (winRef.current) return;
+          const rr = routeRef.current;
+          if (rr.view === "desk" && rr.position) {
+            go(to.workspace(rr.deskId, rr.workspace));
+            return;
+          }
           const el = depthRef.current;
           if (el && el.scrollTop > 40) {
             el.scrollTo({ top: 0, behavior: "smooth" });
@@ -221,8 +266,8 @@ export default function WorldApp({ route }: { route: CrRoute }) {
         },
         onSettled: (view, deskId) => {
           setSettled({ view, deskId });
-          setDeskTab("list");
           if (view === "fleet") {
+            setDeskTab("list");
             setTab("book");
             setLensState("size");
           }
@@ -269,9 +314,14 @@ export default function WorldApp({ route }: { route: CrRoute }) {
   useEffect(() => {
     sceneRef.current?.setTab(tab);
   }, [tab]);
+  const routePos = routeDeskRoute?.position?.toUpperCase() ?? null;
   useEffect(() => {
-    sceneRef.current?.setDimmed(!!win);
-  }, [win]);
+    sceneRef.current?.setHero(routePos);
+    if (routePos) depthRef.current?.scrollTo({ top: 0 });
+  }, [routePos, settled.view]);
+  useEffect(() => {
+    sceneRef.current?.setDimmed(!!win || !!routeWin);
+  }, [win, routeWin]);
 
   // ---------- Scroll
   const onScroll = useCallback(() => {
@@ -313,12 +363,23 @@ export default function WorldApp({ route }: { route: CrRoute }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
-      if (winRef.current) setWin(null);
+      const r = routeRef.current;
+      if (winRef.current === "ops") setWin(null);
+      else if (winRef.current && r.view === "desk") go(to.desk(r.deskId));
+      else if (r.view === "desk" && r.position) go(to.workspace(r.deskId, r.workspace));
       else if (settledRef.current.view === "desk") go(to.fleet);
     };
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
   }, []);
+
+  useEffect(() => {
+    if (!pendingDeep.current || settled.view !== "desk" || settled.deskId !== routeDesk) return;
+    pendingDeep.current = false;
+    const el = depthRef.current;
+    const sp = el?.querySelector<HTMLElement>(".lm-spacer");
+    if (el && sp) el.scrollTo({ top: sp.offsetHeight });
+  }, [settled, routeDesk, deskTab]);
 
   const quick = useCallback((k: QuickJob) => sceneRef.current?.quick(k), []);
 
@@ -356,7 +417,10 @@ export default function WorldApp({ route }: { route: CrRoute }) {
   const dayP = headline.session?.pnl ?? overview?.total_day_pnl ?? 0;
   const updating = bulk.job?.status === "running" && bulk.job.kind === "update";
   const showFleet = view === "fleet" && !routeDesk;
-  const showDesk = view === "desk" && !!desk && routeDesk === desk.id;
+  const showDesk = view === "desk" && !!desk && routeDesk === desk.id && !routePos;
+  const showPos = view === "desk" && !!desk && routeDesk === desk.id && !!routePos;
+  const posHeld = !!deskState?.positions.some((p) => p.ticker.toUpperCase() === routePos);
+  const posCandidate = !posHeld && routeDeskRoute?.workspace === "watchlist";
 
   const secs = new Map<string, number>();
   (deskState?.positions ?? []).forEach((p) => {
@@ -390,6 +454,8 @@ export default function WorldApp({ route }: { route: CrRoute }) {
     </>
   ) : null;
   const status = desk ? statusById.get(desk.id) : undefined;
+  const routeMeta = routeDesk ? desks.find((d) => d.id === routeDesk) : undefined;
+  const routeName = routeMeta?.name ?? routeDesk ?? "";
   const problem = status?.exceptions?.find((e) => !e.info);
 
   return (
@@ -404,7 +470,15 @@ export default function WorldApp({ route }: { route: CrRoute }) {
           <nav className="lm-crumbs" aria-label="Where you are">
             <a href={to.fleet}>Fleet</a>
             <span style={{ opacity: 0.5 }}>/</span>
-            <b>{desks.find((d) => d.id === routeDesk)?.name ?? routeDesk}</b>
+            {routePos ? (
+              <>
+                <a href={to.workspace(routeDesk, routeDeskRoute?.workspace ?? "positions")}>{desks.find((d) => d.id === routeDesk)?.name ?? routeDesk}</a>
+                <span style={{ opacity: 0.5 }}>/</span>
+                <b>{routePos}</b>
+              </>
+            ) : (
+              <b>{desks.find((d) => d.id === routeDesk)?.name ?? routeDesk}</b>
+            )}
           </nav>
         ) : null}
         <nav className="lm-nav" aria-label="Sections">
@@ -412,9 +486,9 @@ export default function WorldApp({ route }: { route: CrRoute }) {
             <>
               <button type="button" aria-current={tab === "book"} onClick={() => setTab("book")}>Book</button>
               <button type="button" aria-current={tab === "watch"} onClick={() => setTab("watch")}>Watchlist</button>
-              <a href={desk ? to.commands(desk.id) : "#"}>Controls</a>
+              <button type="button" aria-current={!!routeWin && routeWin !== "emergency" && routeWin !== "manual"} onClick={() => desk && go(to.commands(desk.id))}>Controls</button>
             </>
-          ) : (
+          ) : routeDesk ? null : (
             <button
               type="button"
               onClick={() => {
@@ -429,6 +503,13 @@ export default function WorldApp({ route }: { route: CrRoute }) {
           <button type="button" aria-current={win === "ops"} onClick={() => setWin("ops")}>Operations</button>
         </nav>
         <span className="lm-sp" />
+        {showPos && desk && routePos ? (
+          <div className="lm-ctl">
+            <a className="lm-btn sm" href={to.manualTrade(desk.id, "buy", routePos)}>Manual Buy</a>
+            {posHeld ? <a className="lm-btn sm" href={to.manualTrade(desk.id, "sell", routePos)}>Manual Sell</a> : null}
+            <a className="lm-btn sm" href={to.workspace(desk.id, routeDeskRoute?.workspace ?? "positions")}>Close</a>
+          </div>
+        ) : null}
         <div className="lm-mkt">
           {session ? <span>{session}</span> : null}
           {regime ? (
@@ -471,7 +552,7 @@ export default function WorldApp({ route }: { route: CrRoute }) {
               <h1 className={at >= 0 ? "pos" : "neg"}>{usd(at, { sign: true })}</h1>
               <div className={`day ${dayP >= 0 ? "pos" : "neg"}`}>
                 {usd(dayP, { sign: true })}
-                <span>{headline.session?.label ?? "Today"}</span>
+                <span>{(headline.session?.label ?? "Today").replace(/\b\w/g, (c) => c.toUpperCase())}</span>
               </div>
             </div>
             <div className="hx">
@@ -630,20 +711,43 @@ export default function WorldApp({ route }: { route: CrRoute }) {
               </nav>
             </div>
             <div className="lm-body">
-              <section className="lm-sec">
-                <p className="lm-lead">This tab comes in the next stage of the build. Everything here still works in Classic for now.</p>
-                <a className="lm-btn" href={to.history(desk.id)} style={{ textDecoration: "none" }}>Open In Classic</a>
-              </section>
+              {deskTab === "list" && tab === "book" ? <BookTab pid={desk.id} name={desk.name} state={deskState} /> : null}
+              {deskTab === "list" && tab === "watch" ? <WatchlistTab pid={desk.id} name={desk.name} /> : null}
+              {deskTab === "record" ? <RecordTab key={routeDeskRoute?.intelligenceTrace ?? ""} pid={desk.id} hue={sceneDesks.find((d) => d.id === desk.id)?.text ?? "#e8ebf0"} initialTrace={routeDeskRoute?.intelligenceTrace ?? null} initialTicker={routeDeskRoute?.intelligenceTicker ?? null} /> : null}
+              {deskTab === "health" ? <HealthTab pid={desk.id} /> : null}
+              {deskTab === "pm" ? <PmTab pid={desk.id} onSettings={() => go(to.settings(desk.id))} /> : null}
+              {deskTab === "journal" ? <JournalTab pid={desk.id} name={desk.name} /> : null}
             </div>
           </>
         ) : null}
         <div className="lm-tail" />
       </div>
 
+      {showPos && desk && routePos ? <PositionView pid={desk.id} ticker={routePos} candidate={posCandidate} /> : null}
+
       {win === "ops" ? (
         <>
           <div className="lm-scrim" onClick={() => setWin(null)} />
           <OperationsWindow desks={sceneDesks} obligations={obligations} onClose={() => setWin(null)} />
+        </>
+      ) : null}
+      {routeDeskRoute && routeWin ? (
+        <>
+          <div className="lm-scrim" onClick={() => go(to.desk(routeDeskRoute.deskId))} />
+          {routeWin === "commands" || routeWin === "settings" ? (
+            <ControlsWindow pid={routeDeskRoute.deskId} name={routeName} universe={routeMeta?.universe} tab={routeWin} onClose={() => go(to.desk(routeDeskRoute.deskId))} />
+          ) : routeWin === "manual" ? (
+            <ManualTradeWindow
+              key={`${routeDeskRoute.deskId}:${routeDeskRoute.manualSide ?? "buy"}:${routeDeskRoute.manualTicker ?? ""}`}
+              pid={routeDeskRoute.deskId}
+              name={routeName}
+              initialSide={routeDeskRoute.manualSide ?? "buy"}
+              initialTicker={routeDeskRoute.manualTicker}
+              onBack={() => go(to.commands(routeDeskRoute.deskId))}
+            />
+          ) : (
+            <EmergencyWindow pid={routeDeskRoute.deskId} name={routeName} onBack={() => go(to.commands(routeDeskRoute.deskId))} onRecord={() => { go(to.desk(routeDeskRoute.deskId)); setWin("ops"); }} />
+          )}
         </>
       ) : null}
       <WorldToasts />
