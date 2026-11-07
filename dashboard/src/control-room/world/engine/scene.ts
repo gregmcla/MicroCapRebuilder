@@ -49,7 +49,14 @@ export interface SceneDesk {
   candidates: SceneCandidate[];
 }
 export type SceneView = "fleet" | "desk";
-export type SceneTab = "book" | "watch";
+export type SceneTab = "book" | "watch" | "review";
+export interface ScenePick {
+  ticker: string;
+  sector: string;
+  side: "buy" | "sell" | "stopped";
+  value: number;
+  state: "none" | "accept" | "reject" | "need";
+}
 export type SceneLens = "size" | "sector" | "gain" | "stop";
 export type QuickJob = "scan" | "update" | "updateall";
 
@@ -59,6 +66,7 @@ export interface SceneCallbacks {
   onEmpty(): void;
   onSettled(view: SceneView, deskId: string | null): void;
   onLost(reason: string): void;
+  onPickHover?(ticker: string | null): void;
 }
 export interface WorldScene {
   setDesks(desks: SceneDesk[]): void;
@@ -68,6 +76,10 @@ export interface WorldScene {
   setLens(lens: SceneLens): void;
   setScroll(px: number, dockX: number, dockY: number): void;
   setHero(ticker: string | null): void;
+  /** Trade Review: picks as orbs around the PM. Null returns to the book. */
+  setPicks(picks: ScenePick[] | null): void;
+  pickScreen(ticker: string): { x: number; y: number; r: number } | null;
+  hoverPick(ticker: string | null): void;
   setDimmed(on: boolean): void;
   quick(job: QuickJob, onTick?: (done: number, total: number) => void, onEnd?: () => void): void;
   fps(): number;
@@ -125,6 +137,7 @@ interface Holding {
   sector: string;
   pos: ScenePosition | null;
   cand: SceneCandidate | null;
+  pick: ScenePick | null;
   f: Vec3;
   sz: number;
   w: Vec3;
@@ -150,6 +163,7 @@ interface Orb {
   col: Vec3;
   hs: Holding[];
   wl: Holding[];
+  pk: Holding[];
 }
 interface Arm {
   on: number;
@@ -438,6 +452,7 @@ export function createWorldScene(
     sector,
     pos: null,
     cand: null,
+    pick: null,
     f: [0, 0, 1],
     sz: 0.2,
     w: [0, 0, 0],
@@ -478,6 +493,34 @@ export function createWorldScene(
     if (o === desk) applyLens(o);
     else layoutRing(o.hs);
   }
+  function syncPicks(o: Orb, list: ScenePick[]) {
+    const prev = new Map(o.pk.map((h) => [h.key, h]));
+    const live = list.filter((x) => x.side !== "stopped");
+    const stopped = list.filter((x) => x.side === "stopped");
+    const maxV = Math.max(...live.map((x) => x.value), 1);
+    const n = live.length;
+    const outer = n > 12;
+    o.pk = list.map((x) => {
+      const h = prev.get(x.ticker) ?? mkHolding(x.ticker, "review", x.sector);
+      h.pick = x;
+      h.col = x.sector ? secCol(x.sector) : o.col;
+      if (x.side === "stopped") {
+        const j = stopped.indexOf(x);
+        h.lay = [-3.4 + j * 1.25, -3.02, 0];
+        h.sz = 0.2;
+      } else {
+        const j = live.indexOf(x);
+        const ring = outer && j % 2 === 1 ? 1 : 0;
+        const a = ((70 + (j / Math.max(n, 1)) * 360) * Math.PI) / 180;
+        const rx = ring ? 4.2 : 3.15;
+        const ry = ring ? 2.86 : 2.3;
+        h.lay = [Math.cos(a) * rx, Math.sin(a) * ry + 0.05, -Math.sin(a) * 0.4];
+        h.sz = 0.2 + 0.2 * Math.sqrt(x.value / maxV);
+      }
+      h.f = fib(list.indexOf(x), list.length);
+      return h;
+    });
+  }
   function setDesks(list: SceneDesk[]) {
     const prev = new Map(orbs.map((o) => [o.m.id, o]));
     const maxEq = Math.max(...list.map((d) => d.equity), 1);
@@ -497,6 +540,7 @@ export function createWorldScene(
           col: hexToLinear(m.hue),
           hs: [],
           wl: [],
+          pk: [],
         } as Orb);
       o.m = m;
       o.col = hexToLinear(m.hue);
@@ -591,6 +635,11 @@ export function createWorldScene(
         rG = 0.82;
         goal = [0, 0.05, 0];
         const h = list.find((x) => x.key === hero) ?? desk.hs.find((x) => x.key === hero) ?? desk.wl.find((x) => x.key === hero);
+        if (h) reach(0, h.w, h.vs * 0.9, 1);
+      } else if (tab === "review") {
+        sx = -0.3;
+        const hk = hover && hover.startsWith("h:") ? hover.slice(2) : null;
+        const h = hk ? desk.pk.find((x) => x.key === hk) : null;
         if (h) reach(0, h.w, h.vs * 0.9, 1);
       } else {
         const hk = hover && hover.startsWith("h:") ? hover.slice(2) : null;
@@ -735,11 +784,11 @@ export function createWorldScene(
       d.hov = damp(d.hov, hover === "d:" + d.m.id ? 1 : 0, 9, dt);
       d.flash = d.flash ? Math.max(0, d.flash - dt * 1.7) : 0;
       const orbR = isD && fz > 0.05 ? d.r : Math.min(d.r, d.rw);
-      ([[d.hs, "book"], [d.wl, "watch"]] as const).forEach(([lst, tb]) =>
+      ([[d.hs, "book"], [d.wl, "watch"], [d.pk, "review"]] as const).forEach(([lst, tb]) =>
         lst.forEach((h, i) => {
-          const vT = tb === "book" ? (isD && fz > 0.5 && tab !== "book" ? 0 : 1) : isD && fz > 0.9 && tab === "watch" ? 1 : 0;
+          const vT = tb === "book" ? (isD && fz > 0.5 && tab !== "book" ? 0 : 1) : isD && fz > 0.9 && tab === tb ? 1 : 0;
           h.vis = damp(h.vis, vT, 6, dt);
-          if (tb === "watch" && h.vis < 0.01 && vT === 0) {
+          if (tb !== "book" && h.vis < 0.01 && vT === 0) {
             h.dA = 0;
             return;
           }
@@ -762,7 +811,8 @@ export function createWorldScene(
             sz = tb === "book" ? sml : 0;
           }
           const ha = d.alpha < 0.01 && !(isD && fz > 0.02) ? 0 : (isD && fz > 0.02 ? Math.max(d.alpha, fz) : d.alpha) * (fz > 0.5 ? clamp(h.vis * 3) : 1);
-          let al = tb === "watch" && !isD ? 0 : ha;
+          let al = tb !== "book" && !isD ? 0 : ha;
+          if (h.pick && (h.pick.state === "reject" || h.pick.side === "stopped")) al *= 0.5;
           if (hero && isD) {
             if (h.key === hero) {
               pos = [1.62, 0.02, 0.7];
@@ -846,9 +896,10 @@ export function createWorldScene(
       put(p, 0.05, g, 0, STEEL, S.dust + g * 0.5);
     }
     orbs.forEach((d) => {
-      d.hs.concat(d.wl).forEach((h) => {
+      d.hs.concat(d.wl, d.pk).forEach((h) => {
         if (h.dA < 0.004) return;
-        put(h.w, h.vs, Math.max(h.hov, h.flash) * 0.35, 0, h.col, h.dA);
+        const steel = h.pick && (h.pick.state === "reject" || h.pick.side === "stopped");
+        put(h.w, h.vs, Math.max(h.hov, h.flash, h.pick?.state === "accept" ? 0.5 : 0) * 0.35, 0, steel ? STEEL : h.col, h.dA);
       });
       if (d.alpha > 0.003) put(d.w, d.rw ?? d.r, Math.max(d.hov, d.flash), 1, d.col, d.alpha * (d.m.dim ? 0.6 : 1), d.rw ?? d.r);
     });
@@ -1045,7 +1096,7 @@ export function createWorldScene(
         hit(hi++, "d:" + d.m.id, p.x, p.y, Math.max(r, 70), `${d.m.name}, ${money(d.m.equity)}, ${d.m.dayLabel}`, () => cb.onDesk(d.m.id), Math.max(r, 70) + r + (d.m.name.length > 20 ? 86 : 66));
     });
     if (desk && view === "desk") {
-      const list = tab === "watch" ? desk.wl : desk.hs;
+      const list = tab === "review" ? desk.pk : tab === "watch" ? desk.wl : desk.hs;
       list.forEach((h) => {
         if (h.dA < 0.03) return;
         const p = proj(h.w);
@@ -1059,6 +1110,18 @@ export function createWorldScene(
         }
         const y = p.y + r + 18;
         lab(h.key, p.x, y, { s: 16 + h.hov * 1.5, al, mono: true });
+        if (h.pick) {
+          const q = h.pick;
+          if (q.side === "stopped") {
+            lab("Stopped", p.x, y + 18, { s: 14, w: 520, al, c: "#ff9a92" });
+            return;
+          }
+          lab(`${q.side === "sell" ? "Sell" : "Buy"} ${money(q.value)}`, p.x, y + 18, { s: 14, w: 520, al, c: "#dfe3e9" });
+          const tag = q.state === "accept" ? ["Approved", "#7fe3b4"] : q.state === "reject" ? ["Rejected", "#ff9a92"] : q.state === "need" ? ["Needs Reason", "#f2c078"] : null;
+          if (tag) lab(tag[0], p.x, y + 36, { s: 13.5, w: 550, al, c: tag[1] });
+          if (!tr && !dimmed && !hero) hit(hi++, "h:" + h.key, p.x, p.y, Math.max(r + 6, 34), `${h.key}, ${q.side === "sell" ? "sell" : "buy"} ${money(q.value)}`, () => cb.onHolding(h.key, "review"), Math.max(r + 6, 34) + r + 50);
+          return;
+        }
         if (h.cand) {
           lab(`Score ${h.cand.score.toFixed(1)}`, p.x, y + 18, { s: 14, w: 520, al, c: "#dfe3e9" });
           if (h.cand.held) lab("Held", p.x, y + 36, { s: 13.5, w: 520, al, c: "#7fe3b4" });
@@ -1124,6 +1187,7 @@ export function createWorldScene(
 
   // ---------- Loop
   let raf = 0;
+  let lastHover: string | null = null;
   let last = performance.now();
   let lastFrame = last;
   const frame = (ms: number) => {
@@ -1136,6 +1200,10 @@ export function createWorldScene(
     update(dt);
     drawGL();
     drawOverlay();
+    if (hover !== lastHover) {
+      lastHover = hover;
+      if (tab === "review") cb.onPickHover?.(hover && hover.startsWith("h:") ? hover.slice(2) : null);
+    }
   };
   raf = requestAnimationFrame(frame);
 
@@ -1189,6 +1257,32 @@ export function createWorldScene(
     },
     setDimmed(on) {
       dimmed = on;
+    },
+    setPicks(list) {
+      if (!desk) return;
+      if (list) {
+        syncPicks(desk, list);
+        if (tab !== "review") {
+          tab = "review";
+          ripple();
+        }
+      } else {
+        desk.pk = [];
+        if (tab === "review") {
+          tab = "book";
+          ripple();
+        }
+      }
+    },
+    pickScreen(key) {
+      const h = desk?.pk.find((x) => x.key === key);
+      if (!h) return null;
+      const p = proj(h.w);
+      return p ? { x: p.x, y: p.y, r: h.vs * p.s } : null;
+    },
+    hoverPick(key) {
+      hover = key ? "h:" + key : null;
+      lastHover = hover;
     },
     quick(k, onTick, onEnd) {
       if (quickJob) return;

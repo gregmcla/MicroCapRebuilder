@@ -106,10 +106,10 @@ export function nextMove(
   desks: readonly PortfolioSummary[],
   states: ReadonlyMap<string, PortfolioState>,
   obligations: readonly Obligation[],
-  links: { review(id: string): string; analyze(id: string): string; desk(id: string): string },
+  links: { review(id: string, mode?: string): string; analyze(id: string): string; desk(id: string): string },
 ): NextMove {
   const review = obligations.find((o) => o.kind === "pending_batch");
-  if (review) return { text: `${review.name} has trades waiting for you`, action: "Review And Commit", href: links.review(review.portfolio_id) };
+  if (review) return { text: `${review.name} has trades waiting for you`, action: "Review And Commit", href: links.review(review.portfolio_id, review.batch?.mode) };
   const running = obligations.find((o) => o.kind === "analysis_running");
   if (running) return { text: `${running.name} is analyzing now`, action: "Watch", href: links.analyze(running.portfolio_id) };
   let worst: { desk: PortfolioSummary; ticker: string; gap: number } | null = null;

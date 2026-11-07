@@ -24,6 +24,40 @@ const realFetch = window.fetch.bind(window);
 window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url, location.href);
   if (!url.pathname.startsWith("/api/")) return realFetch(input, init);
+  const params = new URLSearchParams(location.search);
+  if (init?.method && init.method !== "GET" && params.get("review") === "1") {
+    const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+    const slot = snap["__review_pending_max"] as { trace_id: string; approved: { original: { proposal_id: string; ticker: string; action_type: string; shares: number; price: number } }[] };
+    const sent = JSON.parse(String(init.body ?? "{}"));
+    if (url.pathname.endsWith("/analyze/decisions")) {
+      const decisions = Object.fromEntries(Object.entries(sent.decisions ?? {}).filter(([, v]) => v));
+      snap["/max/analyze/decisions"] = { trace_id: slot.trace_id, decisions };
+      return json(snap["/max/analyze/decisions"]);
+    }
+    const picked = slot.approved.filter((r) => (sent.accepted_proposal_ids ?? sent.selected_proposal_ids ?? []).includes(r.original.proposal_id));
+    if (url.pathname.endsWith("/execute/preview")) {
+      const cashNow = (snap["/max/state"] as { cash: number }).cash;
+      const cost = picked.filter((r) => r.original.action_type === "BUY").reduce((a, r) => a + r.original.shares * r.original.price, 0);
+      const shortfall = Math.max(0, cost - cashNow);
+      return json({ feasible: shortfall === 0, cash_now: cashNow, proceeds: 0, cost, cash_after: cashNow - cost, shortfall, dependent_buys: [], constraint_source: "preview", prices: "decision_time", trace_id: slot.trace_id, mode: "full",
+        decisions: picked.map((r) => ({ proposal_id: r.original.proposal_id, ticker: r.original.ticker, action_type: r.original.action_type, requested_shares: r.original.shares, authorized_shares: shortfall ? 0 : r.original.shares, outcome: shortfall ? "REJECT" : "ACCEPT", reason_codes: shortfall ? ["INSUFFICIENT_CASH"] : [] })) });
+    }
+    if (url.pathname.endsWith("/execute")) {
+      const fills = picked.map((r, i) => ({ transaction_id: `preview-${i}`, ticker: r.original.ticker, action: r.original.action_type, shares: r.original.shares, price: r.original.price, total_value: r.original.shares * r.original.price }));
+      const half = Math.ceil(fills.length / 2);
+      const drop = (x: { ticker: string; action: string; shares: number }, retryable = false) => ({ ticker: x.ticker, action_type: x.action, shares: x.shares, reason: "quotes diverged 5.2%", dropped_at: "price_validation", retryable });
+      const summary = (dropped: unknown[]) => ({ proposed: { buys: fills.length, sells: 0 }, executed: { buys: 0, sells: 0 }, dropped });
+      switch (params.get("outcome")) {
+        case "partial": return json({ executed: half, transactions: fills.slice(0, half), execution_summary: summary(fills.slice(half).map((x) => drop(x))) });
+        case "dropped": return json({ executed: 0, transactions: [], terminal: true, execution_summary: summary(fills.map((x) => drop(x))) });
+        case "retry": return json({ executed: 0, transactions: [], retryable: true, retryable_proposal_ids: picked.map((r) => r.original.proposal_id), execution_summary: summary(fills.map((x) => drop(x, true))) });
+        case "blocked": return json({ executed: 0, blocked: true, blocked_reason: "market_closed", message: "Execution window is closed. Your decisions are saved." });
+        case "conflict": return json({ detail: "slot already claimed" }, 409);
+        case "failed": return json({ detail: "price feed unavailable" }, 500);
+        default: return json({ executed: fills.length, transactions: fills, execution_summary: summary([]) });
+      }
+    }
+  }
   if (init?.method && init.method !== "GET") return new Response('{"detail":"preview is read-only"}', { status: 405 });
   const key = url.pathname.slice(4) + url.search;
   const body = snap[key];

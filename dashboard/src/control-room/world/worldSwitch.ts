@@ -37,7 +37,7 @@ export function readWorldSwitch(search: string = location.search): boolean {
 
 /** The routes the world can show so far. Anything else still opens in Classic. */
 export function worldHandles(route: CrRoute): boolean {
-  if (route.view === "fleet") return route.panel === null;
-  if (route.view === "desk") return true;
+  if (route.view === "fleet") return true;
+  if (route.view === "desk" || route.view === "review") return true;
   return false;
 }

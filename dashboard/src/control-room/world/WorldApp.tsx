@@ -6,16 +6,18 @@ import "./world.css";
 import type { PortfolioState } from "../../lib/types";
 import { usePortfolioCommandActions } from "../commands/usePortfolioCommandActions";
 import { useFleetHeadline } from "../fleet/useFleetHeadline";
+import { bulkCounts, bulkLabel } from "../fleet/management/state";
 import { useBulkOperations } from "../fleet/management/useBulkOperations";
 import { crApi } from "../lib/api";
 import { play } from "../../lib/sounds";
 import { pct, usd } from "../lib/format";
-import { useDigest, useIndices, useObligations, useOverview, useStatusVector, useWatchlist } from "../lib/hooks";
-import { to, type CrRoute } from "../router";
+import { useAllPortfolios, useDigest, useIndices, useObligations, useOverview, useStatusVector, useWatchlist } from "../lib/hooks";
+import { to, type AnalysisMode, type CrRoute } from "../router";
 import { createWorldScene, sectorCss, type QuickJob, type SceneLens, type SceneTab, type SceneView, type WorldScene } from "./engine/scene";
 import { buildSceneDesks, nextMove, sessionLabel } from "./model";
 import OperationsWindow from "./OperationsWindow";
 import PositionView from "./PositionView";
+import ReviewWorld, { type ReviewCallbacks } from "./ReviewWorld";
 import { setWorldOn } from "./worldSwitch";
 import WorldToasts from "./WorldToasts";
 import BookTab from "./sections/BookTab";
@@ -25,6 +27,8 @@ import PmTab from "./sections/PmTab";
 import RecordTab from "./sections/RecordTab";
 import WatchlistTab from "./sections/WatchlistTab";
 import ControlsWindow from "./windows/ControlsWindow";
+import FleetWindow, { type FleetTab } from "./windows/FleetWindow";
+import LifecyclePanel from "./windows/LifecyclePanel";
 import EmergencyWindow from "./windows/EmergencyWindow";
 import ManualTradeWindow from "./windows/ManualTradeWindow";
 
@@ -157,6 +161,9 @@ function DeskActionsRow({ pid, name, onJob }: { pid: string; name: string; onJob
           {updateBusy ? "Updating…" : "Update"}
         </button>
       </div>
+      {a.scanMutation.isError ? <div className="lm-note neg">The scan did not start: {(a.scanMutation.error as Error).message}</div> : null}
+      {a.updateMutation.isError ? <div className="lm-note neg">The update failed: {(a.updateMutation.error as Error).message}</div> : null}
+      {a.scan.data?.status === "error" ? <div className="lm-note neg">Last scan failed: {a.scan.data.error || a.scan.data.message || "no detail came back."}</div> : null}
       {modes ? (
         <div className="lm-acts a2">
           <button type="button" className="lm-btn" onClick={() => a.launchAnalysis("full")}>Full</button>
@@ -185,10 +192,14 @@ export default function WorldApp({ route }: { route: CrRoute }) {
   const [lens, setLensState] = useState<SceneLens>("size");
   const [deskTab, setDeskTab] = useState<DeskTab>("list");
   const routeDeskRoute = route.view === "desk" ? route : null;
+  const fleetWin = route.view === "fleet" && route.panel === "manage";
+  const [fleetTab, setFleetTab] = useState<FleetTab>("run");
+  const [forkParent, setForkParent] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
   const panel = routeDeskRoute?.panel ?? null;
   const routeWin = panel === "commands" || panel === "settings" || panel === "manual" || panel === "emergency" ? panel : null;
   const winRef = useRef<string | null>(win);
-  winRef.current = win ?? routeWin;
+  winRef.current = win ?? routeWin ?? (fleetWin ? "fleet" : null);
   // Links into a tab (Watchlist, Record, Journal and so on) open that tab below the world.
   const deepKey = routeDeskRoute ? `${routeDeskRoute.deskId}|${routeDeskRoute.workspace}|${panel}|${routeDeskRoute.intelligenceSection}|${routeDeskRoute.intelligenceTrace}` : "";
   const [seenDeep, setSeenDeep] = useState("");
@@ -209,7 +220,9 @@ export default function WorldApp({ route }: { route: CrRoute }) {
   const routeRef = useRef(route);
   routeRef.current = route;
 
-  const routeDesk = route.view === "desk" ? route.deskId : null;
+  const routeReview = route.view === "review" ? route : null;
+  const routeDesk = route.view === "desk" ? route.deskId : routeReview ? routeReview.pid : null;
+  const reviewCb = useRef<ReviewCallbacks | null>(null);
 
   // ---------- Data, the same hooks Classic reads
   const { data: overview } = useOverview();
@@ -238,6 +251,12 @@ export default function WorldApp({ route }: { route: CrRoute }) {
   const headline = useFleetHeadline(overview, liveDesks, stateById, marketOpen);
   const watch = useWatchlist(settled.view === "desk" ? settled.deskId : routeDesk);
   const bulk = useBulkOperations();
+  const allPortfolios = useAllPortfolios();
+  const openFleet = useCallback((t: FleetTab, parent: string | null = null) => {
+    setFleetTab(t);
+    setForkParent(parent);
+    go(to.fleetManage);
+  }, []);
 
   // ---------- Scene
   useEffect(() => {
@@ -246,13 +265,22 @@ export default function WorldApp({ route }: { route: CrRoute }) {
     try {
       scene = createWorldScene(glRef.current, ovRef.current, hitsRef.current, {
         onDesk: (id) => go(to.desk(id)),
+        onPickHover: (t) => reviewCb.current?.onHover(t),
         onHolding: (ticker, kind) => {
+          if (kind === "review") {
+            reviewCb.current?.onPick(ticker);
+            return;
+          }
           const id = settledRef.current.deskId;
           if (id) go(kind === "watch" ? to.position(id, ticker, "watchlist") : to.position(id, ticker));
         },
         onEmpty: () => {
           if (winRef.current) return;
           const rr = routeRef.current;
+          if (rr.view === "review") {
+            go(to.desk(rr.pid));
+            return;
+          }
           if (rr.view === "desk" && rr.position) {
             go(to.workspace(rr.deskId, rr.workspace));
             return;
@@ -310,7 +338,7 @@ export default function WorldApp({ route }: { route: CrRoute }) {
     if (!s || !haveDesks) return;
     if (routeDesk) s.goDesk(routeDesk);
     else s.goFleet();
-  }, [routeDesk, haveDesks]);
+  }, [routeDesk, haveDesks, settled]);
   useEffect(() => {
     sceneRef.current?.setTab(tab);
   }, [tab]);
@@ -320,8 +348,8 @@ export default function WorldApp({ route }: { route: CrRoute }) {
     if (routePos) depthRef.current?.scrollTo({ top: 0 });
   }, [routePos, settled.view]);
   useEffect(() => {
-    sceneRef.current?.setDimmed(!!win || !!routeWin);
-  }, [win, routeWin]);
+    sceneRef.current?.setDimmed(!!win || !!routeWin || fleetWin);
+  }, [win, routeWin, fleetWin]);
 
   // ---------- Scroll
   const onScroll = useCallback(() => {
@@ -365,6 +393,8 @@ export default function WorldApp({ route }: { route: CrRoute }) {
       if (e.key !== "Escape") return;
       const r = routeRef.current;
       if (winRef.current === "ops") setWin(null);
+      else if (r.view === "review") go(to.desk(r.pid));
+      else if (winRef.current === "fleet") go(to.fleet);
       else if (winRef.current && r.view === "desk") go(to.desk(r.deskId));
       else if (r.view === "desk" && r.position) go(to.workspace(r.deskId, r.workspace));
       else if (settledRef.current.view === "desk") go(to.fleet);
@@ -408,7 +438,7 @@ export default function WorldApp({ route }: { route: CrRoute }) {
   const session = sessionLabel(overview?.execution_window?.market_status);
   const regime = desks.find((d) => d.regime)?.regime;
   const nm = nextMove(liveDesks, stateById, obligations, {
-    review: (id) => to.review(id),
+    review: (id, mode) => to.review(id, undefined, mode === "buys_only" || mode === "sells_only" ? mode : "full"),
     analyze: (id) => to.observatory(id, "running"),
     desk: (id) => to.desk(id),
   });
@@ -417,7 +447,9 @@ export default function WorldApp({ route }: { route: CrRoute }) {
   const dayP = headline.session?.pnl ?? overview?.total_day_pnl ?? 0;
   const updating = bulk.job?.status === "running" && bulk.job.kind === "update";
   const showFleet = view === "fleet" && !routeDesk;
-  const showDesk = view === "desk" && !!desk && routeDesk === desk.id && !routePos;
+  const showDesk = view === "desk" && !!desk && routeDesk === desk.id && !routePos && !routeReview;
+  const showReview = view === "desk" && !!desk && routeDesk === desk.id && !!routeReview;
+  const waiting = desk ? obligations.find((o) => o.kind === "pending_batch" && o.portfolio_id === desk.id) : undefined;
   const showPos = view === "desk" && !!desk && routeDesk === desk.id && !!routePos;
   const posHeld = !!deskState?.positions.some((p) => p.ticker.toUpperCase() === routePos);
   const posCandidate = !posHeld && routeDeskRoute?.workspace === "watchlist";
@@ -475,6 +507,12 @@ export default function WorldApp({ route }: { route: CrRoute }) {
                 <a href={to.workspace(routeDesk, routeDeskRoute?.workspace ?? "positions")}>{desks.find((d) => d.id === routeDesk)?.name ?? routeDesk}</a>
                 <span style={{ opacity: 0.5 }}>/</span>
                 <b>{routePos}</b>
+              </>
+            ) : routeReview ? (
+              <>
+                <a href={to.desk(routeDesk)}>{desks.find((d) => d.id === routeDesk)?.name ?? routeDesk}</a>
+                <span style={{ opacity: 0.5 }}>/</span>
+                <b>Trade Review</b>
               </>
             ) : (
               <b>{desks.find((d) => d.id === routeDesk)?.name ?? routeDesk}</b>
@@ -573,12 +611,37 @@ export default function WorldApp({ route }: { route: CrRoute }) {
                 >
                   {updating ? "Updating…" : "Update All"}
                 </button>
-                <a className="lm-btn" href={to.fleetManage} style={{ textDecoration: "none" }}>Scan All</a>
-                <a className="lm-btn" href={to.fleetManage} style={{ textDecoration: "none" }}>Analyze All</a>
+                <button
+                  type="button"
+                  className="lm-btn"
+                  disabled={bulk.job?.status === "running" || !bulk.portfolios.length}
+                  onClick={() => {
+                    bulk.request("scan");
+                    openFleet("run");
+                  }}
+                >
+                  Scan All
+                </button>
+                <button
+                  type="button"
+                  className="lm-btn"
+                  disabled={bulk.job?.status === "running" || !bulk.portfolios.length}
+                  onClick={() => {
+                    bulk.request("analyze");
+                    openFleet("run");
+                  }}
+                >
+                  Analyze All
+                </button>
               </div>
               <div className="lm-acts a2">
-                <a className="lm-btn" href={to.fleetManage} style={{ textDecoration: "none" }}>New Desk</a>
+                <button type="button" className="lm-btn" onClick={() => openFleet("new")}>New Desk</button>
               </div>
+              {bulk.job ? (
+                <button type="button" className="lm-lnk lm-beacon" onClick={() => openFleet("run")}>
+                  {bulkLabel(bulk.job.kind)}, {bulk.job.status === "running" ? `${bulkCounts(bulk.job).done} Of ${bulkCounts(bulk.job).total}` : `Finished, ${bulkCounts(bulk.job).failed} Failed`}
+                </button>
+              ) : null}
             </div>
           </div>
           <div ref={nextRef} className={`lm-next ${nm.action ? "" : "quiet"}`}>
@@ -606,6 +669,7 @@ export default function WorldApp({ route }: { route: CrRoute }) {
             </div>
             <DeskChart pid={desk.id} />
             {problem ? <div className="stl">{problem.text.replace(/^⚠\s*/, "")}</div> : null}
+            {waiting ? <a className="lm-btn pri lm-wait" href={to.review(desk.id, undefined, (waiting.batch?.mode as AnalysisMode | undefined) ?? "full")}>Review {waiting.headline?.split(" ")[0] ?? ""} Waiting {waiting.headline?.startsWith("1 ") ? "Trade" : "Trades"}</a> : null}
             {tab === "book" && desk.num_positions > 1 ? (
               <>
                 <div className="lm-seg lensg">
@@ -664,7 +728,7 @@ export default function WorldApp({ route }: { route: CrRoute }) {
                   if (!d) return null;
                   const f = digest?.portfolios?.find((p) => p.id === d.id);
                   return (
-                    <tr key={d.id} tabIndex={0} onClick={() => go(to.desk(d.id))} onKeyDown={(e) => e.key === "Enter" && go(to.desk(d.id))}>
+                    <tr key={d.id} tabIndex={0} aria-selected={selected === d.id} className={selected === d.id ? "on" : undefined} onClick={() => setSelected(selected === d.id ? null : d.id)} onKeyDown={(e) => e.key === "Enter" && setSelected(selected === d.id ? null : d.id)}>
                       <td style={{ color: s.text, fontWeight: 600 }}>{d.name}</td>
                       <td>{d.status ? d.status.charAt(0).toUpperCase() + d.status.slice(1) : ""}</td>
                       <td className="r">{usd(d.equity)}</td>
@@ -674,11 +738,25 @@ export default function WorldApp({ route }: { route: CrRoute }) {
                     </tr>
                   );
                 })}
+                {(allPortfolios.data?.portfolios ?? [])
+                  .filter((m) => m.status !== "retired" && !sceneDesks.some((s) => s.id === m.id))
+                  .map((m) => (
+                    <tr key={m.id} tabIndex={0} className={selected === m.id ? "on" : undefined} onClick={() => setSelected(selected === m.id ? null : m.id)} onKeyDown={(e) => e.key === "Enter" && setSelected(selected === m.id ? null : m.id)}>
+                      <td style={{ fontWeight: 600, color: "var(--ink2)" }}>{m.name}</td>
+                      <td>{m.status.charAt(0).toUpperCase() + m.status.slice(1)}</td>
+                      <td className="r" />
+                      <td className="r" />
+                      <td className="r" />
+                      <td className="r" />
+                    </tr>
+                  ))}
               </tbody>
             </table>
-            <div className="lm-acts">
-              <a className="lm-btn" href={to.fleetManage} style={{ textDecoration: "none" }}>Manage Desks</a>
-            </div>
+            {selected && allPortfolios.data?.portfolios.find((m) => m.id === selected) ? (
+              <LifecyclePanel key={selected} meta={allPortfolios.data.portfolios.find((m) => m.id === selected)!} onFork={(id) => openFleet("new", id)} onDeleted={() => setSelected(null)} />
+            ) : (
+              <p className="lm-lead" style={{ marginTop: 12 }}>Pick A Desk To Pause, Fork, Rename, Deposit Or Open It.</p>
+            )}
           </section>
         ) : null}
         {showDesk && desk ? (
@@ -723,12 +801,21 @@ export default function WorldApp({ route }: { route: CrRoute }) {
         <div className="lm-tail" />
       </div>
 
+      {showReview && desk && routeReview ? (
+        <ReviewWorld key={`${desk.id}:${routeReview.mode}`} pid={desk.id} name={desk.name} mode={routeReview.mode} urlState={routeReview.state} equity={desk.equity} sceneRef={sceneRef} callbacksRef={reviewCb} onClose={() => go(to.desk(desk.id))} />
+      ) : null}
       {showPos && desk && routePos ? <PositionView pid={desk.id} ticker={routePos} candidate={posCandidate} /> : null}
 
       {win === "ops" ? (
         <>
           <div className="lm-scrim" onClick={() => setWin(null)} />
           <OperationsWindow desks={sceneDesks} obligations={obligations} onClose={() => setWin(null)} />
+        </>
+      ) : null}
+      {fleetWin ? (
+        <>
+          <div className="lm-scrim" onClick={() => go(to.fleet)} />
+          <FleetWindow tab={fleetTab} forkParent={forkParent} onTab={(t) => { setFleetTab(t); if (t === "run") setForkParent(null); }} onClose={() => { bulk.cancelConfirmation(); go(to.fleet); }} />
         </>
       ) : null}
       {routeDeskRoute && routeWin ? (

@@ -315,3 +315,55 @@
 .lm-chl { position: absolute; right: 0; transform: translateY(-50%); font-size: 13.5px; font-weight: 500; white-space: nowrap; pointer-events: none; }
 .lm-ctl { display: flex; gap: 6px; flex: none; }
 .lm-ctl .lm-btn { text-decoration: none; }
+
+/* Fleet */
+.lm-opt { display: flex; justify-content: space-between; align-items: center; gap: 18px; padding: 12px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.07); }
+.lm-opt b { font-size: 16px; font-weight: 600; }
+.lm-opt p { margin: 3px 0 0; font-size: 14.5px; color: var(--ink2); }
+.lm-opt .lm-btn { flex: none; }
+.lm-rev { margin-top: 14px; padding: 2px 0 6px; }
+.lm-life { margin-top: 18px; }
+.lm-life .lm-btn[aria-pressed="true"] { background: rgba(255, 255, 255, 0.2); }
+.lm-tb tr.on td { background: rgba(255, 255, 255, 0.06); }
+.lm-note.neg { color: var(--dn); }
+.lm-beacon { display: block; margin-top: 12px; font-size: 14.5px; }
+
+/* Trade Review */
+.lm-rpanel { position: fixed; right: 20px; top: 74px; bottom: 20px; width: 440px; z-index: 5; display: flex; flex-direction: column; border-radius: 20px; background: rgba(15, 16, 19, 0.82); backdrop-filter: blur(22px) saturate(1.15); border: 1px solid rgba(255, 255, 255, 0.09); overflow: hidden; animation: lm-rise 0.3s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.lm-rpanel .pscroll { flex: 1; overflow: auto; padding: 18px 20px 12px; }
+.lm-rpanel h2 { margin: 0; font-size: 25px; font-weight: 600; letter-spacing: -0.02em; }
+.lm-rpanel h3 { font-size: 16px; font-weight: 600; margin: 18px 0 4px; }
+.lm-rpanel .lm-stats { gap: 10px 22px; }
+.lm-rpanel .lm-stats b { font-size: 18px; }
+.lm-rfoot { padding: 12px 20px 16px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 9px; }
+.lm-rown { display: flex; justify-content: space-between; align-items: center; font-size: 14.5px; color: var(--ink2); }
+.lm-rown b { color: var(--ink); font-weight: 600; }
+.lm-rw { border-bottom: 1px solid rgba(255, 255, 255, 0.07); }
+.lm-rw .hd { all: unset; box-sizing: border-box; cursor: pointer; display: flex; gap: 10px; align-items: baseline; width: 100%; padding: 9px 0; font-size: 15px; }
+.lm-rw .hd:focus-visible { outline: 2px solid var(--ink); }
+.lm-rw .hd b { font-weight: 600; min-width: 54px; }
+.lm-rw .hd .m { flex: 1; color: var(--ink2); font-size: 14.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lm-rw .hd em { font-style: normal; font-size: 14px; font-weight: 550; color: var(--ink2); white-space: nowrap; }
+.lm-rw .hd em.pos { color: var(--up); }
+.lm-rw .hd em.neg { color: var(--dn); }
+.lm-rw .hd em.amb { color: var(--amber); }
+.lm-rw .bd { padding: 0 0 12px; font-size: 14.5px; line-height: 1.5; color: #cfd3da; }
+.lm-rw .bd p { margin: 6px 0 8px; }
+.lm-lv { display: flex; flex-wrap: wrap; gap: 4px 16px; font-weight: 550; color: var(--ink); }
+.lm-lv i { font-style: normal; font-weight: 450; color: var(--ink2); margin-right: 3px; }
+.lm-dec { display: flex; gap: 6px; }
+.lm-dec .lm-btn { flex: 1; padding: 8px 10px; font-size: 14.5px; }
+.lm-btn.onA { background: #7fe3b4; color: #06140d; }
+.lm-btn.onA:hover { background: #95ebc3; }
+.lm-btn.onR { background: #ff9a92; color: #1a0705; }
+.lm-btn.onR:hover { background: #ffb3ac; }
+.lm-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+.lm-chip { all: unset; cursor: pointer; padding: 5px 10px; border-radius: 9px; font-size: 14px; background: var(--soft); color: var(--ink2); }
+.lm-chip:hover { color: var(--ink); }
+.lm-chip.on { background: rgba(255, 255, 255, 0.2); color: var(--ink); font-weight: 550; }
+.lm-chip:focus-visible { outline: 2px solid var(--ink); }
+.lm-pcard { position: fixed; z-index: 6; width: 262px; padding: 12px 14px; border-radius: 14px; background: rgba(16, 17, 20, 0.94); backdrop-filter: blur(16px); animation: lm-fade 0.14s ease; }
+.lm-pcard > b { display: block; font-size: 17px; font-weight: 600; }
+.lm-pcard > span { display: block; font-size: 14.5px; color: var(--ink2); margin: 2px 0 9px; }
+.lm-wait { display: block; margin-top: 12px; text-decoration: none; }
+.lm-rfoot .lm-warn { max-height: 170px; overflow: auto; margin: 0; }
