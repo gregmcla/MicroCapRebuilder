@@ -52,6 +52,16 @@ Each ends with tests, lint, build, a live Chrome check against the harness, and 
 7. **Phone.** Decide with Greg: keep today's phone app or adapt it. Current lean: keep it, restyle later.
 8. **Flip and retire.** Default on at Greg's call, Classic reachable for one release, then remove dead code.
 
+## Status, 2026-11-06 evening
+
+Stages 1 to 6 are built on branch `liquid-metal-build`, behind the switch, and not deployed. Classic stays the default. Every route except the developer parity page opens in the world when the switch is on.
+
+Shared logic moved, not copied: `review/useTradeReview.ts`, `observatory/useAnalyzeRun.ts`, `settings/settingsGroups.ts`. Classic and the world use the same code; Classic's tests pass unchanged.
+
+Checked only against the read-only snapshot harness, which answers review calls itself (`?review=1&outcome=filled|partial|dropped|retry|blocked|conflict|failed`) and fakes a live run (`?live=1`). Not yet exercised against the real server: autosave, feasibility preview, commit, Analyze launch, Manual Trade, New Desk, Clear Memory.
+
+Left to do: Greg's reaction, deploy behind the switch on his go, the first real commit is his, then Stages 7 and 8.
+
 ## Known bugs from the audit to fix or confirm along the way
 
 - Toasts never render, so failed actions are silent.

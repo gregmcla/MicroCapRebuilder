@@ -57,8 +57,9 @@ function waitingLabel(headline: string | undefined): string {
 function deepTab(r: Extract<CrRoute, { view: "desk" }>): { tab?: SceneTab; deskTab?: DeskTab } | null {
   if (r.panel === "journal") return { deskTab: "journal" };
   if (r.panel === "intelligence") return { deskTab: r.intelligenceSection === "snapshot" ? "health" : r.intelligenceSection === "learning" ? "pm" : "record" };
-  if (r.workspace === "watchlist") return { tab: "watch", deskTab: "list" };
-  if (r.workspace === "history") return { deskTab: "record" };
+  // Watchlist is the world itself, so it opens at the top with the candidates around the PM.
+  if (r.workspace === "watchlist") return { tab: "watch" };
+  if (r.workspace === "history" && !r.position) return { deskTab: "record" };
   return null;
 }
 
