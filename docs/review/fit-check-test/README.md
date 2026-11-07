@@ -43,3 +43,13 @@ Every company with both models' answers and reasons is in [results.csv](results.
 - **Labels.** You label about 100 companies, weighted toward Unclear and Likely out, so we can measure misses.
 - **Insurers.** Decide whether insurers are in, and the Unclear pile shrinks by about 40.
 - **Inputs.** Read the 10-K business section instead of the short Yahoo description for the Unclear names.
+
+## Correction, same day
+
+The first rule also required "likely keeps the savings" before a company counted as in. The DNA doesn't ask for that. It names insurers outright, and whether a company will capture outsized value from AI is the PM's judgement, not the fit check's. With that requirement dropped (in = in the DNA's industries, an established business, an AI user, medium or high labor cost), the two raters agree on 81%:
+
+- **In (both raters):** 161, including 62 insurers.
+- **Out (both raters):** 126.
+- **Raters disagree or unsure:** 75.
+
+The insurer question above is withdrawn: the DNA answers it.
