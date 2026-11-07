@@ -54,15 +54,15 @@ Each ends with tests, lint, build, a live Chrome check against the harness, and 
 
 ## Status, 2026-11-06 evening
 
-Stages 1 to 6 are built on branch `liquid-metal-build`, behind the switch, and not deployed. Classic stays the default. Every route except the developer parity page opens in the world when the switch is on.
+Stages 1 to 6 are built and merged to main, and went live behind the switch in v48 (2026-11-06 20:53 ET). Classic stays the default. Every route except the developer parity page opens in the world when the switch is on.
 
 Shared logic moved, not copied: `review/useTradeReview.ts`, `observatory/useAnalyzeRun.ts`, `settings/settingsGroups.ts`. Classic and the world use the same code; Classic's tests pass unchanged.
 
-Checked only against the read-only snapshot harness, which answers review calls itself (`?review=1&outcome=filled|partial|dropped|retry|blocked|conflict|failed`) and fakes a live run (`?live=1`). Not yet exercised against the real server: autosave, feasibility preview, commit, Analyze launch, Manual Trade, New Desk, Clear Memory.
+On the live server only looking has been checked (Home, a desk, Operations, the way back). Everything else was checked against the read-only snapshot harness, which answers review calls itself (`?review=1&outcome=filled|partial|dropped|retry|blocked|conflict|failed`) and fakes a live run (`?live=1`). Not yet exercised against the real server: autosave, feasibility preview, commit, Analyze launch, Manual Trade, New Desk, Clear Memory.
 
 Screen sizes: the world opens at 1000px wide and up (`WORLD_MIN_WIDTH`). Below that, a portrait tablet gets Classic and a phone gets today's phone app, whatever the switch says. Stage 7 stays undecided.
 
-Left to do: Greg's reaction, deploy behind the switch on his go, the first real commit is his, then Stages 7 and 8.
+Left to do: Greg's reaction on real data, fixes, the first real commit is his, then Stage 8 (default on, at his call) and Stage 7 (the phone version gets its own design round after that).
 
 ## Known bugs from the audit to fix or confirm along the way
 

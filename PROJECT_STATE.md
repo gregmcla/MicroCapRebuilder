@@ -433,13 +433,15 @@ to -$93,136 and the fleet from -$77,769 to -$167,293, against an equity change o
 
 ## Private hosting and development (verified 2026-10-23)
 
-The private OVH VPS is authoritative on the approved immutable v47 release `v47-1f2bb7dae400`,
-deployed 2026-11-06 18:45-18:52 ET from main `1d33beec2`, at Greg's request, during his hold on deploys for design work.
-It adds Approve and Demote for lessons in the Learning view and lets Clear Memory clear approved lessons. No lesson is approved, no desk was cleared and no desk config changed. It uses v42's venv and
+The private OVH VPS is authoritative on the approved immutable v48 release `v48-58cc34a72556`,
+deployed 2026-11-06 20:47-20:53 ET from main `64d7dd15f`, at Greg's go.
+It adds the Liquid Metal view, off by default: desktop gains only a New View button in the top bar, screens under 1000px and phones are unchanged, and Open Classic View in Operations goes back. Only dashboard files differ from v47; no backend, trading, ledger or learning code changed. Classic also runs the Trade Review, Analyze and Settings logic moved into shared files (`useTradeReview.ts`, `useAnalyzeRun.ts`, `settingsGroups.ts`). It uses v42's venv and
 pandas 3.1.1. Harness 819 passed, 2 skipped, 3 deselected. After the switch, API state is identical for every desk, `mcr verify`
-reconciles on all 6 listed desks, and health is green. Rollback to v46:
-`systemd-run --unit=mcr-rollback-v47 -p RuntimeMaxSec=15min --wait --collect /opt/mcr/venvs/v42-pandas-3.1.1/bin/python -B /var/tmp/mcr-v47-input/deploy-v47.py rollback`.
-Materials are in `~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v47-20261106/`; the next release is v48.
+reconciles on all 6 listed desks, and health is green. Checked in Chrome on the live site, looking only: Classic Home, Trade Review (no batch pending), recorded Analyze, Settings, and in the new view Home, the MAX2 desk, Operations and the way back, with no console errors and no write requests. Not yet run for real in the new view: autosave, feasibility, commit, Analyze launch, Manual Trade, New Desk, Clear Memory; the first real commit is Greg's. Rollback to v47:
+`systemd-run --unit=mcr-rollback-v48 -p RuntimeMaxSec=15min --wait --collect /opt/mcr/venvs/v42-pandas-3.1.1/bin/python -B /var/tmp/mcr-v48-input/deploy-v48.py rollback`.
+Materials are in `~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v48-20261106/`; the next release is v49.
+
+Before v48, v47 was the release: `v47-1f2bb7dae400`, deployed 2026-11-06 18:45-18:52 ET from main `1d33beec2`, with Approve and Demote for lessons and Clear Memory clearing approved lessons.
 
 Before v47, v46 was the release: `v46-e77f5281722f`, deployed 2026-11-06 16:30-16:36 ET from main `b133ae56f`, with Clear Memory and the scan thread alarm fix. Its first attempt rolled back by itself when the API's health reads refreshed 26 `yf_cache` files after the close; the deploy script now leaves `data/yf_cache/` out of the parity checks made once the API is up. Roll that forward.
 
@@ -447,7 +449,7 @@ Before v46, v45 was the release: `v45-b59c90707bc1`, deployed 2026-11-06 15:16-1
 
 Free disk is 36 GiB since 2026-11-05 19:44 ET: the deploy copies v8 to v40 (43 folders, 26.7 GB) are compressed to 4.8 GB in
 `/var/lib/mcr-old-deploys-20261105/` (`CONTENTS.txt`, `SHA256SUMS`, unpack with `zstd -d --long=27`), each batch compared to its originals first.
-Copies v41 to v47 stay in place for rollback. Deploys add about 0.7 GB each and never rotate. The server has a 2 GB swap file (`/swapfile`, in fstab, `vm.swappiness=10`), added 2026-11-05.
+Copies v41 to v48 stay in place for rollback. Deploys add about 0.7 GB each and never rotate. The server has a 2 GB swap file (`/swapfile`, in fstab, `vm.swappiness=10`), added 2026-11-05.
 
 Before v44, v42 was the release: `v42-4f7bd5654dc6`,
 deployed 2026-11-04 19:15-19:22 ET from main `4fd3d3780`. v43 (`v43-9a3c897c9796`, all three parts of the dashboard rebuild
