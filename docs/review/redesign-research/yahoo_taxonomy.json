@@ -1,0 +1,604 @@
+{
+ "Basic Materials": [
+  [
+   "specialty-chemicals",
+   "Specialty Chemicals"
+  ],
+  [
+   "gold",
+   "Gold"
+  ],
+  [
+   "copper",
+   "Copper"
+  ],
+  [
+   "building-materials",
+   "Building Materials"
+  ],
+  [
+   "steel",
+   "Steel"
+  ],
+  [
+   "agricultural-inputs",
+   "Agricultural Inputs"
+  ],
+  [
+   "chemicals",
+   "Chemicals"
+  ],
+  [
+   "other-industrial-metals-mining",
+   "Other Industrial Metals & Mining"
+  ],
+  [
+   "other-precious-metals-mining",
+   "Other Precious Metals & Mining"
+  ],
+  [
+   "lumber-wood-production",
+   "Lumber & Wood Production"
+  ],
+  [
+   "aluminum",
+   "Aluminum"
+  ],
+  [
+   "silver",
+   "Silver"
+  ],
+  [
+   "coking-coal",
+   "Coking Coal"
+  ],
+  [
+   "paper-paper-products",
+   "Paper & Paper Products"
+  ]
+ ],
+ "Communication Services": [
+  [
+   "internet-content-information",
+   "Internet Content & Information"
+  ],
+  [
+   "telecom-services",
+   "Telecom Services"
+  ],
+  [
+   "entertainment",
+   "Entertainment"
+  ],
+  [
+   "advertising-agencies",
+   "Advertising Agencies"
+  ],
+  [
+   "electronic-gaming-multimedia",
+   "Electronic Gaming & Multimedia"
+  ],
+  [
+   "publishing",
+   "Publishing"
+  ],
+  [
+   "broadcasting",
+   "Broadcasting"
+  ]
+ ],
+ "Consumer Cyclical": [
+  [
+   "internet-retail",
+   "Internet Retail"
+  ],
+  [
+   "auto-manufacturers",
+   "Auto Manufacturers"
+  ],
+  [
+   "restaurants",
+   "Restaurants"
+  ],
+  [
+   "home-improvement-retail",
+   "Home Improvement Retail"
+  ],
+  [
+   "travel-services",
+   "Travel Services"
+  ],
+  [
+   "apparel-retail",
+   "Apparel Retail"
+  ],
+  [
+   "auto-parts",
+   "Auto Parts"
+  ],
+  [
+   "auto-truck-dealerships",
+   "Auto & Truck Dealerships"
+  ],
+  [
+   "lodging",
+   "Lodging"
+  ],
+  [
+   "specialty-retail",
+   "Specialty Retail"
+  ],
+  [
+   "packaging-containers",
+   "Packaging & Containers"
+  ],
+  [
+   "residential-construction",
+   "Residential Construction"
+  ],
+  [
+   "footwear-accessories",
+   "Footwear & Accessories"
+  ],
+  [
+   "leisure",
+   "Leisure"
+  ],
+  [
+   "resorts-casinos",
+   "Resorts & Casinos"
+  ],
+  [
+   "furnishings-fixtures-appliances",
+   "Furnishings, Fixtures & Appliances"
+  ],
+  [
+   "apparel-manufacturing",
+   "Apparel Manufacturing"
+  ],
+  [
+   "gambling",
+   "Gambling"
+  ],
+  [
+   "personal-services",
+   "Personal Services"
+  ],
+  [
+   "luxury-goods",
+   "Luxury Goods"
+  ],
+  [
+   "recreational-vehicles",
+   "Recreational Vehicles"
+  ],
+  [
+   "department-stores",
+   "Department Stores"
+  ],
+  [
+   "textile-manufacturing",
+   "Textile Manufacturing"
+  ]
+ ],
+ "Consumer Defensive": [
+  [
+   "discount-stores",
+   "Discount Stores"
+  ],
+  [
+   "beverages-non-alcoholic",
+   "Beverages - Non-Alcoholic"
+  ],
+  [
+   "household-personal-products",
+   "Household & Personal Products"
+  ],
+  [
+   "tobacco",
+   "Tobacco"
+  ],
+  [
+   "packaged-foods",
+   "Packaged Foods"
+  ],
+  [
+   "confectioners",
+   "Confectioners"
+  ],
+  [
+   "food-distribution",
+   "Food Distribution"
+  ],
+  [
+   "farm-products",
+   "Farm Products"
+  ],
+  [
+   "grocery-stores",
+   "Grocery Stores"
+  ],
+  [
+   "beverages-brewers",
+   "Beverages - Brewers"
+  ],
+  [
+   "education-training-services",
+   "Education & Training Services"
+  ],
+  [
+   "beverages-wineries-distilleries",
+   "Beverages - Wineries & Distilleries"
+  ]
+ ],
+ "Energy": [
+  [
+   "oil-gas-integrated",
+   "Oil & Gas Integrated"
+  ],
+  [
+   "oil-gas-midstream",
+   "Oil & Gas Midstream"
+  ],
+  [
+   "oil-gas-e-p",
+   "Oil & Gas E&P"
+  ],
+  [
+   "oil-gas-refining-marketing",
+   "Oil & Gas Refining & Marketing"
+  ],
+  [
+   "oil-gas-equipment-services",
+   "Oil & Gas Equipment & Services"
+  ],
+  [
+   "uranium",
+   "Uranium"
+  ],
+  [
+   "oil-gas-drilling",
+   "Oil & Gas Drilling"
+  ],
+  [
+   "thermal-coal",
+   "Thermal Coal"
+  ]
+ ],
+ "Financial Services": [
+  [
+   "banks-diversified",
+   "Banks - Diversified"
+  ],
+  [
+   "credit-services",
+   "Credit Services"
+  ],
+  [
+   "asset-management",
+   "Asset Management"
+  ],
+  [
+   "insurance-diversified",
+   "Insurance - Diversified"
+  ],
+  [
+   "capital-markets",
+   "Capital Markets"
+  ],
+  [
+   "banks-regional",
+   "Banks - Regional"
+  ],
+  [
+   "insurance-property-casualty",
+   "Insurance - Property & Casualty"
+  ],
+  [
+   "financial-data-stock-exchanges",
+   "Financial Data & Stock Exchanges"
+  ],
+  [
+   "insurance-brokers",
+   "Insurance Brokers"
+  ],
+  [
+   "insurance-life",
+   "Insurance - Life"
+  ],
+  [
+   "insurance-specialty",
+   "Insurance - Specialty"
+  ],
+  [
+   "shell-companies",
+   "Shell Companies"
+  ],
+  [
+   "insurance-reinsurance",
+   "Insurance - Reinsurance"
+  ],
+  [
+   "mortgage-finance",
+   "Mortgage Finance"
+  ],
+  [
+   "financial-conglomerates",
+   "Financial Conglomerates"
+  ]
+ ],
+ "Healthcare": [
+  [
+   "drug-manufacturers-general",
+   "Drug Manufacturers - General"
+  ],
+  [
+   "biotechnology",
+   "Biotechnology"
+  ],
+  [
+   "diagnostics-research",
+   "Diagnostics & Research"
+  ],
+  [
+   "medical-devices",
+   "Medical Devices"
+  ],
+  [
+   "healthcare-plans",
+   "Healthcare Plans"
+  ],
+  [
+   "medical-instruments-supplies",
+   "Medical Instruments & Supplies"
+  ],
+  [
+   "medical-distribution",
+   "Medical Distribution"
+  ],
+  [
+   "medical-care-facilities",
+   "Medical Care Facilities"
+  ],
+  [
+   "drug-manufacturers-specialty-generic",
+   "Drug Manufacturers - Specialty & Generic"
+  ],
+  [
+   "health-information-services",
+   "Health Information Services"
+  ],
+  [
+   "pharmaceutical-retailers",
+   "Pharmaceutical Retailers"
+  ]
+ ],
+ "Industrials": [
+  [
+   "aerospace-defense",
+   "Aerospace & Defense"
+  ],
+  [
+   "specialty-industrial-machinery",
+   "Specialty Industrial Machinery"
+  ],
+  [
+   "farm-heavy-construction-machinery",
+   "Farm & Heavy Construction Machinery"
+  ],
+  [
+   "railroads",
+   "Railroads"
+  ],
+  [
+   "engineering-construction",
+   "Engineering & Construction"
+  ],
+  [
+   "building-products-equipment",
+   "Building Products & Equipment"
+  ],
+  [
+   "specialty-business-services",
+   "Specialty Business Services"
+  ],
+  [
+   "industrial-distribution",
+   "Industrial Distribution"
+  ],
+  [
+   "waste-management",
+   "Waste Management"
+  ],
+  [
+   "integrated-freight-logistics",
+   "Integrated Freight & Logistics"
+  ],
+  [
+   "electrical-equipment-parts",
+   "Electrical Equipment & Parts"
+  ],
+  [
+   "conglomerates",
+   "Conglomerates"
+  ],
+  [
+   "rental-leasing-services",
+   "Rental & Leasing Services"
+  ],
+  [
+   "airlines",
+   "Airlines"
+  ],
+  [
+   "trucking",
+   "Trucking"
+  ],
+  [
+   "tools-accessories",
+   "Tools & Accessories"
+  ],
+  [
+   "metal-fabrication",
+   "Metal Fabrication"
+  ],
+  [
+   "consulting-services",
+   "Consulting Services"
+  ],
+  [
+   "security-protection-services",
+   "Security & Protection Services"
+  ],
+  [
+   "marine-shipping",
+   "Marine Shipping"
+  ],
+  [
+   "pollution-treatment-controls",
+   "Pollution & Treatment Controls"
+  ],
+  [
+   "staffing-employment-services",
+   "Staffing & Employment Services"
+  ],
+  [
+   "airports-air-services",
+   "Airports & Air Services"
+  ],
+  [
+   "business-equipment-supplies",
+   "Business Equipment & Supplies"
+  ],
+  [
+   "infrastructure-operations",
+   "Infrastructure Operations"
+  ]
+ ],
+ "Real Estate": [
+  [
+   "reit-specialty",
+   "REIT - Specialty"
+  ],
+  [
+   "reit-healthcare-facilities",
+   "REIT - Healthcare Facilities"
+  ],
+  [
+   "reit-industrial",
+   "REIT - Industrial"
+  ],
+  [
+   "reit-retail",
+   "REIT - Retail"
+  ],
+  [
+   "reit-residential",
+   "REIT - Residential"
+  ],
+  [
+   "real-estate-services",
+   "Real Estate Services"
+  ],
+  [
+   "reit-office",
+   "REIT - Office"
+  ],
+  [
+   "reit-diversified",
+   "REIT - Diversified"
+  ],
+  [
+   "reit-mortgage",
+   "REIT - Mortgage"
+  ],
+  [
+   "reit-hotel-motel",
+   "REIT - Hotel & Motel"
+  ],
+  [
+   "real-estate-development",
+   "Real Estate - Development"
+  ],
+  [
+   "real-estate-diversified",
+   "Real Estate - Diversified"
+  ]
+ ],
+ "Technology": [
+  [
+   "semiconductors",
+   "Semiconductors"
+  ],
+  [
+   "software-infrastructure",
+   "Software - Infrastructure"
+  ],
+  [
+   "consumer-electronics",
+   "Consumer Electronics"
+  ],
+  [
+   "software-application",
+   "Software - Application"
+  ],
+  [
+   "computer-hardware",
+   "Computer Hardware"
+  ],
+  [
+   "semiconductor-equipment-materials",
+   "Semiconductor Equipment & Materials"
+  ],
+  [
+   "communication-equipment",
+   "Communication Equipment"
+  ],
+  [
+   "information-technology-services",
+   "Information Technology Services"
+  ],
+  [
+   "electronic-components",
+   "Electronic Components"
+  ],
+  [
+   "scientific-technical-instruments",
+   "Scientific & Technical Instruments"
+  ],
+  [
+   "solar",
+   "Solar"
+  ],
+  [
+   "electronics-computer-distribution",
+   "Electronics & Computer Distribution"
+  ]
+ ],
+ "Utilities": [
+  [
+   "utilities-regulated-electric",
+   "Utilities - Regulated Electric"
+  ],
+  [
+   "utilities-independent-power-producers",
+   "Utilities - Independent Power Producers"
+  ],
+  [
+   "utilities-regulated-gas",
+   "Utilities - Regulated Gas"
+  ],
+  [
+   "utilities-diversified",
+   "Utilities - Diversified"
+  ],
+  [
+   "utilities-renewable",
+   "Utilities - Renewable"
+  ],
+  [
+   "utilities-regulated-water",
+   "Utilities - Regulated Water"
+  ]
+ ]
+}
