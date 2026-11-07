@@ -8,7 +8,7 @@ import { useAnalyzeRun } from "../observatory/useAnalyzeRun";
 import { to, type AnalysisMode } from "../router";
 import type { ScenePick, WorldScene } from "./engine/scene";
 import type { ReviewCallbacks } from "./ReviewWorld";
-import { dateTime, titleWords } from "./sections/text";
+import { dateTime, signedPct, titleWords } from "./sections/text";
 
 const CUES: Record<FieldPhase, SoundCue> = { book: "book", discovery: "market", pm: "pmBegin", validation: "decisionLock", review: "analyzeComplete" };
 const STEPS: [FieldPhase, string][] = [
@@ -108,6 +108,7 @@ export default function AnalyzeWorld({
 
   const allCandidates = useMemo(() => candidatesAt(events), [events]);
   const candidates = useMemo(() => candidatesAt(observed), [observed]);
+  const hasMoves = allCandidates.some((c) => c.move != null);
   const proposals = useMemo(() => fieldProposals(run.trace, run.packet), [run.trace, run.packet]);
   const decision = useMemo(() => pmDecision(run.trace, run.packet, events), [run.trace, run.packet, events]);
   const thinking = (run.progress?.thinking ?? "").trim();
@@ -136,9 +137,9 @@ export default function AnalyzeWorld({
       }));
     }
     if (!candidates.length) return null;
-    return candidates.slice(0, 24).map((c) => ({ ticker: c.ticker, sector: c.sector, side: "cand", value: c.score ?? 0, state: "none" }));
+    return candidates.slice(0, 24).map((c) => ({ ticker: c.ticker, sector: c.sector, side: "cand", value: c.score ?? 0, move: c.move, state: "none" }));
   }, [stagePhase, proposals, candidates, sectors]);
-  const picksKey = picks ? picks.map((p) => `${p.ticker}:${p.side}`).join(",") : "";
+  const picksKey = picks ? picks.map((p) => `${p.ticker}:${p.side}:${p.move ?? ""}`).join(",") : "";
   useEffect(() => {
     sceneRef.current?.setPicks(picks, secs ? undefined : 0.16);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the key stands for the list
@@ -245,6 +246,7 @@ export default function AnalyzeWorld({
             <div key={l}><b>{n(v)}</b><span>{l}</span></div>
           ))}
         </div>
+        {picks?.some((p) => p.side === "cand" && p.move != null) ? <p className="lm-lead">Arranged by 5 day move, biggest gain at the top.</p> : null}
         {run.connectionError ? <p className="lm-warn" role="alert"><b>Lost Touch With The Server</b> {run.connectionError}. The run itself isn’t affected.</p> : null}
         {run.failed ? (
           <p className="lm-warn" role="alert"><b>The Run Stopped</b> The PM did not produce a valid plan. What was recorded stays on screen.</p>
@@ -321,12 +323,13 @@ export default function AnalyzeWorld({
               <>
                 <h3>Candidates</h3>
                 <table className="lm-tb">
-                  <thead><tr><th>Ticker</th><th>Sector</th><th className="r">Score</th></tr></thead>
+                  <thead><tr><th>Ticker</th><th>Sector</th>{hasMoves ? <th className="r">5 Day</th> : null}<th className="r">Score</th></tr></thead>
                   <tbody>
                     {allCandidates.map((c) => (
                       <tr key={c.ticker} className={focus === c.ticker ? "on" : undefined} tabIndex={0} onClick={() => { location.hash = to.position(pid, c.ticker, "watchlist"); }} onKeyDown={(e) => { if (e.key === "Enter") location.hash = to.position(pid, c.ticker, "watchlist"); }}>
                         <td style={{ fontWeight: 600 }}>{c.ticker}</td>
                         <td>{c.sector}</td>
+                        {hasMoves ? <td className={`r ${c.move == null ? "" : c.move >= 0 ? "pos" : "neg"}`}>{c.move == null ? "" : signedPct(c.move)}</td> : null}
                         <td className="r">{c.score == null ? "" : c.score.toFixed(1)}</td>
                       </tr>
                     ))}

@@ -143,3 +143,9 @@ export function sessionLabel(marketStatus: string | undefined): string {
       return "";
   }
 }
+
+/** Biggest real gain first, biggest loss last. A name with no known move sits with the flat ones
+ *  rather than reading as a loss. */
+export function byRealMove<T extends { move?: number | null }>(list: readonly T[]): T[] {
+  return [...list].sort((a, b) => (b.move ?? 0) - (a.move ?? 0));
+}

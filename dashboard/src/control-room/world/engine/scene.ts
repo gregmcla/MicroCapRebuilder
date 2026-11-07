@@ -2,6 +2,8 @@
 // No React and no API access. The React shell gives it desks and tells it where to go; it reports
 // clicks back. Ported from the approved prototype (docs/design/liquid-metal/prototype/app.js).
 import { BF, BG, BLOB, BV, FSQ } from "./shaders";
+import { byRealMove } from "../model";
+import { signedPct } from "../sections/text";
 import {
   V,
   clamp,
@@ -54,6 +56,8 @@ export interface ScenePick {
   ticker: string;
   sector: string;
   side: "buy" | "sell" | "stopped" | "cand";
+  /** A candidate's real percent move over the last five daily closes. */
+  move?: number | null;
   value: number;
   state: "none" | "accept" | "reject" | "need";
 }
@@ -181,6 +185,10 @@ interface Program {
 }
 
 const FOV = 0.6;
+// Home keeps orbs below the top bar and their words on screen and clear of the PM. Words don't scale with the
+// world, so these are screen pixels. The label allows for a name, equity, Today and a signal.
+const HOME_TOP_PX = 66;
+const HOME_LABEL_PX = 104;
 const STR = 11;
 const DUST = 1500;
 
@@ -288,6 +296,7 @@ export function createWorldScene(
   let cmy = 0;
   let ringA = 0;
   let ringV = 0;
+  let camZNow = 0;
   let fpsV = 60;
   let W = 0;
   let H = 0;
@@ -316,9 +325,16 @@ export function createWorldScene(
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     if (lens !== "size" && desk) applyLens(desk);
   };
+  // How far back Home stands so an orb directly above the PM fits: top bar, orb, its words, then the PM.
+  const homeRoomZ = () => {
+    const top = orbs.reduce<Orb | null>((best, d) => (!best || Math.sin(d.ang + ringA) < Math.sin(best.ang + ringA) ? d : best), null);
+    if (!top || Math.abs(Math.cos(top.ang + ringA)) > 0.45) return 0;
+    const unit = Math.max(40, (H / 2 - HOME_TOP_PX - HOME_LABEL_PX - 6) / (2 * top.r + 1.32));
+    return H / (2 * unit * Math.tan(FOV / 2));
+  };
   const camZ = () => {
     const short = 13 * Math.max(1, 720 / H);
-    if (view === "fleet") return Math.max(short, ((5.6 * H) / (0.309 * (W - 40))) * 0.82);
+    if (view === "fleet") return Math.max(short, ((5.6 * H) / (0.309 * (W - 40))) * 0.82, homeRoomZ());
     return Math.max(short, (5.6 * H) / (0.309 * Math.max(W - 340, 200)));
   };
 
@@ -504,6 +520,9 @@ export function createWorldScene(
     const maxV = Math.max(...live.map((x) => x.value), 1);
     const n = live.length;
     const outer = n > 12;
+    // Candidates with real moves stand by them: the biggest gain at the top, the biggest loss at the
+    // bottom, down both sides of the PM. Without any (a run before moves were recorded) they keep score order.
+    const moved = n > 0 && live.every((x) => x.side === "cand") && live.some((x) => x.move != null) ? byRealMove(live) : null;
     o.pk = list.map((x) => {
       const h = prev.get(x.ticker) ?? mkHolding(x.ticker, "review", x.sector);
       h.pick = x;
@@ -514,8 +533,14 @@ export function createWorldScene(
         h.sz = 0.2;
       } else {
         const j = live.indexOf(x);
-        const ring = outer && j % 2 === 1 ? 1 : 0;
-        const a = ((70 + (j / Math.max(n, 1)) * 360) * Math.PI) / 180;
+        const ring = outer && (moved ? Math.floor(moved.indexOf(x) / 2) : j) % 2 === 1 ? 1 : 0;
+        let a = ((70 + (j / Math.max(n, 1)) * 360) * Math.PI) / 180;
+        if (moved) {
+          const rank = moved.indexOf(x);
+          const fall = n > 1 ? rank / (n - 1) : 0.5;
+          const onSide = lerp(1.36, -1.36, fall);
+          a = rank % 2 === 0 ? onSide : Math.PI - onSide;
+        }
         const rx = ring ? 4.2 : 3.15;
         const ry = ring ? 2.86 : 2.3;
         h.lay = [Math.cos(a) * rx, Math.sin(a) * ry + 0.05, -Math.sin(a) * 0.4];
@@ -575,13 +600,17 @@ export function createWorldScene(
     ringV *= Math.exp(-dt * 2.4);
     const hy = cam.E[2] * Math.tan(FOV / 2);
     const hx = (hy * W) / H;
+    const unit = H / (2 * hy);
     orbs.forEach((d, ki) => {
       const tgA = ((90 + (ki * 360) / orbs.length) * Math.PI) / 180;
       d.ang = damp(d.ang, tgA, 2.2, dt);
       const a = d.ang + ringA;
+      const up = -Math.sin(a);
+      const room = up > 0 ? hy - HOME_TOP_PX / unit - d.r - 0.42 : hy - (HOME_LABEL_PX + 10) / unit - d.r + 0.42;
+      const ry = Math.min(clamp(hy - 1.42, 2.1, 3.5), Math.max(1.8, room / Math.max(Math.abs(up), 0.01)));
       d.base = [
         Math.cos(a) * clamp(hx - 1.5, 3.6, 9),
-        -Math.sin(a) * clamp(hy - 1.42, 2.1, 3.5) + 0.42 + Math.sin(tNow * 0.5 + d.ang * 3) * 0.035,
+        up * ry + 0.42 + Math.sin(tNow * 0.5 + d.ang * 3) * 0.035,
         Math.sin(a) * 0.5,
       ];
     });
@@ -738,7 +767,9 @@ export function createWorldScene(
     direct(dt);
     cmx = damp(cmx, mx, 2, dt);
     cmy = damp(cmy, my, 2, dt);
-    cam.E = [cmx * 0.28, 0.32 + cmy * 0.14, camZ()];
+    // Eased, so the step back for Home's room doesn't jump on the way in and out of a desk or while the ring turns.
+    camZNow = camZNow ? damp(camZNow, camZ(), 2.6, dt) : camZ();
+    cam.E = [cmx * 0.28, 0.32 + cmy * 0.14, camZNow];
     cam.sx = damp(cam.sx, S.sxG, 3.2, dt);
     F_ = V.norm(V.sub(cam.C, cam.E));
     R_ = V.norm(V.cross(F_, [0, 1, 0]));
@@ -1124,10 +1155,11 @@ export function createWorldScene(
             lab("Stopped", p.x, y + 18, { s: 14, w: 520, al, c: "#ff9a92" });
             return;
           }
-          lab(q.side === "cand" ? `Score ${q.value.toFixed(1)}` : `${q.side === "sell" ? "Sell" : "Buy"} ${money(q.value)}`, p.x, y + 18, { s: 14, w: 520, al, c: "#dfe3e9" });
+          if (q.side === "cand" && q.move != null) lab(signedPct(q.move), p.x, y + 18, { s: 14, w: 520, al, c: q.move >= 0 ? "#7fe3b4" : "#ff9a92" });
+          else lab(q.side === "cand" ? `Score ${q.value.toFixed(1)}` : `${q.side === "sell" ? "Sell" : "Buy"} ${money(q.value)}`, p.x, y + 18, { s: 14, w: 520, al, c: "#dfe3e9" });
           const tag = q.state === "accept" ? ["Approved", "#7fe3b4"] : q.state === "reject" ? ["Rejected", "#ff9a92"] : q.state === "need" ? ["Needs Reason", "#f2c078"] : null;
           if (tag) lab(tag[0], p.x, y + 36, { s: 13.5, w: 550, al, c: tag[1] });
-          if (!tr && !dimmed && !hero) hit(hi++, "h:" + h.key, p.x, p.y, Math.max(r + 6, 34), q.side === "cand" ? `${h.key}, score ${q.value.toFixed(1)}` : `${h.key}, ${q.side === "sell" ? "sell" : "buy"} ${money(q.value)}`, () => cb.onHolding(h.key, "review"), Math.max(r + 6, 34) + r + 50);
+          if (!tr && !dimmed && !hero) hit(hi++, "h:" + h.key, p.x, p.y, Math.max(r + 6, 34), q.side === "cand" ? `${h.key}, score ${q.value.toFixed(1)}${q.move != null ? `, ${signedPct(q.move)} over 5 days` : ""}` : `${h.key}, ${q.side === "sell" ? "sell" : "buy"} ${money(q.value)}`, () => cb.onHolding(h.key, "review"), Math.max(r + 6, 34) + r + 50);
           return;
         }
         if (h.cand) {

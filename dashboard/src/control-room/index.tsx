@@ -8,6 +8,8 @@ import {
 } from "./router";
 import Topbar from "./chrome/Topbar";
 import BottomStrip from "./chrome/BottomStrip";
+import Toasts from "./chrome/Toasts";
+import { isFailedAction } from "../lib/toastStore";
 import FleetView from "./fleet/FleetView";
 import ReviewView from "./review/ReviewView";
 import ObservatoryView from "./observatory/ObservatoryView";
@@ -164,6 +166,7 @@ export default function ControlRoomApp() {
           )}
         </BulkOperationsProvider>
       </CrErrorBoundary>
+      {inWorld ? null : <Toasts look="cr" only={isFailedAction} />}
     </div>
   );
 }

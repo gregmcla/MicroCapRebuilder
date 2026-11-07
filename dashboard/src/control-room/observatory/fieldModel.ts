@@ -18,6 +18,8 @@ export interface FieldCandidate {
   ticker: string;
   score: number | null;
   sector: string;
+  /** Percent move over the last five daily closes. Null when unknown, and for runs before it was recorded. */
+  move: number | null;
 }
 export interface FieldProposal {
   id: string;
@@ -200,6 +202,7 @@ export function candidatesAt(events: FieldEvent[]): FieldCandidate[] {
         ticker,
         score: finite(r.s ?? r.score),
         sector: string(r.sec ?? r.sector),
+        move: finite(r.m5),
       },
     ];
   });

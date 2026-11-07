@@ -238,6 +238,26 @@ def deactivate(token) -> None:
         pass
 
 
+def cast_rows(candidates: list, sectors: dict, moves: dict, limit: int = 300) -> list:
+    """The scored stage's cast: every candidate the PM will see.
+
+    m5 is the percent move over the last five daily closes, as the scorer
+    computed it. The scorer reports 0.0 when it could not compute a move, so
+    a zero goes out as unknown rather than as a flat stock.
+    """
+    rows = []
+    for c in candidates[:limit]:
+        ticker = c.get("ticker")
+        move = moves.get(ticker)
+        rows.append({
+            "t": ticker,
+            "s": round(float(c.get("composite_score", 0)), 1),
+            "sec": sectors.get(ticker, ""),
+            "m5": round(float(move), 1) if move else None,
+        })
+    return rows
+
+
 def emit_stage(name: str, **payload) -> None:
     """Stage emit from anywhere in the pipeline. No-op without an active run."""
     em = _current.get()

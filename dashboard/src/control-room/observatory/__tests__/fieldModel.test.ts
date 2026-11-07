@@ -153,7 +153,15 @@ describe("Decision Field provenance", () => {
       ticker: "NEW",
       score: null,
       sector: "",
+      move: null,
     });
+  });
+  it("reads a candidate's real move from the cast", () => {
+    const ev = fieldEvents({
+      status: "running",
+      stages: [{ name: "scored", at_ms: 1, payload: { cast: [{ t: "AAA", s: 80, m5: -3.1 }, { t: "BBB", s: 70, m5: null }] } }],
+    });
+    expect(candidatesAt(ev).map((c) => c.move)).toEqual([-3.1, null]);
   });
   it("preserves a zero candidate board rather than using discovery's older list", () => {
     const ev = fieldEvents({

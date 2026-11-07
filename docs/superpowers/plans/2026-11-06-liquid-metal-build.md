@@ -35,7 +35,7 @@ The PM is a liquid mirror at the center of everything, and what it works with su
 - `world/model.ts`: pure adapters from API types to scene models, unit tested. Desk identity colors, sector colors, Next Move, signals, stop distances.
 - `world/WorldApp.tsx` and `world/sections/*`, `world/windows/*`: React chrome that reads the existing hooks in `lib/hooks.ts` and calls the existing `crApi` mutations.
 - **Reuse, don't rewrite, the logic:** `review/state.ts` and feasibility, `settings/settingsDraft.ts`, `riskControls.ts`, `dnaProposal.ts`, `clearMemoryPlan.ts`, `chrome/updateAll.ts`, `BulkOperationsContext`, `observatory/runState.ts`, `progressStage.ts`, `operations/derive.ts`, `intelligence/lessons.ts`, `portfolio/derive`. Only presentation is new.
-- Market dots in Analyze: placed client-side from a hash of ticker and sector. No new endpoint.
+- Market dots in Analyze: stand by real moves. The scored stage already has each candidate's move over five daily closes from scoring, so it sends them in the cast (`m5`). No new endpoint and no extra fetch. Runs recorded before this have no moves and keep score order.
 - Sound: reuse `lib/sounds.ts` and its modes.
 - Performance budget: 60 fps at 1440x900 on the Mac; the frame loop stops when the tab is hidden; polling intervals stay as they are.
 

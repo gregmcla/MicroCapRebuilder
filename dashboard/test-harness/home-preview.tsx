@@ -70,7 +70,12 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     const over = shown >= (doc?.stages ?? []).length;
     return new Response(JSON.stringify({ ...doc, status: over ? "complete" : "running", started_at: new Date(start + 1000).toISOString(), stages, thinking: (doc?.thinking ?? "").slice(0, Math.floor(passed * 60)) }), { status: 200, headers: { "Content-Type": "application/json" } });
   }
-  const body = snap[key];
+  let body = snap[key];
+  // ?moves=1: pretend five-close moves on a recorded run, because runs before the field have none.
+  if (new URLSearchParams(location.search).get("moves") === "1" && /\/analyze\/progress$/.test(url.pathname) && body) {
+    const doc = body as { stages?: { payload?: { cast?: { t: string; m5?: number | null }[] } }[] };
+    body = { ...doc, stages: doc.stages?.map((st) => (st.payload?.cast ? { ...st, payload: { ...st.payload, cast: st.payload.cast.map((c, i) => ({ ...c, m5: i % 7 === 6 ? null : Math.round(((i * 37) % 23 - 9) * 10.3) / 10 })) } } : st)) };
+  }
   return new Response(JSON.stringify(body ?? { detail: `Not in the preview snapshot: ${key}` }), {
     status: body === undefined ? 404 : 200, headers: { "Content-Type": "application/json" },
   });

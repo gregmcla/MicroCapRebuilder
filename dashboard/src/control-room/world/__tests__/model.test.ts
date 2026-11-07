@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { PortfolioState, PortfolioSummary, Position } from "../../../lib/types";
 import type { Obligation } from "../../lib/types";
-import { buildSceneDesks, deskColors, deskSignalText, nextMove, ringOrder, sessionLabel } from "../model";
+import { buildSceneDesks, byRealMove, deskColors, deskSignalText, nextMove, ringOrder, sessionLabel } from "../model";
 import { readWorldSwitch, worldHandles } from "../worldSwitch";
 
 const pos = (o: Partial<Position>): Position =>
@@ -78,5 +78,13 @@ describe("the view switch", () => {
     expect(worldHandles({ view: "review", pid: "max", state: null, mode: "full" })).toBe(true);
     expect(worldHandles({ view: "observatory", pid: "max", phase: null, mode: "full", launchMs: null })).toBe(true);
     expect(worldHandles({ view: "parity" })).toBe(false);
+  });
+});
+
+describe("byRealMove", () => {
+  it("runs from the biggest gain to the biggest loss, with unknown moves in the middle", () => {
+    const list = [{ t: "A", move: -4 }, { t: "B", move: null }, { t: "C", move: 9 }, { t: "D", move: 1 }];
+    expect(byRealMove(list).map((x) => x.t)).toEqual(["C", "D", "B", "A"]);
+    expect(list[0].t).toBe("A");
   });
 });

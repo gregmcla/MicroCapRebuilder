@@ -20,7 +20,7 @@ import OperationsWindow from "./OperationsWindow";
 import PositionView from "./PositionView";
 import ReviewWorld, { type ReviewCallbacks } from "./ReviewWorld";
 import { setWorldOn } from "./worldSwitch";
-import WorldToasts from "./WorldToasts";
+import Toasts from "../chrome/Toasts";
 import BookTab from "./sections/BookTab";
 import HealthTab from "./sections/HealthTab";
 import JournalTab from "./sections/JournalTab";
@@ -893,7 +893,7 @@ export default function WorldApp({ route }: { route: CrRoute }) {
           )}
         </>
       ) : null}
-      <WorldToasts />
+      <Toasts look="lm" />
     </div>
   );
 }

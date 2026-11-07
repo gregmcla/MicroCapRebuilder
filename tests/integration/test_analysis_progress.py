@@ -76,6 +76,25 @@ def test_progress_file_records_real_stage_sequence(
     assert "." in doc["started_at"], "launch identity needs millisecond precision"
 
 
+def test_cast_carries_real_moves_and_never_a_fake_flat():
+    from analysis_progress import cast_rows
+
+    rows = cast_rows(
+        [{"ticker": "UP", "composite_score": 71.26},
+         {"ticker": "DOWN", "composite_score": 60},
+         {"ticker": "NODATA", "composite_score": 50},
+         {"ticker": "UNSEEN", "composite_score": 40}],
+        {"UP": "Technology"},
+        {"UP": 4.27, "DOWN": -3.14, "NODATA": 0.0},
+    )
+    assert rows[0] == {"t": "UP", "s": 71.3, "sec": "Technology", "m5": 4.3}
+    assert rows[1]["m5"] == -3.1
+    # The scorer's 0.0 means it couldn't compute a move, so it is unknown.
+    assert rows[2]["m5"] is None
+    assert rows[3]["m5"] is None
+    assert len(cast_rows([{"ticker": "A"}] * 5, {}, {}, limit=3)) == 3
+
+
 def test_streaming_thinking_lands_in_progress_file(
     seed_portfolio, mock_anthropic, mock_yfinance, mock_public_com, mock_news_off,
 ):

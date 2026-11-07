@@ -1,5 +1,5 @@
 /** Toast notification store — global, ephemeral user feedback.
- *  Rendered by <Toaster /> (mounted once in App) and driven via lib/toast.ts.
+ *  Rendered by control-room/chrome/Toasts and driven via lib/toast.ts.
  *  Callable from non-React code (api layer, query cache) via getState().push. */
 
 import { create } from "zustand";
@@ -77,3 +77,14 @@ export const useToastStore = create<ToastStore>((set, get) => ({
   dismiss: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
   clear: () => set({ toasts: [] }),
 }));
+
+/** The newest three toasts, or the newest three that pass `only`. */
+export function toastsToShow(toasts: readonly Toast[], only?: (t: Toast) => boolean): Toast[] {
+  return (only ? toasts.filter(only) : toasts).slice(-3);
+}
+
+/** A failed or partly failed action. Read failures (lib's query cache keys them `query:`) are left out:
+ *  a failing poll would refresh its toast for as long as it fails. */
+export function isFailedAction(t: Toast): boolean {
+  return (t.kind === "error" || t.kind === "warning") && !t.dedupeKey?.startsWith("query:");
+}

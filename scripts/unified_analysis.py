@@ -450,6 +450,9 @@ def _run_ai_driven_analysis(
     _gate_note = ""
     _board_input_tickers: list[str] = []
     _full_scored_candidates: list[dict] = []
+    # Real five-close moves from scoring, for the Analyze view only. Kept apart
+    # from the candidate dicts so nothing here reaches the PM prompt.
+    _candidate_moves: dict[str, float] = {}
     _gate_outcomes: list[dict] = []
     _gate_survivors: list[dict] = []
     if mode == "sells_only":
@@ -572,6 +575,7 @@ def _run_ai_driven_analysis(
                         except Exception as e:
                             logging.warning("reentry_guard: AI path failed for %s: %s", s.ticker, e)
                     scored_candidates.append(candidate)
+                    _candidate_moves[s.ticker] = s.momentum_5d
             scored_candidates.sort(key=lambda x: x["composite_score"], reverse=True)
             print(f"  Scored {len(scored_candidates)} candidate(s) for AI review")
 
@@ -686,7 +690,7 @@ def _run_ai_driven_analysis(
         ))
 
     try:
-        from analysis_progress import emit_stage as _emit
+        from analysis_progress import cast_rows as _cast_rows, emit_stage as _emit
         _top = sorted(scored_candidates, key=lambda c: c.get("composite_score", 0), reverse=True)[:3]
         # Full cast for the Observatory sky: every candidate the PM will see,
         # with its real composite score and sector (when known).
@@ -700,10 +704,7 @@ def _run_ai_driven_analysis(
               candidates=len(scored_candidates),
               top=[{"ticker": c.get("ticker"), "score": round(float(c.get("composite_score", 0)), 1)}
                    for c in _top],
-              cast=[{"t": c.get("ticker"),
-                     "s": round(float(c.get("composite_score", 0)), 1),
-                     "sec": _smap.get(c.get("ticker"), "")}
-                    for c in scored_candidates][:300])
+              cast=_cast_rows(scored_candidates, _smap, _candidate_moves))
     except Exception as _emit_exc:
         _diag.warning("analyze %s: board progress update failed: %s",
                       state.portfolio_id, _emit_exc)

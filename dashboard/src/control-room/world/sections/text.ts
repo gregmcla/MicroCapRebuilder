@@ -1,4 +1,8 @@
 // Dates and wording shared by the desk tabs and windows.
+export function signedPct(value: number): string {
+  return `${value < 0 ? "–" : "+"}${Math.abs(value).toFixed(1)}%`;
+}
+
 export function shortDate(value: string | null | undefined): string {
   if (!value) return "";
   const d = new Date(value.length <= 10 ? `${value}T12:00:00` : value.replace(" ", "T"));
