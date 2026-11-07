@@ -64,7 +64,9 @@ def _sold_lots(transactions: pd.DataFrame, session_date: date):
         held = (earlier.loc[earlier["action"].isin(_BUYS), "shares"].sum()
                 - earlier.loc[earlier["action"].isin(_SELLS), "shares"].sum())
         bought = []
-        for row in rows[rows["_day"] == day].sort_values("date", kind="stable").itertuples():
+        # Ledger order, which is the order things happened. Sorting by the date text would
+        # put Close Every Position's date-only rows ahead of that day's timestamped buys.
+        for row in rows[rows["_day"] == day].itertuples():
             if row.action in _BUYS:
                 bought.append([float(row.shares), float(row.price)])
                 continue

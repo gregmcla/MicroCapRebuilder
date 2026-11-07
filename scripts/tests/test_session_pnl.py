@@ -64,6 +64,13 @@ def test_a_sale_of_old_and_new_shares_uses_each_reference():
     assert session_pnl.sold_today_pnl(ledger, SESSION, _closes(APG=44.0)) == -450.0
 
 
+def test_close_every_position_counts_a_same_day_buy_from_its_fill():
+    # Close Every Position saves a date with no time, which sorts ahead of the morning's
+    # timestamped buy. The ledger's own order says the buy came first.
+    ledger = _ledger(_row("2026-11-05T10:00:00", "PODD", "BUY", 499, 144.06), _row("2026-11-05", "PODD", "SELL", 499, 146.51))
+    assert session_pnl.sold_today_pnl(ledger, SESSION, _closes(PODD=156.12)) == 1222.55
+
+
 def test_a_missing_close_leaves_that_name_out_and_says_so(caplog):
     ledger = _ledger(
         _row("2026-11-03", "APG", "BUY", 100, 43.0), _row("2026-11-03", "MO", "BUY", 10, 50.0),

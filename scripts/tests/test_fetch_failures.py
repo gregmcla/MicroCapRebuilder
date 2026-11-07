@@ -72,6 +72,54 @@ def test_partial_frame_fails_only_the_missing_ticker():
     _assert_partition(prices, failures, TICKERS)
 
 
+def _three_days(**closes):
+    today = pd.Timestamp.today().normalize()
+    idx = pd.to_datetime([today - pd.Timedelta(days=2), today - pd.Timedelta(days=1), today])
+    return idx, closes
+
+
+def test_a_missing_newest_bar_is_a_failure_not_yesterdays_price():
+    """Yahoo left Friday blank for 4 of 14 names on 2026-11-06. Dropping the blank made
+    Thursday's close the price and Thursday's move the day change."""
+    idx, closes = _three_days(AAA=[29.13, 27.08, float("nan")], BBB=[5.17, 5.04, 4.92])
+    df = pd.concat({"Close": pd.DataFrame(closes, index=idx)}, axis=1)
+    with patch.object(ps.yf, "download", return_value=df):
+        prices, failures, prev, today = ps.fetch_prices_batch(["AAA", "BBB"])
+    assert "AAA" in failures and "AAA" not in prices
+    assert "AAA" not in prev and "AAA" not in today
+    assert prices["BBB"] == 4.92 and prev["BBB"] == 5.04
+    _assert_partition(prices, failures, ["AAA", "BBB"])
+
+
+def test_a_blank_on_an_older_day_does_not_fail_the_ticker():
+    idx, closes = _three_days(AAA=[29.13, float("nan"), 26.95], BBB=[5.17, 5.04, 4.92])
+    df = pd.concat({"Close": pd.DataFrame(closes, index=idx)}, axis=1)
+    with patch.object(ps.yf, "download", return_value=df):
+        prices, failures, prev, _today = ps.fetch_prices_batch(["AAA", "BBB"])
+    assert prices["AAA"] == 26.95 and prev["AAA"] == 29.13
+    assert failures == []
+
+
+def test_a_single_ticker_with_a_blank_newest_bar_fails():
+    idx, closes = _three_days(AAA=[29.13, 27.08, float("nan")])
+    df = pd.DataFrame({"Close": closes["AAA"]}, index=idx)
+    with patch.object(ps.yf, "download", return_value=df):
+        prices, failures, prev, today = ps.fetch_prices_batch(["AAA"])
+    assert prices == {} and failures == ["AAA"] and prev == {} and today == {}
+
+
+def test_a_failed_fetch_keeps_the_holding_as_it_was_on_disk():
+    """What the failure buys: the mark and the day change stay as last saved."""
+    row = {"ticker": "AAA", "shares": 100, "avg_cost_basis": 20.0, "current_price": 26.95,
+           "market_value": 2695.0, "unrealized_pnl": 695.0, "unrealized_pnl_pct": 34.75,
+           "day_change": -13.0, "day_change_pct": -0.48, "regular_session_change": -13.0,
+           "regular_session_change_pct": -0.48, "extended_hours_change": 0.0,
+           "extended_hours_change_pct": 0.0, "price_high": 30.0, "entry_date": "2026-01-02"}
+    out = ps._update_positions_with_prices(pd.DataFrame([row]), {}, {}, {})
+    for key in ("current_price", "market_value", "day_change", "regular_session_change"):
+        assert out.iloc[0][key] == row[key]
+
+
 def test_update_stale_tracker_survives_a_total_outage(tmp_path, monkeypatch):
     """E1a: a total-batch failure must NOT clear an accumulated stale tracker."""
     monkeypatch.setattr(ps, "_get_stale_tracker_file",

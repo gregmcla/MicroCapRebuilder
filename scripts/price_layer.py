@@ -214,6 +214,13 @@ def fetch_prices_batch(tickers: list, crash_sink: Optional[dict] = None) -> tupl
             vals = close_col[ticker].dropna()
         if len(vals) == 0:
             return None, None
+        # A blank newest bar must not turn the day before into today: dropping it would
+        # book the older close as the price and the older move as the day change (Yahoo
+        # did this to 4 of 14 names on 2026-11-06). Failing keeps the last saved mark.
+        if vals.index[-1] != close_col.index[-1]:
+            _diag.warning("no %s bar for %s (last is %s), treated as a failed fetch",
+                          close_col.index[-1], ticker, vals.index[-1])
+            return None, None
         current = float(vals.iloc[-1])
         prev = float(vals.iloc[-2]) if len(vals) >= 2 else None
         if prev and prev > 0 and current > 0:
