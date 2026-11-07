@@ -433,22 +433,21 @@ to -$93,136 and the fleet from -$77,769 to -$167,293, against an equity change o
 
 ## Private hosting and development (verified 2026-10-23)
 
-The private OVH VPS is authoritative on the approved immutable v46 release `v46-e77f5281722f`,
-deployed 2026-11-06 16:30-16:36 ET from main `b133ae56f`, at Greg's request, during his hold on deploys for design work.
-It adds Clear Memory in Desk Settings and stops counting API request workers as a scan thread leak. No desk was cleared and no desk config changed. It uses v42's venv and
-pandas 3.1.1. Harness 805 passed, 2 skipped, 3 deselected. After the switch, API state is identical for every desk, `mcr verify`
-reconciles on all 6 listed desks, and health is green. Rollback to v45:
-`systemd-run --unit=mcr-rollback-v46 -p RuntimeMaxSec=15min --wait --collect /opt/mcr/venvs/v42-pandas-3.1.1/bin/python -B /var/tmp/mcr-v46-input/deploy-v46.py rollback`.
-Materials are in `~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v46-20261106/`; the next release is v47.
-The first attempt (r1, 16:16 ET) rolled back by itself: after the close, the API's health reads refreshed 26 `yf_cache` files, which failed the deploy's state parity check. No desk data changed. `deploy-v46.py` now leaves `data/yf_cache/` out of the two parity checks made once the API is up; roll that forward.
+The private OVH VPS is authoritative on the approved immutable v47 release `v47-1f2bb7dae400`,
+deployed 2026-11-06 18:45-18:52 ET from main `1d33beec2`, at Greg's request, during his hold on deploys for design work.
+It adds Approve and Demote for lessons in the Learning view and lets Clear Memory clear approved lessons. No lesson is approved, no desk was cleared and no desk config changed. It uses v42's venv and
+pandas 3.1.1. Harness 819 passed, 2 skipped, 3 deselected. After the switch, API state is identical for every desk, `mcr verify`
+reconciles on all 6 listed desks, and health is green. Rollback to v46:
+`systemd-run --unit=mcr-rollback-v47 -p RuntimeMaxSec=15min --wait --collect /opt/mcr/venvs/v42-pandas-3.1.1/bin/python -B /var/tmp/mcr-v47-input/deploy-v47.py rollback`.
+Materials are in `~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v47-20261106/`; the next release is v48.
+
+Before v47, v46 was the release: `v46-e77f5281722f`, deployed 2026-11-06 16:30-16:36 ET from main `b133ae56f`, with Clear Memory and the scan thread alarm fix. Its first attempt rolled back by itself when the API's health reads refreshed 26 `yf_cache` files after the close; the deploy script now leaves `data/yf_cache/` out of the parity checks made once the API is up. Roll that forward.
 
 Before v46, v45 was the release: `v45-b59c90707bc1`, deployed 2026-11-06 15:16-15:22 ET from main `7d98f0739`, with the per-desk Market Regime switch.
 
-Before v45, v44 was the release: `v44-ccbcbf5eb587`, deployed 2026-11-05 19:15-19:22 ET from main `33357f2e3`, with two changes: Today counts shares sold today, and nightly what-if grading is off.
-
 Free disk is 36 GiB since 2026-11-05 19:44 ET: the deploy copies v8 to v40 (43 folders, 26.7 GB) are compressed to 4.8 GB in
 `/var/lib/mcr-old-deploys-20261105/` (`CONTENTS.txt`, `SHA256SUMS`, unpack with `zstd -d --long=27`), each batch compared to its originals first.
-Copies v41 to v46 stay in place for rollback. Deploys add about 0.7 GB each and never rotate. The server has a 2 GB swap file (`/swapfile`, in fstab, `vm.swappiness=10`), added 2026-11-05.
+Copies v41 to v47 stay in place for rollback. Deploys add about 0.7 GB each and never rotate. The server has a 2 GB swap file (`/swapfile`, in fstab, `vm.swappiness=10`), added 2026-11-05.
 
 Before v44, v42 was the release: `v42-4f7bd5654dc6`,
 deployed 2026-11-04 19:15-19:22 ET from main `4fd3d3780`. v43 (`v43-9a3c897c9796`, all three parts of the dashboard rebuild
