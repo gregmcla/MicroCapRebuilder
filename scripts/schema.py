@@ -80,6 +80,12 @@ DAILY_SNAPSHOT_COLUMNS = [
     "day_pnl_pct",
     "benchmark_value",  # For comparison (e.g., ^RUT)
 ]
+# The regular session's P&L, from close to close. day_pnl compares equity between two
+# updates, so it also carries any after-hours prices those updates saw. Blank on rows
+# older than 2026-11-06 and whenever it is not known; readers fall back to day_pnl.
+DAILY_SNAPSHOT_OPTIONAL_COLUMNS = [
+    "regular_session_pnl",
+]
 
 # ─── Action Types ─────────────────────────────────────────────────────────────
 class Action:

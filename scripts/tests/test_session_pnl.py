@@ -112,6 +112,27 @@ def test_prior_closes_are_read_from_before_the_session_and_only_hits_are_cached(
     session_pnl._close_cache.clear()
 
 
+# ─── The regular-session number saved with each day's snapshot ───────────────
+
+def _positions(*changes):
+    return pd.DataFrame({"ticker": [f"T{i}" for i in range(len(changes))], "regular_session_change": list(changes)})
+
+
+def test_session_total_adds_held_moves_and_what_was_sold():
+    ledger = _ledger(_row("2026-11-03", "APG", "BUY", 100, 43.0), _row("2026-11-05T12:46:39", "APG", "SELL", 100, 40.0))
+    assert session_pnl.session_total(_positions(-50.0, 20.0), ledger, SESSION, _closes(APG=44.0)) == -430.0
+
+
+def test_session_total_of_an_empty_book_is_what_was_sold():
+    ledger = _ledger(_row("2026-11-03", "APG", "BUY", 100, 43.0), _row("2026-11-05T12:46:39", "APG", "SELL", 100, 40.0))
+    assert session_pnl.session_total(pd.DataFrame(), ledger, SESSION, _closes(APG=44.0)) == -400.0
+
+
+def test_session_total_is_unknown_when_positions_carry_no_session_moves():
+    held = pd.DataFrame({"ticker": ["MO"], "shares": [10]})
+    assert session_pnl.session_total(held, _ledger(), SESSION, _closes()) is None
+
+
 # ─── The routes ──────────────────────────────────────────────────────────────
 
 class _FrozenDate(date):

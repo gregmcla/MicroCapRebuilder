@@ -111,3 +111,14 @@ def sold_today_pnl(transactions: pd.DataFrame, session_date: date, closes=None) 
     except Exception as exc:
         logger.warning("Today could not include shares sold today: %s", exc)
         return 0.0
+
+
+def session_total(positions, transactions, session_date: date, closes=None):
+    """The regular session's P&L: each held position's move plus the shares sold today.
+
+    None when the positions carry no session moves, so a caller never saves a guess."""
+    has_rows = positions is not None and not positions.empty
+    if has_rows and "regular_session_change" not in positions.columns:
+        return None
+    held = float(pd.to_numeric(positions["regular_session_change"], errors="coerce").fillna(0).sum()) if has_rows else 0.0
+    return round(held + sold_today_pnl(transactions, session_date, closes), 2)

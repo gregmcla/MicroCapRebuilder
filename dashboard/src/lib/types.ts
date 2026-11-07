@@ -355,6 +355,8 @@ export interface Snapshot {
   day_pnl: number;
   day_pnl_pct: number;
   benchmark_value: number | null;
+  /** Close to close. Null on older rows; day_pnl also carries after-hours prices. */
+  regular_session_pnl?: number | null;
 }
 
 export interface RegimeAnalysis {

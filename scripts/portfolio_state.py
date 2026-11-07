@@ -40,6 +40,7 @@ from schema import (
     POSITION_COLUMNS,
     POSITION_OPTIONAL_COLUMNS,
     DAILY_SNAPSHOT_COLUMNS,
+    DAILY_SNAPSHOT_OPTIONAL_COLUMNS,
     Action,
 )
 from market_regime import (
@@ -301,7 +302,8 @@ def load_portfolio_state(fetch_prices: bool = True, portfolio_id: str | None = N
     positions = _load_csv(get_positions_file(portfolio_id), POSITION_COLUMNS,
                           optional=POSITION_OPTIONAL_COLUMNS)
     transactions = _load_csv(get_transactions_file(portfolio_id), TRANSACTION_COLUMNS)
-    snapshots = _load_csv(get_daily_snapshots_file(portfolio_id), DAILY_SNAPSHOT_COLUMNS)
+    snapshots = _load_csv(get_daily_snapshots_file(portfolio_id), DAILY_SNAPSHOT_COLUMNS,
+                          optional=DAILY_SNAPSHOT_OPTIONAL_COLUMNS)
 
     # Calculate cash from transactions
     cash = calculate_cash(transactions, config["starting_capital"])
@@ -1074,6 +1076,15 @@ def save_snapshot(state: PortfolioState, benchmark_value: Optional[float] = None
         "benchmark_value": benchmark_value if benchmark_value else "",
     }
 
+    # The regular-session P&L can only be read while today's moves are on the positions.
+    # Before the open they are yesterday's, and after 8 PM or on a weekend an Update must
+    # not disturb the number the session ended with, so those keep what today's row has.
+    regular_session_pnl = None
+    from data_freshness import market_status
+    if market_status() in {"OPEN", "AFTER_HOURS"}:
+        from session_pnl import session_total
+        regular_session_pnl = session_total(state.positions, state.transactions, date.fromisoformat(today))
+
     # Load existing snapshots, remove today's entry if exists, append new
     snapshots_file = get_daily_snapshots_file(state.portfolio_id)
     # Cross-process lock: read+filter+write must be atomic across cron + API
@@ -1081,10 +1092,16 @@ def save_snapshot(state: PortfolioState, benchmark_value: Optional[float] = None
     with portfolio_lock(state.portfolio_id):
         if snapshots_file.exists():
             df = pd.read_csv(snapshots_file)
+            if regular_session_pnl is None and "regular_session_pnl" in df.columns:
+                kept = pd.to_numeric(df.loc[df["date"] == today, "regular_session_pnl"], errors="coerce").dropna()
+                if not kept.empty:
+                    regular_session_pnl = float(kept.iloc[-1])
             df = df[df["date"] != today]
         else:
             df = pd.DataFrame(columns=DAILY_SNAPSHOT_COLUMNS)
 
+        if regular_session_pnl is not None:
+            snapshot["regular_session_pnl"] = regular_session_pnl
         df = concat_rows([df, pd.DataFrame([snapshot])])
         tmp_file = snapshots_file.with_name(snapshots_file.name + ".tmp")
         try:

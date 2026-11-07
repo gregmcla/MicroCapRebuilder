@@ -29,6 +29,14 @@ export function lastSession(snapshots: Snapshot[] | undefined): Snapshot | null 
     }) ?? null
   );
 }
+/** A session's P&L and percent: close to close where the day saved it, else the
+ * change in equity between two updates, which can carry after-hours prices. */
+export function sessionMove(session: Snapshot): { pnl: number; pct: number } {
+  const pnl = session.regular_session_pnl;
+  if (pnl === null || pnl === undefined) return { pnl: session.day_pnl, pct: session.day_pnl_pct };
+  const opened = session.total_equity - pnl;
+  return { pnl, pct: opened > 0 ? (pnl / opened) * 100 : 0 };
+}
 export function sessionLabel(date: string): string {
   return WEEKDAY[new Date(`${date}T12:00:00`).getDay()] ?? date;
 }

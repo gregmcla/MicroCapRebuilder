@@ -404,6 +404,9 @@ def correct_history(snapshots, shares: int, price: float, when: datetime, closes
             set_cell(out, i, "cash", round(float(row["cash"]) + d_cash, 2))
             set_cell(out, i, "positions_value", round(float(row["positions_value"]) + d_pos, 2))
             set_cell(out, i, "total_equity", new_equity)
+            # The saved session number predates the restatement; blank means fall back to day_pnl.
+            if "regular_session_pnl" in out.columns:
+                set_cell(out, i, "regular_session_pnl", float("nan"))
             day_pnl = round(float(row["day_pnl"]) + d_eq - prev_delta, 2)
             set_cell(out, i, "day_pnl", day_pnl)
             if prev_equity:

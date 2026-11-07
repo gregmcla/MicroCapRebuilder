@@ -85,6 +85,71 @@ def test_update_position_first_buy_keeps_number_columns(seed_portfolio):
     ]
 
 
+@pytest.fixture(autouse=True)
+def _market_closed(monkeypatch):
+    """The recorded text below has no regular-session column, whatever time the suite runs."""
+    import data_freshness
+    monkeypatch.setattr(data_freshness, "market_status", lambda *_a, **_k: "CLOSED")
+
+
+def _saved(desk):
+    return pd.read_csv(desk.daily_snapshots_path()).set_index("date")
+
+
+def test_save_snapshot_saves_the_regular_session_during_the_day(seed_portfolio, monkeypatch):
+    import data_freshness
+    import session_pnl
+    from portfolio_state import load_portfolio_state, save_snapshot
+
+    monkeypatch.setattr(data_freshness, "market_status", lambda *_a, **_k: "AFTER_HOURS")
+    monkeypatch.setattr(session_pnl, "session_total", lambda *_a, **_k: -123.45)
+    desk = seed_portfolio(snapshots=[{
+        "date": "2026-01-02", "cash": 1.0, "positions_value": 2.0, "total_equity": 3.0,
+        "day_pnl": 0.0, "day_pnl_pct": 0.0, "benchmark_value": 2900.5,
+    }])
+    state = load_portfolio_state(fetch_prices=False, portfolio_id=desk.portfolio_id)
+    save_snapshot(state, benchmark_value=2901.25)
+
+    saved = _saved(desk)
+    assert saved.loc[date.today().isoformat(), "regular_session_pnl"] == -123.45
+    assert pd.isna(saved.loc["2026-01-02", "regular_session_pnl"])  # older rows stay blank
+    assert saved["regular_session_pnl"].dtype.kind == "f"
+
+
+@pytest.mark.parametrize("status", ["CLOSED", "WEEKEND", "PRE_MARKET"])
+def test_an_update_outside_the_session_keeps_the_number_the_day_ended_with(seed_portfolio, monkeypatch, status):
+    import data_freshness
+    import session_pnl
+    from portfolio_state import load_portfolio_state, save_snapshot
+
+    today = date.today().isoformat()
+    monkeypatch.setattr(data_freshness, "market_status", lambda *_a, **_k: status)
+    monkeypatch.setattr(session_pnl, "session_total", lambda *_a, **_k: pytest.fail("must not be recomputed"))
+    desk = seed_portfolio(snapshots=[{
+        "date": today, "cash": 1.0, "positions_value": 2.0, "total_equity": 3.0,
+        "day_pnl": 0.0, "day_pnl_pct": 0.0, "benchmark_value": 2900.5, "regular_session_pnl": -14248.6,
+    }])
+    pd.DataFrame([{
+        "date": today, "cash": 1.0, "positions_value": 2.0, "total_equity": 3.0,
+        "day_pnl": 0.0, "day_pnl_pct": 0.0, "benchmark_value": 2900.5, "regular_session_pnl": -14248.6,
+    }]).to_csv(desk.daily_snapshots_path(), index=False)
+    state = load_portfolio_state(fetch_prices=False, portfolio_id=desk.portfolio_id)
+    save_snapshot(state, benchmark_value=2901.25)
+
+    assert _saved(desk).loc[today, "regular_session_pnl"] == -14248.6
+
+
+def test_an_update_outside_the_session_adds_no_column_to_a_file_without_one(seed_portfolio, monkeypatch):
+    import data_freshness
+    from portfolio_state import load_portfolio_state, save_snapshot
+
+    monkeypatch.setattr(data_freshness, "market_status", lambda *_a, **_k: "WEEKEND")
+    desk = seed_portfolio()
+    state = load_portfolio_state(fetch_prices=False, portfolio_id=desk.portfolio_id)
+    save_snapshot(state, benchmark_value=2901.25)
+    assert "regular_session_pnl" not in _saved(desk).columns
+
+
 def test_save_snapshot_first_row_of_the_day_replaces_cleanly(seed_portfolio):
     from portfolio_state import load_portfolio_state, save_snapshot
 
