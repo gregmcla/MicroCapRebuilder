@@ -433,15 +433,17 @@ to -$93,136 and the fleet from -$77,769 to -$167,293, against an equity change o
 
 ## Private hosting and development (verified 2026-10-23)
 
-The private OVH VPS is authoritative on the approved immutable v49 release `v49-64d76ab11361`,
-deployed 2026-11-06 22:06-22:13 ET from main `fc09e9147`, at Greg's go.
-It has three backend fixes and no dashboard change. A blank newest Yahoo bar is now a failed fetch, so a holding keeps its last saved mark, Analyze drops that candidate and a fill is refused until Yahoo has a price. Today on shares sold reads the day's rows in ledger order, so a same-day buy closed by Close Every Position counts from its fill (MAX -$35,035 became -$28,093). Clear Memory with the PM's notes now works on the server, where it had always rolled back with a 400 because journal paths run through the release's data link; not yet run for real. It uses v42's venv and
-pandas 3.1.1. Harness 832 passed, 2 skipped, 3 deselected. After the switch, API state is identical for every desk, `mcr verify`
-reconciles on all 6 listed desks, health is green, and MAX's waiting batch of 11 buys is intact. Rollback to v48:
-`systemd-run --unit=mcr-rollback-v49 -p RuntimeMaxSec=15min --wait --collect /opt/mcr/venvs/v42-pandas-3.1.1/bin/python -B /var/tmp/mcr-v49-input/deploy-v49.py rollback`.
-Materials are in `~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v49-20261106/`; the next release is v50. Native snapshots stood at 13 of the cap of 14 after this deploy; the nightly job rotates them, so check headroom before v50.
+The private OVH VPS is authoritative on the approved immutable v51 release `v51-3b08455983e2`,
+deployed 2026-11-06 about 23:30-23:36 ET from main `c25644026`, at Greg's go. v50 was uploaded and replaced before deploying, so that number is skipped.
+It saves each day's regular-session P&L in the optional snapshot column `regular_session_pnl`, which Home uses with the market closed, so after-hours prices no longer leak in (Friday reads -$52,868; older rows fall back to `day_pnl`; `mcr correct` blanks rows it restates; an Update before the open, after 8 PM or on a weekend keeps the day's number). The Analyze cast sends each candidate's five-close move, and the new view arranges its dots by it on runs after this release. Classic shows failed actions as toasts through `chrome/Toasts.tsx`; read failures stay out on purpose. In the new view, the top desk orb clears the top bar on short windows. It uses v42's venv and
+pandas 3.1.1. Harness 841 passed, 2 skipped, 3 deselected. After the switch, API state is identical for every desk, `mcr verify`
+reconciles on all 6 listed desks, health is green, and MAX's waiting batch of 11 buys is intact. Checked in Chrome on the live site, looking only: Classic Home, Trade Review with MAX's batch, new-view Home, no console errors. Not yet seen on the real server: real Analyze moves, or a toast from a real failed action. Rollback to v49:
+`systemd-run --unit=mcr-rollback-v51 -p RuntimeMaxSec=15min --wait --collect /opt/mcr/venvs/v42-pandas-3.1.1/bin/python -B /var/tmp/mcr-v51-input/deploy-v51.py rollback`.
+Materials are in `~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v51-20261107/`; the next release is v52. To clear backup headroom before the 3:00 ET rotation, `systemctl start mcr-backup.service` runs the same job by hand: about 4 minutes, API down about 3 (13 to 7 on 2026-11-06, memory peak 5.0 GB against 1.5 GB the night before, not explained).
 
-**Open from the 2026-11-06 Today trace.** True Friday fleet P&L was -$52,868. An Update at 21:03 ET, before v49, marked PHR, FLYW, AII, DDI and ABBV at Thursday's close. Those marks should correct at the next weekday 9:32 update. Friday's snapshot rows stay off by about MAX2 -$4,121, Asymmetric Catalyst +$1,129 and Durable Value -$716 unless restated; Greg hasn't decided. Home's closed-market session total still sums snapshot `day_pnl`, which compares 4:15 PM equity on both days and so includes after-hours moves; fixing it needs a saved regular-session number.
+**Left from the 2026-11-06 Today trace.** True Friday fleet P&L was -$52,868. An Update at 21:03 ET, before v49, marked PHR, FLYW, AII, DDI and ABBV at Thursday's close, so live equity, Net P&L and Today read wrong until the next weekday 9:32 update re-marks them. Friday's snapshot rows were corrected at Greg's request (MAX2 +$4,121.32, Asymmetric Catalyst -$1,129.00, Durable Value +$721.45), with `regular_session_pnl` set on all six desks; originals are in `/var/tmp/mcr-friday-fix-20261106/` on the server.
+
+Before v51, v49 was the release: `v49-64d76ab11361`, deployed 2026-11-06 22:06-22:13 ET from main `fc09e9147`. A blank newest Yahoo bar became a failed fetch, so a holding keeps its last saved mark, Analyze drops that candidate and a fill is refused until Yahoo has a price. Today on shares sold reads the ledger in order, and Clear Memory with the PM's notes works on the server (not yet run for real).
 
 Before v49, v48 was the release: `v48-58cc34a72556`, deployed 2026-11-06 20:47-20:53 ET from main `64d7dd15f`, with the Liquid Metal view off by default behind a New View button. Classic also runs the Trade Review, Analyze and Settings logic moved into shared files. In the new view, autosave, Analyze launch and Update have since been used by Greg; first real commit, Manual Trade and New Desk haven't.
 
@@ -453,7 +455,7 @@ Before v46, v45 was the release: `v45-b59c90707bc1`, deployed 2026-11-06 15:16-1
 
 Free disk is 36 GiB since 2026-11-05 19:44 ET: the deploy copies v8 to v40 (43 folders, 26.7 GB) are compressed to 4.8 GB in
 `/var/lib/mcr-old-deploys-20261105/` (`CONTENTS.txt`, `SHA256SUMS`, unpack with `zstd -d --long=27`), each batch compared to its originals first.
-Copies v41 to v49 stay in place for rollback. Deploys add about 0.7 GB each and never rotate. The server has a 2 GB swap file (`/swapfile`, in fstab, `vm.swappiness=10`), added 2026-11-05.
+Copies v41 to v49 and v51 stay in place for rollback. Deploys add about 0.7 GB each and never rotate. The server has a 2 GB swap file (`/swapfile`, in fstab, `vm.swappiness=10`), added 2026-11-05.
 
 Before v44, v42 was the release: `v42-4f7bd5654dc6`,
 deployed 2026-11-04 19:15-19:22 ET from main `4fd3d3780`. v43 (`v43-9a3c897c9796`, all three parts of the dashboard rebuild

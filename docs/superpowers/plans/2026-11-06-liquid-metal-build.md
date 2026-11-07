@@ -54,7 +54,7 @@ Each ends with tests, lint, build, a live Chrome check against the harness, and 
 
 ## Status, 2026-11-06 evening
 
-Stages 1 to 6 are built and merged to main, and went live behind the switch in v48 (2026-11-06 20:53 ET). Classic stays the default. Every route except the developer parity page opens in the world when the switch is on.
+Stages 1 to 6 are built and merged to main, and went live behind the switch in v48 (2026-11-06 20:53 ET). Real Analyze moves, Classic toasts and the top orb fix went live in v51. Classic stays the default. Every route except the developer parity page opens in the world when the switch is on.
 
 Shared logic moved, not copied: `review/useTradeReview.ts`, `observatory/useAnalyzeRun.ts`, `settings/settingsGroups.ts`. Classic and the world use the same code; Classic's tests pass unchanged.
 
