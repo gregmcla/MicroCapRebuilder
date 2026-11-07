@@ -53,7 +53,7 @@ export type SceneTab = "book" | "watch" | "review";
 export interface ScenePick {
   ticker: string;
   sector: string;
-  side: "buy" | "sell" | "stopped";
+  side: "buy" | "sell" | "stopped" | "cand";
   value: number;
   state: "none" | "accept" | "reject" | "need";
 }
@@ -77,7 +77,8 @@ export interface WorldScene {
   setScroll(px: number, dockX: number, dockY: number): void;
   setHero(ticker: string | null): void;
   /** Trade Review: picks as orbs around the PM. Null returns to the book. */
-  setPicks(picks: ScenePick[] | null): void;
+  setPicks(picks: ScenePick[] | null, shift?: number): void;
+  setScanning(on: boolean): void;
   pickScreen(ticker: string): { x: number; y: number; r: number } | null;
   hoverPick(ticker: string | null): void;
   setDimmed(on: boolean): void;
@@ -254,6 +255,9 @@ export function createWorldScene(
     onEnd?: () => void;
   } | null = null;
   let scanR = -1;
+  let scanning = false;
+  let scanT = 0;
+  let pickShift = -0.3;
   let secLabels: { k: string; p: Vec3; pct: number; L: Holding[] }[] = [];
   const S = { z: 0, pz: 0, intro: 0, dust: 0.2, tint: [0, 0, 0] as Vec3, sc: 0, sy: 0, sb: 0, deep: 0, dockX: 60, dockY: 100, sxG: 0 };
   const pm = {
@@ -515,7 +519,7 @@ export function createWorldScene(
         const rx = ring ? 4.2 : 3.15;
         const ry = ring ? 2.86 : 2.3;
         h.lay = [Math.cos(a) * rx, Math.sin(a) * ry + 0.05, -Math.sin(a) * 0.4];
-        h.sz = 0.2 + 0.2 * Math.sqrt(x.value / maxV);
+        h.sz = x.side === "cand" ? (n > 12 ? 0.15 : 0.2) + 0.14 * clamp((x.value - Math.min(...live.map((y) => y.value))) / Math.max(maxV - Math.min(...live.map((y) => y.value)), 1)) : 0.2 + 0.2 * Math.sqrt(x.value / maxV);
       }
       h.f = fib(list.indexOf(x), list.length);
       return h;
@@ -637,7 +641,7 @@ export function createWorldScene(
         const h = list.find((x) => x.key === hero) ?? desk.hs.find((x) => x.key === hero) ?? desk.wl.find((x) => x.key === hero);
         if (h) reach(0, h.w, h.vs * 0.9, 1);
       } else if (tab === "review") {
-        sx = -0.3;
+        sx = pickShift;
         const hk = hover && hover.startsWith("h:") ? hover.slice(2) : null;
         const h = hk ? desk.pk.find((x) => x.key === hk) : null;
         if (h) reach(0, h.w, h.vs * 0.9, 1);
@@ -646,6 +650,10 @@ export function createWorldScene(
         const h = hk ? list.find((x) => x.key === hk) : null;
         if (h) reach(0, h.w, h.vs * 0.9, 1);
       }
+    }
+    if (scanning) {
+      scanT += dt;
+      scanR = (scanT % 2.8) * 9;
     }
     const q = quickJob;
     if (q) {
@@ -1116,10 +1124,10 @@ export function createWorldScene(
             lab("Stopped", p.x, y + 18, { s: 14, w: 520, al, c: "#ff9a92" });
             return;
           }
-          lab(`${q.side === "sell" ? "Sell" : "Buy"} ${money(q.value)}`, p.x, y + 18, { s: 14, w: 520, al, c: "#dfe3e9" });
+          lab(q.side === "cand" ? `Score ${q.value.toFixed(1)}` : `${q.side === "sell" ? "Sell" : "Buy"} ${money(q.value)}`, p.x, y + 18, { s: 14, w: 520, al, c: "#dfe3e9" });
           const tag = q.state === "accept" ? ["Approved", "#7fe3b4"] : q.state === "reject" ? ["Rejected", "#ff9a92"] : q.state === "need" ? ["Needs Reason", "#f2c078"] : null;
           if (tag) lab(tag[0], p.x, y + 36, { s: 13.5, w: 550, al, c: tag[1] });
-          if (!tr && !dimmed && !hero) hit(hi++, "h:" + h.key, p.x, p.y, Math.max(r + 6, 34), `${h.key}, ${q.side === "sell" ? "sell" : "buy"} ${money(q.value)}`, () => cb.onHolding(h.key, "review"), Math.max(r + 6, 34) + r + 50);
+          if (!tr && !dimmed && !hero) hit(hi++, "h:" + h.key, p.x, p.y, Math.max(r + 6, 34), q.side === "cand" ? `${h.key}, score ${q.value.toFixed(1)}` : `${h.key}, ${q.side === "sell" ? "sell" : "buy"} ${money(q.value)}`, () => cb.onHolding(h.key, "review"), Math.max(r + 6, 34) + r + 50);
           return;
         }
         if (h.cand) {
@@ -1258,8 +1266,13 @@ export function createWorldScene(
     setDimmed(on) {
       dimmed = on;
     },
-    setPicks(list) {
+    setScanning(on) {
+      scanning = on;
+      if (!on && !quickJob) scanR = -1;
+    },
+    setPicks(list, shift) {
       if (!desk) return;
+      pickShift = shift ?? -0.3;
       if (list) {
         syncPicks(desk, list);
         if (tab !== "review") {

@@ -367,3 +367,24 @@
 .lm-pcard > span { display: block; font-size: 14.5px; color: var(--ink2); margin: 2px 0 9px; }
 .lm-wait { display: block; margin-top: 12px; text-decoration: none; }
 .lm-rfoot .lm-warn { max-height: 170px; overflow: auto; margin: 0; }
+
+/* Analyze */
+.lm-steps { position: fixed; left: 50%; top: 72px; transform: translateX(-50%); z-index: 5; display: flex; gap: 2px; }
+.lm-steps button { all: unset; cursor: pointer; font-size: 14.5px; font-weight: 500; color: var(--ink3); padding: 6px 12px; border-radius: 9px; white-space: nowrap; transition: color 0.3s, background 0.3s; }
+.lm-steps button.done { color: var(--ink2); }
+.lm-steps button[aria-current="true"] { color: var(--ink); background: var(--soft); }
+.lm-steps button:disabled { cursor: default; }
+.lm-steps button:not(:disabled):hover { color: var(--ink); }
+.lm-steps button:focus-visible { outline: 2px solid var(--ink); }
+.lm-runp { position: fixed; left: 32px; bottom: 34px; width: 380px; z-index: 5; }
+.lm-runp .ey { font-size: 15.5px; color: var(--ink2); font-weight: 500; margin-bottom: 4px; }
+.lm-runp h2 { margin: 0; font-size: 31px; line-height: 1.12; font-weight: 600; letter-spacing: -0.024em; }
+.lm-runp .lm-lead { margin: 6px 0 0; }
+.lm-runp .lm-warn { margin-top: 10px; }
+.lm-runp .lm-acts .lm-btn[aria-pressed="true"] { background: rgba(255, 255, 255, 0.2); }
+.lm-say { position: fixed; right: 32px; bottom: 26px; width: min(460px, 32vw); z-index: 4; margin: 0; font-size: 15px; line-height: 1.5; color: #d6dae0; text-shadow: 0 1px 14px #000; animation: lm-fade 0.5s ease; }
+
+.lm-snd { color: var(--ink2); background: transparent; }
+.lm-gone { position: fixed; left: 50%; top: 44%; transform: translate(-50%, -50%); z-index: 5; width: min(480px, 90vw); text-align: center; padding: 22px; border-radius: 18px; background: rgba(15, 16, 19, 0.88); }
+.lm-gone h2 { margin: 0 0 6px; font-size: 22px; font-weight: 600; }
+.lm-classic { margin-top: 18px; }

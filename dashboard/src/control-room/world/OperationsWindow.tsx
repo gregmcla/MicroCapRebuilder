@@ -1,6 +1,7 @@
 // The Operations window: System, Record, Desk Performance, Latest PM Calls. Real readings only.
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useMemo, useRef, useState } from "react";
+import { setWorldOn } from "./worldSwitch";
 import { useIntegrity } from "../chrome/useIntegrity";
 import { crApi } from "../lib/api";
 import { pct, usd } from "../lib/format";
@@ -139,6 +140,20 @@ function SystemTab({ obligations, desks }: { obligations: Obligation[]; desks: S
       </button>
       {narrative.isError ? <p className="lm-warn"><b>Briefing Unavailable</b> The underlying ledgers remain live.</p> : null}
       {narrative.data?.narrative ? <p className="lm-lead" style={{ whiteSpace: "pre-wrap" }}>{narrative.data.narrative}</p> : null}
+      <div className="lm-classic">
+        <h3>This View</h3>
+        <p className="lm-lead">The old dashboard is still here, with everything in it.</p>
+        <button
+          type="button"
+          className="lm-btn"
+          onClick={() => {
+            setWorldOn(false);
+            location.reload();
+          }}
+        >
+          Open Classic View
+        </button>
+      </div>
     </>
   );
 }

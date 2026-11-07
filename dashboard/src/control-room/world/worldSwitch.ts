@@ -35,9 +35,7 @@ export function readWorldSwitch(search: string = location.search): boolean {
   return storedOn();
 }
 
-/** The routes the world can show so far. Anything else still opens in Classic. */
+/** Everything except the developer-only parity page opens in the world when the switch is on. */
 export function worldHandles(route: CrRoute): boolean {
-  if (route.view === "fleet") return true;
-  if (route.view === "desk" || route.view === "review") return true;
-  return false;
+  return route.view !== "parity";
 }

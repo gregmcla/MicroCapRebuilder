@@ -60,6 +60,16 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   }
   if (init?.method && init.method !== "GET") return new Response('{"detail":"preview is read-only"}', { status: 405 });
   const key = url.pathname.slice(4) + url.search;
+  const liveMatch = new URLSearchParams(location.search).get("live") === "1" && url.pathname.match(/^\/api\/([^/]+)\/analyze\/progress$/);
+  if (liveMatch) {
+    const doc = snap[`/${liveMatch[1]}/analyze/progress`] as { stages: { at_ms: number }[]; thinking?: string } | undefined;
+    const start = ((window as unknown as { __runStart?: number }).__runStart ??= Date.now());
+    const passed = (Date.now() - start) / 1000;
+    const shown = Math.floor(passed / 4);
+    const stages = (doc?.stages ?? []).slice(0, shown + 1);
+    const over = shown >= (doc?.stages ?? []).length;
+    return new Response(JSON.stringify({ ...doc, status: over ? "complete" : "running", started_at: new Date(start + 1000).toISOString(), stages, thinking: (doc?.thinking ?? "").slice(0, Math.floor(passed * 60)) }), { status: 200, headers: { "Content-Type": "application/json" } });
+  }
   const body = snap[key];
   return new Response(JSON.stringify(body ?? { detail: `Not in the preview snapshot: ${key}` }), {
     status: body === undefined ? 404 : 200, headers: { "Content-Type": "application/json" },

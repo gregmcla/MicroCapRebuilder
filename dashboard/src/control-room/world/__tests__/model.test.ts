@@ -73,7 +73,10 @@ describe("the view switch", () => {
     expect(readWorldSwitch("?world=1")).toBe(true);
     expect(readWorldSwitch("?world=0")).toBe(false);
     expect(worldHandles({ view: "fleet", panel: null })).toBe(true);
-    expect(worldHandles({ view: "fleet", panel: "manage" })).toBe(false);
-    expect(worldHandles({ view: "operations", pid: null })).toBe(false);
+    expect(worldHandles({ view: "fleet", panel: "manage" })).toBe(true);
+    expect(worldHandles({ view: "operations", pid: null })).toBe(true);
+    expect(worldHandles({ view: "review", pid: "max", state: null, mode: "full" })).toBe(true);
+    expect(worldHandles({ view: "observatory", pid: "max", phase: null, mode: "full", launchMs: null })).toBe(true);
+    expect(worldHandles({ view: "parity" })).toBe(false);
   });
 });

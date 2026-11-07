@@ -128,7 +128,7 @@ export default function LifecyclePanel({ meta, onFork, onDeleted }: { meta: Port
           </>
         ) : null}
         {meta.status === "paused" || meta.status === "retired" ? <button type="button" className="lm-btn dq" aria-pressed={on({ type: "delete" })} onClick={() => pick({ type: "delete" })}>Delete…</button> : null}
-        {meta.in_rotation || meta.status === "paused" ? <a className="lm-btn" href={to.desk(pid)} style={{ textDecoration: "none" }}>Open Desk</a> : null}
+        {meta.in_rotation ? <a className="lm-btn" href={to.desk(pid)} style={{ textDecoration: "none" }}>Open Desk</a> : null}
       </div>
       {receipt ? <p className="lm-saved" style={{ marginTop: 12 }} role="status"><b>Done</b> {receipt}</p> : null}
       {pending?.type === "lifecycle" ? (

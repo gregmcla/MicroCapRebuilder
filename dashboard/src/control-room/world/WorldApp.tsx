@@ -1,7 +1,7 @@
 // The Liquid Metal shell: the WebGL world plus the React around it. Reads the same hooks and calls
 // the same actions as Classic; only the presentation is new.
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import "./world.css";
 import type { PortfolioState } from "../../lib/types";
 import { usePortfolioCommandActions } from "../commands/usePortfolioCommandActions";
@@ -9,12 +9,13 @@ import { useFleetHeadline } from "../fleet/useFleetHeadline";
 import { bulkCounts, bulkLabel } from "../fleet/management/state";
 import { useBulkOperations } from "../fleet/management/useBulkOperations";
 import { crApi } from "../lib/api";
-import { play } from "../../lib/sounds";
+import { cycleSoundMode, getSoundMode, play, previewSoundMode, SOUND_MODE_DESCRIPTION, SOUND_MODE_LABEL, subscribeSoundMode } from "../../lib/sounds";
 import { pct, usd } from "../lib/format";
 import { useAllPortfolios, useDigest, useIndices, useObligations, useOverview, useStatusVector, useWatchlist } from "../lib/hooks";
 import { to, type AnalysisMode, type CrRoute } from "../router";
 import { createWorldScene, sectorCss, type QuickJob, type SceneLens, type SceneTab, type SceneView, type WorldScene } from "./engine/scene";
 import { buildSceneDesks, nextMove, sessionLabel } from "./model";
+import AnalyzeWorld from "./AnalyzeWorld";
 import OperationsWindow from "./OperationsWindow";
 import PositionView from "./PositionView";
 import ReviewWorld, { type ReviewCallbacks } from "./ReviewWorld";
@@ -48,6 +49,11 @@ type DeskTab = "list" | "record" | "health" | "pm" | "journal";
 const go = (hash: string) => {
   location.hash = hash;
 };
+function waitingLabel(headline: string | undefined): string {
+  const m = (headline ?? "").match(/(\d+) (?:proposed )?trades?/i);
+  if (!m) return "Review Waiting Trades";
+  return m[1] === "1" ? "Review 1 Waiting Trade" : `Review ${m[1]} Waiting Trades`;
+}
 function deepTab(r: Extract<CrRoute, { view: "desk" }>): { tab?: SceneTab; deskTab?: DeskTab } | null {
   if (r.panel === "journal") return { deskTab: "journal" };
   if (r.panel === "intelligence") return { deskTab: r.intelligenceSection === "snapshot" ? "health" : r.intelligenceSection === "learning" ? "pm" : "record" };
@@ -79,6 +85,16 @@ function Logo() {
         <circle className="tick" cx="56.5" cy="4" r="2.5" fill="url(#lm-mcr-d)" />
       </svg>
     </a>
+  );
+}
+
+function SoundButton() {
+  const mode = useSyncExternalStore(subscribeSoundMode, getSoundMode, getSoundMode);
+  const label = SOUND_MODE_LABEL[mode].toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
+  return (
+    <button type="button" className="lm-btn sm lm-snd" title={SOUND_MODE_DESCRIPTION[mode]} aria-label={`Sound: ${label}. ${SOUND_MODE_DESCRIPTION[mode]} Click to change.`} onClick={() => previewSoundMode(cycleSoundMode())}>
+      Sound {label}
+    </button>
   );
 }
 
@@ -221,7 +237,8 @@ export default function WorldApp({ route }: { route: CrRoute }) {
   routeRef.current = route;
 
   const routeReview = route.view === "review" ? route : null;
-  const routeDesk = route.view === "desk" ? route.deskId : routeReview ? routeReview.pid : null;
+  const routeRun = route.view === "observatory" ? route : null;
+  const routeDesk = route.view === "desk" ? route.deskId : routeReview ? routeReview.pid : routeRun ? routeRun.pid : null;
   const reviewCb = useRef<ReviewCallbacks | null>(null);
 
   // ---------- Data, the same hooks Classic reads
@@ -277,7 +294,7 @@ export default function WorldApp({ route }: { route: CrRoute }) {
         onEmpty: () => {
           if (winRef.current) return;
           const rr = routeRef.current;
-          if (rr.view === "review") {
+          if (rr.view === "review" || rr.view === "observatory") {
             go(to.desk(rr.pid));
             return;
           }
@@ -390,10 +407,29 @@ export default function WorldApp({ route }: { route: CrRoute }) {
   }, [settled.view, settled.deskId, onScroll]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
       const r = routeRef.current;
+      const target = e.target as HTMLElement | null;
+      const typing = !!target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable);
+      if (e.key !== "Escape" && !typing && !e.metaKey && !e.ctrlKey && !e.altKey && !winRef.current && r.view === "desk") {
+        const k = e.key.toLowerCase();
+        const toTab = (t: DeskTab) => {
+          setDeskTab(t);
+          const el = depthRef.current;
+          const sp = el?.querySelector<HTMLElement>(".lm-spacer");
+          if (el && sp) el.scrollTo({ top: sp.offsetHeight, behavior: "smooth" });
+        };
+        if (k === "j") toTab("journal");
+        else if (k === "i") toTab("health");
+        else if (k === "o") setWin("ops");
+        else if (e.key === "/") {
+          e.preventDefault();
+          go(to.commands(r.deskId));
+        }
+        return;
+      }
+      if (e.key !== "Escape") return;
       if (winRef.current === "ops") setWin(null);
-      else if (r.view === "review") go(to.desk(r.pid));
+      else if (r.view === "review" || r.view === "observatory") go(to.desk(r.pid));
       else if (winRef.current === "fleet") go(to.fleet);
       else if (winRef.current && r.view === "desk") go(to.desk(r.deskId));
       else if (r.view === "desk" && r.position) go(to.workspace(r.deskId, r.workspace));
@@ -410,6 +446,13 @@ export default function WorldApp({ route }: { route: CrRoute }) {
     const sp = el?.querySelector<HTMLElement>(".lm-spacer");
     if (el && sp) el.scrollTo({ top: sp.offsetHeight });
   }, [settled, routeDesk, deskTab]);
+
+  const opsRoute = route.view === "operations" ? route : null;
+  useEffect(() => {
+    if (!opsRoute) return;
+    queueMicrotask(() => setWin("ops"));
+    go(opsRoute.pid ? to.desk(opsRoute.pid) : to.fleet);
+  }, [opsRoute]);
 
   const quick = useCallback((k: QuickJob) => sceneRef.current?.quick(k), []);
 
@@ -447,7 +490,8 @@ export default function WorldApp({ route }: { route: CrRoute }) {
   const dayP = headline.session?.pnl ?? overview?.total_day_pnl ?? 0;
   const updating = bulk.job?.status === "running" && bulk.job.kind === "update";
   const showFleet = view === "fleet" && !routeDesk;
-  const showDesk = view === "desk" && !!desk && routeDesk === desk.id && !routePos && !routeReview;
+  const showDesk = view === "desk" && !!desk && routeDesk === desk.id && !routePos && !routeReview && !routeRun;
+  const showRun = view === "desk" && !!desk && routeDesk === desk.id && !!routeRun;
   const showReview = view === "desk" && !!desk && routeDesk === desk.id && !!routeReview;
   const waiting = desk ? obligations.find((o) => o.kind === "pending_batch" && o.portfolio_id === desk.id) : undefined;
   const showPos = view === "desk" && !!desk && routeDesk === desk.id && !!routePos;
@@ -508,11 +552,11 @@ export default function WorldApp({ route }: { route: CrRoute }) {
                 <span style={{ opacity: 0.5 }}>/</span>
                 <b>{routePos}</b>
               </>
-            ) : routeReview ? (
+            ) : routeReview || routeRun ? (
               <>
                 <a href={to.desk(routeDesk)}>{desks.find((d) => d.id === routeDesk)?.name ?? routeDesk}</a>
                 <span style={{ opacity: 0.5 }}>/</span>
-                <b>Trade Review</b>
+                <b>{routeRun ? "Analyze" : "Trade Review"}</b>
               </>
             ) : (
               <b>{desks.find((d) => d.id === routeDesk)?.name ?? routeDesk}</b>
@@ -571,6 +615,7 @@ export default function WorldApp({ route }: { route: CrRoute }) {
             </span>
           ) : null}
         </div>
+        <SoundButton />
         <button type="button" className="lm-btn sm" onClick={() => setWin("ops")}>
           {alerts ? (
             <>
@@ -583,6 +628,13 @@ export default function WorldApp({ route }: { route: CrRoute }) {
         </button>
       </header>
 
+      {routeDesk && overview && !desks.some((d) => d.id === routeDesk) ? (
+        <div className="lm-gone" role="status">
+          <h2>This Desk Isn’t In Rotation</h2>
+          <p className="lm-lead">{routeDesk} is paused or no longer exists, so there’s no book to show. You can resume it from Fleet.</p>
+          <a className="lm-btn" href={to.fleet} style={{ textDecoration: "none" }}>Back To Home</a>
+        </div>
+      ) : null}
       {showFleet && overview ? (
         <>
           <div ref={hudRef} className={`lm-corner ${bulk.job?.status === "running" ? "open" : ""}`}>
@@ -669,7 +721,7 @@ export default function WorldApp({ route }: { route: CrRoute }) {
             </div>
             <DeskChart pid={desk.id} />
             {problem ? <div className="stl">{problem.text.replace(/^⚠\s*/, "")}</div> : null}
-            {waiting ? <a className="lm-btn pri lm-wait" href={to.review(desk.id, undefined, (waiting.batch?.mode as AnalysisMode | undefined) ?? "full")}>Review {waiting.headline?.split(" ")[0] ?? ""} Waiting {waiting.headline?.startsWith("1 ") ? "Trade" : "Trades"}</a> : null}
+            {waiting ? <a className="lm-btn pri lm-wait" href={to.review(desk.id, undefined, (waiting.batch?.mode as AnalysisMode | undefined) ?? "full")}>{waitingLabel(waiting.headline)}</a> : null}
             {tab === "book" && desk.num_positions > 1 ? (
               <>
                 <div className="lm-seg lensg">
@@ -801,6 +853,9 @@ export default function WorldApp({ route }: { route: CrRoute }) {
         <div className="lm-tail" />
       </div>
 
+      {showRun && desk && routeRun ? (
+        <AnalyzeWorld key={`${desk.id}:${routeRun.mode}:${routeRun.launchMs ?? "recorded"}`} pid={desk.id} name={desk.name} phase={routeRun.phase} mode={routeRun.mode} launchMs={routeRun.launchMs} sceneRef={sceneRef} callbacksRef={reviewCb} onClose={() => go(to.desk(desk.id))} />
+      ) : null}
       {showReview && desk && routeReview ? (
         <ReviewWorld key={`${desk.id}:${routeReview.mode}`} pid={desk.id} name={desk.name} mode={routeReview.mode} urlState={routeReview.state} equity={desk.equity} sceneRef={sceneRef} callbacksRef={reviewCb} onClose={() => go(to.desk(desk.id))} />
       ) : null}

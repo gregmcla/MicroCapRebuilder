@@ -20,6 +20,7 @@ import { useFocusPid } from "./useFocusPid";
 import MarketState from "./MarketState";
 import McrMark from "./McrMark";
 import { useIntegrity } from "./useIntegrity";
+import { setWorldOn } from "../world/worldSwitch";
 
 function etClock(): string {
   return new Intl.DateTimeFormat("en-US", {
@@ -103,6 +104,17 @@ export default function Topbar() {
           </span>
         ))}
       </div>
+      <button
+        type="button"
+        className="sound-control"
+        title="Open the new Liquid Metal view. You can come back from its Operations window."
+        onClick={() => {
+          setWorldOn(true);
+          window.location.reload();
+        }}
+      >
+        <b>New View</b>
+      </button>
       <SoundControl />
       <Clock />
     </header>
