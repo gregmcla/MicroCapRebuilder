@@ -224,8 +224,10 @@ class _Changes:
         target.parent.mkdir(parents=True, exist_ok=True)
         source.rename(target)
         self._undo.append(lambda: target.rename(source))
-        self.moved.append({"from": str(source.relative_to(self.desk)),
-                           "to": str(target.relative_to(self.desk))})
+        # Resolved, because a module may reach the desk through a link to the data root.
+        desk = self.desk.resolve()
+        self.moved.append({"from": str(source.resolve().relative_to(desk)),
+                           "to": str(target.resolve().relative_to(desk))})
 
     def remember(self, path: Path) -> None:
         """Before rewriting or creating a file, note how to put it back."""

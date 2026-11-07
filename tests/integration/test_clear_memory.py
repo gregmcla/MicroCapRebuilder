@@ -370,3 +370,23 @@ def test_a_desk_that_never_cleared_has_no_cutoff(desk):
     from memory_clear import history_hidden_before
     assert history_hidden_before(desk.portfolio_id) is None
     assert not (desk.portfolio_dir / "memory_cutoff.json").exists()
+
+
+def test_moved_files_are_recorded_when_a_module_reaches_the_desk_through_a_link(tmp_path):
+    """On the server journal paths run through /opt/mcr/.../data, a link to the real data
+    root. Comparing the two spellings raised after the file had moved, so every clear that
+    included the PM's notes rolled back with a 400."""
+    from memory_clear import _Changes
+
+    real = tmp_path / "real" / "portfolios" / "desk"
+    real.mkdir(parents=True)
+    (tmp_path / "linked").symlink_to(tmp_path / "real")
+    (real / "journal.md").write_text("notes")
+
+    changes = _Changes(real / "memory_archive" / "stamp", real)
+    changes.move(tmp_path / "linked" / "portfolios" / "desk" / "journal.md", "journal.md")
+
+    assert changes.moved == [{"from": "journal.md", "to": "memory_archive/stamp/journal.md"}]
+    assert (real / "memory_archive" / "stamp" / "journal.md").read_text() == "notes"
+    changes.roll_back()
+    assert (real / "journal.md").read_text() == "notes"
