@@ -433,13 +433,17 @@ to -$93,136 and the fleet from -$77,769 to -$167,293, against an equity change o
 
 ## Private hosting and development (verified 2026-10-23)
 
-The private OVH VPS is authoritative on the approved immutable v48 release `v48-58cc34a72556`,
-deployed 2026-11-06 20:47-20:53 ET from main `64d7dd15f`, at Greg's go.
-It adds the Liquid Metal view, off by default: desktop gains only a New View button in the top bar, screens under 1000px and phones are unchanged, and Open Classic View in Operations goes back. Only dashboard files differ from v47; no backend, trading, ledger or learning code changed. Classic also runs the Trade Review, Analyze and Settings logic moved into shared files (`useTradeReview.ts`, `useAnalyzeRun.ts`, `settingsGroups.ts`). It uses v42's venv and
-pandas 3.1.1. Harness 819 passed, 2 skipped, 3 deselected. After the switch, API state is identical for every desk, `mcr verify`
-reconciles on all 6 listed desks, and health is green. Checked in Chrome on the live site, looking only: Classic Home, Trade Review (no batch pending), recorded Analyze, Settings, and in the new view Home, the MAX2 desk, Operations and the way back, with no console errors and no write requests. Not yet run for real in the new view: autosave, feasibility, commit, Analyze launch, Manual Trade, New Desk, Clear Memory; the first real commit is Greg's. Rollback to v47:
-`systemd-run --unit=mcr-rollback-v48 -p RuntimeMaxSec=15min --wait --collect /opt/mcr/venvs/v42-pandas-3.1.1/bin/python -B /var/tmp/mcr-v48-input/deploy-v48.py rollback`.
-Materials are in `~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v48-20261106/`; the next release is v49.
+The private OVH VPS is authoritative on the approved immutable v49 release `v49-64d76ab11361`,
+deployed 2026-11-06 22:06-22:13 ET from main `fc09e9147`, at Greg's go.
+It has three backend fixes and no dashboard change. A blank newest Yahoo bar is now a failed fetch, so a holding keeps its last saved mark, Analyze drops that candidate and a fill is refused until Yahoo has a price. Today on shares sold reads the day's rows in ledger order, so a same-day buy closed by Close Every Position counts from its fill (MAX -$35,035 became -$28,093). Clear Memory with the PM's notes now works on the server, where it had always rolled back with a 400 because journal paths run through the release's data link; not yet run for real. It uses v42's venv and
+pandas 3.1.1. Harness 832 passed, 2 skipped, 3 deselected. After the switch, API state is identical for every desk, `mcr verify`
+reconciles on all 6 listed desks, health is green, and MAX's waiting batch of 11 buys is intact. Rollback to v48:
+`systemd-run --unit=mcr-rollback-v49 -p RuntimeMaxSec=15min --wait --collect /opt/mcr/venvs/v42-pandas-3.1.1/bin/python -B /var/tmp/mcr-v49-input/deploy-v49.py rollback`.
+Materials are in `~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v49-20261106/`; the next release is v50. Native snapshots stood at 13 of the cap of 14 after this deploy; the nightly job rotates them, so check headroom before v50.
+
+**Open from the 2026-11-06 Today trace.** True Friday fleet P&L was -$52,868. An Update at 21:03 ET, before v49, marked PHR, FLYW, AII, DDI and ABBV at Thursday's close. Those marks should correct at the next weekday 9:32 update. Friday's snapshot rows stay off by about MAX2 -$4,121, Asymmetric Catalyst +$1,129 and Durable Value -$716 unless restated; Greg hasn't decided. Home's closed-market session total still sums snapshot `day_pnl`, which compares 4:15 PM equity on both days and so includes after-hours moves; fixing it needs a saved regular-session number.
+
+Before v49, v48 was the release: `v48-58cc34a72556`, deployed 2026-11-06 20:47-20:53 ET from main `64d7dd15f`, with the Liquid Metal view off by default behind a New View button. Classic also runs the Trade Review, Analyze and Settings logic moved into shared files. In the new view, autosave, Analyze launch and Update have since been used by Greg; first real commit, Manual Trade and New Desk haven't.
 
 Before v48, v47 was the release: `v47-1f2bb7dae400`, deployed 2026-11-06 18:45-18:52 ET from main `1d33beec2`, with Approve and Demote for lessons and Clear Memory clearing approved lessons.
 
@@ -449,7 +453,7 @@ Before v46, v45 was the release: `v45-b59c90707bc1`, deployed 2026-11-06 15:16-1
 
 Free disk is 36 GiB since 2026-11-05 19:44 ET: the deploy copies v8 to v40 (43 folders, 26.7 GB) are compressed to 4.8 GB in
 `/var/lib/mcr-old-deploys-20261105/` (`CONTENTS.txt`, `SHA256SUMS`, unpack with `zstd -d --long=27`), each batch compared to its originals first.
-Copies v41 to v48 stay in place for rollback. Deploys add about 0.7 GB each and never rotate. The server has a 2 GB swap file (`/swapfile`, in fstab, `vm.swappiness=10`), added 2026-11-05.
+Copies v41 to v49 stay in place for rollback. Deploys add about 0.7 GB each and never rotate. The server has a 2 GB swap file (`/swapfile`, in fstab, `vm.swappiness=10`), added 2026-11-05.
 
 Before v44, v42 was the release: `v42-4f7bd5654dc6`,
 deployed 2026-11-04 19:15-19:22 ET from main `4fd3d3780`. v43 (`v43-9a3c897c9796`, all three parts of the dashboard rebuild
