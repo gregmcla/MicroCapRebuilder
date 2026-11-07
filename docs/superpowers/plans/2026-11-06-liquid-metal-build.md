@@ -60,6 +60,8 @@ Shared logic moved, not copied: `review/useTradeReview.ts`, `observatory/useAnal
 
 Checked only against the read-only snapshot harness, which answers review calls itself (`?review=1&outcome=filled|partial|dropped|retry|blocked|conflict|failed`) and fakes a live run (`?live=1`). Not yet exercised against the real server: autosave, feasibility preview, commit, Analyze launch, Manual Trade, New Desk, Clear Memory.
 
+Screen sizes: the world opens at 1000px wide and up (`WORLD_MIN_WIDTH`). Below that, a portrait tablet gets Classic and a phone gets today's phone app, whatever the switch says. Stage 7 stays undecided.
+
 Left to do: Greg's reaction, deploy behind the switch on his go, the first real commit is his, then Stages 7 and 8.
 
 ## Known bugs from the audit to fix or confirm along the way

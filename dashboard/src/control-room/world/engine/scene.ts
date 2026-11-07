@@ -257,7 +257,7 @@ export function createWorldScene(
   let scanR = -1;
   let scanning = false;
   let scanT = 0;
-  let pickShift = -0.3;
+  let pickShift: number | null = null;
   let secLabels: { k: string; p: Vec3; pct: number; L: Holding[] }[] = [];
   const S = { z: 0, pz: 0, intro: 0, dust: 0.2, tint: [0, 0, 0] as Vec3, sc: 0, sy: 0, sb: 0, deep: 0, dockX: 60, dockY: 100, sxG: 0 };
   const pm = {
@@ -641,7 +641,7 @@ export function createWorldScene(
         const h = list.find((x) => x.key === hero) ?? desk.hs.find((x) => x.key === hero) ?? desk.wl.find((x) => x.key === hero);
         if (h) reach(0, h.w, h.vs * 0.9, 1);
       } else if (tab === "review") {
-        sx = pickShift;
+        sx = pickShift ?? -460 / W;
         const hk = hover && hover.startsWith("h:") ? hover.slice(2) : null;
         const h = hk ? desk.pk.find((x) => x.key === hk) : null;
         if (h) reach(0, h.w, h.vs * 0.9, 1);
@@ -1272,7 +1272,7 @@ export function createWorldScene(
     },
     setPicks(list, shift) {
       if (!desk) return;
-      pickShift = shift ?? -0.3;
+      pickShift = shift ?? null;
       if (list) {
         syncPicks(desk, list);
         if (tab !== "review") {

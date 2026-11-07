@@ -388,3 +388,10 @@
 .lm-gone { position: fixed; left: 50%; top: 44%; transform: translate(-50%, -50%); z-index: 5; width: min(480px, 90vw); text-align: center; padding: 22px; border-radius: 18px; background: rgba(15, 16, 19, 0.88); }
 .lm-gone h2 { margin: 0 0 6px; font-size: 22px; font-weight: 600; }
 .lm-classic { margin-top: 18px; }
+
+/* Small laptops and landscape tablets */
+@media (max-width: 1240px) {
+  .lm-top { gap: 12px; }
+  .lm-btn.lm-snd { display: none; }
+  .lm-next { max-width: 300px; }
+}

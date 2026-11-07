@@ -20,7 +20,7 @@ import PhoneHome from "./phone/PhoneHome";
 import PhoneShell from "./phone/PhoneShell";
 import { useIsPhone } from "./phone/useIsPhone";
 import WorldApp from "./world/WorldApp";
-import { readWorldSwitch, worldHandles } from "./world/worldSwitch";
+import { readWorldSwitch, worldHandles, useWorldFits } from "./world/worldSwitch";
 // Manage, Operations and Trade Review restyled in Home's language.
 import "./surfaces.css";
 // Last, so the phone layout overrides every component sheet imported above.
@@ -127,6 +127,7 @@ export default function ControlRoomApp() {
   const [route] = useCrRoute();
   const phone = useIsPhone();
   const [worldOn] = useState(readWorldSwitch);
+  const fits = useWorldFits();
 
   /* arrival motion (sparklines draw in once) — prototype enliven() */
   useEffect(() => {
@@ -137,7 +138,7 @@ export default function ControlRoomApp() {
   }, [route.view]);
 
   const isObs = route.view === "observatory";
-  const inWorld = worldOn && !phone && worldHandles(route);
+  const inWorld = worldOn && fits && worldHandles(route);
 
   return (
     <div className={inWorld ? "lm-root" : "cr-root" + (isObs ? " cr-obs" : "")}>

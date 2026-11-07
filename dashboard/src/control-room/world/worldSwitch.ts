@@ -1,6 +1,25 @@
 // The opt-in switch for the new Liquid Metal shell. Classic stays the default until Greg flips it.
 // ?world=1 turns it on for this browser and ?world=0 turns it off.
+import { useSyncExternalStore } from "react";
 import type { CrRoute } from "../router";
+
+/** The world needs this much width: below it the top bar clips and the orbs and panels collide,
+ *  so phones and portrait tablets keep the dashboard they already have. */
+export const WORLD_MIN_WIDTH = 1000;
+const FITS_QUERY = `(min-width: ${WORLD_MIN_WIDTH}px)`;
+
+export function useWorldFits(): boolean {
+  return useSyncExternalStore(
+    (onChange) => {
+      if (typeof window.matchMedia !== "function") return () => {};
+      const mql = window.matchMedia(FITS_QUERY);
+      mql.addEventListener("change", onChange);
+      return () => mql.removeEventListener("change", onChange);
+    },
+    () => (typeof window.matchMedia === "function" ? window.matchMedia(FITS_QUERY).matches : false),
+    () => false,
+  );
+}
 
 const KEY = "mcr-world";
 

@@ -140,7 +140,7 @@ export default function AnalyzeWorld({
   }, [stagePhase, proposals, candidates, sectors]);
   const picksKey = picks ? picks.map((p) => `${p.ticker}:${p.side}`).join(",") : "";
   useEffect(() => {
-    sceneRef.current?.setPicks(picks, secs ? -0.12 : 0.16);
+    sceneRef.current?.setPicks(picks, secs ? undefined : 0.16);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the key stands for the list
   }, [picksKey, secs, sceneRef]);
   useEffect(() => {
