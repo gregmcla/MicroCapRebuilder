@@ -53,6 +53,13 @@ describe("ProposalRow on a phone", () => {
     expect(html).toContain("THESIS WEAK");
   });
 
+  it("offers Pass, which states itself as Passed and asks for no reason", () => {
+    expect(render(undefined)).toMatch(/<button[^>]*>Pass<\/button>/);
+    const html = render({ decision: "pass" });
+    expect(html).toContain("Passed");
+    expect(html).not.toContain("THESIS WEAK");
+  });
+
   it("keeps the funding and size warnings, in sentence case", () => {
     expect(render({ decision: "reject" }, { fundCut: true })).toContain("Funding removed");
     expect(render({ decision: "accept" }, { dependent: true })).toContain("Size or constraint limit");

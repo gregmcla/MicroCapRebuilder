@@ -59,7 +59,7 @@ export interface ScenePick {
   /** A candidate's real percent move over the last five daily closes. */
   move?: number | null;
   value: number;
-  state: "none" | "accept" | "reject" | "need";
+  state: "none" | "accept" | "reject" | "need" | "pass";
 }
 export type SceneLens = "size" | "sector" | "gain" | "stop";
 export type QuickJob = "scan" | "update" | "updateall";
@@ -851,7 +851,7 @@ export function createWorldScene(
           }
           const ha = d.alpha < 0.01 && !(isD && fz > 0.02) ? 0 : (isD && fz > 0.02 ? Math.max(d.alpha, fz) : d.alpha) * (fz > 0.5 ? clamp(h.vis * 3) : 1);
           let al = tb !== "book" && !isD ? 0 : ha;
-          if (h.pick && (h.pick.state === "reject" || h.pick.side === "stopped")) al *= 0.5;
+          if (h.pick && (h.pick.state === "reject" || h.pick.state === "pass" || h.pick.side === "stopped")) al *= 0.5;
           if (hero && isD) {
             if (h.key === hero) {
               pos = [1.62, 0.02, 0.7];
@@ -937,7 +937,7 @@ export function createWorldScene(
     orbs.forEach((d) => {
       d.hs.concat(d.wl, d.pk).forEach((h) => {
         if (h.dA < 0.004) return;
-        const steel = h.pick && (h.pick.state === "reject" || h.pick.side === "stopped");
+        const steel = h.pick && (h.pick.state === "reject" || h.pick.state === "pass" || h.pick.side === "stopped");
         put(h.w, h.vs, Math.max(h.hov, h.flash, h.pick?.state === "accept" ? 0.5 : 0) * 0.35, 0, steel ? STEEL : h.col, h.dA);
       });
       if (d.alpha > 0.003) put(d.w, d.rw ?? d.r, Math.max(d.hov, d.flash), 1, d.col, d.alpha * (d.m.dim ? 0.6 : 1), d.rw ?? d.r);
@@ -1157,7 +1157,7 @@ export function createWorldScene(
           }
           if (q.side === "cand" && q.move != null) lab(signedPct(q.move), p.x, y + 18, { s: 14, w: 520, al, c: q.move >= 0 ? "#7fe3b4" : "#ff9a92" });
           else lab(q.side === "cand" ? `Score ${q.value.toFixed(1)}` : `${q.side === "sell" ? "Sell" : "Buy"} ${money(q.value)}`, p.x, y + 18, { s: 14, w: 520, al, c: "#dfe3e9" });
-          const tag = q.state === "accept" ? ["Approved", "#7fe3b4"] : q.state === "reject" ? ["Rejected", "#ff9a92"] : q.state === "need" ? ["Needs Reason", "#f2c078"] : null;
+          const tag = q.state === "accept" ? ["Approved", "#7fe3b4"] : q.state === "reject" ? ["Rejected", "#ff9a92"] : q.state === "need" ? ["Needs Reason", "#f2c078"] : q.state === "pass" ? ["Passed", "#a9b0bb"] : null;
           if (tag) lab(tag[0], p.x, y + 36, { s: 13.5, w: 550, al, c: tag[1] });
           if (!tr && !dimmed && !hero) hit(hi++, "h:" + h.key, p.x, p.y, Math.max(r + 6, 34), q.side === "cand" ? `${h.key}, score ${q.value.toFixed(1)}${q.move != null ? `, ${signedPct(q.move)} over 5 days` : ""}` : `${h.key}, ${q.side === "sell" ? "sell" : "buy"} ${money(q.value)}`, () => cb.onHolding(h.key, "review"), Math.max(r + 6, 34) + r + 50);
           return;

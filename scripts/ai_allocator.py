@@ -1449,10 +1449,8 @@ def _build_allocation_prompt(
 
     if _regime_on:
         _stop_candidates = "your fixed stop, a trailing stop, a volatility stop, and a regime stop"
-        _stop_governs = " (currently the regime stop governs every position)"
     else:
         _stop_candidates = "your fixed stop, a trailing stop, and a volatility stop"
-        _stop_governs = ""
 
     # Portfolio limits are rails, not deployment instructions. The old block
     # converted `initial_deployment_target_pct=90` into "deploy 90% THIS CYCLE"
@@ -1607,8 +1605,10 @@ def _build_allocation_prompt(
         # scores LOWEST on as "strongest" (Spearman -0.71 vs the Bayesian learner
         # on max; it told a momentum desk momentum was its weakest factor). The
         # permanent "trend: stable" was also bogus (its data file has no writer).
-        # Replace it with the learner's ACTUAL weights — the real signal, already
-        # baked into the composite scores the model sees.
+        # It was replaced with scoring.default_weights, which was then described
+        # as learner output. It is not: learning is shadow-only and never writes
+        # config, so these are the CONFIGURED weights (set at creation, inherited
+        # on a fork, or edited by the operator) and the block says only that.
         _learned_w = ((state.config.get("scoring", {}) or {}).get("default_weights", {})) or {}
         if memory_enabled and not _history_hidden_before and _learned_w and _stats and _stats.total_trades >= 10:
             _ranked = sorted(_learned_w.items(), key=lambda kv: kv[1], reverse=True)
@@ -1623,10 +1623,9 @@ def _build_allocation_prompt(
                 )
             else:
                 _factor_block = (
-                    f"LEARNED FACTOR WEIGHTS ({_stats.total_trades} completed trades). The Bayesian "
-                    f"learner raises the weight of factors that preceded YOUR wins and lowers the rest; "
-                    f"these weights already drive the composite scores shown below — higher weight = the "
-                    f"factor the ledger found more predictive for this desk:\n"
+                    f"ACTIVE SCORING WEIGHTS ({_stats.total_trades} completed trades). These configured "
+                    f"weights explain how the composite scores shown below were calculated. They are not "
+                    f"evidence that a factor currently predicts returns:\n"
                     + "\n".join(_f_lines) + "\n"
                 )
 
@@ -1913,11 +1912,18 @@ def _build_allocation_prompt(
         "visible output tokens. Each decision note has subject, hypothesis, watch_condition, "
         "and invalidation string fields. Retain every required action field and exact citation."
     )
-    _reentry_guidance = (
-        "\nREENTRY GUARD GUIDANCE:\n"
+    # The first line points at the RECENTLY SOLD block, which exists only when
+    # the desk has memory on AND something was sold recently. Name the block
+    # only when it is in this prompt.
+    _reentry_block_ref = (
         "- If a candidate appears in the RECENTLY SOLD block above, treat it as "
         "guilty until proven innocent.\n"
-        "- Do not re-buy a name sold within the last 7 days unless its factor profile "
+        if recently_sold_block else ""
+    )
+    _reentry_guidance = (
+        "\nREENTRY GUARD GUIDANCE:\n"
+        + _reentry_block_ref
+        + "- Do not re-buy a name sold within the last 7 days unless its factor profile "
         "shows meaningful improvement since exit.\n"
         "- Prefer a non-recent alternative when the prior setup has not changed.\n"
         if memory_enabled else ""
@@ -1954,7 +1960,7 @@ PORTFOLIO STATE:
 {_sizing_block}{mode_directive}{preservation_directive}
 HARD CONSTRAINTS (non-negotiable):
 1. Total cost of ALL buys MUST NOT exceed available cash: ${available_cash:,.2f}
-2. Every BUY entry in allocation_plan MUST include stop_loss and take_profit. NOTE: your stop_loss is a STARTING point — from the next cycle on, the risk layer sets the OPERATIVE stop as the TIGHTEST of {_stop_candidates}, so the position is usually protected TIGHTER than the number you set{_stop_governs}. Set an honest stop; the system will not run it looser than you asked.
+2. Every BUY entry in allocation_plan MUST include stop_loss and take_profit. NOTE: your stop_loss is a STARTING point — from the next cycle on, the risk layer sets the OPERATIVE stop as the TIGHTEST of {_stop_candidates}, so the position is usually protected TIGHTER than the number you set. Set an honest stop; the system will not run it looser than you asked.
 {_position_constraint_line}3. "shares" must be positive integers (whole shares only)
 4. Use each candidate's decision_price. During an active session, candidates without a trusted current quote have already been removed.
 5. Every BUY must include mandate_fit. Copy a short, exact dna_quote from YOUR MANDATE and cite one or more typed_facts shown for that candidate. Every citation must repeat the exact displayed field, JSON value, kind, and one displayed semantic. Do not use memory or unstated facts. Citations authenticate what you read; without an explicit system-authored requirement they are labeled CITED_NOT_PROVEN, never VERIFIED and never proof that the stock fits. If the displayed facts cannot support your claim, do not buy it.

@@ -353,6 +353,7 @@
 .lm-lv i { font-style: normal; font-weight: 450; color: var(--ink2); margin-right: 3px; }
 .lm-dec { display: flex; gap: 6px; }
 .lm-dec .lm-btn { flex: 1; padding: 8px 10px; font-size: 14.5px; }
+.lm-btn.onP { background: rgba(255, 255, 255, 0.22); color: var(--ink); }
 .lm-btn.onA { background: #7fe3b4; color: #06140d; }
 .lm-btn.onA:hover { background: #95ebc3; }
 .lm-btn.onR { background: #ff9a92; color: #1a0705; }

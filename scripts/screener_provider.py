@@ -32,6 +32,61 @@ _SCREENER_CONNECT_TIMEOUT_SECONDS = 5
 _SCREENER_READ_TIMEOUT_SECONDS = 30
 _SCREENER_API_URL = "https://query1.finance.yahoo.com/v1/finance/screener"
 
+# Yahoo's screener returns ZERO rows for an `industry` filter whose value
+# contains " - " (observed 2026-11-07 and again 2026-11-09: "Insurance - Life",
+# "Insurance - Property & Casualty", "Software - Application" all return 0 while
+# "Insurance Brokers" returns 30; no spelling of the dash works). Those names
+# can still be matched from each company's own record, so a desk that names a
+# dashed industry screens by SECTOR and keeps the companies whose
+# `.info["industry"]` is one of the dashed names it asked for. This applies to
+# every desk (Greg, 2026-11-09): a desk that names one now gets companies where
+# it used to get none, so its candidate list changes.
+_DASHED = " - "
+# Sector of each dashed industry (Morningstar taxonomy as Yahoo serves it; the
+# same 31 names in yfinance's live sector pages and yfscreen's industry.csv).
+DASHED_INDUSTRY_SECTOR = {
+    "Beverages - Brewers": "Consumer Defensive",
+    "Beverages - Non-Alcoholic": "Consumer Defensive",
+    "Beverages - Wineries & Distilleries": "Consumer Defensive",
+    "Banks - Diversified": "Financial Services",
+    "Banks - Regional": "Financial Services",
+    "Insurance - Diversified": "Financial Services",
+    "Insurance - Life": "Financial Services",
+    "Insurance - Property & Casualty": "Financial Services",
+    "Insurance - Reinsurance": "Financial Services",
+    "Insurance - Specialty": "Financial Services",
+    "Drug Manufacturers - General": "Healthcare",
+    "Drug Manufacturers - Specialty & Generic": "Healthcare",
+    "REIT - Diversified": "Real Estate",
+    "REIT - Healthcare Facilities": "Real Estate",
+    "REIT - Hotel & Motel": "Real Estate",
+    "REIT - Industrial": "Real Estate",
+    "REIT - Mortgage": "Real Estate",
+    "REIT - Office": "Real Estate",
+    "REIT - Residential": "Real Estate",
+    "REIT - Retail": "Real Estate",
+    "REIT - Specialty": "Real Estate",
+    "Real Estate - Development": "Real Estate",
+    "Real Estate - Diversified": "Real Estate",
+    "Software - Application": "Technology",
+    "Software - Infrastructure": "Technology",
+    "Utilities - Diversified": "Utilities",
+    "Utilities - Independent Power Producers": "Utilities",
+    "Utilities - Regulated Electric": "Utilities",
+    "Utilities - Regulated Gas": "Utilities",
+    "Utilities - Regulated Water": "Utilities",
+    "Utilities - Renewable": "Utilities",
+}
+_LOCAL_INDUSTRY_WORKERS = 8
+# One screen must not turn into an unbounded `.info` crawl: past this deadline
+# the remaining names count as unresolved and the result is not cached.
+_LOCAL_INDUSTRY_DEADLINE_SECONDS = 180
+
+
+def uses_local_industry_filter(config: dict) -> bool:
+    """True when the config names at least one dashed industry."""
+    return any(_DASHED in str(name) for name in (config.get("industries") or []))
+
 
 def get_data(payload: dict) -> pd.DataFrame:
     """Fetch one Yahoo screener page with explicit transport timeouts.
@@ -80,7 +135,7 @@ def _filter_signature(config: dict) -> dict:
     hash insensitive to list ordering — what matters is the *set* of filters,
     not the order they happen to appear in.
     """
-    return {
+    signature = {
         # Bumped when result-shaping filters change (2 = 2026-07-10 fund
         # exclusion) so pre-filter caches can never be served.
         "filter_version": 2,
@@ -90,6 +145,12 @@ def _filter_signature(config: dict) -> dict:
         "market_cap_max": config.get("market_cap_max"),
         "region": config.get("region", "us"),
     }
+    if uses_local_industry_filter(config):
+        # A different screen from before, so a cache written by the old one
+        # (plain industries only) must never be served for it. Configs with no
+        # dashed industry keep their key.
+        signature["local_industry_filter"] = True
+    return signature
 
 
 def _screener_cache_path(portfolio_id: str, key: str) -> Path:
@@ -179,64 +240,13 @@ def filter_us_listed(tickers: list) -> list:
     return result
 
 
-def run_screen(config: dict, portfolio_id: str = None) -> list:
+def _fetch_screen(config: dict) -> tuple:
+    """One full Yahoo screen for `config`, paged to exhaustion.
+
+    Returns ``(unique_us_tickers, fetch_failed, partial)``. No cache is read or
+    written here. ``partial`` means a page failed after the first one, so the
+    list is truncated; ``fetch_failed`` means any page failed.
     """
-    Run a yfscreen query and return a deduplicated list of US-listed ticker strings.
-
-    Caches results for 24 hours at:
-        data/portfolios/{portfolio_id}/screener_cache.json
-
-    Cache is skipped if portfolio_id is None.
-
-    Args:
-        config:       Screener config dict (see build_screener_filters).
-        portfolio_id: Portfolio identifier used for cache path.
-
-    Returns:
-        List of ticker strings.
-    """
-    # --- cache check ---
-    # Cache key hashes the filter signature: any change to sectors/industries/cap
-    # bounds/region produces a different hash → different file → guaranteed miss.
-    # This is the fix for the bug where editing config silently served stale
-    # results until the 24h TTL expired.
-    cache_path = None
-    key = ""
-    stale_tickers = []
-    stale_age_seconds = None
-    if portfolio_id:
-        key = cache_key(_filter_signature(config))
-        cache_path = _screener_cache_path(portfolio_id, key)
-        if cache_path.exists():
-            try:
-                with cache_path.open() as f:
-                    cached = json.load(f)
-                ts = datetime.fromisoformat(cached["timestamp"])
-                now = datetime.now(timezone.utc)
-                if ts.tzinfo is None:
-                    ts = ts.replace(tzinfo=timezone.utc)
-                age_seconds = (now - ts).total_seconds()
-                cached_tickers = list(cached.get("tickers") or [])
-                if age_seconds < TTL.UNIVERSE_DAILY:
-                    tickers = cached_tickers
-                    if not tickers:
-                        raise ValueError("empty screener cache")
-                    _screener_log.hit(key, age_seconds, count=cached.get("count", len(tickers)))
-                    print(
-                        f"[screener] Using cached results ({cached['count']} tickers,"
-                        f" {age_seconds / 3600:.1f}h old)"
-                    )
-                    return tickers
-                if cached_tickers:
-                    stale_tickers = cached_tickers
-                    stale_age_seconds = age_seconds
-                _screener_log.miss(key, reason="ttl_expired", age_s=int(age_seconds))
-            except Exception as e:
-                _screener_log.miss(key, reason="read_error", error=str(e))
-                print(f"[screener] Cache read error, re-running screen: {e}")
-        else:
-            _screener_log.miss(key, reason="absent")
-
     # --- build query ---
     filters = build_screener_filters(config)
     query = create_query(filters)
@@ -313,6 +323,199 @@ def run_screen(config: dict, portfolio_id: str = None) -> list:
             unique.append(t)
 
     print(f"[screener] {raw_count} raw → {len(unique)} US-listed unique tickers")
+    return unique, fetch_failed, partial
+
+
+def _fetch_industries(tickers: list) -> tuple:
+    """``(ticker -> industry, tickers whose fetch failed)`` for names with no
+    cached industry, via `.info`.
+
+    Bounded: eight workers and one overall deadline. A name whose fetch raised
+    or ran past the deadline is in the second set, and the screen is then not
+    cached. A name Yahoo answers for but gives no industry is simply left out
+    of the first (it matches nothing) and is not a failure. What was
+    fetched is written back through `metadata_cache.save_info_cache`, the one
+    locked, merging writer of the shared `.info` cache (the same call the scan's
+    own prewarm makes), so a name is fetched once and the scan finds it later.
+    """
+    if not tickers:
+        return {}, set()
+    import metadata_cache
+    from concurrent.futures import ThreadPoolExecutor, wait
+    from price_layer import company_info
+
+    pool = ThreadPoolExecutor(max_workers=_LOCAL_INDUSTRY_WORKERS)
+    futures = {pool.submit(company_info, t): t for t in tickers}
+    done, _pending = wait(futures, timeout=_LOCAL_INDUSTRY_DEADLINE_SECONDS)
+    pool.shutdown(wait=False, cancel_futures=True)
+
+    found: dict = {}
+    records: dict = {}
+    failed = {futures[future] for future in _pending}
+    now_ts = time.time()
+    for future in done:
+        ticker = futures[future]
+        try:
+            info = future.result()
+        except Exception as e:
+            print(f"[screener] info fetch failed for {ticker}: {e}")
+            failed.add(ticker)
+            continue
+        name = info.get("industry") if isinstance(info, dict) else None
+        if name:
+            found[ticker] = str(name)
+            records[ticker] = (info, now_ts)
+    if records:
+        metadata_cache.save_info_cache(records)
+    return found, failed
+
+
+def _classify_by_industry(pool: list, wanted: set) -> tuple:
+    """``(tickers whose industry is in wanted, count whose industry could not
+    be fetched)``.
+
+    Order follows `pool` (largest companies first). A cached record's industry
+    is used whatever its age: industries change rarely, and the scan's own
+    freshness rule governs fundamentals, not this label.
+    """
+    import metadata_cache
+
+    cache = metadata_cache.load_info_cache()
+    industry_of: dict = {}
+    unknown: list = []
+    for ticker in pool:
+        name = metadata_cache.record_info(cache.get(str(ticker).upper())).get("industry")
+        if name:
+            industry_of[ticker] = str(name)
+        else:
+            unknown.append(ticker)
+    fetched, failed = _fetch_industries(unknown)
+    industry_of.update(fetched)
+    unresolved = len(failed)
+    return [t for t in pool if industry_of.get(t) in wanted], unresolved
+
+
+def _screen_with_local_industries(config: dict) -> tuple:
+    """The screen for a config that names a dashed industry.
+
+    Non-dashed industries go to Yahoo exactly as before. Dashed ones are
+    screened by their sector and kept when the company's own industry is one of
+    the dashed names asked for. The server-side screen ANDs sectors with
+    industries, so a dashed name whose sector is not among the desk's listed
+    sectors still matches nothing here, as it would there.
+
+    Returns ``(unique_tickers, fetch_failed, partial)`` like `_fetch_screen`; an
+    unresolved industry counts as partial, so the result is not cached.
+    """
+    industries = [str(name) for name in (config.get("industries") or [])]
+    plain = [name for name in industries if _DASHED not in name]
+    dashed = [name for name in industries if _DASHED in name]
+    sectors = list(config.get("sectors") or [])
+    base = {k: config[k] for k in ("market_cap_min", "market_cap_max", "region") if k in config}
+
+    found: list = []
+    fetch_failed = False
+    partial = False
+
+    if plain:
+        tickers, failed, cut = _fetch_screen({**base, "sectors": sectors, "industries": plain})
+        found += tickers
+        fetch_failed, partial = fetch_failed or failed, partial or cut
+
+    wanted = []
+    for name in dashed:
+        sector = DASHED_INDUSTRY_SECTOR.get(name)
+        if sector is None:
+            print(f"[screener] '{name}' is not a known Yahoo industry — ignored")
+        elif sectors and sector not in sectors:
+            print(f"[screener] '{name}' is in {sector}, which is not among this desk's "
+                  f"sectors — ignored, as the server-side screen would")
+        else:
+            wanted.append(name)
+
+    if wanted:
+        pool_sectors = sorted({DASHED_INDUSTRY_SECTOR[name] for name in wanted})
+        pool, failed, cut = _fetch_screen({**base, "sectors": pool_sectors})
+        fetch_failed, partial = fetch_failed or failed, partial or cut
+        matched, unresolved = _classify_by_industry(pool, set(wanted))
+        print(f"[screener] local industry filter: {len(matched)} of {len(pool)} "
+              f"{'/'.join(pool_sectors)} names are in {', '.join(wanted)}"
+              f"{f'; {unresolved} could not be fetched' if unresolved else ''}")
+        found += matched
+        if unresolved:
+            partial = True
+
+    seen = set()
+    unique = []
+    for ticker in found:
+        if ticker not in seen:
+            seen.add(ticker)
+            unique.append(ticker)
+    return unique, fetch_failed, partial
+
+
+def run_screen(config: dict, portfolio_id: str = None) -> list:
+    """
+    Run a yfscreen query and return a deduplicated list of US-listed ticker strings.
+
+    Caches results for 24 hours at:
+        data/portfolios/{portfolio_id}/screener_cache.json
+
+    Cache is skipped if portfolio_id is None.
+
+    Args:
+        config:       Screener config dict (see build_screener_filters).
+        portfolio_id: Portfolio identifier used for cache path.
+
+    Returns:
+        List of ticker strings.
+    """
+    # --- cache check ---
+    # Cache key hashes the filter signature: any change to sectors/industries/cap
+    # bounds/region produces a different hash → different file → guaranteed miss.
+    # This is the fix for the bug where editing config silently served stale
+    # results until the 24h TTL expired.
+    cache_path = None
+    key = ""
+    stale_tickers = []
+    stale_age_seconds = None
+    if portfolio_id:
+        key = cache_key(_filter_signature(config))
+        cache_path = _screener_cache_path(portfolio_id, key)
+        if cache_path.exists():
+            try:
+                with cache_path.open() as f:
+                    cached = json.load(f)
+                ts = datetime.fromisoformat(cached["timestamp"])
+                now = datetime.now(timezone.utc)
+                if ts.tzinfo is None:
+                    ts = ts.replace(tzinfo=timezone.utc)
+                age_seconds = (now - ts).total_seconds()
+                cached_tickers = list(cached.get("tickers") or [])
+                if age_seconds < TTL.UNIVERSE_DAILY:
+                    tickers = cached_tickers
+                    if not tickers:
+                        raise ValueError("empty screener cache")
+                    _screener_log.hit(key, age_seconds, count=cached.get("count", len(tickers)))
+                    print(
+                        f"[screener] Using cached results ({cached['count']} tickers,"
+                        f" {age_seconds / 3600:.1f}h old)"
+                    )
+                    return tickers
+                if cached_tickers:
+                    stale_tickers = cached_tickers
+                    stale_age_seconds = age_seconds
+                _screener_log.miss(key, reason="ttl_expired", age_s=int(age_seconds))
+            except Exception as e:
+                _screener_log.miss(key, reason="read_error", error=str(e))
+                print(f"[screener] Cache read error, re-running screen: {e}")
+        else:
+            _screener_log.miss(key, reason="absent")
+
+    if uses_local_industry_filter(config):
+        unique, fetch_failed, partial = _screen_with_local_industries(config)
+    else:
+        unique, fetch_failed, partial = _fetch_screen(config)
 
     # Fail open to the last non-empty result for this exact filter signature.
     # A stale full universe is safer than an empty or truncated board, and the

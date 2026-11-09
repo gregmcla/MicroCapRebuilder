@@ -11,7 +11,8 @@ The one guarded path for the full portfolio lifecycle (2026-07-06 redesign):
     birth()              atomic creation: birth-certificate config (every
                          current safety rail ON, schema_version, lineage),
                          journal entry #1, registry entry, optional day-zero
-                         (first scan + first dry analyze) — a failed birth
+                         (first scan only; no Analyze until the operator
+                         starts one) — a failed birth
                          never leaves a half-born portfolio
     fork()               new desk from a parent: inherits the parent's
                          LEARNED factor weights (warm-starts the 10-trade
@@ -412,10 +413,11 @@ def _write_empty_books(portfolio_id: str) -> None:
 
 
 def day_zero(portfolio_id: str) -> dict:
-    """First scan + first dry analyze: the PM reads its empty book, decision
-    trace #1 and a live watchlist exist before dollar #1 moves. Failures are
-    reported, never fatal — the portfolio is already validly born."""
-    out = {"scan": None, "analyze": None}
+    """First scan only: a live watchlist exists before dollar #1 moves. No
+    Analyze runs — a new desk has no PM run, journal note or pending proposal
+    until the operator starts one. Failures are reported, never fatal — the
+    portfolio is already validly born."""
+    out = {"scan": None}
     try:
         from watchlist_manager import update_watchlist
         # First look is always the FULL universe — never a rotation slice.
@@ -450,15 +452,6 @@ def day_zero(portfolio_id: str) -> dict:
         }
     except Exception as e:
         out["scan"] = {"error": str(e)[:200]}
-    try:
-        import analysis_service
-        result = analysis_service.analyze(portfolio_id, refresh_watchlist=False)
-        out["analyze"] = {
-            "ai_mode": result.get("ai_mode"),
-            "proposed": (result.get("summary") or {}).get("total_proposed"),
-        }
-    except Exception as e:
-        out["analyze"] = {"error": str(e)[:200]}
     return out
 
 

@@ -243,7 +243,7 @@
 .cr-root.cr-root :is(.deptag, .fundtag) { font: 500 11px var(--sans); letter-spacing: 0; }
 .cr-root .tri { gap: 4px; }
 .cr-root.cr-root .tri button { min-width: 28px; height: 28px; border-radius: 999px; font: 500 12px var(--sans); letter-spacing: 0; }
-.cr-root.cr-root .tri button.on-undecided { padding: 0 10px; }
+.cr-root.cr-root .tri button.on-undecided, .cr-root.cr-root .tri button.pass-btn { padding: 0 10px; }
 .cr-root.cr-root .whypanel { padding: 4px 14px 12px 56px; font-size: 13px; }
 .cr-root.cr-root .whypanel .terms { font-size: 12px; }
 .cr-root.cr-root .reasonrow { padding: 0 14px 12px 56px; }
@@ -455,11 +455,17 @@
 }
 
 /* ---------- Remaining outlined controls: soft fills, like every other action ---------- */
-.cr-root.cr-root :is(.settings-footer button, .acceptall, .tri button.on-undecided, .command-action-grid button, .manual-inline-input > button, .manual-advance > button, .emergency-advance > button, .rail-step) {
+.cr-root.cr-root :is(.settings-footer button, .acceptall, .tri button.on-undecided, .tri button.on-pass, .command-action-grid button, .manual-inline-input > button, .manual-advance > button, .emergency-advance > button, .rail-step) {
   border: 0; border-radius: 999px; background: color-mix(in srgb, var(--ink) 7%, transparent);
 }
 .cr-root.cr-root .acceptall:not(:disabled) { color: var(--green); background: color-mix(in srgb, var(--green) 14%, transparent); }
-.cr-root.cr-root .tri button.on-undecided { color: var(--ink); background: color-mix(in srgb, var(--ink) 12%, transparent); }
+.cr-root.cr-root :is(.tri button.on-undecided, .tri button.on-pass) { color: var(--ink); background: color-mix(in srgb, var(--ink) 12%, transparent); }
+.cr-root.cr-root .discardrun { height: 28px; padding: 0 13px; border: 0; border-radius: 999px; font: 500 12px var(--sans); letter-spacing: 0; color: var(--ink-2); background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.cr-root.cr-root .discardrun:hover:not(:disabled) { color: var(--ink); background: color-mix(in srgb, var(--ink) 12%, transparent); }
+.cr-root.cr-root .discardrun:disabled { opacity: .5; }
+.cr-root .discard-confirm { margin: 6px 0 10px; padding: 12px 14px; border-radius: 14px; background: color-mix(in srgb, var(--ink) 6%, transparent); font-size: 13px; line-height: 1.5; color: var(--ink-2); }
+.cr-root .discard-confirm b { display: block; margin-bottom: 4px; font: 600 13px var(--sans); color: var(--ink); }
+.cr-root .discard-confirm .discard-actions { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
 .cr-root.cr-root .rail-step { background: color-mix(in srgb, #1b2433 92%, transparent); }
 .cr-root.cr-root .ctxpanel .thead .code { font-size: 12px; letter-spacing: 0; }
 .cr-root.cr-root :is(.ctxpanel, .ctxgrid) .readout .val { font-size: 13px; }

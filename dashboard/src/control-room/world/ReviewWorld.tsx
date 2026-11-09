@@ -67,6 +67,7 @@ export default function ReviewWorld({
   const fallbackTrace = useDecisionTrace(pid, rv.isFallbackBatch ? slot?.trace_id ?? null : null);
   const fallbackReason = rv.fallbackReason || string(traceStep(fallbackTrace.data, "ai_allocator_fallback")?.reason);
   const [open, setOpen] = useState<string | null>(null);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [card, setCard] = useState<{ ticker: string; x: number; y: number; r: number } | null>(null);
   const cardHover = useRef(false);
   const closeTimer = useRef<number | null>(null);
@@ -88,7 +89,7 @@ export default function ReviewWorld({
         sector: sectors.get(f.o.ticker) ?? "",
         side: f.sell ? "sell" : "buy",
         value: f.value,
-        state: dec?.decision === "accept" ? "accept" : dec?.decision === "reject" ? (dec.reason_code ? "reject" : "need") : "none",
+        state: dec?.decision === "accept" ? "accept" : dec?.decision === "pass" ? "pass" : dec?.decision === "reject" ? (dec.reason_code ? "reject" : "need") : "none",
       };
     });
     vetoed.forEach((v) => out.push({ ticker: v.original.ticker, sector: sectors.get(v.original.ticker) ?? "", side: "stopped", value: v.original.shares * v.original.price, state: "none" }));
@@ -126,7 +127,7 @@ export default function ReviewWorld({
     };
   });
 
-  const decide = (id: string, decision: "accept" | "reject") => {
+  const decide = (id: string, decision: "accept" | "reject" | "pass") => {
     const cur = model.rows[id]?.decision ?? null;
     const next = cur === decision ? null : decision;
     play(next === "accept" ? "approve" : next === "reject" ? "reject" : "controlClick");
@@ -140,6 +141,9 @@ export default function ReviewWorld({
         <div className="lm-dec">
           <button type="button" className={`lm-btn ${dec?.decision === "accept" ? "onA" : ""}`} disabled={locked} aria-pressed={dec?.decision === "accept"} onClick={() => decide(f.id, "accept")}>
             {dec?.decision === "accept" ? "Approved" : "Approve"}
+          </button>
+          <button type="button" className={`lm-btn ${dec?.decision === "pass" ? "onP" : ""}`} disabled={locked} aria-pressed={dec?.decision === "pass"} title="Not executed, and the PM is not told" onClick={() => decide(f.id, "pass")}>
+            {dec?.decision === "pass" ? "Passed" : "Pass"}
           </button>
           <button type="button" className={`lm-btn ${dec?.decision === "reject" ? "onR" : ""}`} disabled={locked} aria-pressed={dec?.decision === "reject"} onClick={() => decide(f.id, "reject")}>
             {dec?.decision === "reject" ? "Rejected" : "Reject"}
@@ -207,7 +211,7 @@ export default function ReviewWorld({
         <button type="button" className="hd" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : f.o.ticker)} onMouseEnter={() => sceneRef.current?.hoverPick(f.o.ticker)} onMouseLeave={() => sceneRef.current?.hoverPick(null)}>
           <b>{f.o.ticker}</b>
           <span className="m">{f.sell ? "Sell " : ""}{usd(f.value)}{share(f.value) ? `, ${share(f.value)}` : ""}</span>
-          {dec?.decision === "accept" ? <em className="pos">Approved</em> : dec?.decision === "reject" ? (dec.reason_code ? <em className="neg">Rejected</em> : <em className="amb">Needs Reason</em>) : <em>Undecided</em>}
+          {dec?.decision === "accept" ? <em className="pos">Approved</em> : dec?.decision === "pass" ? <em>Passed</em> : dec?.decision === "reject" ? (dec.reason_code ? <em className="neg">Rejected</em> : <em className="amb">Needs Reason</em>) : <em>Undecided</em>}
         </button>
         {dependent ? <p className="lm-warn" style={{ margin: "0 0 6px" }}>A size or cash limit stops this as approved.</p> : null}
         {fundCut ? <p className="lm-warn" style={{ margin: "0 0 6px" }}>Rejecting this removed funding the buys need.</p> : null}
@@ -230,10 +234,12 @@ export default function ReviewWorld({
             </div>
             <p>{r.ai_reasoning || "No reasoning was stored for this trade."}</p>
             {decisionButtons(r, false)}
-            <label className="lm-fld">
-              <span>Note To The PM (Optional)</span>
-              <input className="lm-input" style={{ maxWidth: "none" }} defaultValue={dec?.note ?? ""} disabled={locked} autoComplete="off" onChange={(e) => dispatch({ type: "note", id: f.id, note: e.target.value })} />
-            </label>
+            {dec?.decision === "pass" ? null : (
+              <label className="lm-fld">
+                <span>Note To The PM (Optional)</span>
+                <input className="lm-input" style={{ maxWidth: "none" }} defaultValue={dec?.note ?? ""} disabled={locked} autoComplete="off" onChange={(e) => dispatch({ type: "note", id: f.id, note: e.target.value })} />
+              </label>
+            )}
           </div>
         ) : null}
       </div>
@@ -246,13 +252,13 @@ export default function ReviewWorld({
         {rv.isConflict ? (
           <ConflictResult pid={pid} name={name} detail={rv.result?.body?.detail} />
         ) : rv.committed && rv.result ? (
-          <ExecResult pid={pid} name={name} mode={mode} result={rv.result} rejectedN={d.rejectedCount} approvedN={d.approvedIds.length} onBack={onClose} />
+          <ExecResult pid={pid} name={name} mode={mode} result={rv.result} rejectedN={d.rejectedCount} passedN={d.passedIds.length} approvedN={d.approvedIds.length} onBack={onClose} />
         ) : rv.committed ? (
           <div className="pscroll"><h2>Preview Of A Result</h2><p className="lm-lead">This is a display state from the old page’s gallery. Nothing was sent.</p></div>
         ) : noBatch ? (
           <div className="pscroll">
-            <h2>Nothing To Review</h2>
-            <p className="lm-lead">{rv.isFallbackBatch ? `No fallback trades are pending for ${name}. Start Analyze yourself if you want to retry the PM.` : `No trades are waiting on ${name}. Run Analyze to make a batch. Proposals land here undecided and nothing trades until you commit.`}</p>
+            <h2>{rv.discarded ? "Run Discarded" : "Nothing To Review"}</h2>
+            <p className="lm-lead">{rv.discarded ? `Nothing was executed and the PM was not told. The batch is kept on record, marked discarded. Run Analyze to make a new one for ${name}.` : rv.isFallbackBatch ? `No fallback trades are pending for ${name}. Start Analyze yourself if you want to retry the PM.` : `No trades are waiting on ${name}. Run Analyze to make a batch. Proposals land here undecided and nothing trades until you commit.`}</p>
             <button type="button" className="lm-btn" onClick={onClose}>Back To The Desk</button>
           </div>
         ) : slot === undefined ? (
@@ -369,17 +375,43 @@ export default function ReviewWorld({
                   </div>
                 </div>
               ) : null}
-              <button
-                type="button"
-                className="lm-btn"
-                disabled={locked || allAccepted}
-                onClick={() => {
-                  play("approve");
-                  dispatch({ type: "acceptAll", ids: rows.map((r) => r.original.proposal_id) });
-                }}
-              >
-                {allAccepted ? "All Approved" : rows.length === 1 ? "Approve" : `Approve All ${rows.length}`}
-              </button>
+              {confirmDiscard ? (
+                <div className="lm-sub" role="alertdialog" aria-label="Discard this run">
+                  <h3>Discard This Whole Run?</h3>
+                  <p className="lm-lead">Every trade in this batch is thrown away and nothing executes. The PM is not told, and this can’t be undone. The batch stays on record, marked discarded.</p>
+                  {rv.discardError ? <p className="lm-warn" role="alert"><b>The Run Was Not Discarded</b> {rv.discardError}</p> : null}
+                  <div className="lm-acts">
+                    <button type="button" className="lm-btn" disabled={rv.busy} onClick={() => setConfirmDiscard(false)}>Keep Reviewing</button>
+                    <button
+                      type="button"
+                      className="lm-btn dan"
+                      disabled={rv.busy}
+                      onClick={async () => {
+                        if (await rv.discardRun()) setConfirmDiscard(false);
+                      }}
+                    >
+                      {rv.busy ? "Discarding…" : "Discard Run"}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="lm-acts">
+                  <button
+                    type="button"
+                    className="lm-btn"
+                    disabled={locked || allAccepted}
+                    onClick={() => {
+                      play("approve");
+                      dispatch({ type: "acceptAll", ids: rows.map((r) => r.original.proposal_id) });
+                    }}
+                  >
+                    {allAccepted ? "All Approved" : rows.length === 1 ? "Approve" : `Approve All ${rows.length}`}
+                  </button>
+                  <button type="button" className="lm-btn" disabled={locked || rv.devState != null} onClick={() => setConfirmDiscard(true)}>
+                    Discard Run
+                  </button>
+                </div>
+              )}
               <div className="lm-rown">
                 <span>{d.decidedCount} Of {d.total} Decided</span>
                 <span>Cash After <b className={rv.cashAfter < 0 ? "neg" : undefined}>{usd(rv.cashAfter)}</b></span>
@@ -413,7 +445,7 @@ export default function ReviewWorld({
                         : rv.busy
                           ? "Committing…"
                           : model.armed
-                            ? `Commit: ${d.approvedIds.length} Approved, ${d.rejectedCount} Rejected`
+                            ? `Commit: ${d.approvedIds.length} Approved, ${d.rejectedCount} Rejected${d.passedIds.length ? `, ${d.passedIds.length} Passed` : ""}`
                             : "Arm Execution To Enable Commit"}
                   </button>
                   <p className="lm-note" style={{ margin: 0 }}>
@@ -453,7 +485,7 @@ export default function ReviewWorld({
   );
 }
 
-function ExecResult({ pid, name, mode, result, rejectedN, approvedN, onBack }: { pid: string; name: string; mode: AnalysisMode; result: { status: number; body: ExecuteResult & { detail?: string } }; rejectedN: number; approvedN: number; onBack(): void }) {
+function ExecResult({ pid, name, mode, result, rejectedN, passedN, approvedN, onBack }: { pid: string; name: string; mode: AnalysisMode; result: { status: number; body: ExecuteResult & { detail?: string } }; rejectedN: number; passedN: number; approvedN: number; onBack(): void }) {
   const { status, body } = result;
   const dispo = executionDisposition(status, body.executed ?? 0, approvedN, { retryable: body.retryable, blocked: body.blocked });
   if (status >= 400 || status === 0)
@@ -514,6 +546,7 @@ function ExecResult({ pid, name, mode, result, rejectedN, approvedN, onBack }: {
           {fills.length} simulated {fills.length === 1 ? "fill" : "fills"} on the desk’s ledger. MCR trades a simulated book, so no brokerage order exists.
           {drops.length ? " Each line not filled keeps its proposal ID and reason, and nothing was recorded for it." : ""}
           {rejectedN ? ` Your ${rejectedN} ${rejectedN === 1 ? "rejection" : "rejections"} went to the record with reasons.` : ""}
+          {passedN ? ` Your ${passedN} ${passedN === 1 ? "pass" : "passes"} stayed with you, and the PM was not told.` : ""}
         </p>
         <p className="lm-lead">
           {body.retryable

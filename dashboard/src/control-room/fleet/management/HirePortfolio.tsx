@@ -148,7 +148,7 @@ export default function HirePortfolio({
         <p>
           {stage === "interviewing"
             ? "The configured interview model is deriving the mandate, universe, and every editable construction parameter with its reasoning."
-            : "The server is writing the birth certificate and registry entry. Day-zero scan and a dry PM read begin in the background after creation succeeds."}
+            : "The server is writing the birth certificate and registry entry. A first scan begins in the background after creation succeeds. No Analyze runs until you start one."}
         </p>
       </section>
     );
@@ -161,7 +161,7 @@ export default function HirePortfolio({
         <span className="microlabel">Portfolio opened</span>
         <h3>{result.name}</h3>
         <p>
-          Day zero is underway: discovery scan, first PM read, journal entry, and decision trace.
+          The first scan is underway. No Analyze runs until you start one.
           {result.status === "incubating"
             ? " This portfolio is incubating and cannot execute until explicitly promoted."
             : " This portfolio is active and execution-eligible under the normal Trade Review guardrails."}

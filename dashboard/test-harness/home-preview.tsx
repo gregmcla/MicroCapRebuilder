@@ -29,6 +29,10 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
     const slot = snap["__review_pending_max"] as { trace_id: string; approved: { original: { proposal_id: string; ticker: string; action_type: string; shares: number; price: number } }[] };
     const sent = JSON.parse(String(init.body ?? "{}"));
+    if (url.pathname.endsWith("/analyze/discard")) {
+      snap["/max/analyze/pending"] = { pending: false };
+      return json({ discarded: true, trace_id: sent.expected_trace_id });
+    }
     if (url.pathname.endsWith("/analyze/decisions")) {
       const decisions = Object.fromEntries(Object.entries(sent.decisions ?? {}).filter(([, v]) => v));
       snap["/max/analyze/decisions"] = { trace_id: slot.trace_id, decisions };

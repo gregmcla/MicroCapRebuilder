@@ -1,12 +1,14 @@
 /** Trade Review tri-state model (spec §3).
  *  Undecided by default; a reject without a reason does not count as decided;
  *  Arm Execution stays unavailable until every line is decided AND the accepted
- *  subset is engine-feasible. Internal values ("accept"/"reject") match the
- *  backend decision API and are NOT UI labels (UI says Approve / Undecided / Reject). */
+ *  subset is engine-feasible. Internal values ("accept"/"reject"/"pass") match
+ *  the backend decision API and are NOT UI labels (UI says Approve / Undecided /
+ *  Pass / Reject). A Pass is decided with no reason: the trade is not executed and
+ *  the PM is never told. A Reject is told to the PM as a fact. */
 
 import type { QuoteProvenance, ReasonCode, ReviewedAction } from "../lib/types";
 
-export type TriDecision = "accept" | "reject" | null;
+export type TriDecision = "accept" | "reject" | "pass" | null;
 
 export interface RowDecision {
   decision: TriDecision;
@@ -90,12 +92,15 @@ export interface ReviewDerived {
   /** Rejects that are complete (have a reason) — the only rejects that count. */
   rejectedComplete: Array<{ proposal_id: string; reason_code: ReasonCode; note?: string }>;
   rejectedCount: number;
+  /** Lines the operator passed on: decided, not executed, never reported to the PM. */
+  passedIds: string[];
 }
 
 /** A line is decided iff approved, or rejected WITH a reason (spec §3). */
 export function derive(rows: ReviewedAction[], model: ReviewModel): ReviewDerived {
   const approvedIds: string[] = [];
   const rejectedComplete: ReviewDerived["rejectedComplete"] = [];
+  const passedIds: string[] = [];
   let decidedCount = 0;
   for (const r of rows) {
     const id = r.original.proposal_id;
@@ -106,6 +111,9 @@ export function derive(rows: ReviewedAction[], model: ReviewModel): ReviewDerive
     } else if (d?.decision === "reject" && d.reason_code) {
       rejectedComplete.push({ proposal_id: id, reason_code: d.reason_code, note: d.note || undefined });
       decidedCount++;
+    } else if (d?.decision === "pass") {
+      passedIds.push(id);
+      decidedCount++;
     }
   }
   return {
@@ -115,6 +123,7 @@ export function derive(rows: ReviewedAction[], model: ReviewModel): ReviewDerive
     approvedIds,
     rejectedComplete,
     rejectedCount: rejectedComplete.length,
+    passedIds,
   };
 }
 

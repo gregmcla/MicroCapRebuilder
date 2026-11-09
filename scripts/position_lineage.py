@@ -69,6 +69,7 @@ class AiConsideredEvent(BaseEvent):
     # analyze pipeline.
     #   "executed"        — a transaction was written for this proposal_id
     #   "user_rejected"   — user unchecked the proposal in the dashboard
+    #   "user_passed"     — user chose Pass (operator-only; the PM is not told)
     #   "pipeline_dropped"— execute dropped it (cash / size / phantom / bad data)
     #   "pending"         — analyze cycle hasn't been executed yet
     outcome: Optional[str] = None
@@ -282,6 +283,8 @@ def _emit_ai_considered_events(portfolio_id: str, ticker: str) -> list[AiConside
                 dropped_at = d.get("dropped_at", "") or ""
                 if dropped_at == "user_unchecked":
                     outcome_by_pid[pid] = ("user_rejected", d.get("reason", "") or "")
+                elif dropped_at == "operator_passed":
+                    outcome_by_pid[pid] = ("user_passed", d.get("reason", "") or "")
                 else:
                     outcome_by_pid[pid] = ("pipeline_dropped", d.get("reason", "") or "")
 

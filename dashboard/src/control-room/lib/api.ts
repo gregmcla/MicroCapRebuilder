@@ -174,6 +174,12 @@ export const crApi = {
       `/${pid}/analyze/decisions${mode !== "full" ? `?mode=${mode}` : ""}`,
       { decisions },
     ),
+  /** Discard Run: throw away the whole waiting batch. Nothing executes. */
+  discardRun: (pid: string, expectedTraceId: string, mode = "full") =>
+    apiPost<{ discarded: boolean; trace_id: string }>(
+      `/${pid}/analyze/discard${mode !== "full" ? `?mode=${mode}` : ""}`,
+      { expected_trace_id: expectedTraceId },
+    ),
   /** Execute needs the HTTP status preserved: 409 is the slot-conflict
    *  semantic (claimed elsewhere, nothing double-executed), not a generic error. */
   execute: async (
@@ -182,6 +188,7 @@ export const crApi = {
     rejected: RejectedItem[],
     mode = "full",
     allowClosed = false,
+    passedProposalIds: string[] = [],
   ): Promise<{ status: number; body: ExecuteResult & { detail?: string } }> => {
     const res = await fetch(`/api/${pid}/execute${mode !== "full" ? `?mode=${mode}` : ""}`, {
       method: "POST",
@@ -189,6 +196,7 @@ export const crApi = {
       body: JSON.stringify({
         selected_proposal_ids: selectedProposalIds,
         rejected,
+        ...(passedProposalIds.length ? { passed: passedProposalIds } : {}),
         allow_closed: allowClosed,
       }),
     });

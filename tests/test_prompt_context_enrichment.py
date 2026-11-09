@@ -117,7 +117,7 @@ def _make_state(entry_date=None, cash=50000.0, total_equity=100000.0,
     state.num_positions = len(positions)
     state.config = {
         "full_watchlist_prompt": False,
-        # Learned factor weights drive the corrected LEARNED FACTOR WEIGHTS block
+        # Configured factor weights drive the ACTIVE SCORING WEIGHTS block
         # (audit 4.3 replaced the anti-correlated FACTOR INTELLIGENCE block).
         "scoring": {"default_weights": {
             "value_timing": 0.238, "price_momentum": 0.156, "quality": 0.151,
@@ -166,7 +166,10 @@ def test_prompt_has_regime_block_and_regime_stop_when_on():
     prompt = _regime_prompt({})
     assert "MARKET REGIME: SIDEWAYS" in prompt
     assert "and a regime stop" in prompt
-    assert "currently the regime stop governs every position" in prompt
+    # The regime stop is one of four candidates. The prompt used to say it was
+    # the one in force on every position, which was false for most holdings.
+    assert "governs every position" not in prompt
+    assert "currently the regime stop" not in prompt
 
 
 def test_prompt_never_mentions_the_regime_when_switched_off():
@@ -271,9 +274,9 @@ def test_prompt_omits_alerts_block_when_no_warnings():
 
 
 def test_prompt_includes_factor_block_when_enough_trades():
-    """LEARNED FACTOR WEIGHTS block appears when >= 10 trades (audit 4.3: the old
-    FACTOR INTELLIGENCE block, anti-correlated with the real learner, was replaced
-    by the actual learned weights)."""
+    """The scoring-weights block appears when >= 10 trades (audit 4.3 replaced the
+    old FACTOR INTELLIGENCE block). The weights are the CONFIGURED ones: learning is
+    shadow-only and never writes config, so the block must not call them learned."""
     from trade_analyzer import TradeStats
     stats = TradeStats(total_trades=22, winning_trades=14, losing_trades=8,
                        win_rate_pct=63.6, avg_win_pct=8.0, avg_loss_pct=-4.0,
@@ -298,7 +301,13 @@ def test_prompt_includes_factor_block_when_enough_trades():
     extras = {"trade_stats": stats, "portfolio_metrics": None,
               "warnings": [], "days_since_last_buy": None, "factor_summary": factor_summary}
     prompt = _run_prompt(prompt_extras=extras)
-    assert "LEARNED FACTOR WEIGHTS" in prompt
+    assert "ACTIVE SCORING WEIGHTS (22 completed trades)" in prompt
+    assert "These configured weights explain how the composite scores" in prompt
+    # No learner claim anywhere in the block: it is not true of config weights.
+    assert "LEARNED FACTOR WEIGHTS" not in prompt
+    assert "Bayesian" not in prompt
+    assert "raises the weight of factors" not in prompt
+    assert "ledger found more predictive" not in prompt
     assert "value_timing" in prompt
     assert "24%" in prompt  # value_timing weight 0.238 → 24%
     # The bogus win-rate ranking and "trend" narrative are gone.
@@ -379,3 +388,52 @@ def test_prompt_renders_candidate_gate_note():
 def test_prompt_no_gate_note_when_absent():
     prompt = _run_prompt(prompt_extras=None)
     assert "CANDIDATE GATES" not in prompt
+
+
+# ─── Prompt lines that must be true of the prompt they appear in ───────────────
+
+def _prompt_with_candidates(candidates, **config):
+    from ai_allocator import _build_allocation_prompt
+    from market_regime import MarketRegime
+    state = _make_state()
+    state.config = dict(state.config, **config)
+    with patch("ai_allocator.get_macro_context", return_value=""):
+        prompt, _blocks = _build_allocation_prompt(
+            state=state, layer1_sells=[], scored_candidates=candidates, sector_map={},
+            regime=MarketRegime.SIDEWAYS, strategy_dna="Test strategy",
+            available_cash=50000.0, portfolio_id="test",
+        )
+    return prompt
+
+
+_SOLD_RECENTLY = {
+    "ticker": "AAA", "current_price": 10.0, "data_completeness": 6,
+    "reentry_context": {"days_since_exit": 3, "exit_reason": "STOP_LOSS",
+                        "exit_scores": None, "meaningful_change": False},
+}
+
+
+def test_reentry_guidance_names_the_recently_sold_block_only_when_it_is_there():
+    """The first reentry line points at "the RECENTLY SOLD block above". With nothing
+    sold recently there is no such block, so the line must not be in the prompt."""
+    without = _prompt_with_candidates([])
+    assert "RECENTLY SOLD FROM THIS PORTFOLIO" not in without
+    assert "RECENTLY SOLD block" not in without
+    assert "guilty until proven innocent" not in without
+    # The rest of the reentry guidance is unchanged.
+    assert "REENTRY GUARD GUIDANCE:" in without
+    assert "Do not re-buy a name sold within the last 7 days" in without
+    assert "Prefer a non-recent alternative" in without
+
+    with_block = _prompt_with_candidates([_SOLD_RECENTLY])
+    assert "RECENTLY SOLD FROM THIS PORTFOLIO" in with_block
+    assert "RECENTLY SOLD block above" in with_block
+    assert "guilty until proven innocent" in with_block
+    assert with_block.index("RECENTLY SOLD FROM THIS PORTFOLIO") < with_block.index(
+        "RECENTLY SOLD block above")
+
+
+def test_reentry_guidance_is_absent_with_memory_off_as_before():
+    prompt = _prompt_with_candidates([_SOLD_RECENTLY], memory_enabled=False)
+    assert "RECENTLY SOLD" not in prompt
+    assert "REENTRY GUARD GUIDANCE" not in prompt

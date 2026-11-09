@@ -129,7 +129,8 @@ export interface PreviewResult {
 export type ReasonCode = "THESIS_WEAK" | "SIZE" | "DATA_DOUBT" | "TIMING" | "OTHER";
 
 export interface OperatorDecision {
-  decision: "accept" | "reject";
+  /** "pass" = turned down privately; the PM is never told. */
+  decision: "accept" | "reject" | "pass";
   reason_code?: ReasonCode;
   note?: string;
 }

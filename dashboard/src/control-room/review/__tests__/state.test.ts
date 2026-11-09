@@ -48,6 +48,33 @@ describe("tri-state protocol (spec §3)", () => {
     expect(d.rejectedComplete).toEqual([{ proposal_id: "p1", reason_code: "SIZE", note: undefined }]);
   });
 
+  it("a pass is decided with no reason, is not an approval or a reject, and is listed for execute", () => {
+    let m = reviewReducer(empty, { type: "decide", id: "p1", decision: "pass" });
+    m = reviewReducer(m, { type: "decide", id: "p2", decision: "accept" });
+    const d = derive(rows, m);
+    expect(d.decidedCount).toBe(2);
+    expect(d.passedIds).toEqual(["p1"]);
+    expect(d.approvedIds).toEqual(["p2"]);
+    expect(d.rejectedComplete).toEqual([]);
+    expect(d.rejectedCount).toBe(0);
+  });
+
+  it("a reason cannot be attached to a pass", () => {
+    let m = reviewReducer(empty, { type: "decide", id: "p1", decision: "pass" });
+    m = reviewReducer(m, { type: "reason", id: "p1", reason: "SIZE" });
+    expect(m.rows["p1"].reason_code).toBeUndefined();
+    expect(derive(rows, m).rejectedCount).toBe(0);
+  });
+
+  it("passing every line counts as all decided", () => {
+    let m = empty;
+    for (const r of rows) m = reviewReducer(m, { type: "decide", id: r.original.proposal_id, decision: "pass" });
+    const d = derive(rows, m);
+    expect(d.allDecided).toBe(true);
+    expect(d.approvedIds).toEqual([]);
+    expect(d.passedIds).toHaveLength(3);
+  });
+
   it("a reason cannot be attached to a non-reject", () => {
     let m = reviewReducer(empty, { type: "decide", id: "p1", decision: "accept" });
     m = reviewReducer(m, { type: "reason", id: "p1", reason: "SIZE" });
