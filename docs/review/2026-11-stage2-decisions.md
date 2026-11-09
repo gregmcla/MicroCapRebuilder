@@ -719,7 +719,11 @@ frames, and a cached intraday frame in the other time zone is read correctly.
 `throttle` count in scan health; the ingest log size; and, in the first
 off-session Analyze, that the after-hours price path still returns prices.
 
-**Greg's call:** pending.
+**Greg's call:** Approved (2026-11-09): "Yes, v52 tonight". Merged as PR 17 and
+live in v52 since 17:37 ET that day, deployed after the 17:00 ET ingest. The
+server harness passed 867 tests, a server-side comparison of old and new against
+Yahoo matched, and after the switch the books reconcile on all six desks.
+Headlines stay off; turning them on is a separate decision.
 
 ## 13. CSV files vs a database
 

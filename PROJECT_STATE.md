@@ -433,13 +433,30 @@ to -$93,136 and the fleet from -$77,769 to -$167,293, against an equity change o
 
 ## Private hosting and development (verified 2026-10-23)
 
-The private OVH VPS is authoritative on the approved immutable v51 release `v51-3b08455983e2`,
+The private OVH VPS is authoritative on the approved immutable v52 release `v52-482860d2137a`,
+deployed 2026-11-09 17:30-17:37 ET from main `ed11fa230`, at Greg's go, after the day's 17:00 ET ingest had finished.
+It is review phase 11's yfinance step: yfinance 1.8.0, `curl_cffi` 0.17.0, `cffi` 2.1.1 and `certifi` 2026.10.23 in a
+new venv, `/opt/mcr/venvs/v52-yfinance-1.8.0`, still on pandas 3.1.1. No screen or behaviour changes; the only code
+change is a comment in `scripts/macro_context.py`. Headlines work again on this version and stay off
+(`MCR_NEWS_HEADLINES` unset) until Greg turns them on. Harness 867 passed. After the switch, API state is identical
+for every desk, the running API has the new venv's libraries loaded, `mcr verify` reconciles on all 6 desks, health
+is green, no failed units, and there are no warnings in the API log. Not yet seen on 1.8.0: a scan, an update, an
+ingest, or an off-session Analyze; the first are the 6:30 ET scan and 9:32 ET update on 2026-11-10. Watch the
+`throttle` count in scan health (a throttled download now logs 2 lines, not 1) and the ingest log size (should fall
+by about 11 MB a day). Rollback to v51 and its venv:
+`systemd-run --unit=mcr-rollback-v52 -p RuntimeMaxSec=15min --wait --collect /opt/mcr/venvs/v42-pandas-3.1.1/bin/python -B /var/tmp/mcr-v52-input/deploy-v52.py rollback`.
+Materials are in `~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v52-20261109/`; the next release is v53.
+`v52-deploy-after-ingest.sh` there is the waiter that held the deploy until the ingest had succeeded, jobs were idle
+and no dashboard was polling. Native backups are 8 of 14 and free disk is 30 GiB. The old pandas 2 venv,
+`/opt/mcr/releases/v3-8e522aebbf60/.venv` (574 MB), is still on the server; removing it is Greg's to run.
+
+Before v52, v51 was the release: `v51-3b08455983e2`,
 deployed 2026-11-06 about 23:30-23:36 ET from main `c25644026`, at Greg's go. v50 was uploaded and replaced before deploying, so that number is skipped.
 It saves each day's regular-session P&L in the optional snapshot column `regular_session_pnl`, which Home uses with the market closed, so after-hours prices no longer leak in (Friday reads -$52,868; older rows fall back to `day_pnl`; `mcr correct` blanks rows it restates; an Update before the open, after 8 PM or on a weekend keeps the day's number). The Analyze cast sends each candidate's five-close move, and the new view arranges its dots by it on runs after this release. Classic shows failed actions as toasts through `chrome/Toasts.tsx`; read failures stay out on purpose. In the new view, the top desk orb clears the top bar on short windows. It uses v42's venv and
 pandas 3.1.1. Harness 841 passed, 2 skipped, 3 deselected. After the switch, API state is identical for every desk, `mcr verify`
 reconciles on all 6 listed desks, health is green, and MAX's waiting batch of 11 buys is intact. Checked in Chrome on the live site, looking only: Classic Home, Trade Review with MAX's batch, new-view Home, no console errors. Not yet seen on the real server: real Analyze moves, or a toast from a real failed action. Rollback to v49:
 `systemd-run --unit=mcr-rollback-v51 -p RuntimeMaxSec=15min --wait --collect /opt/mcr/venvs/v42-pandas-3.1.1/bin/python -B /var/tmp/mcr-v51-input/deploy-v51.py rollback`.
-Materials are in `~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v51-20261107/`; the next release is v52. To clear backup headroom before the 3:00 ET rotation, `systemctl start mcr-backup.service` runs the same job by hand: about 4 minutes, API down about 3 (13 to 7 on 2026-11-06, memory peak 5.0 GB against 1.5 GB the night before, not explained).
+Its materials are in `~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v51-20261107/`. To clear backup headroom before the 3:00 ET rotation, `systemctl start mcr-backup.service` runs the same job by hand: about 4 minutes, API down about 3 (13 to 7 on 2026-11-06, memory peak 5.0 GB against 1.5 GB the night before, not explained).
 
 **Left from the 2026-11-06 Today trace.** True Friday fleet P&L was -$52,868. An Update at 21:03 ET, before v49, marked PHR, FLYW, AII, DDI and ABBV at Thursday's close, so live equity, Net P&L and Today read wrong until the next weekday 9:32 update re-marks them. Friday's snapshot rows were corrected at Greg's request (MAX2 +$4,121.32, Asymmetric Catalyst -$1,129.00, Durable Value +$721.45), with `regular_session_pnl` set on all six desks; originals are in `/var/tmp/mcr-friday-fix-20261106/` on the server.
 
@@ -455,7 +472,7 @@ Before v46, v45 was the release: `v45-b59c90707bc1`, deployed 2026-11-06 15:16-1
 
 Free disk is 36 GiB since 2026-11-05 19:44 ET: the deploy copies v8 to v40 (43 folders, 26.7 GB) are compressed to 4.8 GB in
 `/var/lib/mcr-old-deploys-20261105/` (`CONTENTS.txt`, `SHA256SUMS`, unpack with `zstd -d --long=27`), each batch compared to its originals first.
-Copies v41 to v49 and v51 stay in place for rollback. Deploys add about 0.7 GB each and never rotate. The server has a 2 GB swap file (`/swapfile`, in fstab, `vm.swappiness=10`), added 2026-11-05.
+Copies v41 to v49, v51 and v52 stay in place for rollback. Deploys add about 0.7 GB each and never rotate. The server has a 2 GB swap file (`/swapfile`, in fstab, `vm.swappiness=10`), added 2026-11-05.
 
 Before v44, v42 was the release: `v42-4f7bd5654dc6`,
 deployed 2026-11-04 19:15-19:22 ET from main `4fd3d3780`. v43 (`v43-9a3c897c9796`, all three parts of the dashboard rebuild
@@ -618,8 +635,7 @@ harness (`tests/integration/test_execute_characterization.py`). No guard, thresh
 Phase 11, pandas 2.3.1 to 3.1.1 (§12), is merged to main (PR 15, `4fd3d3780`, 2026-11-04; live in v42), after the
 17:00 ET ingest ran clean on the v40 price layer. `scripts/pandas_compat.py` holds the three rules that keep the books
 the same on both versions; use `concat_rows` and `set_cell` when combining book tables or writing a book cell.
-Phase 11, yfinance 0.2.65 to 1.8.0 (§12), is on branch `claude/phase11-yfinance` (2026-11-09), not merged and not
-deployed. It also moves `curl_cffi`, `cffi` and `certifi`. Prices and MCR's own price functions match the old
+Phase 11, yfinance 0.2.65 to 1.8.0 (§12), merged as PR 17 (`ed11fa230`) and went live in v52 on 2026-11-09. It also moves `curl_cffi`, `cffi` and `certifi`. Prices and MCR's own price functions match the old
 version live; `Ticker.news` works again, and the headline switch stays off until Greg turns it on. Intraday bars
 now arrive in New York time; every reader already converts. The checks and deploy notes are in §12 of
 `docs/review/2026-11-stage2-decisions.md`.
