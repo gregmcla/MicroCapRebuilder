@@ -310,3 +310,207 @@ def test_failed_screen_uses_last_nonempty_exact_filter_cache(tmp_path, monkeypat
         TimeoutError("read timed out")))
 
     assert sp.run_screen(config, portfolio_id="desk") == ["AAA", "BBB"]
+
+
+# ── Dashed industries (Yahoo returns 0 rows for any industry named "X - Y") ───
+# Every desk that names a dashed industry gets the local filter; a config with
+# no dashed name is unchanged, including its cache key.
+
+
+def _yahoo(monkeypatch, sp, sector_pool, plain_hits=None):
+    """Stand in for Yahoo: a dashed `industry` filter returns 0 rows (the bug),
+    a plain one returns `plain_hits`, a sector-only query returns `sector_pool`.
+    Returns the list of payloads sent."""
+    import pandas as pd
+
+    sent = []
+
+    def fake_get_data(payload):
+        text = json.dumps(payload)
+        sent.append(text)
+        if payload["offset"]:
+            return pd.DataFrame()
+        if '"industry"' in text:
+            if " - " in text:
+                return pd.DataFrame()
+            return pd.DataFrame({"symbol": plain_hits or [], "quoteType": "EQUITY"})
+        return pd.DataFrame({"symbol": sector_pool, "quoteType": "EQUITY"})
+
+    monkeypatch.setattr(sp, "get_data", fake_get_data)
+    import security_type
+    monkeypatch.setattr(security_type, "is_fund_like", lambda *a, **k: False)
+    return sent
+
+
+def _industries(monkeypatch, sp, cached, fetched=None, answered=None):
+    """Cached `.info` industries plus what a `.info` fetch would find. Names in
+    `answered` get a reply with no industry (not a failure)."""
+    import metadata_cache
+
+    monkeypatch.setattr(metadata_cache, "load_info_cache",
+                        lambda path=None: {t: ({"industry": i}, 1.0) for t, i in cached.items()})
+    asked = []
+
+    def fake_fetch(tickers):
+        asked.append(list(tickers))
+        found = {t: (fetched or {})[t] for t in tickers if t in (fetched or {})}
+        return found, {t for t in tickers if t not in (fetched or {}) and t not in (answered or set())}
+
+    monkeypatch.setattr(sp, "_fetch_industries", fake_fetch)
+    return asked
+
+
+LOCAL = {"sectors": ["Financial Services"], "industries": ["Insurance - Life", "Insurance - Property & Casualty"],
+         "market_cap_min": 2_000_000_000}
+
+
+def test_dashed_names_are_all_known_and_really_dashed():
+    import screener_provider as sp
+
+    assert len(sp.DASHED_INDUSTRY_SECTOR) == 31
+    assert all(" - " in name for name in sp.DASHED_INDUSTRY_SECTOR)
+    assert sp.DASHED_INDUSTRY_SECTOR["Insurance - Life"] == "Financial Services"
+    assert sp.DASHED_INDUSTRY_SECTOR["Software - Application"] == "Technology"
+
+
+def test_a_config_with_no_dashed_industry_is_sent_to_yahoo_exactly_as_before(monkeypatch):
+    import screener_provider as sp
+
+    sent = _yahoo(monkeypatch, sp, sector_pool=["AAA"], plain_hits=["AJG"])
+    asked = _industries(monkeypatch, sp, {})
+
+    assert sp.run_screen({"sectors": ["Financial Services"], "industries": ["Insurance Brokers"]},
+                         portfolio_id=None) == ["AJG"]
+    assert len(sent) == 1 and '"Insurance Brokers"' in sent[0] and '"industry"' in sent[0]
+    assert asked == []
+
+
+def test_cache_keys_change_only_for_configs_that_name_a_dashed_industry():
+    import screener_provider as sp
+
+    plain = {"sectors": ["Financial Services"], "industries": ["Insurance Brokers"]}
+    assert "local_industry_filter" not in sp._filter_signature(plain)
+    assert "local_industry_filter" not in sp._filter_signature({"market_cap_max": 2_000_000_000})
+    assert sp._filter_signature(LOCAL)["local_industry_filter"] is True
+
+
+def test_the_flag_screens_by_sector_and_keeps_the_named_industries(monkeypatch):
+    import screener_provider as sp
+
+    sent = _yahoo(monkeypatch, sp, sector_pool=["TRV", "BIG", "MET", "NEW", "PGR"])
+    asked = _industries(
+        monkeypatch, sp,
+        cached={"TRV": "Insurance - Property & Casualty", "BIG": "Banks - Diversified",
+                "MET": "Insurance - Life", "PGR": "Insurance - Property & Casualty"},
+        fetched={"NEW": "Insurance - Life"},
+    )
+
+    result = sp.run_screen(LOCAL, portfolio_id=None)
+
+    assert result == ["TRV", "MET", "NEW", "PGR"]            # BIG is a bank; pool order kept
+    assert len(sent) == 1 and '"industry"' not in sent[0] and "Financial Services" in sent[0]
+    assert asked == [["NEW"]]                                # only the name with no cached industry
+
+
+def test_plain_industries_still_go_to_yahoo_and_are_joined_with_the_local_matches(monkeypatch):
+    import screener_provider as sp
+
+    config = dict(LOCAL, industries=["Insurance Brokers", "Insurance - Life"])
+    sent = _yahoo(monkeypatch, sp, sector_pool=["MET", "BIG"], plain_hits=["AJG", "MET"])
+    _industries(monkeypatch, sp, cached={"MET": "Insurance - Life", "BIG": "Banks - Diversified"})
+
+    assert sp.run_screen(config, portfolio_id=None) == ["AJG", "MET"]    # MET once
+    assert any('"Insurance Brokers"' in s for s in sent)
+
+
+def test_a_dashed_name_outside_the_desks_sectors_matches_nothing_as_before(monkeypatch):
+    import screener_provider as sp
+
+    config = dict(LOCAL, sectors=["Technology"])             # Insurance is in Financial Services
+    sent = _yahoo(monkeypatch, sp, sector_pool=["TRV"])
+    _industries(monkeypatch, sp, cached={"TRV": "Insurance - Property & Casualty"})
+
+    assert sp.run_screen(config, portfolio_id=None) == []
+    assert sent == []
+
+
+def test_an_empty_local_result_is_never_cached(tmp_path, monkeypatch):
+    import screener_provider as sp
+
+    monkeypatch.setattr(sp, "DATA_DIR", tmp_path)
+    _yahoo(monkeypatch, sp, sector_pool=["BIG"])
+    _industries(monkeypatch, sp, cached={"BIG": "Banks - Diversified"})
+
+    assert sp.run_screen(LOCAL, portfolio_id="desk") == []
+    assert list((tmp_path / "portfolios" / "desk").glob("screener_cache.*.json")) == []
+
+
+def test_a_name_yahoo_answers_for_with_no_industry_is_not_a_failure(tmp_path, monkeypatch):
+    import screener_provider as sp
+
+    monkeypatch.setattr(sp, "DATA_DIR", tmp_path)
+    _yahoo(monkeypatch, sp, sector_pool=["TRV", "ODD"])
+    _industries(monkeypatch, sp, cached={"TRV": "Insurance - Property & Casualty"}, answered={"ODD"})
+
+    assert sp.run_screen(LOCAL, portfolio_id="desk") == ["TRV"]
+    assert len(list((tmp_path / "portfolios" / "desk").glob("screener_cache.*.json"))) == 1
+
+
+def test_names_whose_fetch_failed_make_the_result_partial_and_uncached(tmp_path, monkeypatch):
+    import screener_provider as sp
+
+    monkeypatch.setattr(sp, "DATA_DIR", tmp_path)
+    _yahoo(monkeypatch, sp, sector_pool=["TRV", "SLOW"])
+    _industries(monkeypatch, sp, cached={"TRV": "Insurance - Property & Casualty"}, fetched={})
+
+    assert sp.run_screen(LOCAL, portfolio_id="desk") == ["TRV"]
+    assert list((tmp_path / "portfolios" / "desk").glob("screener_cache.*.json")) == []   # retried next scan
+
+
+def test_a_complete_local_result_is_cached_under_its_own_key(tmp_path, monkeypatch):
+    import screener_provider as sp
+
+    monkeypatch.setattr(sp, "DATA_DIR", tmp_path)
+    _yahoo(monkeypatch, sp, sector_pool=["MET"])
+    _industries(monkeypatch, sp, cached={"MET": "Insurance - Life"})
+
+    assert sp.run_screen(LOCAL, portfolio_id="desk") == ["MET"]
+    key = sp.cache_key(sp._filter_signature(LOCAL))
+    cached = json.loads(sp._screener_cache_path("desk", key).read_text())
+    assert cached["tickers"] == ["MET"] and cached["filter_signature"]["local_industry_filter"] is True
+
+
+def test_the_stale_cache_from_the_old_screen_is_not_served_for_the_new_one(tmp_path, monkeypatch):
+    """Before this change a config naming a dashed industry cached only its plain
+    industries' hits. That file has the old key and must not answer the new screen."""
+    import screener_provider as sp
+
+    monkeypatch.setattr(sp, "DATA_DIR", tmp_path)
+    old_signature = {k: v for k, v in sp._filter_signature(LOCAL).items() if k != "local_industry_filter"}
+    path = sp._screener_cache_path("desk", sp.cache_key(old_signature))
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({"timestamp": datetime.now(timezone.utc).isoformat(), "count": 1,
+                                "tickers": ["OLD"], "filter_signature": old_signature}))
+    _yahoo(monkeypatch, sp, sector_pool=["MET"])
+    _industries(monkeypatch, sp, cached={"MET": "Insurance - Life"})
+
+    assert sp.run_screen(LOCAL, portfolio_id="desk") == ["MET"]
+
+
+def test_fetching_industries_persists_what_it_found_through_the_locked_writer(monkeypatch):
+    import metadata_cache
+    import price_layer
+    import screener_provider as sp
+
+    saved = {}
+    monkeypatch.setattr(metadata_cache, "save_info_cache", lambda records, path=None: saved.update(records) or True)
+
+    def fake_info(ticker):
+        if ticker == "BAD":
+            raise TimeoutError("read timed out")
+        return {"industry": "Insurance - Life", "symbol": ticker}
+
+    monkeypatch.setattr(price_layer, "company_info", fake_info)
+
+    assert sp._fetch_industries(["MET", "BAD"]) == ({"MET": "Insurance - Life"}, {"BAD"})
+    assert set(saved) == {"MET"} and saved["MET"][0]["industry"] == "Insurance - Life"
