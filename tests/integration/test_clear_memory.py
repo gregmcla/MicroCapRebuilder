@@ -341,7 +341,7 @@ def test_hiding_history_removes_older_trades_rejections_and_reentry_from_the_pro
     from veto_feedback import recent_vetoes
     before = _analyze_prompt(sp, mock_anthropic)
     assert "Reentry Context" in before and "(idle " in before and "NVDA" in before
-    assert "PORTFOLIO PERFORMANCE" in before and "LEARNED FACTOR WEIGHTS" in before
+    assert "PORTFOLIO PERFORMANCE" in before and "ACTIVE SCORING WEIGHTS" in before
     assert get_recent_trade_details(sp.portfolio_id) and recent_vetoes(sp.portfolio_id)
     books = (sp.portfolio_dir / "transactions.csv").read_bytes()
 
@@ -349,7 +349,7 @@ def test_hiding_history_removes_older_trades_rejections_and_reentry_from_the_pro
     clear_memory(sp.portfolio_id, history=True)
     after = _analyze_prompt(sp, mock_anthropic)
     assert "Reentry Context" not in after and "(idle " not in after and "NVDA" not in after
-    assert "PORTFOLIO PERFORMANCE" not in after and "LEARNED FACTOR WEIGHTS" not in after
+    assert "PORTFOLIO PERFORMANCE" not in after and "ACTIVE SCORING WEIGHTS" not in after
     assert SENTINEL in after, "notes were not chosen"
     assert get_recent_trade_details(sp.portfolio_id) == []
     assert recent_vetoes(sp.portfolio_id) == []
