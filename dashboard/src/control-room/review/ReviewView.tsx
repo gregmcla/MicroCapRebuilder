@@ -1,5 +1,6 @@
 /** Trade Review — the decision protocol (spec §3) and result semantics (spec §4).
- *  Undecided by default · reject needs a reason · Arm Execution gates on
+ *  Undecided by default · reject needs a reason · pass needs none and the PM
+ *  is never told · Discard Run throws the whole batch away · Arm Execution gates on
  *  every line decided AND engine-truth subset feasibility (POST /execute/preview)
  *  · the backend execution window blocks fills, not decision-making · two-phase
  *  Arm Execution (reversible) → Commit Execution (not). */
@@ -74,10 +75,12 @@ export default function ReviewView({
     preview, previewFresh, previewError, feasible, dependents, cutSells, fallbackReason,
     sessionStatus, offSessionExecution, executionOpen, executionMessage, executionSessionLabel, executionBlockedLabel,
     isFallbackBatch, committed, isConflict, locked, proceeds, cost, cashAfter, commit,
+    discardRun, discardError, discarded,
   } = useTradeReview(pid, urlState, mode);
 
   const summary = overview?.portfolios?.find((p) => p.id === pid);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
 
   /* ---------- the desk beside the review ---------- */
   const noBatch = slot !== undefined && rows.length === 0;
@@ -183,7 +186,7 @@ export default function ReviewView({
             <ResultPanel result={result} devState={devState} rows={rows} d={d} pid={pid} mode={mode} />
           ) : noBatch ? (
             <p className="docknote" style={{ fontSize: 12 }}>
-              {isFallbackBatch ? `No fallback trades are pending for ${name}. Analyze must be started manually if you choose to retry the PM call.` : `No proposed trades are pending for ${name}. Run Analyze to produce a batch — proposals land here undecided, and nothing trades until you commit.`}
+              {discarded ? `The run was discarded. Nothing was executed, and the PM was not told. Run Analyze to produce a new batch for ${name}.` : isFallbackBatch ? `No fallback trades are pending for ${name}. Analyze must be started manually if you choose to retry the PM call.` : `No proposed trades are pending for ${name}. Run Analyze to produce a batch — proposals land here undecided, and nothing trades until you commit.`}
             </p>
           ) : (
             <>
@@ -258,8 +261,39 @@ export default function ReviewView({
                   >
                     {Object.keys(expanded).length ? "collapse all rationale" : "expand all rationale"}
                   </button>
+                  <button
+                    type="button"
+                    className="discardrun"
+                    disabled={locked || devState != null}
+                    onClick={() => setConfirmDiscard(true)}
+                  >
+                    Discard Run
+                  </button>
                 </div>
               </div>
+              {confirmDiscard ? (
+                <div className="discard-confirm" role="alertdialog" aria-label="Discard this run">
+                  <b>Discard this whole run?</b>
+                  Every proposal in this batch is thrown away and nothing executes. The PM is not told,
+                  and this cannot be undone. The batch is kept on record, marked discarded.
+                  {discardError ? <p role="alert">Could not discard: {discardError}</p> : null}
+                  <div className="discard-actions">
+                    <button
+                      type="button"
+                      className="discardrun"
+                      disabled={busy}
+                      onClick={async () => {
+                        if (await discardRun()) setConfirmDiscard(false);
+                      }}
+                    >
+                      {busy ? "Discarding…" : "Discard Run"}
+                    </button>
+                    <button type="button" className="expandall" disabled={busy} onClick={() => setConfirmDiscard(false)}>
+                      Keep Reviewing
+                    </button>
+                  </div>
+                </div>
+              ) : null}
               {sells.length ? (
                 <div className="proplist">
                   {sells.map((r) => (
@@ -348,6 +382,7 @@ export default function ReviewView({
               </span>
               <span className="lbl">
                 {d.approvedIds.length}✓ {d.rejectedCount}✕
+                {d.passedIds.length ? ` ${d.passedIds.length} passed` : ""}
               </span>
               <span className="lbl" style={{ marginLeft: 8 }}>
                 sells <b className="pos">+{usd(proceeds, { compact: true })}</b> · buys{" "}
@@ -436,7 +471,7 @@ export default function ReviewView({
                         : busy
                           ? "Committing…"
                           : model.armed
-                            ? `Commit execution — ${d.approvedIds.length} · reject ${d.rejectedCount}`
+                            ? `Commit execution — ${d.approvedIds.length} · reject ${d.rejectedCount}${d.passedIds.length ? ` · pass ${d.passedIds.length}` : ""}`
                             : "Arm execution to enable commit"}
                   </button>
                 </div>
@@ -445,7 +480,7 @@ export default function ReviewView({
                     ? `${executionMessage} Decisions are recorded with the batch and will be waiting.`
                     : offSessionExecution
                       ? "Commit revalidates under lock and writes the simulated ledger atomically. Closed-market fills use a timestamped observed market print, not a live quote."
-                      : "Commit writes approvals and rejections to the record, revalidates under lock, fills at live prices, writes the simulated ledger atomically."}
+                      : "Commit writes approvals and rejections to the record, revalidates under lock, fills at live prices, writes the simulated ledger atomically. Passes stay with you; the PM is not told."}
                 </p>
               </>
             )}
@@ -623,6 +658,7 @@ function ResultPanel({
       }))}
       drops={drops}
       rejectedN={d.rejectedCount}
+      passedN={d.passedIds.length}
       totalApproved={d.approvedIds.length}
       pid={pid}
       mode={mode}
@@ -636,6 +672,7 @@ function FillList({
   fills,
   drops,
   rejectedN,
+  passedN = 0,
   totalApproved,
   pid,
   mode,
@@ -660,6 +697,7 @@ function FillList({
     retry_reason?: string | null;
   }>;
   rejectedN: number;
+  passedN?: number;
   totalApproved: number;
   pid: string;
   mode: AnalysisMode;
@@ -713,6 +751,9 @@ function FillList({
           : ""}
         {rejectedN
           ? ` Your ${rejectedN} reject${rejectedN > 1 ? "s" : ""} went to the record with reasons.`
+          : ""}
+        {passedN
+          ? ` Your ${passedN} pass${passedN > 1 ? "es" : ""} stayed with you; the PM was not told.`
           : ""}
       </p>
       {retryable ? (

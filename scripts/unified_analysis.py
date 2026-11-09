@@ -1616,6 +1616,13 @@ def _backup_books_before_execute(portfolio_id: str | None) -> None:
                       "without it: %s", portfolio_id, _bk_exc)
 
 
+def _decline_sentinel(rej: dict) -> str:
+    """`dropped_at` for a proposal the operator turned down. A Pass gets its own
+    sentinel (the PM is not told); a reject keeps the veto one."""
+    from veto_feedback import OPERATOR_PASS_MARKER, USER_VETO_MARKER
+    return OPERATOR_PASS_MARKER if rej.get("operator_pass") else USER_VETO_MARKER
+
+
 def _user_rejection_drops(user_rejected_proposals: list) -> list[dict]:
     """The audit drop records for proposals the operator unchecked."""
     dropped_actions: list[dict] = []
@@ -1624,9 +1631,9 @@ def _user_rejection_drops(user_rejected_proposals: list) -> list[dict]:
     for rej in user_rejected_proposals:
         _drop_record = {
             "ticker": rej.get("ticker"),
-            "reason": f"user_unchecked ({rej.get('action_type') or 'action'})",
+            "reason": f"{_decline_sentinel(rej)} ({rej.get('action_type') or 'action'})",
             "proposal_id": rej.get("proposal_id"),
-            "dropped_at": "user_unchecked",
+            "dropped_at": _decline_sentinel(rej),
             "decision_bucket": rej.get("decision_bucket"),
             # Size was being discarded here (fixed 2026-07-23). analysis_service
             # captures shares/price/action_type from the original proposal, but

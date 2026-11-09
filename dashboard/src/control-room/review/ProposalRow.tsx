@@ -1,5 +1,6 @@
 /** One proposed trade — compact single line + expandable rationale (spec §3).
- *  Tri-state: Approve / Undecided / Reject; reject requires a reason. */
+ *  Tri-state: Approve / Undecided / Reject; reject requires a reason.
+ *  Pass is a fourth answer: not executed, no reason, and the PM is never told. */
 
 import type { ReviewedAction } from "../lib/types";
 import { num, usd } from "../lib/format";
@@ -39,9 +40,10 @@ export default function ProposalRow({
     "proprow" +
     (d === "accept" && !dependent ? " is-accept" : "") +
     (d === "reject" && !fundCut ? " is-reject" : "") +
+    (d === "pass" ? " is-pass" : "") +
     (dependent ? " dep-buy" : "") +
     (fundCut ? " fund-cut" : "");
-  const decide = (decision: "accept" | "reject") => {
+  const decide = (decision: "accept" | "reject" | "pass") => {
     // Tapping the chosen answer again returns the line to undecided.
     const next = d === decision ? null : decision;
     play(next === "accept" ? "approve" : next === "reject" ? "reject" : "controlClick");
@@ -72,7 +74,7 @@ export default function ProposalRow({
         {expanded ? <p className="pp-why">{r.ai_reasoning || "No stored rationale for this line."}</p> : null}
         <div className="pp-dec">
           <span className="pp-left">
-            <span className={`pp-state${d ? " set" : ""}`}>{d === "accept" ? "Approved" : d === "reject" ? "Rejected" : "Undecided"}</span>
+            <span className={`pp-state${d ? " set" : ""}`}>{d === "accept" ? "Approved" : d === "reject" ? "Rejected" : d === "pass" ? "Passed" : "Undecided"}</span>
             <button type="button" className="pp-whybtn" onClick={onToggleWhy} aria-expanded={expanded}>
               {expanded ? "Hide why" : "Why ›"}
             </button>
@@ -80,6 +82,9 @@ export default function ProposalRow({
           <span className="pp-btns" role="group" aria-label={`Decision for ${o.ticker}`}>
             <button type="button" className={d === "accept" ? "sel" : ""} aria-pressed={d === "accept"} disabled={locked} onClick={() => decide("accept")}>
               Approve
+            </button>
+            <button type="button" className={d === "pass" ? "sel" : ""} aria-pressed={d === "pass"} disabled={locked} onClick={() => decide("pass")}>
+              Pass
             </button>
             <button type="button" className={d === "reject" ? "sel" : ""} aria-pressed={d === "reject"} disabled={locked} onClick={() => decide("reject")}>
               Reject
@@ -156,6 +161,19 @@ export default function ProposalRow({
               }}
             >
               —{!d ? " Undecided" : ""}
+            </button>
+            <button
+              className={"pass-btn" + (d === "pass" ? " on-pass" : "")}
+              role="radio"
+              aria-checked={d === "pass"}
+              title="Pass: not executed, and the PM is not told"
+              disabled={locked}
+              onClick={() => {
+                play("controlClick");
+                dispatch({ type: "decide", id, decision: "pass" });
+              }}
+            >
+              Pass
             </button>
             <button
               className={d === "reject" ? "on-reject" : ""}

@@ -45,6 +45,17 @@ class ExecuteRequest(BaseModel):
     # operator left unchecked. Never changes WHICH proposals execute — that is
     # still selected_proposal_ids; ids here must be disjoint from it.
     rejected: Optional[list[RejectedProposal]] = None
+    # Trade Review "Pass": proposals turned down privately. Not executed, kept
+    # in the operator's record only, never reported to the PM. Disjoint from
+    # selected_proposal_ids and from rejected.
+    passed: Optional[list[str]] = None
+
+
+class DiscardRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # The batch the operator was looking at. A newer batch is never discarded.
+    expected_trace_id: str
 
 
 class PreviewRequest(BaseModel):
@@ -58,9 +69,9 @@ class PreviewRequest(BaseModel):
 class DecisionEntry(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    # "accept" | "reject" | null (null deletes the key → back to undecided).
-    # NOTE: internal field values stay accept/reject; the UI labels them
-    # Approve/Reject per the Terminology Contract.
+    # "accept" | "reject" | "pass" | null (null deletes the key → back to
+    # undecided). NOTE: internal field values stay accept/reject/pass; the UI
+    # labels them Approve/Reject/Pass per the Terminology Contract.
     decision: Optional[str] = None
     reason_code: Optional[str] = None
     note: Optional[str] = None
@@ -195,6 +206,37 @@ def get_decisions(
         raise HTTPException(status_code=500, detail=str(e))
 
 
+@router.post("/analyze/discard")
+def discard_run(
+    portfolio_id: str = Depends(validate_portfolio_id),
+    mode: str = Query(default="full"),
+    body: DiscardRequest = Body(...),
+):
+    """Discard Run: throw away the whole waiting batch; nothing executes.
+
+    The batch is archived and marked discarded, never deleted. 400 when there
+    is nothing pending; 409 when an execute is running or the batch is not the
+    one the operator was looking at.
+    """
+    mode = _validate_mode(mode)
+    try:
+        return analysis_service.discard_slot(
+            portfolio_id, mode=mode, expected_trace_id=body.expected_trace_id,
+        )
+    except analysis_service.NoAnalysisToExecute as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except analysis_service.ExecuteConflict as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except HTTPException:
+        raise
+    except Exception as e:
+        # A 500 carries only the message; keep the traceback in the server log.
+        _log.exception("discard failed for %s", portfolio_id)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
 @router.post("/execute/preview")
 def execute_preview(
     portfolio_id: str = Depends(validate_portfolio_id),
@@ -247,6 +289,7 @@ def execute(
             portfolio_id, mode=mode, selected_proposal_ids=selected,
             allow_closed=allow_closed, rejected=rejected,
             expected_trace_id=body.expected_trace_id if body else None,
+            passed=body.passed if body else None,
         )
     except analysis_service.NoAnalysisToExecute as e:
         raise HTTPException(status_code=400, detail=str(e))

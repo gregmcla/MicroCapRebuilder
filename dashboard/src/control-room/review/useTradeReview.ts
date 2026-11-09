@@ -238,6 +238,7 @@ export function useTradeReview(pid: string, urlState: string | null, mode: Analy
         d.rejectedComplete,
         mode,
         offSessionExecution,
+        d.passedIds,
       );
       setResult(res);
       if (res.status >= 400 || res.body.blocked || (d.approvedIds.length > 0 && res.body.executed === 0)) {
@@ -252,12 +253,43 @@ export function useTradeReview(pid: string, urlState: string | null, mode: Analy
     } finally {
       setBusy(false);
     }
-  }, [model.armed, feasible, executionOpen, busy, devState, pid, d.approvedIds, d.rejectedComplete, mode, offSessionExecution]);
+  }, [model.armed, feasible, executionOpen, busy, devState, pid, d.approvedIds, d.rejectedComplete, d.passedIds, mode, offSessionExecution]);
+
+  /* Discard Run: the caller confirms first. Nothing executes; the batch is
+     archived server-side and the pending view empties on the next refetch. */
+  const [discardError, setDiscardError] = useState<string | null>(null);
+  const [discarded, setDiscarded] = useState(false);
+  const discardRun = useCallback(async (): Promise<boolean> => {
+    const traceId = slot?.trace_id;
+    if (!traceId || busy || committed || devState) return false;
+    setBusy(true);
+    setDiscardError(null);
+    try {
+      await crApi.discardRun(pid, traceId, mode);
+      setDiscarded(true);
+      play("controlClick");
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["cr", "pending", pid, mode] }),
+        queryClient.invalidateQueries({ queryKey: ["cr", "operator-decisions", pid, mode] }),
+        queryClient.invalidateQueries({ queryKey: ["cr", "overview"] }),
+        queryClient.invalidateQueries({ queryKey: ["cr", "obligations"] }),
+      ]);
+      return true;
+    } catch (e) {
+      console.error("[trade-review] discard failed:", e);
+      play("error");
+      setDiscardError(e instanceof Error ? e.message : String(e));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }, [slot?.trace_id, busy, committed, devState, pid, mode, queryClient]);
 
   return {
     devState, overview, state, slot, rows, sells, buys, vetoed, retryState, model, dispatch, busy, result, d,
     preview, previewFresh, previewError, feasible, dependents, cutSells, fallbackReason,
     sessionStatus, offSessionExecution, executionOpen, executionMessage, executionSessionLabel, executionBlockedLabel,
     isFallbackBatch, committed, isConflict, locked, proceeds, cost, cashAfter, commit,
+    discardRun, discardError, discarded,
   };
 }

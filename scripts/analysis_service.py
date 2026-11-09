@@ -517,6 +517,7 @@ def execute_slot(
     allow_closed: bool = False,
     rejected: Optional[list[dict]] = None,
     expected_trace_id: Optional[str] = None,
+    passed: Optional[list[str]] = None,
 ) -> dict:
     """Execute the pending analysis slot through the shared guarded path.
 
@@ -532,6 +533,13 @@ def execute_slot(
     Rejected ids must be disjoint from the selection (ValueError → HTTP 400)
     and present in the slot (ExecuteConflict → HTTP 409); reason codes come
     from REJECT_REASON_CODES.
+
+    ``passed`` is a list of proposal ids the operator PASSED on: not executed,
+    like any unselected proposal, but recorded for the operator only
+    (``dropped_at="operator_passed"``). The PM is never told: the id is not a
+    veto, so it stays out of the OPERATOR VETOES block and out of the
+    cycle's journal reconciliation. Same rules as ``rejected``: needs a
+    selection, disjoint from it and from ``rejected``, present in the slot.
     """
     _validate_mode(mode)
     if serializer is None:
@@ -647,6 +655,34 @@ def execute_slot(
                     meta["note"] = str(note)
                 rejection_meta[rejected_id] = meta
 
+        pass_ids: set[str] = set()
+        if passed:
+            if normalized_selection is None:
+                raise ValueError(
+                    "'passed' requires selected_proposal_ids: with no "
+                    "selection every proposal executes, so nothing can be "
+                    "passed."
+                )
+            for raw_id in passed:
+                pass_id = str(raw_id or "").strip()
+                if not pass_id:
+                    raise ValueError("Passed proposal IDs cannot be blank.")
+                if pass_id in set(normalized_selection):
+                    raise ValueError(
+                        "Passed proposal IDs must be disjoint from "
+                        f"selected_proposal_ids: {pass_id}"
+                    )
+                if pass_id in rejection_meta:
+                    raise ValueError(
+                        f"Proposal {pass_id} cannot be both rejected and passed."
+                    )
+                if pass_id not in proposal_ids:
+                    raise ExecuteConflict(
+                        "Passed proposal IDs are not present in the pending "
+                        f"analysis: {pass_id}"
+                    )
+                pass_ids.add(pass_id)
+
         # Cherry-pick filter: only execute the exact proposals the user
         # selected. Rejected ones stay visible as human audit drops.
         # Rejected ones are recorded as audit drops (human override must stay
@@ -675,6 +711,9 @@ def execute_slot(
                         # one was supplied. Additive only — unannotated vetoes
                         # keep the exact legacy record shape.
                         rejected_record.update(rejection_meta.get(proposal_id, {}))
+                        if proposal_id in pass_ids:
+                            # Operator-only: recorded, never fed back to the PM.
+                            rejected_record["operator_pass"] = True
                         user_rejected_proposals.append(rejected_record)
                 last_analysis[bucket] = kept
 
@@ -776,6 +815,94 @@ def execute_slot(
         raise
 
 
+def discard_slot(
+    portfolio_id: str,
+    mode: str = "full",
+    expected_trace_id: Optional[str] = None,
+) -> dict:
+    """Throw away the whole waiting batch. Nothing executes.
+
+    Trade Review's "Discard Run". The batch leaves the pending slot and is
+    kept, marked discarded, in ``discarded_runs/<trace_id>.json``. History is
+    marked, never deleted:
+
+      * the decision trace gets ``disposition = discarded`` (the same field a
+        superseded cycle gets), so the run reads as abandoned, not awaiting;
+      * the PM's journal draft rode in the slot's ``pending_journal`` and the
+        journal only ever receives a draft after an execute, so a discarded
+        run never reaches journal.md and later prompts cannot present its
+        intended buys or sells as things that happened;
+      * the operator's staged decisions for the run are cleared;
+      * the OPERATOR VETOES block reads only execute-step drops, and a
+        discard has none, so the PM is not told.
+
+    The evaluation ledger is not touched: its cycle stays open, which the
+    ledger allows (a closed disposition for discards does not exist yet).
+
+    Raises NoAnalysisToExecute (nothing pending) or ExecuteConflict (an
+    execute is running, or the batch is not the one the operator was looking
+    at). ``expected_trace_id`` is required so a newer batch is never discarded
+    by a stale screen.
+    """
+    _validate_mode(mode)
+    if not expected_trace_id:
+        raise ValueError("discard requires expected_trace_id")
+    analysis_file = slot_path(portfolio_id, mode)
+    executing_file = executing_path(portfolio_id, mode)
+    with slot_guard(portfolio_id, mode):
+        if executing_file.exists():
+            raise ExecuteConflict("Execute in progress for this analysis; cannot discard it.")
+        if not analysis_file.exists():
+            raise NoAnalysisToExecute(f"No pending analysis to discard for mode={mode}.")
+        slot = json.loads(analysis_file.read_text())
+        trace_id = str(slot.get("trace_id") or "")
+        if trace_id != expected_trace_id:
+            raise ExecuteConflict("Discard belongs to a different analysis generation.")
+        if slot.get("retry_state") or slot.get("_execution_progress"):
+            raise ExecuteConflict(
+                "Part of this batch has already executed; it cannot be discarded. "
+                "Finish it from Trade Review."
+            )
+
+        archive_dir = analysis_file.parent / "discarded_runs"
+        archive_dir.mkdir(exist_ok=True)
+        archive_name = hashlib.sha256(trace_id.encode()).hexdigest()[:20]
+        archive = archive_dir / f"{archive_name}-{mode}.json"
+        discarded_at = datetime.now().isoformat(timespec="seconds")
+        slot["discarded"] = {
+            "at": discarded_at,
+            "mode": mode,
+            "note": "discarded by the operator before execution; the journal "
+                    "draft was never committed",
+        }
+        tmp = archive.with_name(archive.name + ".tmp")
+        try:
+            tmp.write_text(json.dumps(slot))
+            tmp.replace(archive)
+        finally:
+            tmp.unlink(missing_ok=True)
+        analysis_file.unlink()
+
+    try:
+        clear_decisions(portfolio_id, mode, expected_trace_id=trace_id)
+    except Exception as decisions_exc:
+        _diag.warning("discard %s: decisions sidecar not cleared: %s",
+                      portfolio_id, decisions_exc)
+    try:
+        from decision_trace import attach_disposition
+        attach_disposition(
+            portfolio_id, trace_id, "discarded",
+            note=(f"the whole {mode} batch was discarded by the operator before "
+                  f"execution; journal draft retained in discarded_runs and "
+                  f"never committed"),
+        )
+    except Exception as trace_exc:
+        _diag.warning("discard %s: trace disposition not recorded: %s",
+                      portfolio_id, trace_exc)
+    return {"discarded": True, "trace_id": trace_id, "mode": mode,
+            "discarded_at": discarded_at}
+
+
 # Cash/exposure limits accompanying a buy's non-ACCEPT outcome. They do not
 # prove that a rejected sell caused the restriction; consumers must show the
 # actual decision reason and use `shortfall` for a cash deficit.
@@ -819,8 +946,9 @@ def _record_decisions_unlocked(portfolio_id: str, decisions: dict, mode: str = "
 
     ``decisions`` maps proposal_id → entry. An entry is either None /
     ``{"decision": null}`` (delete → back to undecided) or
-    ``{"decision": "accept"|"reject", "reason_code"?, "note"?}``; a reject
-    REQUIRES a reason_code from REJECT_REASON_CODES. IDs must exist in the
+    ``{"decision": "accept"|"reject"|"pass", "reason_code"?, "note"?}``; a
+    reject REQUIRES a reason_code from REJECT_REASON_CODES. A pass needs none:
+    it is the operator's private "not this one" and is never shown to the PM. IDs must exist in the
     pending slot. Merges into the existing sidecar when its trace_id matches
     the slot; a stale sidecar (older slot generation) is replaced wholesale.
     Atomic tmp+replace write; survives restarts so market-closed decisions
@@ -856,9 +984,10 @@ def _record_decisions_unlocked(portfolio_id: str, decisions: dict, mode: str = "
             normalized[proposal_id] = None  # decision:null deletes the key
             continue
         decision = str(decision).strip().lower()
-        if decision not in ("accept", "reject"):
+        if decision not in ("accept", "reject", "pass"):
             raise ValueError(
-                f"Decision for {proposal_id} must be 'accept', 'reject', or null"
+                f"Decision for {proposal_id} must be 'accept', 'reject', "
+                f"'pass', or null"
             )
         reason_code = entry.get("reason_code")
         if decision == "reject":

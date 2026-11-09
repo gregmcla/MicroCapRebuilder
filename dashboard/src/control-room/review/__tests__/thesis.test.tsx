@@ -65,3 +65,10 @@ it("puts the session on one line with its fill rules behind it", () => {
   expect(html).toContain("<summary>After hours execution available</summary>");
   expect(html).toContain("<details");
 });
+
+it("offers Pass on every line and Discard Run for the whole batch, with no confirm showing yet", () => {
+  const html = render();
+  expect(html).toMatch(/<button[^>]*>Pass<\/button>/);
+  expect(html).toMatch(/<button[^>]*>Discard Run<\/button>/);
+  expect(html).not.toContain("Discard this whole run?");
+});

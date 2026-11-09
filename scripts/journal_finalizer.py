@@ -112,10 +112,16 @@ def build_reconciliation(claim_set: list, transactions: list,
         if pid:
             by_id[pid] = tx
 
+    from veto_feedback import OPERATOR_PASS_MARKER
     drop_reason: dict = {}
     for d in drops:
         pid = str(d.get("proposal_id") or "").strip()
         if pid:
+            # A Pass is for the operator only. The journal record is read back
+            # into the PM's prompt, so the proposal reads as plain "not
+            # executed" and the operator's choice is not named.
+            if str(d.get("dropped_at") or "") == OPERATOR_PASS_MARKER:
+                continue
             drop_reason[pid] = str(d.get("dropped_at") or d.get("reason") or "").strip()
 
     executed, not_executed = [], []

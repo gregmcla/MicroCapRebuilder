@@ -32,6 +32,12 @@ from typing import Dict, List, Optional, Set
 
 DEFAULT_LOOKBACK_DAYS = 30
 USER_VETO_MARKER = "user_unchecked"
+# Trade Review "Pass": the operator turned a proposal down and the PM is NOT
+# told. Recorded in the decision trace for the operator only. It deliberately
+# differs from USER_VETO_MARKER, so recent_vetoes() (which matches the veto
+# marker exactly) never sees it, and journal_finalizer.build_reconciliation()
+# ignores it, so the cycle's journal record does not carry it either.
+OPERATOR_PASS_MARKER = "operator_passed"
 
 _ACTION_IN_REASON = re.compile(r"user_unchecked\s*\(([A-Za-z_]+)\)")
 
