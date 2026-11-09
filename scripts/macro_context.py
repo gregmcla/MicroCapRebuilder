@@ -145,11 +145,12 @@ def _load_cached_headlines(ticker: str, ttl_seconds: int) -> Optional[list[dict]
         return None
 
 
-#: Yahoo's news feed has returned nothing since about 2026-10-01 (yfinance
-#: 0.2.65 `Ticker.news` gives []). Empty results are never cached, so every
-#: Analyze re-asked for every ticker at ~0.9s each, about 100s per desk, for
-#: no headlines. Off until a working source exists; set MCR_NEWS_HEADLINES=1
-#: to turn it back on.
+#: Off by default; set MCR_NEWS_HEADLINES=1 to turn it on. yfinance 0.2.65's
+#: `Ticker.news` stopped returning anything about 2026-10-01, and because empty
+#: results are never cached, every Analyze re-asked for every ticker at ~0.9s
+#: each, about 100s per desk, for no headlines. yfinance 1.8.0 reads Yahoo's
+#: current feed and returns headlines again (checked live 2026-11-09). The
+#: switch stays off until Greg turns it on: headlines change what the PM reads.
 NEWS_ENV = "MCR_NEWS_HEADLINES"
 
 

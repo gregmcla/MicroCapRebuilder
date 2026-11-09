@@ -29,6 +29,29 @@ def test_classifies_each_signal_into_its_own_bucket():
     assert s["total"] == 4, s
 
 
+def test_classifies_the_wording_yfinance_1_8_logs():
+    """Lines captured from yfinance 1.8.0 (2026-11-09): a missing symbol and a
+    rate-limited download. The scan's circuit breaker reads only `throttle`, so
+    a rate limit must still land there after an upgrade changes the wording."""
+    yt.install_throttle_monitor()
+    yt.reset_throttle_stats()
+    log = logging.getLogger("yfinance")
+    log.error('HTTP Error 404: {"quoteSummary":{"result":null,"error":{"code":"Not Found",'
+              '"description":"Quote not found for symbol: ZZZQQNOTREAL"}}}')
+    log.error("$ZZZQQNOTREAL: No data found, symbol may be delisted")
+    log.error("['ZZZQQNOTREAL']: No data found, symbol may be delisted")
+    s = yt.get_throttle_stats()
+    assert (s["throttle"], s["missing"], s["transport"]) == (0, 3, 0), s
+
+    yt.reset_throttle_stats()
+    log.warning("Crumb fetch rate-limited (HTTP 429), continuing without crumb")
+    log.error("\n3 Failed downloads:")
+    log.error("['PHR', 'AAPL', 'MSFT']: YFRateLimitError('Too Many Requests. "
+              "Rate limited. Try after a while.')")
+    s = yt.get_throttle_stats()
+    assert (s["throttle"], s["missing"], s["transport"]) == (2, 0, 1), s
+
+
 def test_reset_zeroes_the_counters():
     yt.install_throttle_monitor()
     logging.getLogger("yfinance").error("429 Too Many Requests")

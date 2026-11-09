@@ -618,6 +618,11 @@ harness (`tests/integration/test_execute_characterization.py`). No guard, thresh
 Phase 11, pandas 2.3.1 to 3.1.1 (§12), is merged to main (PR 15, `4fd3d3780`, 2026-11-04; live in v42), after the
 17:00 ET ingest ran clean on the v40 price layer. `scripts/pandas_compat.py` holds the three rules that keep the books
 the same on both versions; use `concat_rows` and `set_cell` when combining book tables or writing a book cell.
+Phase 11, yfinance 0.2.65 to 1.8.0 (§12), is on branch `claude/phase11-yfinance` (2026-11-09), not merged and not
+deployed. It also moves `curl_cffi`, `cffi` and `certifi`. Prices and MCR's own price functions match the old
+version live; `Ticker.news` works again, and the headline switch stays off until Greg turns it on. Intraday bars
+now arrive in New York time; every reader already converts. The checks and deploy notes are in §12 of
+`docs/review/2026-11-stage2-decisions.md`.
 
 Before v34, v33 (`v33-d0c0e1b18fef`) was deployed 2026-11-02 15:48-15:53 ET from main `9a1365f90`; materials are in
 `~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v33-20261102/`; harness 504, health green.
