@@ -153,14 +153,14 @@ function NewDesk({ portfolios, initialParent, onCreated }: { portfolios: Portfol
     return (
       <div className="pscroll" aria-live="polite">
         <h3 style={{ marginTop: 6 }}>{stage === "interviewing" ? "The Desk Is Reading The Mandate" : "Opening The Desk"}</h3>
-        <p className="lm-lead">{stage === "interviewing" ? "The interview model is working out the mandate, universe and every setting, with its reasoning." : "The server is writing the registry entry. A first scan and a dry PM read start once it succeeds."}</p>
+        <p className="lm-lead">{stage === "interviewing" ? "The interview model is working out the mandate, universe and every setting, with its reasoning." : "The server is writing the registry entry. A first scan starts once it succeeds."}</p>
       </div>
     );
   if (stage === "result" && result)
     return (
       <>
         <div className="pscroll" aria-live="polite">
-          <p className="lm-saved"><b>{result.name} Is Open</b> {result.status === "incubating" ? "It’s incubating and can’t execute until you promote it." : "It’s active and can execute through Trade Review."} Its first scan and PM read are underway.</p>
+          <p className="lm-saved"><b>{result.name} Is Open</b> {result.status === "incubating" ? "It’s incubating and can’t execute until you promote it." : "It’s active and can execute through Trade Review."} Its first scan is underway. No Analyze runs until you start one.</p>
           <div className="lm-ro"><span>ID</span><b>{result.id}</b></div>
           <div className="lm-ro"><span>Status</span><b>{titleWords(result.status)}</b></div>
           <div className="lm-ro"><span>Universe</span><b>{titleWords(result.universe)}</b></div>

@@ -1163,7 +1163,7 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--mandate-file", help="read the DNA from a file")
     c.add_argument("--name", help="display name (default: interview suggests one)")
     c.add_argument("--incubate", action="store_true", help="analyze-only until promoted")
-    c.add_argument("--no-day-zero", action="store_true", help="skip first scan+analyze")
+    c.add_argument("--no-day-zero", action="store_true", help="skip the first scan")
     c.add_argument("--yes", action="store_true", help="skip confirmation prompt")
     c.set_defaults(fn=cmd_create)
 

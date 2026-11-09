@@ -201,9 +201,10 @@ def test_day_zero_reports_seed_survival_instead_of_promising_all_seeds(factory_p
     )
     with patch("watchlist_manager.update_watchlist",
                return_value={"discovered": 20, "total_active": 1}), \
-         patch("analysis_service.analyze",
-               return_value={"ai_mode": "claude", "summary": {"total_proposed": 0}}):
+         patch("analysis_service.analyze") as analyze:
         result = factory.day_zero(pid)
+    analyze.assert_not_called()
+    assert "analyze" not in result
     assert result["scan"]["creation_seeds"] == 2
     assert result["scan"]["creation_seeds_survived"] == 1
     assert result["scan"]["surviving_seed_tickers"] == ["AAA"]

@@ -133,7 +133,7 @@ class BirthRequest(BaseModel):
 
 @router.post("/birth")
 def birth(req: BirthRequest, background_tasks: BackgroundTasks):
-    """Atomic creation via the factory; day-zero (scan + dry analyze) runs in
+    """Atomic creation via the factory; day-zero (the first scan only; no Analyze) runs in
     the background so the response is immediate."""
     import portfolio_factory as factory
     try:
