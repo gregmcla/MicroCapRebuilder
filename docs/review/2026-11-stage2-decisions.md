@@ -643,6 +643,84 @@ deployed as v42 the same evening, following the steps above with one addition: t
 deploy process runs from the old venv's real path, because the release swap repoints
 `/opt/mcr/current/.venv` and later imports would otherwise mix the two pandas versions.
 
+### The yfinance upgrade: what it needs from a deploy (phase 11, 2026-11-09)
+
+yfinance moves from 0.2.65 to 1.8.0. Four lines change in `requirements.txt`,
+because yfinance 1.8.0 needs `curl_cffi` 0.17 or newer, and that needs newer
+`cffi` and `certifi`:
+
+| Library | From | To | Released |
+|---|---|---|---|
+| `yfinance` | 0.2.65 | 1.8.0 | 2026-11-03 |
+| `curl_cffi` | 0.13.0 | 0.17.0 | 2026-10-26 |
+| `cffi` | 1.17.1 | 2.1.1 | 2026-08-03 |
+| `certifi` | 2025.8.3 | 2026.10.23 | |
+
+**Why 1.8.0 and not 1.7.0.** 1.7.0 (2026-08-26) is older and better worn in, but
+it does not fix headlines and still fills the logs with pandas warnings. 1.8.0
+does both. It is six days old on the day of this change; that is the trade.
+
+**What was checked, 2026-11-09, on clean Python 3.12 environments built from
+`requirements.txt` (old), and the same with the four lines changed (new):**
+
+- **Prices are identical.** Daily bars for single names, several names and an
+  index; bars with dividends and splits; 5-minute and 1-minute bars; `.info`
+  (same keys, same values); `Ticker.history`; ETF top holdings.
+- **MCR's own functions return the same numbers**, run live after the close
+  with every write sent to a temp folder: `fetch_prices_batch`,
+  `fetch_extended_hours_prices`, `fetch_last_observed_prices`, `daily_bars`
+  (fresh and from the disk cache), `interval_bars`, `index_history`,
+  `company_info`, `fetch_benchmark_value`.
+- **The full offline suite passes on the new environment:** 3,277 passed, 9
+  skipped. None of the skips is about Yahoo: they need a running API, Linux
+  root, or the production `.info` cache.
+- **Yahoo gets the same number of requests in normal use** (21 for a 20-name
+  download, 11 for three `.info` lookups, on both).
+- **The offline guards still hold.** `hosted_startup.py` and
+  `offline_pytest.py` block `curl_cffi.requests.Session.request`; on the new
+  versions that still stops every download, `.info` and `.news` call.
+- **yfinance's own cookie cache** (`py-yfinance/*.db`) has the same layout, so
+  the files on the server carry over.
+
+**What is different, on purpose or not:**
+
+1. **Headlines work again.** `Ticker.news` reads Yahoo's current feed. On
+   0.2.65 it fails for every ticker. The headline switch
+   (`MCR_NEWS_HEADLINES`) stays off in this change. Turning it on is a separate
+   call for Greg, because it changes what the PM reads and adds a Yahoo request
+   per held name to each Analyze.
+2. **Intraday bars come back in New York time, not UTC.** Daily bars are
+   unchanged. Every reader of intraday bars converts the time zone or uses the
+   absolute timestamp (`fetch_extended_hours_prices`,
+   `fetch_last_observed_prices`, the chart endpoint, `equity-intraday`), and the
+   live results above match to the second.
+3. **No more pandas warnings from yfinance.** They were about 11 MB a day in the
+   ingest log on v42.
+4. **Log wording for a missing symbol changed.** `yf_throttle` still sorts it
+   into `missing`, and a rate limit still lands in `throttle`, which is the only
+   counter the scan and the ingest read. `test_yf_throttle.py` pins the new
+   wording.
+5. **When Yahoo is rate-limiting, yfinance now sends about 1.5 times as many
+   requests** (56 against 38 for a 20-name download answered entirely with 429,
+   simulated offline). It retries each name with its other cookie method. MCR's
+   breaker still stops after three throttled chunks, so the extra is bounded,
+   but a throttled scan leans on Yahoo a little harder than before.
+6. **yfinance no longer keeps download results in a module global**
+   (`shared._DFS`). MCR's download lock stays as it is.
+
+**Deploy.** The same shape as the pandas release above: build a new venv beside
+the current one from this release's `requirements.txt`, check `pip check` and
+that `pip freeze` equals `requirements.txt`, run the release harness with the
+new venv, point only the new release at it, and keep the old venv for rollback.
+The disk cache needs no clearing in either direction: bars are plain pandas
+frames, and a cached intraday frame in the other time zone is read correctly.
+
+**Watch after go-live:** the first update, scan and 17:00 ET ingest; the
+`throttle` count in scan health; the ingest log size; and, in the first
+off-session Analyze, that the after-hours price path still returns prices.
+
+**Greg's call:** pending.
+
 ## 13. CSV files vs a database
 
 **Today.** Each desk's books are three CSV files, written:
