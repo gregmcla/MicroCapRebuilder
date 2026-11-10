@@ -482,7 +482,15 @@ Asymmetric Catalyst's 46,288.11 (restating them is Greg's call). At 22:24 ET, wi
 one, the overview's Today read MAX 37,721.37 and Asymmetric Catalyst 45,248.11, not section 7's true 40,513.17 and
 45,018.31; not explained, and possibly the marks still carrying after-hours prices. Not yet seen on the real server:
 a real after-close Update on v55 (Greg's to press; none had run by 22:30 ET), the "Market Closed. Prices Are
-Today's Close." line, or Today for a session with an off-session buy measured from its fill. Rollback to v54:
+Today's Close." line, or Today for a session with an off-session buy measured from its fill.
+**Seen 2026-11-09 about 22:45 ET:** Greg pressed Update All on v55. No failed fetches, no holding at the stale
+threshold, no warnings. Today then read MAX 40,513.18, Asymmetric Catalyst 45,018.31, MAX2 46,856.72, Agentic
+Economy 9,035.01, Paperwork 100.80, Durable Value 8,061.56 and fleet 149,585.58, equal to the independent
+ledger-and-official-close audit to the cent, and Net P&L equals equity minus starting capital on all six desks.
+The earlier 37,721.37 and 45,248.11 were the positions' regular-session figures saved by the 16:15 update under
+the old code; the Update recomputed them. It also rewrote the day's saved rows, so MAX's 2026-11-09 row is now
+right. Asymmetric Catalyst's saved equity change for the day still reads 46,058.31, because its saved 2026-11-06
+equity is 1,040.00 below its value at that day's official closes (BUKS). Rollback to v54:
 `systemd-run --unit=mcr-rollback-v55 -p RuntimeMaxSec=15min --wait --collect /opt/mcr/venvs/v52-yfinance-1.8.0/bin/python -B /var/tmp/mcr-v55-input/deploy-v55.py rollback`.
 Materials are in `~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v55-20261109/` (`v55-gen.py` rolls v54's
 files forward and adds the Net P&L check to `v55-live.sh`); the next release is v56. Native backups are 11 of 14
