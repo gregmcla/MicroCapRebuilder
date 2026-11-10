@@ -125,6 +125,7 @@ def test_an_update_outside_the_session_keeps_the_number_the_day_ended_with(seed_
     today = date.today().isoformat()
     monkeypatch.setattr(data_freshness, "market_status", lambda *_a, **_k: status)
     monkeypatch.setattr(session_pnl, "session_total", lambda *_a, **_k: pytest.fail("must not be recomputed"))
+    _clock(monkeypatch, 1)  # CLOSED after midnight: the positions carry yesterday's moves
     desk = seed_portfolio(snapshots=[{
         "date": today, "cash": 1.0, "positions_value": 2.0, "total_equity": 3.0,
         "day_pnl": 0.0, "day_pnl_pct": 0.0, "benchmark_value": 2900.5, "regular_session_pnl": -14248.6,
@@ -150,8 +151,31 @@ def test_an_update_outside_the_session_adds_no_column_to_a_file_without_one(seed
     assert "regular_session_pnl" not in _saved(desk).columns
 
 
-def test_save_snapshot_first_row_of_the_day_replaces_cleanly(seed_portfolio):
+def _clock(monkeypatch, hour):
+    """Pin save_snapshot's Eastern clock; after 8 PM it refreshes the day's session figure."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    import portfolio_state
+
+    class Now(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            at = datetime.combine(date.today(), datetime.min.time()).replace(hour=hour, tzinfo=ZoneInfo("America/New_York"))
+            return at.astimezone(tz) if tz else at.replace(tzinfo=None)
+
+    monkeypatch.setattr(portfolio_state, "datetime", Now)
+
+
+def _before_the_open(monkeypatch):
+    """These pin the file format, not the session figure, so keep the wall clock out."""
+    import data_freshness
+    monkeypatch.setattr(data_freshness, "market_status", lambda *_a, **_k: "PRE_MARKET")
+
+
+def test_save_snapshot_first_row_of_the_day_replaces_cleanly(seed_portfolio, monkeypatch):
     from portfolio_state import load_portfolio_state, save_snapshot
+
+    _before_the_open(monkeypatch)
 
     today = date.today().isoformat()
     desk = seed_portfolio(snapshots=[{
@@ -167,8 +191,10 @@ def test_save_snapshot_first_row_of_the_day_replaces_cleanly(seed_portfolio):
     ]
 
 
-def test_save_snapshot_first_ever_row_on_a_header_only_file(seed_portfolio, written):
+def test_save_snapshot_first_ever_row_on_a_header_only_file(seed_portfolio, written, monkeypatch):
     from portfolio_state import load_portfolio_state, save_snapshot
+
+    _before_the_open(monkeypatch)
 
     desk = seed_portfolio()
     state = load_portfolio_state(fetch_prices=False, portfolio_id=desk.portfolio_id)

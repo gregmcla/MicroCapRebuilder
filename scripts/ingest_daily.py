@@ -972,6 +972,22 @@ def run_post_ingest_grading() -> dict:
         return {"errors": 1}
 
 
+def run_post_ingest_trueup() -> dict:
+    """Restate each desk's recent daily rows at the official closes just stored.
+
+    A row written by the 16:15 Update carries after-hours trades and Yahoo's provisional
+    closes; once the session's bars are in the store the row is that session's close
+    (session_rows). Fail-soft: a desk that can't be trued up keeps its rows and never
+    changes ingest success.
+    """
+    try:
+        from session_rows import true_up_fleet
+        return true_up_fleet()
+    except Exception as e:
+        logger.exception("daily rows not trued up after ingest; ingest remains successful (%s)", e)
+        return {"error": str(e)}
+
+
 def _graceful_sigterm(signum, frame):
     # Raised at a bytecode boundary, so an open ledger append finishes its
     # line and its `with` block closes the file before the process exits.
@@ -1061,6 +1077,7 @@ def main(argv=None) -> int:
     result = ingest()
     _append_ingest_log(result)
     print(result, flush=True)
+    print({"session_rows": run_post_ingest_trueup()}, flush=True)
     if not args.skip_grading:
         run_post_ingest_grading()
     return 0
