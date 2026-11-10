@@ -490,7 +490,19 @@ ledger-and-official-close audit to the cent, and Net P&L equals equity minus sta
 The earlier 37,721.37 and 45,248.11 were the positions' regular-session figures saved by the 16:15 update under
 the old code; the Update recomputed them. It also rewrote the day's saved rows, so MAX's 2026-11-09 row is now
 right. Asymmetric Catalyst's saved equity change for the day still reads 46,058.31, because its saved 2026-11-06
-equity is 1,040.00 below its value at that day's official closes (BUKS). Rollback to v54:
+equity is 1,040.00 below its value at that day's official closes (BUKS).
+**Saved rows corrected 2026-11-09 23:05 ET, at Greg's request,** under the desk locks, originals in
+`/var/tmp/mcr-snapshot-fix-20261109/` on the server: Asymmetric Catalyst 2026-11-06 (positions 889,557.04, equity
+1,132,167.83, day and regular session 3,890.92, 0.34%) and 2026-11-09 (day and regular session 45,018.31, 3.98%);
+`regular_session_pnl` for 2026-11-09 on MAX (36,555.52 to 40,513.18) and Agentic Economy (9,108.58 to 9,035.01),
+which an Update does not refresh once saved. Books reconcile on all six desks afterwards.
+**Still wrong, older history:** a day's saved row is whatever the last update of that day wrote, usually the 16:15
+one, which carries after-hours trades and provisional closes. Against equity at official closes (ledger replay,
+bar store), saved equity is off on about one day in three since 2026-10-26, by up to 24,879 (MAX 11-03 -24,879,
+10-28 +3,165, 11-05 -2,522; MAX2 10-28 -4,788, 10-30 -8,897, 11-03 -10,770, 11-05 -2,878; Asymmetric 10-30
+-4,408, 11-03 +3,740; Agentic Economy 10-28 -17,942, 11-03 +2,781; Durable Value 11-03 +6,221). Each error
+reverses the next day, so equity now and Net P&L are right, but daily figures and the curve are not. Not yet
+fixed: a true-up of each day's row to official closes after the ingest, and a restatement of history. Rollback to v54:
 `systemd-run --unit=mcr-rollback-v55 -p RuntimeMaxSec=15min --wait --collect /opt/mcr/venvs/v52-yfinance-1.8.0/bin/python -B /var/tmp/mcr-v55-input/deploy-v55.py rollback`.
 Materials are in `~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v55-20261109/` (`v55-gen.py` rolls v54's
 files forward and adds the Net P&L check to `v55-live.sh`); the next release is v56. Native backups are 11 of 14
