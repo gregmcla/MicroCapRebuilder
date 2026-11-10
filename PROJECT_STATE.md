@@ -474,8 +474,10 @@ It is PR 21: `scripts/session_rows.py` makes a session's saved row its official 
 every holding at the stored `close`); the 17:00 ingest trues up the last five sessions, an Update after the
 ingest writes the official row, a late Update refreshes `regular_session_pnl`, and there is no weekend or
 holiday row. `scripts/restate_snapshots.py` restates history (dry run by default; `--apply` under the desk lock,
-keeping `daily_snapshots.<stamp>.prerestate.csv`); applying it is the main session's, after the release, and is
-not part of this record. Requirements are unchanged, so it uses v52's venv. Harness 1108 passed, 2 skipped, 4
+keeping `daily_snapshots.<stamp>.prerestate.csv`). The main session applied it at 17:38 ET on all seven desks
+(originals `daily_snapshots.20261110_1738xx.prerestate.csv`); a second dry run changes nothing. Left as saved: MAX 6
+and Unloved 11 rows (delisted names with no stored close) and Unloved's 11-10 row (names outside the ingest universe
+while paused). Paused desks are skipped by the ingest true-up. Requirements are unchanged, so it uses v52's venv. Harness 1108 passed, 2 skipped, 4
 deselected, one warning (pytest's own, as in v55). The upload-time preflight at 14:43 ET failed
 `quiescent_no_unknown_writers` while the dashboard was in use; the waiter's own preflight passed before the
 switch. After the switch, API state is identical for every desk, `mcr verify` reconciles on all six desks checked
@@ -537,7 +539,7 @@ trues up the last five sessions, an Update after the ingest writes the official 
 `regular_session_pnl`, and there is no weekend or holiday row. `scripts/restate_snapshots.py` restates history (dry
 run by default; `--apply` under the desk lock, keeping `daily_snapshots.<stamp>.prerestate.csv`). Its dry run against
 the server's books is in the shared notes (`snapshot-restatement-dryrun-2026-11-09.md`); applying it is after a
-release, from the main session. Rollback to v54:
+release, from the main session (done 2026-11-10 17:38 ET, see v56). Rollback to v54:
 `systemd-run --unit=mcr-rollback-v55 -p RuntimeMaxSec=15min --wait --collect /opt/mcr/venvs/v52-yfinance-1.8.0/bin/python -B /var/tmp/mcr-v55-input/deploy-v55.py rollback`.
 Materials are in `~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v55-20261109/` (`v55-gen.py` rolls v54's
 files forward and adds the Net P&L check to `v55-live.sh`). Native backups were 11 of 14.
