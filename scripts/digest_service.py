@@ -198,27 +198,11 @@ def _compute_all_time_pnl(state) -> float:
     if positions is not None and len(positions) > 0 and "unrealized_pnl" in positions.columns:
         unrealized_pnl = float(positions["unrealized_pnl"].sum())
 
-    realized_pnl = 0.0
-    txns = state.transactions
-    if txns is not None and not txns.empty and "action" in txns.columns:
-        _holdings: dict = {}
-        for _, tx in txns.sort_values("date", kind="stable").iterrows():  # audit 1.10: stable keeps same-date ties in chronological file order (quicksort reordered them, skipping same-day BUY/SELL pairs — the $16.8K MAX drift)
-            _ticker = str(tx.get("ticker", ""))
-            _action = str(tx.get("action", ""))
-            _shares = float(tx.get("shares", 0) or 0)
-            _total = float(tx.get("total_value", 0) or 0)
-            if _action == "BUY" and _shares > 0:
-                _ps, _pc = _holdings.get(_ticker, (0.0, 0.0))
-                _holdings[_ticker] = (_ps + _shares, _pc + _total)
-            elif _action == "SELL" and _shares > 0:
-                if _ticker in _holdings and _holdings[_ticker][0] > 0:
-                    _hs, _hc = _holdings[_ticker]
-                    _avg = _hc / _hs
-                    _cost = _avg * _shares
-                    realized_pnl += _total - _cost
-                    _holdings[_ticker] = (max(0.0, _hs - _shares), max(0.0, _hc - _cost))
+    # In ledger order: a date sort put date-only sells ahead of their buys (2026-11-06).
+    from ledger_pnl import realized_pnl
+    realized, _ = realized_pnl(state.transactions)
 
-    return round(realized_pnl + unrealized_pnl, 2)
+    return round(realized + unrealized_pnl, 2)
 
 
 def _book_vs_spy(curve: dict) -> float:

@@ -210,3 +210,111 @@ def test_home_today_includes_what_was_sold(frozen, monkeypatch, positions, expec
 def test_pre_market_does_not_add_todays_sales_to_yesterdays_moves(frozen, monkeypatch):
     monkeypatch.setattr(data_freshness, "market_status", lambda *_a, **_k: "PRE_MARKET")
     assert _overview(monkeypatch, _state())["portfolios"][0]["day_pnl"] == -50.0
+
+
+# ─── Off-session fills: measured from the fill, not the prior close ──────────
+# 2026-11-09: MAX bought ten names on Saturday 2026-11-07 at 00:02 ET. Today measured them
+# from Friday's close (ADP short ~2,727) and counted ROKU's zero round trip as a loss.
+
+MONDAY = date(2026, 11, 9)
+
+
+def _paid(day, ticker, action, shares, price, total):
+    return (f"{ticker}-{action}-{day}", day, ticker, action, shares, price, total)
+
+
+def test_the_previous_close_is_the_last_weekday_at_four():
+    assert session_pnl.previous_close_at(MONDAY) == datetime(2026, 11, 6, 16, 0)
+    assert session_pnl.previous_close_at(date(2026, 11, 5)) == datetime(2026, 11, 4, 16, 0)
+
+
+def test_a_weekend_buy_moves_from_its_fill():
+    ledger = _ledger(_paid("2026-11-07T00:02:17", "ADP", "BUY", 877, 300.24, 263310.48))
+    lots = session_pnl.held_lots(ledger, MONDAY)["ADP"]
+    reg, _pct, ext, _ext_pct = session_pnl.held_session_change(302.06, 303.35, 302.06, 877, lots, MONDAY)
+    assert round(reg, 2) == round(877 * (302.06 - 300.24), 2)  # not 877 * (302.06 - 303.35)
+    assert ext == 0.0
+
+
+def test_a_weekend_round_trip_at_one_price_is_zero_today():
+    ledger = _ledger(
+        _paid("2026-11-07T00:02:17", "ROKU", "BUY", 1976, 159.93, 316021.68),
+        _paid("2026-11-09T11:59:32", "ROKU", "SELL", 1976, 159.93, 316021.68),
+    )
+    assert session_pnl.sold_today_pnl(ledger, MONDAY, _closes(ROKU=160.52)) == 0.0
+
+
+def test_an_after_hours_buy_moves_from_its_fill_the_next_day():
+    ledger = _ledger(_row("2026-11-04T18:30:00", "APG", "BUY", 100, 43.5),
+                     _row("2026-11-05T12:00:00", "APG", "SELL", 100, 43.0))
+    assert session_pnl.sold_today_pnl(ledger, SESSION, _closes(APG=44.0)) == -50.0
+
+
+def test_a_weekend_sale_of_fridays_shares_counts_on_monday():
+    ledger = _ledger(_row("2026-11-03", "APG", "BUY", 100, 43.0), _row("2026-11-07T10:00:00", "APG", "SELL", 100, 45.0))
+    assert session_pnl.sold_today_pnl(ledger, MONDAY, _closes(APG=44.0)) == 100.0
+
+
+def test_old_and_new_shares_each_move_from_their_own_reference():
+    ledger = _ledger(_row("2026-11-03", "APG", "BUY", 100, 43.0), _row("2026-11-07T00:02:00", "APG", "ADD", 50, 41.0))
+    lots = session_pnl.held_lots(ledger, MONDAY)["APG"]
+    reg, pct, ext, _ = session_pnl.held_session_change(45.0, 44.0, 45.0, 150, lots, MONDAY)
+    assert reg == 100 * (45.0 - 44.0) + 50 * (45.0 - 41.0)
+    assert pct == pytest.approx(reg / (100 * 44.0 + 50 * 41.0) * 100)
+    assert ext == 0.0
+
+
+def test_after_the_close_the_split_still_runs_through_todays_close():
+    ledger = _ledger(_row("2026-11-07T00:02:00", "APG", "BUY", 100, 41.0))
+    lots = session_pnl.held_lots(ledger, MONDAY)["APG"]
+    reg, _pct, ext, _ = session_pnl.held_session_change(46.0, 44.0, 45.0, 100, lots, MONDAY)
+    assert (reg, ext) == (100 * (45.0 - 41.0), 100 * (46.0 - 45.0))
+
+
+def test_a_buy_after_todays_close_has_only_an_after_hours_move():
+    ledger = _ledger(_row("2026-11-09T17:10:00", "APG", "BUY", 100, 45.5))
+    lots = session_pnl.held_lots(ledger, MONDAY)["APG"]
+    reg, _pct, ext, _ = session_pnl.held_session_change(46.0, 44.0, 45.0, 100, lots, MONDAY)
+    assert (reg, ext) == (0.0, 100 * (46.0 - 45.5))
+
+
+def test_shares_from_before_the_close_still_need_a_prior_close():
+    ledger = _ledger(_row("2026-11-03", "APG", "BUY", 100, 43.0), _row("2026-11-07T00:02:00", "APG", "ADD", 50, 41.0))
+    lots = session_pnl.held_lots(ledger, MONDAY)["APG"]
+    assert session_pnl.held_session_change(45.0, None, 45.0, 150, lots, MONDAY) is None
+    new_only = session_pnl.held_lots(_ledger(_row("2026-11-07T00:02:00", "APG", "BUY", 50, 41.0)), MONDAY)["APG"]
+    assert session_pnl.held_session_change(45.0, None, 45.0, 50, new_only, MONDAY)[0] == 200.0
+
+
+def test_the_fill_is_the_cash_paid_per_share_not_the_rounded_price():
+    ledger = _ledger(_paid("2026-11-09T12:28:02", "PHR", "BUY", 9980, 12.97, 129490.5))
+    lots = session_pnl.held_lots(ledger, MONDAY)["PHR"]
+    reg, *_ = session_pnl.held_session_change(12.90, 12.0, 12.90, 9980, lots, MONDAY)
+    assert round(reg, 2) == round(9980 * (12.90 - 12.975), 2)
+
+
+def test_the_saved_positions_measure_a_weekend_buy_from_its_fill(monkeypatch):
+    import portfolio_state as ps
+
+    class _Monday(date):
+        @classmethod
+        def today(cls):
+            return MONDAY
+
+    monkeypatch.setattr(ps, "date", _Monday)
+    positions = pd.DataFrame([{"ticker": "ADP", "shares": 877, "avg_cost_basis": 300.24, "current_price": 300.24,
+                               "market_value": 263310.48, "unrealized_pnl": 0.0, "unrealized_pnl_pct": 0.0,
+                               "price_high": 300.24, "entry_date": "2026-11-07"}])
+    ledger = _ledger(_paid("2026-11-07T00:02:17", "ADP", "BUY", 877, 300.24, 263310.48))
+    out = ps._update_positions_with_prices(positions, {"ADP": 302.06}, {"ADP": 303.35}, {"ADP": 302.06}, ledger)
+    assert out.iloc[0]["regular_session_change"] == round(877 * (302.06 - 300.24), 2)
+    # Without the ledger, the old rule stands: a position not entered today moves from the prior close.
+    legacy = ps._update_positions_with_prices(positions, {"ADP": 302.06}, {"ADP": 303.35}, {"ADP": 302.06})
+    assert legacy.iloc[0]["regular_session_change"] == round(877 * (302.06 - 303.35), 2)
+
+
+def test_home_today_counts_an_after_hours_buy_sold_today_from_its_fill(frozen, monkeypatch):
+    state = _state(positions=False)
+    state.transactions = _ledger(_row("2026-11-04T18:30:00", "APG", "BUY", 100, 43.5),
+                                 _row("2026-11-05T12:00:00", "APG", "SELL", 100, 43.0))
+    assert _overview(monkeypatch, state)["portfolios"][0]["day_pnl"] == -50.0

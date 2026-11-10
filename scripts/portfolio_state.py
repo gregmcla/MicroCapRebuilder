@@ -336,7 +336,8 @@ def load_portfolio_state(fetch_prices: bool = True, portfolio_id: str | None = N
             price_cache, price_failures, prev_close_cache, today_close_cache = _fetch_current_prices(tickers, portfolio_id)
 
         # Update positions with fetched prices and day change
-        positions = _update_positions_with_prices(positions, price_cache, prev_close_cache, today_close_cache)
+        positions = _update_positions_with_prices(positions, price_cache, prev_close_cache, today_close_cache,
+                                                  transactions)
 
         # Track consecutive price fetch failures. "Successful" = actually present
         # in the price cache (the correct idiom — see controls.py), NOT merely
@@ -423,6 +424,7 @@ def _update_positions_with_prices(
     price_cache: dict,
     prev_close_cache: dict = None,
     today_close_cache: dict = None,
+    transactions: pd.DataFrame = None,
 ) -> pd.DataFrame:
     """Update positions DataFrame with fetched prices and recalculate P&L.
 
@@ -430,12 +432,24 @@ def _update_positions_with_prices(
       - regular_session_change(_pct): (today_close - prev_close); frozen after 4pm
       - extended_hours_change(_pct):  (current - today_close); only non-zero after 4pm
       - day_change(_pct): sum of the two — kept for backwards compatibility
+
+    With ``transactions``, shares bought after the previous close (in the session or
+    off-session) move from their fill instead of the prior close.
     """
     df = positions.copy()
     if prev_close_cache is None:
         prev_close_cache = {}
     if today_close_cache is None:
         today_close_cache = {}
+    session_day = date.today()
+    lots_by_ticker: dict = {}
+    if transactions is not None and session_day.weekday() < 5:
+        try:
+            from session_pnl import held_lots
+            lots_by_ticker = held_lots(transactions, session_day)
+        except Exception as e:
+            _diag.warning("day change falls back to entry dates; ledger lots unreadable: %s", e)
+            lots_by_ticker = {}
 
     # Ensure session-split columns exist (new schema, additive)
     for col in (
@@ -478,7 +492,12 @@ def _update_positions_with_prices(
         entry_date = str(row.get("entry_date", ""))
         bought_today = entry_date == date.today().isoformat()
 
-        if bought_today:
+        if ticker in lots_by_ticker:
+            from session_pnl import held_session_change
+            change = held_session_change(current_price, prev_close_cache.get(ticker),
+                                         today_close_cache.get(ticker), float(shares),
+                                         lots_by_ticker[ticker], session_day)
+        elif bought_today:
             # Whole move since entry is "regular session" attributable; no AH split.
             reg_change = (current_price - avg_cost) * shares
             reg_change_pct = ((current_price - avg_cost) / avg_cost * 100) if avg_cost > 0 else 0.0
@@ -1152,7 +1171,7 @@ def refresh_prices(state: PortfolioState) -> PortfolioState:
             tickers, state.portfolio_id, bypass_cache=True
         )
     positions = _update_positions_with_prices(
-        state.positions, price_cache, prev_close_cache, today_close_cache
+        state.positions, price_cache, prev_close_cache, today_close_cache, state.transactions
     )
     positions_value = float(positions["market_value"].sum())
 
