@@ -462,7 +462,7 @@ def official_row(snapshots: pd.DataFrame, transactions: pd.DataFrame, starting_c
 
     ``snapshots`` is the file without ``day``'s row; day P&L is measured from its last session row."""
     dates = snapshots["date"].astype(str).str[:10] if not snapshots.empty else pd.Series(dtype=str)
-    weekday = pd.to_datetime(dates).dt.weekday < 5 if not dates.empty else dates.astype(bool)
+    weekday = pd.to_datetime(dates).dt.day_of_week < 5 if not dates.empty else dates.astype(bool)
     earlier = snapshots[(dates < day.isoformat()) & weekday] if not snapshots.empty else snapshots
     frame = pd.concat([earlier.tail(5), pd.DataFrame([{"date": day.isoformat()}])], ignore_index=True)
     _out, results = restate(frame, transactions, starting_capital, since=day)
