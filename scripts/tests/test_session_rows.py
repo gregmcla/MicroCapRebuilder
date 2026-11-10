@@ -126,15 +126,47 @@ def test_a_holding_with_no_stored_close_leaves_the_row_as_saved():
     assert pd.isna(new.loc["2026-11-06", "regular_session_pnl"])
 
 
-def test_a_split_after_the_first_buy_refuses_every_row_holding_it():
+def test_a_split_the_store_records_is_priced_on_the_ledger_basis():
+    """CHSN: bought at 2.66 on 2026-04-08; the store, fetched after its 1:100 split on
+    05-07, holds 278.00 for that day."""
     put_bars({d: 1.0 for d in SESSIONS}, "ZZZ")
-    put_bars(AAA, "AAA", split={"2026-11-05": 0.5})
-    rows = [row("2026-11-04", 9000.0, 1100.0), row("2026-11-05", 9000.0, 1200.0, 100.0, 0.99)]
+    put_bars({"2026-11-03": 20.0, "2026-11-04": 22.0, "2026-11-05": 11.5, "2026-11-06": 12.0}, "AAA",
+             split={"2026-11-05": 0.5})
+    ledger = [txn("2026-11-03T10:00:00", "AAA", "BUY", 100, 10.0),
+              txn("2026-11-04T15:00:00", "AAA", "SELL", 100, 11.2)]
+    rows = [row("2026-11-03", 9000.0, 1000.0), row("2026-11-04", 10_120.0, 0.0, 120.0, 1.2)]
 
-    _new, results = restate(rows, [BUY_AAA])
+    new, results = restate(rows, ledger)
 
-    assert {results[d].status for d in results} == {"refused"}
-    assert "AAA split on 2026-11-05" in results["2026-11-04"].reason
+    assert results["2026-11-03"].status == "unchanged"
+    assert any("AAA at the stored close × 0.5" in n for n in results["2026-11-03"].notes)
+    assert new.loc["2026-11-04", "regular_session_pnl"] == 120.0  # sold at 11.20 from a 10.00 close
+
+
+def test_a_split_the_fills_cannot_place_refuses_the_row():
+    put_bars({d: 1.0 for d in SESSIONS}, "ZZZ")
+    put_bars({"2026-11-03": 20.0, "2026-11-04": 20.0, "2026-11-05": 10.0}, "AAA", split={"2026-11-05": 2.0})
+    ledger = [txn("2026-11-03T10:00:00", "AAA", "BUY", 100, 12.0)]  # neither 20 nor 40
+    rows = [row("2026-11-04", 8800.0, 1200.0)]
+
+    _new, results = restate(rows, ledger)
+
+    assert results["2026-11-04"].status == "refused"
+    assert "split after 2026-11-04 (2 on 2026-11-05)" in results["2026-11-04"].reason
+
+
+def test_a_split_only_yahoo_records_is_priced_too(monkeypatch):
+    """MNST: Yahoo records 2:1 on 2026-08-11; the store's bars, fetched on 08-10, were
+    already adjusted and carry no split."""
+    monkeypatch.setattr(session_rows, "_SPLITS_NOT_IN_STORE", {"MMM": [(date(2026, 11, 9), 2.0)]})
+    market(MMM={"2026-11-04": 44.5, "2026-11-05": 45.0})
+    ledger = [BUY_AAA, txn("2026-11-04T12:00:00", "MMM", "BUY", 10, 88.83)]
+    rows = [row("2026-11-04", 8111.7, 1100.0 + 888.3), row("2026-11-05", 8111.7, 1200.0 + 900.0, 111.7, 1.1)]
+
+    new, results = restate(rows, ledger)
+
+    assert any("MMM at the stored close × 2" in n for n in results["2026-11-05"].notes)
+    assert new.loc["2026-11-05", "positions_value"] == 2100.0
 
 
 def test_a_fill_far_from_the_stored_close_refuses_the_rows_holding_it():
@@ -146,7 +178,7 @@ def test_a_fill_far_from_the_stored_close_refuses_the_rows_holding_it():
 
     assert results["2026-11-03"].status == "unchanged"
     assert results["2026-11-04"].status == "refused"
-    assert "CCC filled at 50.0000 on 2026-11-04 against a stored close of 20.0000" in results["2026-11-04"].reason
+    assert "CCC filled at 50.0000 on 2026-11-04 against a close of 20.0000" in results["2026-11-04"].reason
 
 
 def test_weekend_and_holiday_rows_are_removed_and_skipped_as_the_previous_row():
@@ -251,6 +283,10 @@ def test_restatement_dry_run_writes_nothing(desk, capsys):
     assert "DRY RUN" in out
     assert "2026-11-04  equity 10,160.00 → 10,100.00 (-60.00)" in out
     assert "2026-11-07  REMOVED: not a trading session (weekend)" in out
+    assert "CHECK first row equity 10,000.00 → 10,000.00 (unchanged); last row equity 10,300.00 → 10,300.00 (unchanged)" in out
+    assert "CHECK restated: day P&L sums to 300.00; equity change less deposits 300.00; adds up" in out
+    assert "LARGEST 4 days in the restated history:" in out
+    assert "2026-11-04  day P&L +100.00 since 2026-11-03: AAA +100" in out
     assert {p.name: p.read_bytes() for p in folder.iterdir()} == before
 
 
@@ -308,3 +344,60 @@ def test_a_two_for_one_fill_is_not_comparable():
 
     assert results["2026-11-04"].status == "refused"
     assert "MNST filled at 95.4200" in results["2026-11-04"].reason
+
+
+def test_a_short_gap_before_the_sale_carries_the_last_close():
+    market(aaa={"2026-11-03": 10.0, "2026-11-04": 11.0})  # nothing stored after Wednesday
+    ledger = [BUY_AAA, txn("2026-11-06T11:00:00", "AAA", "SELL", 100, 11.2)]
+    rows = [row("2026-11-04", 9000.0, 1100.0), row("2026-11-05", 9000.0, 1130.0, 30.0, 0.3)]
+
+    new, results = restate(rows, ledger)
+
+    assert results["2026-11-05"].status == "changed"
+    assert results["2026-11-05"].notes == ["AAA carried at its 2026-11-04 close 11.00 (sold 2026-11-06 at 11.20)"]
+    assert new.loc["2026-11-05", "positions_value"] == 1100.0
+
+
+@pytest.mark.parametrize("sale, when", [(12.5, "2026-11-06T11:00:00"),   # 14% from the last close
+                                        (11.1, "2026-11-12T11:00:00")])  # long after the gap
+def test_no_carry_without_a_prompt_sale_near_the_last_close(sale, when):
+    market(aaa={"2026-11-03": 10.0, "2026-11-04": 11.0})
+    ledger = [BUY_AAA, txn(when, "AAA", "SELL", 100, sale)]
+    rows = [row("2026-11-04", 9000.0, 1100.0), row("2026-11-05", 9000.0, 1130.0, 30.0, 0.3)]
+
+    _new, results = restate(rows, ledger)
+
+    assert results["2026-11-05"].status == "refused"
+
+
+def test_a_row_beside_a_refused_one_is_held_back_when_the_bases_differ():
+    """MAX 2026-04-07 would have been restated +247,852 beside a refused 04-08, a swing
+    that never happened."""
+    market(aaa={d: c for d, c in AAA.items() if d != "2026-11-05"})
+    rows = [row("2026-11-03", 9000.0, 1000.0),
+            row("2026-11-04", 9000.0, 1600.0, 600.0, 6.0),      # 500 above its official close
+            row("2026-11-05", 9000.0, 1650.0, 50.0, 0.5),       # refused: no AAA close
+            row("2026-11-06", 9000.0, 1250.0, -400.0, -3.9),
+            row("2026-11-09", 9000.0, 1300.0, 50.0, 0.49)]
+
+    new, results = restate(rows, [BUY_AAA])
+
+    assert results["2026-11-05"].status == "refused"
+    assert results["2026-11-04"].status == "held"
+    assert "held back next to 2026-11-05" in results["2026-11-04"].reason
+    assert new.loc["2026-11-04", "total_equity"] == 10_600.0
+    assert results["2026-11-06"].status == "changed"  # its saved equity is already the official close
+    assert new.loc["2026-11-09", "regular_session_pnl"] == 50.0
+    assert new["day_pnl"].sum() == new["total_equity"].iloc[-1] - new["total_equity"].iloc[0]
+
+
+def test_drivers_name_what_moved_the_day():
+    market(BBB={"2026-11-04": 20.0, "2026-11-05": 18.0})
+    ledger = [BUY_AAA, txn("2026-11-04T10:00:00", "BBB", "BUY", 10, 20.0)]
+    prices = session_rows.Prices.load(session_rows._ledger(pd.DataFrame(ledger)), date(2026, 11, 3),
+                                      date(2026, 11, 9), session_rows.session_calendar(date(2026, 11, 1), date(2026, 11, 9)))
+
+    parts, why = session_rows.drivers(pd.DataFrame(ledger), START, date(2026, 11, 4), date(2026, 11, 5), prices)
+
+    assert why is None
+    assert [(t, round(v, 2)) for t, v in parts] == [("AAA", 100.0), ("BBB", -20.0)]
