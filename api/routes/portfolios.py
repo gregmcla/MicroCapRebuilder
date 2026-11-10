@@ -18,6 +18,7 @@ from portfolio_registry import (
 )
 from strategy_generator import suggest_config_for_dna
 from portfolio_state import load_portfolio_state
+from ledger_pnl import realized_pnl as ledger_realized_pnl
 from session_pnl import sold_today_pnl
 from dataclasses import asdict
 
@@ -674,31 +675,18 @@ def get_overview():
             if len(positions) > 0 and "unrealized_pnl" in positions.columns:
                 unrealized_pnl = float(positions["unrealized_pnl"].sum())
 
-            realized_pnl = 0.0
             total_deposits = 0.0
             total_withdrawals = 0.0
             txns = state.transactions
             if not txns.empty and "action" in txns.columns:
-                _holdings: dict = {}
-                for _, tx in txns.sort_values("date", kind="stable").iterrows():  # audit 1.10: stable keeps same-date ties in chronological file order (quicksort reordered them, skipping same-day BUY/SELL pairs — the $16.8K MAX drift)
-                    _ticker = str(tx.get("ticker", ""))
-                    _action = str(tx.get("action", ""))
-                    _shares = float(tx.get("shares", 0) or 0)
-                    _total = float(tx.get("total_value", 0) or 0)
+                for _action, _value in zip(txns["action"], txns["total_value"]):
+                    _amount = _f(_value)
                     if _action == "DEPOSIT":
-                        total_deposits += _total  # capital move, not P&L
+                        total_deposits += _amount  # capital move, not P&L
                     elif _action == "WITHDRAW":
-                        total_withdrawals += _total
-                    elif _action in ("BUY", "ADD") and _shares > 0:
-                        _ps, _pc = _holdings.get(_ticker, (0.0, 0.0))
-                        _holdings[_ticker] = (_ps + _shares, _pc + _total)
-                    elif _action in ("SELL", "TRIM") and _shares > 0:
-                        if _ticker in _holdings and _holdings[_ticker][0] > 0:
-                            _hs, _hc = _holdings[_ticker]
-                            _avg = _hc / _hs
-                            _cost = _avg * _shares
-                            realized_pnl += _total - _cost
-                            _holdings[_ticker] = (max(0.0, _hs - _shares), max(0.0, _hc - _cost))
+                        total_withdrawals += _amount
+            # In ledger order: a date sort put date-only sells ahead of their buys (2026-11-06).
+            realized_pnl, _ = ledger_realized_pnl(txns)
 
             all_time_pnl = round(realized_pnl + unrealized_pnl, 2)
             # Return denominator = capital actually put in: starting + deposits.

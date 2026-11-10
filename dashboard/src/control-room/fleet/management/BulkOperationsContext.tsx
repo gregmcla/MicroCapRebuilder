@@ -7,10 +7,12 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { useAnalysisStore } from "../../../lib/store";
 import type { AnalysisResult } from "../../../lib/types";
+import { toast } from "../../../lib/toast";
 import { crApi } from "../../lib/api";
 import { usePortfolios } from "../../lib/hooks";
 import {
   bulkCounts,
+  bulkUpdateNote,
   createBulkJob,
   finishBulkJob,
   patchBulkResult,
@@ -70,15 +72,19 @@ export function BulkOperationsProvider({ children }: { children: ReactNode }) {
       if (!portfolios.length || job?.status === "running") return;
       let localJob = createBulkJob(kind, portfolios);
       setJob(localJob);
+      // Desks whose update left a holding without a new price, with the update's statement.
+      const exceptions: string[] = [];
 
       for (const portfolio of portfolios) {
         localJob = updateResult(portfolio.id, { status: "running", detail: null, error: null }, localJob);
         try {
           if (kind === "update") {
-            await withTimeout(crApi.updatePrices(portfolio.id), 30000);
+            const updated = await withTimeout(crApi.updatePrices(portfolio.id), 30000);
+            const note = updated.price_update?.message || "Prices and book snapshot updated";
+            if (updated.price_update?.kept.length) exceptions.push(`${portfolio.name}: ${note}`);
             localJob = updateResult(
               portfolio.id,
-              { status: "succeeded", detail: "Prices and book snapshot updated", error: null },
+              { status: "succeeded", detail: note, error: null },
               localJob,
             );
           } else if (kind === "scan") {
@@ -148,6 +154,11 @@ export function BulkOperationsProvider({ children }: { children: ReactNode }) {
       localJob = finishBulkJob(localJob);
       setJob(localJob);
       invalidateFleet();
+      if (kind === "update") {
+        const note = bulkUpdateNote(localJob);
+        if (exceptions.length) toast.warning("Update All Finished With Exceptions", exceptions.join(" "));
+        else if (note) toast.info("Update All Finished", note);
+      }
     },
     [invalidateFleet, job?.status, portfolios, setPortfolioAnalysis, updateResult],
   );

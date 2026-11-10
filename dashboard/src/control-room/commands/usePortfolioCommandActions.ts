@@ -53,13 +53,14 @@ export function usePortfolioCommandActions(pid: string, portfolioName: string) {
     mutationFn: () => crApi.updatePrices(pid),
     onSuccess: async (result) => {
       await refreshPortfolioQueries(queryClient, pid);
+      const note = result.price_update?.message;
       if (result.price_failures?.length) {
-        toast.error(
-          "Prices updated with exceptions",
-          `No fresh quote for ${result.price_failures.join(", ")}.`,
+        toast.warning(
+          "Prices Updated With Exceptions",
+          note || `No New Price For ${result.price_failures.join(", ")}.`,
         );
       } else {
-        toast.success("Prices updated", `${portfolioName} now reflects the latest fetched book.`);
+        toast.success("Prices Updated", note || `${portfolioName} now reflects the latest fetched book.`);
       }
     },
   });

@@ -82,3 +82,12 @@ export function bulkLabel(kind: BulkKind): string {
   if (kind === "scan") return "Scan All";
   return "Analyze All";
 }
+
+/** What a finished Update All can say for the whole fleet in one line: the statement every
+ *  desk's update made, when they all succeeded and agree. Otherwise null; the rows say it. */
+export function bulkUpdateNote(job: BulkJobState | null): string | null {
+  if (!job || job.kind !== "update" || job.status !== "complete" || !job.results.length) return null;
+  const details = job.results.map((result) => (result.status === "succeeded" ? result.detail : null));
+  const first = details[0];
+  return first && details.every((detail) => detail === first) ? first : null;
+}

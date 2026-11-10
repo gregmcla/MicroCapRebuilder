@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from api.deps import serialize, validate_portfolio_id
 
 from portfolio_state import load_portfolio_state, invalidate_regime_cache
+from ledger_pnl import realized_pnl as ledger_realized_pnl
 from session_pnl import sold_today_pnl
 
 # In-memory cache for ticker company info (name + description) — 24hr TTL
@@ -290,32 +291,9 @@ def _serialize_state(state):
     # Only counts trades where we have a complete BUY record — excludes
     # manual close-all remnants from before transaction tracking began.
     # Also builds per-trade P&L map for display in the activity feed.
-    realized_pnl = 0.0
-    trade_pnl: dict[str, tuple[float, float, float]] = {}  # transaction_id -> (pnl_dollar, pnl_pct, entry_price)
+    # In ledger order: a date sort put date-only sells ahead of their buys (2026-11-06).
     txns = state.transactions
-    if not txns.empty and "action" in txns.columns:
-        _holdings: dict = {}  # ticker -> (shares, total_cost)
-        for _, tx in txns.sort_values("date", kind="stable").iterrows():  # audit 1.10: stable keeps same-date ties in chronological file order (quicksort reordered them, skipping same-day BUY/SELL pairs — the $16.8K MAX drift)
-            _tid = str(tx.get("transaction_id", ""))
-            _ticker = str(tx.get("ticker", ""))
-            _action = str(tx.get("action", ""))
-            _shares = float(tx.get("shares", 0) or 0)
-            _total = float(tx.get("total_value", 0) or 0)
-            if _action == "BUY" and _shares > 0:
-                _ps, _pc = _holdings.get(_ticker, (0.0, 0.0))
-                _holdings[_ticker] = (_ps + _shares, _pc + _total)
-            elif _action == "SELL" and _shares > 0:
-                if _ticker in _holdings and _holdings[_ticker][0] > 0:
-                    _hs, _hc = _holdings[_ticker]
-                    _avg = _hc / _hs
-                    _cost = _avg * _shares
-                    _pnl = _total - _cost
-                    _pnl_pct = (_pnl / _cost) * 100 if _cost > 0 else 0.0
-                    realized_pnl += _pnl
-                    _holdings[_ticker] = (max(0.0, _hs - _shares), max(0.0, _hc - _cost))
-                    if _tid:
-                        trade_pnl[_tid] = (round(_pnl, 2), round(_pnl_pct, 2), round(_avg, 2))
-    realized_pnl = round(realized_pnl, 2)
+    realized_pnl, trade_pnl = ledger_realized_pnl(txns)
 
     # Re-compute total return from actual P&L to exclude accounting artifacts
     # (equity-minus-starting-capital can be inflated by reconciliation entries).
@@ -662,10 +640,15 @@ def post_state_fetch(portfolio_id: str = Depends(validate_portfolio_id)):
     import update_positions
     invalidate_regime_cache()
     try:
-        update_positions.main(portfolio_id=portfolio_id)
+        summary = update_positions.main(portfolio_id=portfolio_id)
     except Exception as e:
         # A 500 carries only the message; keep the traceback in the server log.
         logging.getLogger(__name__).exception("books update failed for %s", portfolio_id)
         raise HTTPException(status_code=500, detail=f"books update failed: {e}")
     state = load_portfolio_state(fetch_prices=False, portfolio_id=portfolio_id)
-    return _serialize_state(state)
+    body = _serialize_state(state)
+    # The reloaded state fetched nothing, so its price_failures is always empty. The
+    # update's own result says which holdings got no new price and kept their mark.
+    body["price_failures"] = list(summary["kept"])
+    body["price_update"] = summary
+    return body

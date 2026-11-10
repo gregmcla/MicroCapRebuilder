@@ -327,6 +327,7 @@
 .lm-tb tr.on td { background: rgba(255, 255, 255, 0.06); }
 .lm-note.neg { color: var(--dn); }
 .lm-beacon { display: block; margin-top: 12px; font-size: 14.5px; }
+.lm-beacon-note { margin: 4px 0 0; font-size: 14.5px; color: var(--ink2); }
 
 /* Trade Review */
 .lm-rpanel { position: fixed; right: 20px; top: 74px; bottom: 20px; width: 440px; z-index: 5; display: flex; flex-direction: column; border-radius: 20px; background: rgba(15, 16, 19, 0.82); backdrop-filter: blur(22px) saturate(1.15); border: 1px solid rgba(255, 255, 255, 0.09); overflow: hidden; animation: lm-rise 0.3s cubic-bezier(0.2, 0.8, 0.2, 1); }

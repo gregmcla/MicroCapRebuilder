@@ -369,6 +369,14 @@ export interface RegimeAnalysis {
   position_size_factor: number;
 }
 
+/** An Update's result. `kept` holdings got no new price and keep their saved mark. */
+export interface PriceUpdate {
+  session: string;
+  /** One plain statement, e.g. "Market Closed. Prices Are Today's Close." */
+  message: string;
+  kept: string[];
+}
+
 export interface PortfolioState {
   cash: number;
   positions: Position[];
@@ -386,6 +394,8 @@ export interface PortfolioState {
   /** Current holdings only: {ticker: consecutive_failed_quote_refreshes}. */
   stale_alerts: Record<string, number>;
   price_failures: string[];
+  /** Only on the Update response: what the Update did to each holding's price. */
+  price_update?: PriceUpdate;
   day_pnl: number;
   day_pnl_pct: number;
   session_status?: SessionStatus;

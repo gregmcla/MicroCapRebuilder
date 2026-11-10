@@ -250,9 +250,7 @@
    ""
   ],
   "portfolios/_test_pipeline_golden/stale_prices.json": [
-   "{",
-   "  \"SSS\": 1",
-   "}",
+   "{}",
    ""
   ],
   "portfolios/_test_pipeline_golden/transactions.csv": [

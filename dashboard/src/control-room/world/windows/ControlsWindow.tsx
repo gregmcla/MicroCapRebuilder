@@ -15,7 +15,7 @@ function ControlsPane({ pid, name }: { pid: string; name: string }) {
   const updateBusy = a.updateMutation.isPending;
   const failed = a.state.data?.price_failures?.length ?? 0;
   const stale = Object.keys(a.state.data?.stale_alerts ?? {}).length;
-  const updateFailures = a.updateMutation.data?.price_failures ?? [];
+  const lastUpdate = a.updateMutation.data?.price_update;
   const scanError = a.scan.data?.status === "error" ? a.scan.data.error || a.scan.data.message || "The scan did not complete." : null;
   const when = a.scan.data?.finished_at || a.scan.data?.last_scanned;
   return (
@@ -37,7 +37,11 @@ function ControlsPane({ pid, name }: { pid: string; name: string }) {
         <h3>Update Prices</h3>
         <div className="lm-ro"><span>Current Freshness</span><b>{a.state.data?.timestamp ? dateTime(a.state.data.timestamp) : "Not Recorded"}</b></div>
         <div className="lm-ro"><span>Quote Exceptions</span><b className={failed + stale ? "amb" : undefined}>{failed + stale ? `${failed} Failed, ${stale} Stale` : "None"}</b></div>
-        {updateFailures.length ? <p className="lm-warn"><b>Updated With Exceptions</b> No fresh quote for {updateFailures.join(", ")}.</p> : null}
+        {lastUpdate?.kept.length ? (
+          <p className="lm-warn"><b>Updated With Exceptions</b> {lastUpdate.message}</p>
+        ) : lastUpdate?.message ? (
+          <div className="lm-ro"><span>Last Update</span><b>{lastUpdate.message}</b></div>
+        ) : null}
         <div className="lm-acts">
           <button
             type="button"

@@ -162,6 +162,51 @@ def session_change(current_price, prev_close, today_close, shares):
     return None
 
 
+def _et_now() -> datetime:
+    return datetime.now(ZoneInfo("America/New_York"))
+
+
+def _newest_closes_from_one_day_bars(tickers: list, session) -> dict:
+    """``{ticker: close}`` for ``session`` from Yahoo's one-day daily series.
+
+    Yahoo's five-day daily series leaves the newest close blank in the evening
+    while its one-day series still carries it: on 2026-11-09 from 20:43 ET every
+    one of 47 holdings had a blank 11-09 close in the 5-day series, and the
+    1-day series returned the official close for all 47. Only a bar dated
+    ``session`` is accepted, and only once that session's regular hours have
+    begun, so an older day's close or a pre-market print can never stand in.
+    """
+    session_date = pd.Timestamp(session).date()
+    now = _et_now()
+    if session_date > now.date():
+        return {}
+    if session_date == now.date() and (now.hour, now.minute) < (9, 30):
+        return {}
+    df = live_bars(tickers, period="1d", timeout_s=30, progress=False, auto_adjust=True)
+    if df.empty or "Close" not in df:
+        return {}
+    close_col = df["Close"]
+    found = {}
+    for ticker in tickers:
+        if isinstance(close_col, pd.Series):
+            series = close_col if len(tickers) == 1 else None
+        elif ticker in close_col.columns:
+            series = close_col[ticker]
+        else:
+            series = None
+        if series is None or series.empty:
+            continue
+        if pd.Timestamp(series.index[-1]).date() != session_date:
+            continue
+        try:
+            value = float(series.iloc[-1])
+        except (TypeError, ValueError):
+            continue
+        if math.isfinite(value) and value > 0:
+            found[ticker] = value
+    return found
+
+
 def fetch_prices_batch(tickers: list, crash_sink: Optional[dict] = None) -> tuple[dict, list, dict, dict]:
     """
     Fetch current and previous close prices for multiple tickers in a single yfinance call.
@@ -194,6 +239,9 @@ def fetch_prices_batch(tickers: list, crash_sink: Optional[dict] = None) -> tupl
     # Deriving from `prices` covers empty-frame, timeout, and partial uniformly.
     failures = []
 
+    # {ticker: (prior session's close or None, date of its last non-blank bar)}
+    blank_newest: dict = {}
+
     def _extract_prices(close_col, ticker, is_series=False):
         """Extract current price and previous close from close column.
 
@@ -216,13 +264,15 @@ def fetch_prices_batch(tickers: list, crash_sink: Optional[dict] = None) -> tupl
             return None, None
         # A blank newest bar must not turn the day before into today: dropping it would
         # book the older close as the price and the older move as the day change (Yahoo
-        # did this to 4 of 14 names on 2026-11-06). Failing keeps the last saved mark.
+        # did this to 4 of 14 names on 2026-11-06). The ticker fails here and keeps its
+        # last saved mark unless _recover_blank_newest finds that session's own close.
         if vals.index[-1] != close_col.index[-1]:
-            _diag.warning("no %s bar for %s (last is %s), treated as a failed fetch",
-                          close_col.index[-1], ticker, vals.index[-1])
+            prior_session = len(close_col.index) >= 2 and vals.index[-1] == close_col.index[-2]
+            blank_newest[ticker] = (float(vals.iloc[-1]) if prior_session else None, vals.index[-1])
             return None, None
-        current = float(vals.iloc[-1])
-        prev = float(vals.iloc[-2]) if len(vals) >= 2 else None
+        return _checked(ticker, float(vals.iloc[-1]), float(vals.iloc[-2]) if len(vals) >= 2 else None)
+
+    def _checked(ticker, current, prev):
         if prev and prev > 0 and current > 0:
             ratio = current / prev
             if daily_close_is_bad_tick(ratio):
@@ -289,6 +339,28 @@ def fetch_prices_batch(tickers: list, crash_sink: Optional[dict] = None) -> tupl
                             today_closes[ticker] = current
                     else:
                         failures.append(ticker)
+
+            if blank_newest:
+                session = close_col.index[-1]
+                try:
+                    recovered = _newest_closes_from_one_day_bars(list(blank_newest), session)
+                except Exception as e:
+                    _diag.warning("one-day close lookup failed for %d tickers: %s", len(blank_newest), e)
+                    recovered = {}
+                for ticker, (prior_close, _last) in blank_newest.items():
+                    if ticker not in recovered:
+                        continue
+                    current, prev = _checked(ticker, recovered[ticker], prior_close)
+                    if not current:
+                        continue
+                    _diag.info("newest close for %s was blank in the 5-day series; "
+                               "took %s's close $%.2f from the 1-day series", ticker,
+                               pd.Timestamp(session).date(), current)
+                    prices[ticker] = current
+                    if today_was_trading_day and prev and prev > 0:
+                        prev_closes[ticker] = prev
+                    if last_trade_date_is_today:
+                        today_closes[ticker] = current
     except Exception as e:
         _diag.warning("batch price fetch failed for %d tickers, falling back to "
                       "one-by-one fetches: %s", len(tickers), e)
@@ -311,6 +383,11 @@ def fetch_prices_batch(tickers: list, crash_sink: Optional[dict] = None) -> tupl
             except Exception as e:
                 _diag.warning("price fetch failed for %s: %s", ticker, e)
                 failures.append(ticker)
+
+    for ticker, (_prior, last_bar) in blank_newest.items():
+        if ticker not in prices:
+            _diag.warning("no %s bar for %s (last is %s), treated as a failed fetch",
+                          df.index[-1] if not df.empty else "newest", ticker, last_bar)
 
     # Authoritative failure set: any requested ticker we could not price.
     # Union with the piecemeal `failures` so an explicitly-flagged bad tick is
