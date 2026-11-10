@@ -367,7 +367,7 @@ was part of these scans. The separate specialized `max2` scan then recovered
 through the normal 12:00 ET maintenance catch-up and finished healthy. Recheck
 the current store and scan health for any later operational claim.
 
-**After-close Update (2026-11-09, on branch `claude/after-close-price-lookup-32af83`, not deployed).**
+**After-close Update (2026-11-09, PR 20, merged as `50941d2be`, live in v55).**
 After about 20:00 ET Yahoo's five-day daily series leaves today's close blank
 while its one-day series still carries it (all 47 holdings at 20:43-20:58 ET on
 11-09). `fetch_prices_batch` now asks the one-day series for just those names and
@@ -382,7 +382,7 @@ Prices". An Update now returns `price_update` (one plain statement such as
 holdings that kept their old mark. An evening Update now moves an after-hours mark
 back to the official close, as the closed-market path did before v49.
 
-**Net P&L and Today money fixes (2026-11-09, same branch, not deployed).** Net P&L on the
+**Net P&L and Today money fixes (2026-11-09, PR 20, live in v55).** Net P&L on the
 desk page, Home and the digest replays the ledger in file order through `scripts/ledger_pnl.py`;
 a date sort had put Close Every Position's date-only sells ahead of their timestamped buys, so
 MAX read $73.86 high. In file order realized plus unrealized equals equity minus contributed
@@ -464,9 +464,33 @@ to -$93,136 and the fleet from -$77,769 to -$167,293, against an equity change o
 
 ## Private hosting and development (verified 2026-10-23)
 
-The private OVH VPS is authoritative on the approved immutable v54 release `v54-83b1a5a2b302`,
+The private OVH VPS is authoritative on the approved immutable v55 release `v55-59dca1283f8b`,
+deployed 2026-11-09 22:15-22:22 ET from main `50941d2be` (PR 20), at Greg's go ("Yes, v55 tonight"). The merge and
+the deploy waiter were run from the orchestrating session; the build, server tests, checks and this record from a
+side session. It is PR 20 (section 7): an after-close Update recovers today's close from Yahoo's one-day series and
+says "Market Closed. Prices Are Today's Close." instead of counting holdings as stale; Net P&L replays the ledger in
+file order (`scripts/ledger_pnl.py`); Today measures shares bought after the previous close from their fill, with
+the previous session taken from the bar store. Requirements are unchanged, so it uses v52's venv. Harness 1081
+passed, 2 skipped, 4 deselected; preflight ready. After the switch, API state is identical for every desk, `mcr
+verify` reconciles on all 6 desks, the only non-200 routes are the three known `factor-efficacy` 404s, health is
+green, no units failed, all seven timers are active, the API log has no errors or warnings, and the 22:30 ET
+catch-up and health runs succeeded. `v55-live.sh` now checks Net P&L: on all six desks `all_time_pnl` equals equity
+minus starting capital (no desk has deposits) to the cent, so MAX no longer reads $73.86 high (MAX 308,396.76,
+MAX2 323,677.28, Asymmetric Catalyst 177,415.94, Agent Economy -10,021.79, Paperwork Arbitrage 2,878.16, Durable
+Value 10,322.65). The saved 2026-11-09 rows were not restated: MAX's `regular_session_pnl` still says 36,555.52 and
+Asymmetric Catalyst's 46,288.11 (restating them is Greg's call). At 22:24 ET, with no Update since the 16:15 ET
+one, the overview's Today read MAX 37,721.37 and Asymmetric Catalyst 45,248.11, not section 7's true 40,513.17 and
+45,018.31; not explained, and possibly the marks still carrying after-hours prices. Not yet seen on the real server:
+a real after-close Update on v55 (Greg's to press; none had run by 22:30 ET), the "Market Closed. Prices Are
+Today's Close." line, or Today for a session with an off-session buy measured from its fill. Rollback to v54:
+`systemd-run --unit=mcr-rollback-v55 -p RuntimeMaxSec=15min --wait --collect /opt/mcr/venvs/v52-yfinance-1.8.0/bin/python -B /var/tmp/mcr-v55-input/deploy-v55.py rollback`.
+Materials are in `~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v55-20261109/` (`v55-gen.py` rolls v54's
+files forward and adds the Net P&L check to `v55-live.sh`); the next release is v56. Native backups are 11 of 14
+and free disk is 26 GiB.
+
+Before v55, v54 was the release: `v54-83b1a5a2b302`,
 deployed 2026-11-09 19:45-19:52 ET from main `0ee62a7cf` (PR 19), at Greg's go ("Yes, v54 tonight"). The deploy
-waiter was run from the orchestrating session; the merge, build, server tests, checks and this record from a side
+waiter was run from the orchestrating session; the merge, build, server tests, checks and the record from a side
 session. It translates screener sector and industry names to Yahoo's (`scripts/yahoo_taxonomy.py`, described
 below), shows unmatched names on the Watchlist and Hiring Desk in both views, and gives the creation interview
 Yahoo's real list. Requirements are unchanged, so it uses v52's venv. Harness 1031 passed, 2 skipped, 4 deselected;
@@ -481,9 +505,8 @@ industries. Not yet seen on the real server: a scan with the translation in its 
 Yahoo's list. The yfinance "Failed to create TzCache/CookieCache" INFO lines in the API log (no write access to
 `/var/lib/mcr/.cache`) have appeared since v52, not v54. Rollback to v53:
 `systemd-run --unit=mcr-rollback-v54 -p RuntimeMaxSec=15min --wait --collect /opt/mcr/venvs/v52-yfinance-1.8.0/bin/python -B /var/tmp/mcr-v54-input/deploy-v54.py rollback`.
-Materials are in `~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v54-20261109/` (`v54-gen.py` rolls v53's
-files forward; `v54-names-check.py` is the read-only name check); the next release is v55. Native backups are
-10 of 14 and free disk is 27 GiB.
+Its materials are in `~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v54-20261109/` (`v54-gen.py` rolls
+v53's files forward; `v54-names-check.py` is the read-only name check). Native backups were 10 of 14.
 
 Before v54, v53 was the release: `v53-dc01d2efe25c`,
 deployed 2026-11-09 18:46-18:52 ET from main `1bc5024a8` (PR 18), at Greg's go. It is the four small desk fixes:
@@ -572,7 +595,7 @@ Before v46, v45 was the release: `v45-b59c90707bc1`, deployed 2026-11-06 15:16-1
 
 Free disk is 36 GiB since 2026-11-05 19:44 ET: the deploy copies v8 to v40 (43 folders, 26.7 GB) are compressed to 4.8 GB in
 `/var/lib/mcr-old-deploys-20261105/` (`CONTENTS.txt`, `SHA256SUMS`, unpack with `zstd -d --long=27`), each batch compared to its originals first.
-Copies v41 to v49 and v51 to v54 stay in place for rollback. Deploys add about 0.7 GB each and never rotate. The server has a 2 GB swap file (`/swapfile`, in fstab, `vm.swappiness=10`), added 2026-11-05.
+Copies v41 to v49 and v51 to v55 stay in place for rollback. Deploys add about 0.7 GB each and never rotate. The server has a 2 GB swap file (`/swapfile`, in fstab, `vm.swappiness=10`), added 2026-11-05.
 
 Before v44, v42 was the release: `v42-4f7bd5654dc6`,
 deployed 2026-11-04 19:15-19:22 ET from main `4fd3d3780`. v43 (`v43-9a3c897c9796`, all three parts of the dashboard rebuild
