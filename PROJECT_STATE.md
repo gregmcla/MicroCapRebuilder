@@ -433,7 +433,41 @@ to -$93,136 and the fleet from -$77,769 to -$167,293, against an equity change o
 
 ## Private hosting and development (verified 2026-10-23)
 
-The private OVH VPS is authoritative on the approved immutable v52 release `v52-482860d2137a`,
+The private OVH VPS is authoritative on the approved immutable v53 release `v53-dc01d2efe25c`,
+deployed 2026-11-09 18:46-18:52 ET from main `1bc5024a8` (PR 18), at Greg's go. It is the four small desk fixes:
+a new desk gets its first scan and no Analyze; Trade Review has Pass (not executed, PM never told,
+`dropped_at="operator_passed"`) and Discard Run (`POST /api/{pid}/analyze/discard`, batch kept in `discarded_runs/`)
+in both views; three false PM prompt lines are corrected; and the screener matches industries with " - " in the
+name by screening the sector and filtering on each company's own industry, on for every desk. It uses v52's venv.
+Harness 921 passed. After the switch, API state is identical for every desk, `mcr verify` reconciles on all 6 desks,
+health is green and no units failed. Not yet seen on the real server: a Pass, a Discard Run, a desk creation, or
+the new-view motion (Greg said not to check the motion). Rollback to v52:
+`systemd-run --unit=mcr-rollback-v53 -p RuntimeMaxSec=15min --wait --collect /opt/mcr/venvs/v52-yfinance-1.8.0/bin/python -B /var/tmp/mcr-v53-input/deploy-v53.py rollback`.
+Materials are in `~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v53-20261109/` (`v53-gen.py` takes deploy
+and preflight from v51's shared-venv form, harness and setup from v52's); the next release is v54. Native backups
+are 9 of 14.
+
+**Desk screener names corrected on the server, 2026-11-09 about 19:00 ET, at Greg's request,** through
+`PUT /api/portfolios/{id}/config`. The creation interview is never shown Yahoo's sector and industry list, so it
+invents names, and a name Yahoo does not know returns nothing with no warning. Originals are in
+`/var/tmp/mcr-name-fix-20261109/` on the server.
+- Paperwork Arbitrage: sector "Financials" to "Financial Services". Industries were Insurance Brokers, Payroll & HR
+  Services, Business Services, Industrial Distribution, Multi-location Services, Electrical Equipment, Power
+  Infrastructure (five are not Yahoo industries). Now the industries its own named companies sit in: Insurance
+  Brokers, Industrial Distribution, Specialty Business Services, Waste Management, Electrical Equipment & Parts,
+  Specialty Industrial Machinery, Engineering & Construction. "Software - Application", where Yahoo files ADP and
+  Paychex, was left out on purpose: it would add about 100 unrelated software names, and both are already named.
+  Screen went from 15 names to 127.
+- Agent Economy: sectors "Consumer Discretionary" and "Consumer Staples" to "Consumer Cyclical" and "Consumer
+  Defensive"; industry "Logistics" to "Integrated Freight & Logistics". With v53's dashed-industry fix its screen
+  went from 53 names to 353 (234 of them software).
+- Not changed: Unloved Microcap Cash Cows (out of rotation) has "Drug Manufacturers—Specialty & Generic" with a
+  long dash, which matches nothing.
+Still to build (v54): translate near-miss names automatically, show the interview Yahoo's real list, and warn on
+the desk when a name matches nothing. Names that describe what a company does ("multi-location service
+operators") have no Yahoo label; finding those needs the fit check in `docs/review/2026-11-07-redesign-proposal.md`.
+
+Before v53, v52 was the release: `v52-482860d2137a`,
 deployed 2026-11-09 17:30-17:37 ET from main `ed11fa230`, at Greg's go, after the day's 17:00 ET ingest had finished.
 It is review phase 11's yfinance step: yfinance 1.8.0, `curl_cffi` 0.17.0, `cffi` 2.1.1 and `certifi` 2026.10.23 in a
 new venv, `/opt/mcr/venvs/v52-yfinance-1.8.0`, still on pandas 3.1.1. No screen or behaviour changes; the only code
@@ -445,7 +479,7 @@ ingest, or an off-session Analyze; the first are the 6:30 ET scan and 9:32 ET up
 `throttle` count in scan health (a throttled download now logs 2 lines, not 1) and the ingest log size (should fall
 by about 11 MB a day). Rollback to v51 and its venv:
 `systemd-run --unit=mcr-rollback-v52 -p RuntimeMaxSec=15min --wait --collect /opt/mcr/venvs/v42-pandas-3.1.1/bin/python -B /var/tmp/mcr-v52-input/deploy-v52.py rollback`.
-Materials are in `~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v52-20261109/`; the next release is v53.
+Its materials are in `~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v52-20261109/`.
 `v52-deploy-after-ingest.sh` there is the waiter that held the deploy until the ingest had succeeded, jobs were idle
 and no dashboard was polling. Native backups are 8 of 14 and free disk is 30 GiB. The old pandas 2 venv,
 `/opt/mcr/releases/v3-8e522aebbf60/.venv` (574 MB), is still on the server; removing it is Greg's to run.
@@ -472,7 +506,7 @@ Before v46, v45 was the release: `v45-b59c90707bc1`, deployed 2026-11-06 15:16-1
 
 Free disk is 36 GiB since 2026-11-05 19:44 ET: the deploy copies v8 to v40 (43 folders, 26.7 GB) are compressed to 4.8 GB in
 `/var/lib/mcr-old-deploys-20261105/` (`CONTENTS.txt`, `SHA256SUMS`, unpack with `zstd -d --long=27`), each batch compared to its originals first.
-Copies v41 to v49, v51 and v52 stay in place for rollback. Deploys add about 0.7 GB each and never rotate. The server has a 2 GB swap file (`/swapfile`, in fstab, `vm.swappiness=10`), added 2026-11-05.
+Copies v41 to v49 and v51 to v53 stay in place for rollback. Deploys add about 0.7 GB each and never rotate. The server has a 2 GB swap file (`/swapfile`, in fstab, `vm.swappiness=10`), added 2026-11-05.
 
 Before v44, v42 was the release: `v42-4f7bd5654dc6`,
 deployed 2026-11-04 19:15-19:22 ET from main `4fd3d3780`. v43 (`v43-9a3c897c9796`, all three parts of the dashboard rebuild
