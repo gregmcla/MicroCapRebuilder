@@ -433,7 +433,28 @@ to -$93,136 and the fleet from -$77,769 to -$167,293, against an equity change o
 
 ## Private hosting and development (verified 2026-10-23)
 
-The private OVH VPS is authoritative on the approved immutable v53 release `v53-dc01d2efe25c`,
+The private OVH VPS is authoritative on the approved immutable v54 release `v54-83b1a5a2b302`,
+deployed 2026-11-09 19:45-19:52 ET from main `0ee62a7cf` (PR 19), at Greg's go ("Yes, v54 tonight"). The deploy
+waiter was run from the orchestrating session; the merge, build, server tests, checks and this record from a side
+session. It translates screener sector and industry names to Yahoo's (`scripts/yahoo_taxonomy.py`, described
+below), shows unmatched names on the Watchlist and Hiring Desk in both views, and gives the creation interview
+Yahoo's real list. Requirements are unchanged, so it uses v52's venv. Harness 1031 passed, 2 skipped, 4 deselected;
+preflight ready. After the switch, API state is identical for every desk, `mcr verify` reconciles on all 6 desks,
+the only non-200 routes are the three known `factor-efficacy` 404s, health is green, no units failed, all seven
+timers are active, the API log has no errors or warnings, and the 20:00 ET catch-up and health runs succeeded.
+Read-only against the server's real desk configs, `resolve_names` changes nothing for Paperwork Arbitrage, Agent
+Economy and Durable Value, and translates Unloved Microcap Cash Cows' long-dash "Drug Manufacturers—Specialty &
+Generic" to Yahoo's "Drug Manufacturers - Specialty & Generic"; MAX, MAX2 and Asymmetric Catalyst name no sectors or
+industries. Not yet seen on the real server: a scan with the translation in its health file (the first is the
+6:30 ET scan on 2026-11-10), the unmatched-names line on the Watchlist or Hiring Desk, or a desk created from
+Yahoo's list. The yfinance "Failed to create TzCache/CookieCache" INFO lines in the API log (no write access to
+`/var/lib/mcr/.cache`) have appeared since v52, not v54. Rollback to v53:
+`systemd-run --unit=mcr-rollback-v54 -p RuntimeMaxSec=15min --wait --collect /opt/mcr/venvs/v52-yfinance-1.8.0/bin/python -B /var/tmp/mcr-v54-input/deploy-v54.py rollback`.
+Materials are in `~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v54-20261109/` (`v54-gen.py` rolls v53's
+files forward; `v54-names-check.py` is the read-only name check); the next release is v55. Native backups are
+10 of 14 and free disk is 27 GiB.
+
+Before v54, v53 was the release: `v53-dc01d2efe25c`,
 deployed 2026-11-09 18:46-18:52 ET from main `1bc5024a8` (PR 18), at Greg's go. It is the four small desk fixes:
 a new desk gets its first scan and no Analyze; Trade Review has Pass (not executed, PM never told,
 `dropped_at="operator_passed"`) and Discard Run (`POST /api/{pid}/analyze/discard`, batch kept in `discarded_runs/`)
@@ -443,9 +464,8 @@ Harness 921 passed. After the switch, API state is identical for every desk, `mc
 health is green and no units failed. Not yet seen on the real server: a Pass, a Discard Run, a desk creation, or
 the new-view motion (Greg said not to check the motion). Rollback to v52:
 `systemd-run --unit=mcr-rollback-v53 -p RuntimeMaxSec=15min --wait --collect /opt/mcr/venvs/v52-yfinance-1.8.0/bin/python -B /var/tmp/mcr-v53-input/deploy-v53.py rollback`.
-Materials are in `~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v53-20261109/` (`v53-gen.py` takes deploy
-and preflight from v51's shared-venv form, harness and setup from v52's); the next release is v54. Native backups
-are 9 of 14.
+Its materials are in `~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v53-20261109/` (`v53-gen.py` takes
+deploy and preflight from v51's shared-venv form, harness and setup from v52's). Native backups were 9 of 14.
 
 **Desk screener names corrected on the server, 2026-11-09 about 19:00 ET, at Greg's request,** through
 `PUT /api/portfolios/{id}/config`. The creation interview is never shown Yahoo's sector and industry list, so it
@@ -463,8 +483,8 @@ invents names, and a name Yahoo does not know returns nothing with no warning. O
   went from 53 names to 353 (234 of them software).
 - Not changed: Unloved Microcap Cash Cows (out of rotation) has "Drug Manufacturers—Specialty & Generic" with a
   long dash, which matches nothing.
-Built on branch `claude/screener-name-translation-3adbe3` (PR 19 open, not merged, not released; revised after
-review): `scripts/yahoo_taxonomy.py` reads Yahoo's 11 sectors and 145 industries from yfscreen's `industry.csv`.
+Merged to main as `0ee62a7cf` (PR 19, branch `claude/screener-name-translation-3adbe3`) and live in v54:
+`scripts/yahoo_taxonomy.py` reads Yahoo's 11 sectors and 145 industries from yfscreen's `industry.csv`.
 Names are compared ignoring case, dashes, "&"/"and", punctuation and plural endings ("Semiconductor" is
 "Semiconductors"). Sectors: exact, same key or alias (GICS names, "Tech"), then a unique word match ("Financial";
 "Consumer" fits two, so a miss). Industries: exact, same key or alias, then a family ("Software", "Banks",
@@ -477,8 +497,8 @@ to the query and says so; this also applies on the v53 dashed path. Translations
 recorded as `screener_names` on the running scan's `.scan_health.json`; `/scan/status` and `PUT /config` return
 them, and the Watchlist and Hiring Desk in both views show one line naming the misses (added sectors are logged
 and reported, not shown). Both interview prompts carry Yahoo's list and the interview's names are stored as
-Yahoo's. When released, a desk with a near-miss name (Unloved Microcap Cash Cows' long-dash industry) starts
-matching companies, so its candidate list changes; no live desk has an industry outside its listed sectors today.
+Yahoo's. Since v54, a desk with a near-miss name (Unloved Microcap Cash Cows' long-dash industry) matches
+companies, so its candidate list changes the next time it scans; no live desk has an industry outside its listed sectors today.
 Names that describe what a company does ("multi-location service operators") have no Yahoo label; finding those
 needs the fit check in `docs/review/2026-11-07-redesign-proposal.md`.
 
@@ -521,7 +541,7 @@ Before v46, v45 was the release: `v45-b59c90707bc1`, deployed 2026-11-06 15:16-1
 
 Free disk is 36 GiB since 2026-11-05 19:44 ET: the deploy copies v8 to v40 (43 folders, 26.7 GB) are compressed to 4.8 GB in
 `/var/lib/mcr-old-deploys-20261105/` (`CONTENTS.txt`, `SHA256SUMS`, unpack with `zstd -d --long=27`), each batch compared to its originals first.
-Copies v41 to v49 and v51 to v53 stay in place for rollback. Deploys add about 0.7 GB each and never rotate. The server has a 2 GB swap file (`/swapfile`, in fstab, `vm.swappiness=10`), added 2026-11-05.
+Copies v41 to v49 and v51 to v54 stay in place for rollback. Deploys add about 0.7 GB each and never rotate. The server has a 2 GB swap file (`/swapfile`, in fstab, `vm.swappiness=10`), added 2026-11-05.
 
 Before v44, v42 was the release: `v42-4f7bd5654dc6`,
 deployed 2026-11-04 19:15-19:22 ET from main `4fd3d3780`. v43 (`v43-9a3c897c9796`, all three parts of the dashboard rebuild
