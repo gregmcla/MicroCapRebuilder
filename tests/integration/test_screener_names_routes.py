@@ -31,8 +31,9 @@ def test_a_settings_save_reports_how_screener_names_read(desk):
             "industries": ["Insurance Brokers", "Payroll & HR Services"]}}}}})
     assert r.status_code == 200, r.text
     assert r.json()["screener_names"] == {
-        "translated": [{"kind": "sector", "given": "Financials", "yahoo": "Financial Services"}],
+        "translated": [{"kind": "sector", "given": "Financials", "yahoo": ["Financial Services"]}],
         "unmatched": [{"kind": "industry", "given": "Payroll & HR Services"}],
+        "sector_added": [],
     }
     # The config is saved as written; the scan translates the same way.
     saved = json.loads((sp.portfolio_dir / "config.json").read_text())
@@ -52,7 +53,8 @@ def test_a_save_on_a_desk_without_a_screener_reports_nothing(desk):
 def test_scan_status_carries_the_last_screens_names(desk):
     import scan_health
     sp, client = desk
-    names = {"translated": [], "unmatched": [{"kind": "industry", "given": "Power Infrastructure"}]}
+    names = {"translated": [], "unmatched": [{"kind": "industry", "given": "Power Infrastructure"}],
+             "sector_added": []}
     scan_health.begin(sp.portfolio_id, universe_intended=10, board_before=0)
     scan_health.record_screener_names(sp.portfolio_id, names)
     scan_health.finish(sp.portfolio_id, board_after=0, bars_covered=10, scored=10)
@@ -67,3 +69,15 @@ def test_scan_status_without_a_record_has_no_names(desk):
     r = client.get(f"/api/{sp.portfolio_id}/scan/status")
     assert r.status_code == 200, r.text
     assert r.json().get("screener_names") is None
+
+
+def test_a_settings_save_reports_an_industry_outside_the_listed_sectors(desk):
+    sp, client = desk
+    r = client.put(f"/api/portfolios/{sp.portfolio_id}/config", json={"changes": {
+        "universe": {"sources": {"screener": {
+            "enabled": True, "sectors": ["Industrials"], "industries": ["Insurance Brokers", "Software"]}}}}})
+    assert r.status_code == 200, r.text
+    names = r.json()["screener_names"]
+    assert names["translated"] == [{"kind": "industry", "given": "Software",
+                                    "yahoo": ["Software - Application", "Software - Infrastructure"]}]
+    assert {item["sector"] for item in names["sector_added"]} == {"Financial Services", "Technology"}

@@ -41,7 +41,7 @@ describe("Unmatched screener search names", () => {
   it("names every miss in one plain line, and nothing when all matched", () => {
     expect(
       unmatchedSearchNames({
-        translated: [{ kind: "sector", given: "Financials", yahoo: "Financial Services" }],
+        translated: [{ kind: "sector", given: "Financials", yahoo: ["Financial Services"] }],
         unmatched: [
           { kind: "industry", given: "Payroll & HR Services" },
           { kind: "industry", given: "Power Infrastructure" },

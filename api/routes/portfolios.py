@@ -487,7 +487,7 @@ def update_portfolio_config(
 
 def _screener_names(config: dict):
     """How the saved screener's sector and industry names read on Yahoo:
-    ``{"translated": [...], "unmatched": [...]}``, or None when the desk has no
+    ``{"translated", "unmatched", "sector_added"}``, or None when the desk has no
     screener or Yahoo's list cannot be read. The config is not changed; the
     scan translates the same way."""
     screener = ((config.get("universe") or {}).get("sources") or {}).get("screener")
@@ -500,7 +500,7 @@ def _screener_names(config: dict):
     except yahoo_taxonomy.TaxonomyUnavailable as exc:
         print(f"[config] Yahoo's sector and industry list is unavailable: {exc}")
         return None
-    return {"translated": names["translated"], "unmatched": names["unmatched"]}
+    return {key: names[key] for key in ("translated", "unmatched", "sector_added")}
 
 
 class DnaProposalRequest(BaseModel):

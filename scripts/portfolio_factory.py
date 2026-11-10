@@ -171,22 +171,23 @@ def resolve_interview_screener(interview: dict) -> Optional[dict]:
     Translated names are stored as Yahoo's. Names that match nothing stay in
     the list as written (the screen leaves them out and the desk's Watchlist
     shows them) and are reported under `screener_names`, so the operator sees
-    every one: never silently dropped, never silently kept. Returns the report
-    ``{"translated": [...], "unmatched": [...]}``, or None when there is no
-    screener block.
+    every one: never silently dropped, never silently kept. A family name
+    ("Software") is stored as all its Yahoo industries. Returns the report
+    ``{"translated", "unmatched", "sector_added"}`` (see
+    `yahoo_taxonomy.resolve_names`), or None when there is no screener block.
+    The stored sectors are the desk's own; the screen adds the sector of an
+    industry the desk did not list, as `sector_added` says.
     """
     scr = interview.get("screener")
     if not isinstance(scr, dict):
         return None
     import yahoo_taxonomy
     try:
-        names = yahoo_taxonomy.resolve_names(scr.get("sectors") or [], scr.get("industries") or [])
+        sectors, industries, report = yahoo_taxonomy.rewrite_names(
+            [str(s) for s in scr.get("sectors") or []], [str(i) for i in scr.get("industries") or []])
     except yahoo_taxonomy.TaxonomyUnavailable as exc:
         raise FactoryError(f"Yahoo's sector and industry list is unavailable: {exc}") from exc
-    translated = {(t["kind"], t["given"]): t["yahoo"] for t in names["translated"]}
-    for kind, key in (("sector", "sectors"), ("industry", "industries")):
-        scr[key] = [translated.get((kind, str(name)), str(name)) for name in scr.get(key) or []]
-    report = {"translated": names["translated"], "unmatched": names["unmatched"]}
+    scr["sectors"], scr["industries"] = sectors, industries
     interview["screener_names"] = report
     return report
 

@@ -617,8 +617,11 @@ export interface WatchlistData {
 
 /** How a desk's screener sector and industry names read on Yahoo. */
 export interface ScreenerNames {
-  translated: { kind: "sector" | "industry"; given: string; yahoo: string }[];
+  /** `yahoo` is a list: a family name ("Software") reads as several industries. */
+  translated: { kind: "sector" | "industry"; given: string; yahoo: string[] }[];
   unmatched: { kind: "sector" | "industry"; given: string }[];
+  /** Industries whose sector the desk did not list; the screen searches it anyway. */
+  sector_added?: { industry: string; sector: string }[];
 }
 
 export interface ScanJobStatus {

@@ -475,3 +475,16 @@ def test_birth_stores_yahoos_names_and_reports_misses(factory_pid):
     assert screener["sectors"] == ["Healthcare"]
     assert screener["industries"] == ["Drug Manufacturers - Specialty & Generic", "Power Infrastructure"]
     assert config["birth"]["screener_names"] == result["screener_names"]
+
+
+
+def test_interview_family_names_are_stored_as_every_member(monkeypatch):
+    reply = _interview(screener={
+        "sectors": ["Tech"], "industries": ["Software", "Semiconductor"],
+        "market_cap_min": 50_000_000, "market_cap_max": 2_000_000_000, "why": "chips and code"})
+    data = _run_interview(monkeypatch, reply)
+    assert data["screener"]["sectors"] == ["Technology"]
+    assert data["screener"]["industries"] == ["Software - Application", "Software - Infrastructure",
+                                              "Semiconductors"]
+    assert data["screener_names"]["unmatched"] == []
+    assert data["screener_names"]["sector_added"] == []

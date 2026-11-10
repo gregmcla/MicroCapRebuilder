@@ -332,8 +332,9 @@ def test_the_worker_name_matches_the_real_server_pool():
 def test_screener_names_land_on_a_running_scan_and_survive_finish(tmp_path, monkeypatch):
     import scan_health as sh
     monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
-    names = {"translated": [{"kind": "sector", "given": "Financials", "yahoo": "Financial Services"}],
-             "unmatched": [{"kind": "industry", "given": "Payroll & HR Services"}]}
+    names = {"translated": [{"kind": "sector", "given": "Financials", "yahoo": ["Financial Services"]}],
+             "unmatched": [{"kind": "industry", "given": "Payroll & HR Services"}],
+             "sector_added": [{"industry": "Insurance Brokers", "sector": "Financial Services"}]}
 
     sh.begin("desk", universe_intended=10, board_before=5)
     assert sh.record_screener_names("desk", names) is True

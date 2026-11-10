@@ -189,14 +189,14 @@ def suggest_config_for_dna(strategy_dna: str, starting_capital: float) -> dict:
     raw_sectors = [str(s) for s in screener_data.get("sectors", [])]
     raw_industries = [str(i) for i in screener_data.get("industries", [])]
     try:
-        names = yahoo_taxonomy.resolve_names(raw_sectors, raw_industries)
+        stored_sectors, stored_industries, screener_names = yahoo_taxonomy.rewrite_names(
+            raw_sectors, raw_industries)
     except yahoo_taxonomy.TaxonomyUnavailable as exc:
         raise ValueError(f"Yahoo's sector and industry list is unavailable: {exc}") from exc
-    renamed = {(t["kind"], t["given"]): t["yahoo"] for t in names["translated"]}
     screener_config = {
         "enabled": True,
-        "sectors": [renamed.get(("sector", s), s) for s in raw_sectors],
-        "industries": [renamed.get(("industry", i), i) for i in raw_industries],
+        "sectors": stored_sectors,
+        "industries": stored_industries,
         "market_cap_min": int(screener_data.get("market_cap_min", 500000000)),
         "market_cap_max": int(screener_data.get("market_cap_max", 15000000000)),
         "region": "us",
@@ -220,6 +220,6 @@ def suggest_config_for_dna(strategy_dna: str, starting_capital: float) -> dict:
         "reentry_guard": reentry_guard_config,
         "curated_tickers": curated_tickers,
         "screener": screener_config,
-        "screener_names": {"translated": names["translated"], "unmatched": names["unmatched"]},
+        "screener_names": screener_names,
         "ai_refinement": ai_refinement,
     }

@@ -29,10 +29,10 @@ def test_the_csv_quirks_are_corrected():
     assert yt.industry_sectors()["Tools & Accessories"] == "Industrials"
 
 
-def test_no_two_yahoo_names_normalise_alike():
-    keys = [yt.normalise(name) for name in yt.industry_sectors()]
+def test_no_two_yahoo_names_share_a_key():
+    keys = [yt.key(name) for name in yt.industry_sectors()]
     assert len(keys) == len(set(keys))
-    assert len({yt.normalise(name) for name in yt.sectors()}) == 11
+    assert len({yt.key(name) for name in yt.sectors()}) == 11
 
 
 @pytest.mark.parametrize("given, yahoo", [
@@ -46,12 +46,20 @@ def test_no_two_yahoo_names_normalise_alike():
     ("Communications", "Communication Services"),
     ("Financial Services", "Financial Services"),
     ("  financial   SERVICES ", "Financial Services"),
+    # plural-insensitive, unique word, and the "Tech" alias (review of PR 19)
+    ("Tech", "Technology"),
+    ("Financial", "Financial Services"),
+    ("Industrial", "Industrials"),
+    ("Communication", "Communication Services"),
+    ("Basic Material", "Basic Materials"),
 ])
 def test_sector_names(given, yahoo):
     assert yt.resolve_sector(given) == yahoo
 
 
-@pytest.mark.parametrize("given", ["Payroll", "", None, "Tech Stuff", "Logistics"])
+@pytest.mark.parametrize("given", ["Payroll", "", None, "Tech Stuff", "Logistics",
+                                   # two sectors hold the word
+                                   "Consumer", "Services"])
 def test_sector_names_that_match_nothing(given):
     assert yt.resolve_sector(given) is None
 
@@ -84,25 +92,87 @@ def test_industry_names(given, yahoo):
     "Payroll & HR Services",
     "Multi-location Services",
     "Power Infrastructure",
-    # ambiguous word-subset: more than one industry holds every word
-    "Insurance",
-    "Software",
-    "Banks",
+    # ambiguous word-subset that is not a family: several industries hold it
     "Retail",
+    "Medical",
+    "Services",
     # a sector in the industry list is not translated into an industry
     "Technology",
+    "Healthcare",
     "",
     None,
 ])
 def test_industry_names_that_match_nothing(given):
+    assert yt.expand_industry(given) == []
     assert yt.resolve_industry(given) is None
 
 
 def test_ambiguous_word_subset_really_has_several_candidates():
-    words = {"insurance"}
-    candidates = [name for name in yt.industry_sectors()
-                  if words <= set(yt.normalise(name).split())]
+    words = {"retail"}
+    candidates = [name for name in yt.industry_sectors() if words <= set(yt.key(name).split())]
     assert len(candidates) > 1
+
+
+# ── Review of PR 19: plurals, families ───────────────────────────────────────
+
+@pytest.mark.parametrize("given, yahoo", [
+    ("Semiconductor", "Semiconductors"),           # not "Semiconductor Equipment & Materials"
+    ("Restaurant", "Restaurants"),
+    ("Airline", "Airlines"),
+    ("Chemical", "Chemicals"),                     # not "Specialty Chemicals"
+    ("Railroad", "Railroads"),
+    ("Shell Company", "Shell Companies"),
+    ("Advertising Agency", "Advertising Agencies"),
+    ("Footwear & Accessory", "Footwear & Accessories"),
+    ("Medical Device", "Medical Devices"),
+    ("Insurance Broker", "Insurance Brokers"),
+    ("Business Service", "Specialty Business Services"),
+])
+def test_singular_and_plural_spellings_match_the_same_industry(given, yahoo):
+    assert yt.expand_industry(given) == [yahoo]
+
+
+def test_a_plural_insensitive_exact_match_always_beats_the_word_subset_rule():
+    """For every Yahoo industry whose last word is a plural, the singular
+    spelling must resolve to that industry and nothing longer."""
+    checked = 0
+    for industry in yt.industry_sectors():
+        words = industry.split()
+        last = words[-1]
+        if last.endswith("ies") and len(last) > 4:
+            singular = last[:-3] + "y"
+        elif last.endswith("s") and not last.endswith("ss") and len(last) > 3:
+            singular = last[:-1]
+        else:
+            continue
+        variant = " ".join(words[:-1] + [singular])
+        assert yt.expand_industry(variant) == [industry], variant
+        checked += 1
+    assert checked > 40
+
+
+@pytest.mark.parametrize("given, family", [
+    ("Software", ["Software - Application", "Software - Infrastructure"]),
+    ("Banks", ["Banks - Diversified", "Banks - Regional"]),
+    ("Bank", ["Banks - Diversified", "Banks - Regional"]),
+    ("Insurance", ["Insurance - Life", "Insurance - Property & Casualty", "Insurance - Reinsurance",
+                   "Insurance - Specialty", "Insurance - Diversified"]),
+    ("Drug Manufacturers", ["Drug Manufacturers - General", "Drug Manufacturers - Specialty & Generic"]),
+    ("Beverages", ["Beverages - Brewers", "Beverages - Wineries & Distilleries", "Beverages - Non-Alcoholic"]),
+    ("Real Estate", ["Real Estate - Development", "Real Estate - Diversified"]),
+])
+def test_a_family_name_expands_to_every_member(given, family):
+    assert yt.expand_industry(given) == family
+    assert yt.resolve_industry(given) is None      # not one industry
+
+
+def test_reit_and_utilities_families():
+    assert len(yt.expand_industry("REIT")) == 9 and len(yt.expand_industry("REITs")) == 9
+    assert all(n.startswith("REIT - ") for n in yt.expand_industry("REIT"))
+    utilities = yt.expand_industry("Utilities")
+    assert len(utilities) == 6 and all(n.startswith("Utilities - ") for n in utilities)
+    assert "Insurance Brokers" not in yt.expand_industry("Insurance")
+    assert "Real Estate Services" not in yt.expand_industry("Real Estate")
 
 
 def test_resolve_names_reports_translations_and_misses_in_order():
@@ -113,9 +183,11 @@ def test_resolve_names_reports_translations_and_misses_in_order():
     assert out["sectors"] == ["Financial Services", "Industrials"]
     assert out["industries"] == ["Integrated Freight & Logistics", "Insurance Brokers"]
     assert out["translated"] == [
-        {"kind": "sector", "given": "Financials", "yahoo": "Financial Services"},
-        {"kind": "industry", "given": "Logistics", "yahoo": "Integrated Freight & Logistics"},
+        {"kind": "sector", "given": "Financials", "yahoo": ["Financial Services"]},
+        {"kind": "industry", "given": "Logistics", "yahoo": ["Integrated Freight & Logistics"]},
     ]
+    # Insurance Brokers is in Financial Services, which is listed: nothing added.
+    assert out["sector_added"] == []
     assert out["unmatched"] == [
         {"kind": "industry", "given": "Payroll & HR Services"},
         {"kind": "industry", "given": "Power Infrastructure"},
@@ -128,7 +200,41 @@ def test_resolve_names_reports_translations_and_misses_in_order():
 def test_exact_names_pass_through_untouched():
     out = yt.resolve_names(["Industrials"], ["Trucking", "Railroads", "Trucking"])
     assert out == {"sectors": ["Industrials"], "industries": ["Trucking", "Railroads", "Trucking"],
-                   "translated": [], "unmatched": []}
+                   "translated": [], "unmatched": [], "sector_added": []}
+
+
+def test_a_family_reads_as_a_list_in_the_report_and_its_line():
+    out = yt.resolve_names([], ["Software", "Software - Application"])
+    assert out["industries"] == ["Software - Application", "Software - Infrastructure"]
+    assert out["translated"] == [{"kind": "industry", "given": "Software",
+                                  "yahoo": ["Software - Application", "Software - Infrastructure"]}]
+    assert yt.describe_translation(out["translated"][0]) == (
+        'Industry "Software" is read as Yahoo\'s "Software - Application" and "Software - Infrastructure"')
+
+
+def test_an_industry_outside_the_listed_sectors_is_reported_once():
+    out = yt.resolve_names(["Industrials"], ["Insurance Brokers", "Trucking"])
+    assert out["sectors"] == ["Industrials"]
+    assert out["sector_added"] == [{"industry": "Insurance Brokers", "sector": "Financial Services"}]
+    assert yt.describe_sector_added(out["sector_added"][0]) == (
+        "Insurance Brokers is in Financial Services, which this desk did not list; "
+        "it is searched anyway")
+    # With no sectors listed there is nothing to add.
+    assert yt.resolve_names([], ["Insurance Brokers"])["sector_added"] == []
+
+
+def test_rewrite_names_stores_yahoo_names_and_keeps_misses_as_written():
+    sectors, industries, report = yt.rewrite_names(
+        ["Financials"], ["Software", "Payroll & HR Services", "Insurance Brokers"])
+    assert sectors == ["Financial Services"]
+    assert industries == ["Software - Application", "Software - Infrastructure",
+                          "Payroll & HR Services", "Insurance Brokers"]
+    assert report["unmatched"] == [{"kind": "industry", "given": "Payroll & HR Services"}]
+    assert report["sector_added"] == [
+        {"industry": "Software - Application", "sector": "Technology"},
+        {"industry": "Software - Infrastructure", "sector": "Technology"},
+    ]
+    assert set(report) == {"translated", "unmatched", "sector_added"}
 
 
 def test_the_dashed_industry_table_agrees_with_yahoos_list():

@@ -402,8 +402,8 @@ def _screen_with_local_industries(config: dict) -> tuple:
     Non-dashed industries go to Yahoo exactly as before. Dashed ones are
     screened by their sector and kept when the company's own industry is one of
     the dashed names asked for. The server-side screen ANDs sectors with
-    industries, so a dashed name whose sector is not among the desk's listed
-    sectors still matches nothing here, as it would there.
+    industries; `run_screen` has already added the sector of any named
+    industry the desk did not list, so every known dashed name is searched.
 
     Returns ``(unique_tickers, fetch_failed, partial)`` like `_fetch_screen`; an
     unresolved industry counts as partial, so the result is not cached.
@@ -428,10 +428,10 @@ def _screen_with_local_industries(config: dict) -> tuple:
         sector = DASHED_INDUSTRY_SECTOR.get(name)
         if sector is None:
             print(f"[screener] '{name}' is not a known Yahoo industry — ignored")
-        elif sectors and sector not in sectors:
-            print(f"[screener] '{name}' is in {sector}, which is not among this desk's "
-                  f"sectors — ignored, as the server-side screen would")
         else:
+            # An industry outside the desk's sectors is searched anyway (the
+            # industry is the more specific statement); `run_screen` has
+            # already added its sector and said so.
             wanted.append(name)
 
     if wanted:
@@ -462,8 +462,11 @@ def translate_screener_names(config: dict) -> tuple:
     then behaves exactly as if the config had held Yahoo's name (including the
     dashed-industry path), and an unmatched one is left out of the query. An
     already-exact config comes back with the same lists, so its cache key does
-    not change. If Yahoo's list cannot be read, the config is used as written
-    and the report is None.
+    not change. Yahoo ANDs sectors with industries, so a matched industry whose
+    sector the desk did not list would silently return nothing; the industry is
+    the more specific statement, so its sector is added to the query (and named
+    in the report under `sector_added`). If Yahoo's list cannot be read, the
+    config is used as written and the report is None.
     """
     import yahoo_taxonomy
 
@@ -475,20 +478,23 @@ def translate_screener_names(config: dict) -> tuple:
               f"screening with the names as written")
         return config, None
     translated = dict(config)
-    translated["sectors"] = names["sectors"]
+    translated["sectors"] = names["sectors"] + list(dict.fromkeys(
+        item["sector"] for item in names["sector_added"]))
     translated["industries"] = names["industries"]
-    return translated, {"translated": names["translated"], "unmatched": names["unmatched"]}
+    return translated, {key: names[key] for key in ("translated", "unmatched", "sector_added")}
 
 
 def _report_screener_names(names: Optional[dict], portfolio_id: Optional[str]) -> None:
     """Say each translation and miss once, and record them on the running scan."""
     if names is None:
         return
+    import yahoo_taxonomy
+
     for item in names["translated"]:
-        print(f"[screener] {item['kind'].title()} \"{item['given']}\" is read as "
-              f"Yahoo's \"{item['yahoo']}\"")
+        print(f"[screener] {yahoo_taxonomy.describe_translation(item)}")
+    for item in names["sector_added"]:
+        print(f"[screener] {yahoo_taxonomy.describe_sector_added(item)}")
     if names["unmatched"]:
-        import yahoo_taxonomy
         print(f"[screener] {yahoo_taxonomy.describe_unmatched(names['unmatched'])}. "
               f"They are left out of the search.")
     if portfolio_id:
@@ -505,8 +511,11 @@ def run_screen(config: dict, portfolio_id: str = None) -> list:
 
     Sector and industry names are first translated to Yahoo's own names
     (`translate_screener_names`); names that match nothing are left out and
-    recorded on the running scan's health record. A config whose names ALL
-    match nothing returns [] (uncached) rather than screening the whole market.
+    recorded on the running scan's health record. Two cases return []
+    (uncached) instead of screening something far wider than the desk asked
+    for: every name misses (that would be the whole market), or the desk named
+    industries and none of them matched (that would be the whole of its
+    sectors).
 
     Caches results for 24 hours at:
         data/portfolios/{portfolio_id}/screener_cache.json
@@ -520,12 +529,17 @@ def run_screen(config: dict, portfolio_id: str = None) -> list:
     Returns:
         List of ticker strings.
     """
-    had_names = bool((config.get("sectors") or []) or (config.get("industries") or []))
+    had_sectors = bool(config.get("sectors"))
+    had_industries = bool(config.get("industries"))
     config, names = translate_screener_names(config)
     _report_screener_names(names, portfolio_id)
-    if had_names and not (config.get("sectors") or config.get("industries")):
-        # Before translation Yahoo returned nothing for these names; dropping
-        # them all must not turn the screen into every company in the market.
+    # Before translation Yahoo returned nothing for these names. Dropping the
+    # misses must not turn "nothing" into thousands of unrelated companies.
+    if had_industries and not config.get("industries"):
+        print("[screener] No industry this desk names matched Yahoo — no screen run, "
+              "nothing cached (its sectors alone would bring in unrelated companies)")
+        return []
+    if had_sectors and not config.get("sectors") and not had_industries:
         print("[screener] No search name matched Yahoo — no screen run, nothing cached")
         return []
 
