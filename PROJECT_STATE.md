@@ -367,6 +367,21 @@ was part of these scans. The separate specialized `max2` scan then recovered
 through the normal 12:00 ET maintenance catch-up and finished healthy. Recheck
 the current store and scan health for any later operational claim.
 
+**After-close Update (2026-11-09, on branch `claude/after-close-price-lookup-32af83`, not deployed).**
+After about 20:00 ET Yahoo's five-day daily series leaves today's close blank
+while its one-day series still carries it (all 47 holdings at 20:43-20:58 ET on
+11-09). `fetch_prices_batch` now asks the one-day series for just those names and
+takes a close only for the same session, after its 09:30 open, inside the bad-tick
+band; anything else still fails and keeps its mark (the v49 rule stands). The stale
+tracker counts only holdings left unpriced: in the after-hours and pre-market
+branches the failures also name holdings priced at a daily close for want of a
+five-minute-old extended trade, and the Home poll (every ~70 s from 16:00 to 20:00)
+counted those, so one evening Update tipped the whole fleet to "Using Stale
+Prices". An Update now returns `price_update` (one plain statement such as
+"Market Closed. Prices Are Today's Close.") and `price_failures` lists only the
+holdings that kept their old mark. An evening Update now moves an after-hours mark
+back to the official close, as the closed-market path did before v49.
+
 ## 8. Dashboard and services
 
 API: `127.0.0.1:8001`. Vite: `127.0.0.1:5173`, proxying `/api`.

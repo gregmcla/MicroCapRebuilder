@@ -3820,6 +3820,7 @@
 }
 .cr-root .command-action-grid article > button:hover:not(:disabled) { color: var(--amber); border-color: var(--amber-dim); }
 .cr-root .command-action-grid article > button:disabled { opacity: .5; cursor: not-allowed; }
+.cr-root .command-action-grid article > p.command-last-update { color: var(--ink-2); }
 .cr-root .command-inline-error {
   margin: 9px 0;
   padding: 8px 10px;

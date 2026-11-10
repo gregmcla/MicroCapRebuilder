@@ -265,6 +265,8 @@ class PortfolioState:
     # Values are failure counts, not elapsed days.
     stale_alerts: dict = field(default_factory=dict)  # ticker -> consecutive_failures
     portfolio_id: str = ""
+    # Today's regular-session close per ticker, when the newest daily bar is today's.
+    today_closes: dict = field(default_factory=dict)
 
     class Config:
         # Allow pandas DataFrames in frozen dataclass
@@ -315,6 +317,7 @@ def load_portfolio_state(fetch_prices: bool = True, portfolio_id: str | None = N
     # Fetch prices and update positions if requested
     price_cache = {}
     price_failures = []
+    today_close_cache = {}
 
     # Always load stale alerts from the tracker (even without a fresh price
     # fetch), but never surface entries for positions the desk no longer owns.
@@ -340,9 +343,13 @@ def load_portfolio_state(fetch_prices: bool = True, portfolio_id: str | None = N
         # "absent from the failures list". Belt-and-suspenders with the truthful
         # failures set from fetch_prices_batch: on a total outage price_cache is
         # empty, so successful is empty, and the stale tracker is NOT cleared.
+        # Only an unpriced holding counts as a failed refresh. Off-session the
+        # failures also name holdings priced at today's close for want of a fresh
+        # extended-hours trade; counting those turned every evening Update into
+        # "stale prices" for the whole fleet (2026-11-09).
         successful = [t for t in tickers if t in price_cache]
         stale_alerts = update_stale_tracker(
-            price_failures,
+            [t for t in price_failures if t not in price_cache],
             successful,
             active_tickers=tickers,
             portfolio_id=portfolio_id,
@@ -375,6 +382,7 @@ def load_portfolio_state(fetch_prices: bool = True, portfolio_id: str | None = N
         price_failures=price_failures,
         stale_alerts=stale_alerts,
         portfolio_id=portfolio_id,
+        today_closes=today_close_cache,
     )
 
 

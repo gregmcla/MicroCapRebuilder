@@ -21,6 +21,62 @@ from portfolio_state import (
 _diag = _get_diag_logger(__name__)
 
 
+def _names(tickers: list) -> str:
+    return ", ".join(tickers)
+
+
+def describe_price_update(session: str, tickers: list, prices: dict,
+                          failures: list, today_closes: dict) -> dict:
+    """What an Update did to each holding's price, as one plain statement.
+
+    ``kept`` are the holdings with no new price; they keep their last saved
+    mark and are the only ones reported as exceptions. Outside the regular
+    session ``failures`` also names holdings priced at a daily close for want
+    of a fresh extended-hours trade, which is not a failure to the operator.
+    """
+    held = list(dict.fromkeys(str(t) for t in tickers))
+    kept = [t for t in held if t not in prices]
+    priced = [t for t in held if t in prices]
+    failed = set(failures)
+    at_today_close = bool(priced) and all(
+        today_closes.get(t) is not None and today_closes[t] == prices[t] for t in priced)
+    close_words = "Today's Close" if at_today_close else "The Last Close"
+
+    if not held:
+        message = "No Positions To Price."
+    elif not priced:
+        message = ""
+    elif session == "OPEN":
+        message = "Market Open. Prices Are Live."
+    elif session in ("AFTER_HOURS", "PRE_MARKET"):
+        label = "After Hours" if session == "AFTER_HOURS" else "Pre-Market"
+        trade = "After-Hours" if session == "AFTER_HOURS" else "Pre-Market"
+        extended = [t for t in priced if t not in failed]
+        if session == "AFTER_HOURS":
+            # A fresh after-hours trade can equal today's close; it is still today's close.
+            extended = [t for t in extended if today_closes.get(t) != prices[t]]
+        rest = "Today's Close" if session == "AFTER_HOURS" and all(
+            t in today_closes for t in priced if t not in extended) else "The Last Close"
+        if not extended:
+            message = f"{label}. Prices Are {rest}."
+        elif len(extended) == len(priced):
+            message = f"{label}. Prices Are {trade} Trades."
+        else:
+            count = len(extended)
+            article = "An" if trade[0] in "AEIOU" else "A"
+            what = f"Price Is {article} {trade} Trade" if count == 1 else f"Prices Are {trade} Trades"
+            message = f"{label}. {count} {what}, The Rest Are {rest}."
+    else:
+        message = f"Market Closed. Prices Are {close_words}."
+
+    if kept:
+        one = len(kept) == 1
+        message = (message + " " if message else "") + (
+            f"No New Price For {_names(kept)}. "
+            f"{'It Keeps Its' if one else 'They Keep Their'} Last Saved Price.")
+    return {"session": session, "message": message, "kept": kept}
+
+
 def persist_operative_stops(state) -> int:
     """Compute RiskLayer's operative stop per position and write it onto
     state.positions (columns effective_stop / effective_stop_type).
@@ -83,9 +139,14 @@ def main(portfolio_id: str = None):
         print("Step 1: Loading portfolio state and fetching prices...")
         state = load_portfolio_state(fetch_prices=True, portfolio_id=portfolio_id)
 
-        if state.price_failures:
-            for ticker in state.price_failures:
-                print(f"    [warn] Failed to fetch price for {ticker}")
+        tickers = state.positions["ticker"].dropna().astype(str).tolist() if state.num_positions else []
+        from data_freshness import market_status
+        summary = describe_price_update(market_status(), tickers, state.price_cache,
+                                        state.price_failures, state.today_closes)
+        for ticker in summary["kept"]:
+            print(f"    [warn] No new price for {ticker}; it keeps its last saved price")
+        if summary["message"]:
+            print(f"  {summary['message']}")
 
         if state.num_positions == 0:
             print("  No positions to update")
@@ -128,6 +189,7 @@ def main(portfolio_id: str = None):
     print(f"   Equity:    ${total_equity:,.2f}")
     print(f"   Day P&L:   ${day_pnl:+,.2f}")
     print("─" * 40)
+    return summary
 
 
 if __name__ == "__main__":

@@ -6,7 +6,7 @@ import "./world.css";
 import type { PortfolioState } from "../../lib/types";
 import { usePortfolioCommandActions } from "../commands/usePortfolioCommandActions";
 import { useFleetHeadline } from "../fleet/useFleetHeadline";
-import { bulkCounts, bulkLabel } from "../fleet/management/state";
+import { bulkCounts, bulkLabel, bulkUpdateNote } from "../fleet/management/state";
 import { useBulkOperations } from "../fleet/management/useBulkOperations";
 import { crApi } from "../lib/api";
 import { cycleSoundMode, getSoundMode, play, previewSoundMode, SOUND_MODE_DESCRIPTION, SOUND_MODE_LABEL, subscribeSoundMode } from "../../lib/sounds";
@@ -695,6 +695,7 @@ export default function WorldApp({ route }: { route: CrRoute }) {
                   {bulkLabel(bulk.job.kind)}, {bulk.job.status === "running" ? `${bulkCounts(bulk.job).done} Of ${bulkCounts(bulk.job).total}` : `Finished, ${bulkCounts(bulk.job).failed} Failed`}
                 </button>
               ) : null}
+              {bulkUpdateNote(bulk.job) ? <p className="lm-beacon-note">{bulkUpdateNote(bulk.job)}</p> : null}
             </div>
           </div>
           <div ref={nextRef} className={`lm-next ${nm.action ? "" : "quiet"}`}>

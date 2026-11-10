@@ -662,10 +662,15 @@ def post_state_fetch(portfolio_id: str = Depends(validate_portfolio_id)):
     import update_positions
     invalidate_regime_cache()
     try:
-        update_positions.main(portfolio_id=portfolio_id)
+        summary = update_positions.main(portfolio_id=portfolio_id)
     except Exception as e:
         # A 500 carries only the message; keep the traceback in the server log.
         logging.getLogger(__name__).exception("books update failed for %s", portfolio_id)
         raise HTTPException(status_code=500, detail=f"books update failed: {e}")
     state = load_portfolio_state(fetch_prices=False, portfolio_id=portfolio_id)
-    return _serialize_state(state)
+    body = _serialize_state(state)
+    # The reloaded state fetched nothing, so its price_failures is always empty. The
+    # update's own result says which holdings got no new price and kept their mark.
+    body["price_failures"] = list(summary["kept"])
+    body["price_update"] = summary
+    return body

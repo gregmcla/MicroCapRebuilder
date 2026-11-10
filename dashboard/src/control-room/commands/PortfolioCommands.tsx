@@ -33,7 +33,7 @@ export default function PortfolioCommands({
     launchAnalysis,
   } = usePortfolioCommandActions(pid, portfolioName);
 
-  const updateFailures = updateMutation.data?.price_failures ?? [];
+  const lastUpdate = updateMutation.data?.price_update;
   const scanError =
     scan.data?.status === "error"
       ? scan.data.error || scan.data.message || "The scan did not complete."
@@ -141,10 +141,10 @@ export default function PortfolioCommands({
               <div><dt>Current freshness</dt><dd>{sourceTime(state.data?.timestamp)}</dd></div>
               <div><dt>Quote exceptions</dt><dd>{state.data?.price_failures?.length ?? 0}</dd></div>
             </dl>
-            {updateFailures.length ? (
-              <div className="command-inline-error">
-                Updated with exceptions: {updateFailures.join(", ")}
-              </div>
+            {lastUpdate?.kept.length ? (
+              <div className="command-inline-error">Updated With Exceptions: {lastUpdate.message}</div>
+            ) : lastUpdate?.message ? (
+              <p className="command-last-update">Last Update: {lastUpdate.message}</p>
             ) : null}
             <button
               type="button"
