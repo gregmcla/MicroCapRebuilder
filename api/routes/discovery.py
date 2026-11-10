@@ -158,14 +158,18 @@ def _watchlist_last_scanned(portfolio_id: str) -> str | None:
 def get_scan_status(portfolio_id: str = Depends(validate_portfolio_id)):
     """Poll the status of the last scan for this portfolio."""
     last_scanned = _watchlist_last_scanned(portfolio_id)
+    import scan_health
+    health = scan_health.read(portfolio_id) or {}
+    # The last screen's search-name translations and misses (operator only);
+    # the key is present only when the scan record has them.
+    names = ({"screener_names": health["screener_names"]}
+             if health.get("screener_names") else {})
     with _scan_jobs_lock:
         job = _scan_jobs.get(portfolio_id)
         if not job:
             # CLI/config-triggered scans and API restarts have no in-memory
             # job receipt. Recover completed counts from the durable scan
             # record rather than making the refreshed board look unscanned.
-            import scan_health
-            health = scan_health.read(portfolio_id) or {}
             if health.get("finished_at"):
                 failed = health.get("degraded") or health.get("status") == "aborted"
                 return {
@@ -180,8 +184,9 @@ def get_scan_status(portfolio_id: str = Depends(validate_portfolio_id)):
                         "degraded_scan": health.get("degraded", False),
                         "warnings": health.get("warnings", []),
                     },
+                    **names,
                 }
-            return {"status": "idle", "last_scanned": last_scanned}
+            return {"status": "idle", "last_scanned": last_scanned, **names}
         # Snapshot the dict under the lock so the response is internally consistent
         return {
             "status": job["status"],
@@ -190,4 +195,5 @@ def get_scan_status(portfolio_id: str = Depends(validate_portfolio_id)):
             "result": job["result"],
             "error": job["error"],
             "last_scanned": last_scanned,
+            **names,
         }

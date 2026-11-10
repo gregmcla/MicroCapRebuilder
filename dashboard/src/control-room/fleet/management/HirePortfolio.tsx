@@ -4,6 +4,7 @@ import type { BirthResult, MandateInterview, PortfolioMeta } from "../../../lib/
 import { crApi } from "../../lib/api";
 import { usePmModels } from "../../lib/hooks";
 import { to } from "../../router";
+import { unmatchedSearchNames } from "../../portfolio/watchlist/derive";
 
 type HireKind = "fresh" | "fork";
 type HireStage = "compose" | "interviewing" | "review" | "creating" | "result";
@@ -155,6 +156,7 @@ export default function HirePortfolio({
   }
 
   if (stage === "result" && result) {
+    const resultMisses = unmatchedSearchNames(result.screener_names);
     return (
       <section className="hire-result" aria-live="polite">
         <span className="hire-result-mark">✓</span>
@@ -173,6 +175,7 @@ export default function HirePortfolio({
           <div><dt>Lineage</dt><dd>{result.lineage || "fresh mandate"}</dd></div>
           <div><dt>Day zero</dt><dd>{String(result.day_zero ?? "started")}</dd></div>
         </dl>
+        {resultMisses ? <p className="hire-names-note">{resultMisses}</p> : null}
         <div className="hire-result-actions">
           <button
             type="button"
@@ -193,6 +196,7 @@ export default function HirePortfolio({
   }
 
   const isReview = stage === "review";
+  const reviewMisses = kind === "fresh" ? unmatchedSearchNames(interview?.screener_names) : null;
 
   return (
     <section className="hire-flow">
@@ -317,6 +321,7 @@ export default function HirePortfolio({
                 ? `Construction rails, learned factor weights, and journal wisdom inherit from ${parent?.name ?? parentId}.`
                 : interview?.universe_why || "The interview returned no universe explanation."}
             </p>
+            {reviewMisses ? <p className="hire-names-note">{reviewMisses}</p> : null}
           </div>
           {kind === "fresh" && interview ? (
             <div className="hire-review-fields">

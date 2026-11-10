@@ -463,9 +463,18 @@ invents names, and a name Yahoo does not know returns nothing with no warning. O
   went from 53 names to 353 (234 of them software).
 - Not changed: Unloved Microcap Cash Cows (out of rotation) has "Drug Manufacturers—Specialty & Generic" with a
   long dash, which matches nothing.
-Still to build (v54): translate near-miss names automatically, show the interview Yahoo's real list, and warn on
-the desk when a name matches nothing. Names that describe what a company does ("multi-location service
-operators") have no Yahoo label; finding those needs the fit check in `docs/review/2026-11-07-redesign-proposal.md`.
+Built on branch `claude/screener-name-translation-3adbe3` (PR open, not merged, not released): `scripts/yahoo_taxonomy.py`
+reads Yahoo's 11 sectors and 145 industries from yfscreen's `industry.csv` and resolves a name by exact match,
+then case/dash/"&"/punctuation-insensitive match, then a short alias table (GICS sector names and six GICS
+industries), then, for industries only, a unique word-subset match ("Logistics"). Anything else is unmatched.
+`run_screen` translates before the query (cache key from the translated names, so exact configs keep their
+cache), leaves unmatched names out, never widens to the whole market when every name misses, and records
+`screener_names` on the running scan's `.scan_health.json`; `/scan/status` and `PUT /config` return it, and the
+Watchlist and Hiring Desk in both views show one line naming the misses. Both interview prompts now carry Yahoo's
+list and the interview's names are stored as Yahoo's. When released, a desk with a near-miss name (Unloved Microcap
+Cash Cows' long-dash industry) starts matching companies, so its candidate list changes. Names that describe what
+a company does ("multi-location service operators") have no Yahoo label; finding those needs the fit check in
+`docs/review/2026-11-07-redesign-proposal.md`.
 
 Before v53, v52 was the release: `v52-482860d2137a`,
 deployed 2026-11-09 17:30-17:37 ET from main `ed11fa230`, at Greg's go, after the day's 17:00 ET ingest had finished.

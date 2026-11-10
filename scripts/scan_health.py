@@ -216,6 +216,25 @@ def heartbeat(portfolio_id: str, stage: str, now: Optional[datetime] = None, **f
     _write(portfolio_id, health)
 
 
+def record_screener_names(portfolio_id: str, names: dict) -> bool:
+    """Put the screen's name translations and misses on the RUNNING scan's
+    record (key `screener_names`: ``{"translated": [...], "unmatched": [...]}``).
+
+    Operator information only; finish() keeps the key. A screen run outside a
+    scan (no record, or a finished one) records nothing, so a finished scan's
+    record is never rewritten. Returns whether it was written.
+    """
+    health = read(portfolio_id)
+    if not health or health.get("status") != STATUS_RUNNING:
+        return False
+    health["screener_names"] = {
+        "translated": list(names.get("translated") or []),
+        "unmatched": list(names.get("unmatched") or []),
+    }
+    _write(portfolio_id, health)
+    return True
+
+
 def finish(portfolio_id: str, config: Optional[dict] = None,
            now: Optional[datetime] = None, extra_reasons: Optional[list] = None,
            **final_fields) -> dict:

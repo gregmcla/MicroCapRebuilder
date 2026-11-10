@@ -4,6 +4,7 @@ import {
   candidateRank,
   freshnessAge,
   sortWatchlist,
+  unmatchedSearchNames,
   watchlistFreshness,
 } from "../derive";
 
@@ -33,5 +34,22 @@ describe("Watchlist derivations", () => {
     expect(freshnessAge(90 * 60000)).toBe("1h old");
     expect(candidateRank(rows, "aaa")).toBe(2);
     expect(candidateRank(rows, "ZZZ")).toBeNull();
+  });
+});
+
+describe("Unmatched screener search names", () => {
+  it("names every miss in one plain line, and nothing when all matched", () => {
+    expect(
+      unmatchedSearchNames({
+        translated: [{ kind: "sector", given: "Financials", yahoo: "Financial Services" }],
+        unmatched: [
+          { kind: "industry", given: "Payroll & HR Services" },
+          { kind: "industry", given: "Power Infrastructure" },
+        ],
+      }),
+    ).toBe("These search names matched nothing on Yahoo: Payroll & HR Services, Power Infrastructure");
+    expect(unmatchedSearchNames({ translated: [], unmatched: [] })).toBeNull();
+    expect(unmatchedSearchNames(null)).toBeNull();
+    expect(unmatchedSearchNames(undefined)).toBeNull();
   });
 });

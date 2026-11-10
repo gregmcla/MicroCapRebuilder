@@ -2,7 +2,7 @@
 import { useMemo, useState } from "react";
 import { useDeskState, useScanStatus, useWatchlist } from "../../lib/hooks";
 import { to } from "../../router";
-import { freshnessAge, watchlistFreshness } from "../../portfolio/watchlist/derive";
+import { freshnessAge, unmatchedSearchNames, watchlistFreshness } from "../../portfolio/watchlist/derive";
 import { SortHead, Stat, SourceError, type SortDir } from "./common";
 import { dateTime, shortDate, titleWords } from "./text";
 
@@ -55,6 +55,7 @@ export default function WatchlistTab({ pid, name }: { pid: string; name: string 
               : "Watchlist Current";
   const bad = status !== "Watchlist Current" && status !== "Scan Running";
   const result = scan.data?.result;
+  const unmatched = unmatchedSearchNames(scan.data?.screener_names);
   const head = { sort, dir, onSort };
   return (
     <section className="lm-sec">
@@ -71,6 +72,7 @@ export default function WatchlistTab({ pid, name }: { pid: string; name: string 
           {scan.data.error || scan.data.message || "No failure detail was returned."}
         </div>
       ) : null}
+      {unmatched ? <p className="lm-warn" style={{ marginTop: 10 }}>{unmatched}</p> : null}
       <div className="lm-stats">
         <Stat value={result?.evaluated ?? "—"} label="Evaluated" />
         <Stat value={result?.discovered ?? "—"} label="Discovered" />

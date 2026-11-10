@@ -47,6 +47,7 @@ export interface MandateInterview {
   curated_tickers?: { ticker: string; sector?: string; rationale?: string }[];
   watchlist_note?: string;
   mandate_original?: string;
+  screener_names?: ScreenerNames | null;
 }
 
 export interface BirthResult {
@@ -57,6 +58,7 @@ export interface BirthResult {
   lineage?: string | null;
   refined_dna: string;
   reasoning: Record<string, string>;
+  screener_names?: ScreenerNames | null;
   day_zero?: unknown;
 }
 
@@ -613,6 +615,12 @@ export interface WatchlistData {
   total: number;
 }
 
+/** How a desk's screener sector and industry names read on Yahoo. */
+export interface ScreenerNames {
+  translated: { kind: "sector" | "industry"; given: string; yahoo: string }[];
+  unmatched: { kind: "sector" | "industry"; given: string }[];
+}
+
 export interface ScanJobStatus {
   status: "idle" | "running" | "complete" | "error";
   started_at?: string;
@@ -621,6 +629,8 @@ export interface ScanJobStatus {
   error?: string | null;
   message?: string;
   last_scanned?: string | null;
+  /** The last screen's name translations and misses; operator information. */
+  screener_names?: ScreenerNames | null;
 }
 
 // --- Analysis types ---

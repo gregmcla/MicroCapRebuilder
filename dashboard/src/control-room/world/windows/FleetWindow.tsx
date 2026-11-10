@@ -7,6 +7,7 @@ import { useAllPortfolios, usePmModels } from "../../lib/hooks";
 import { bulkCounts, bulkLabel, type BulkKind } from "../../fleet/management/state";
 import { useBulkOperations } from "../../fleet/management/useBulkOperations";
 import { to } from "../../router";
+import { unmatchedSearchNames } from "../../portfolio/watchlist/derive";
 import { titleWords } from "../sections/text";
 
 const OPS: { kind: BulkKind; label: string; detail: string; warning: string }[] = [
@@ -165,6 +166,7 @@ function NewDesk({ portfolios, initialParent, onCreated }: { portfolios: Portfol
           <div className="lm-ro"><span>Status</span><b>{titleWords(result.status)}</b></div>
           <div className="lm-ro"><span>Universe</span><b>{titleWords(result.universe)}</b></div>
           <div className="lm-ro"><span>Lineage</span><b>{result.lineage || "Fresh Mandate"}</b></div>
+          {unmatchedSearchNames(result.screener_names) ? <p className="lm-warn" style={{ marginTop: 10 }}>{unmatchedSearchNames(result.screener_names)}</p> : null}
         </div>
         <div className="lm-foot">
           <button
@@ -196,6 +198,7 @@ function NewDesk({ portfolios, initialParent, onCreated }: { portfolios: Portfol
         <div className="pscroll">
           <h3 style={{ marginTop: 6 }}>{kind === "fork" ? `Fork ${parent?.name ?? parentId}` : "Review Before Opening"}</h3>
           <p className="lm-lead">{kind === "fork" ? `Inherits settings, learned weights and journal lessons from ${parent?.name ?? parentId}. Nothing exists until you confirm.` : interview?.universe_why || "Nothing exists until you confirm."}</p>
+          {kind === "fresh" && unmatchedSearchNames(interview?.screener_names) ? <p className="lm-warn">{unmatchedSearchNames(interview?.screener_names)}</p> : null}
           {kind === "fresh" && interview ? (
             <>
               <label className="lm-fld">

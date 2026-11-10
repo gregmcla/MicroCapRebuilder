@@ -82,3 +82,28 @@ def test_suggest_config_raises_on_missing_api_key():
 @pytest.fixture(autouse=True)
 def _offline_key(monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "offline-synthetic-placeholder")
+
+
+def test_suggest_config_prompt_holds_yahoos_list_and_names_are_resolved():
+    import yahoo_taxonomy
+    fake_response = json.dumps({
+        "name": "Freight", "universe": "smallcap", "etfs": ["IYT"],
+        "stop_loss_pct": 8.0, "risk_per_trade_pct": 5.0, "max_position_pct": 10.0,
+        "screener": {"sectors": ["Industrials", "Consumer Discretionary"],
+                     "industries": ["Logistics", "Multi-location Services"],
+                     "market_cap_min": 300000000, "market_cap_max": 5000000000},
+    })
+    with patch("strategy_generator.anthropic") as mock_anthropic, \
+            patch("strategy_generator.get_api_key", return_value="test-key"):
+        mock_client = MagicMock()
+        mock_anthropic.Anthropic.return_value = mock_client
+        mock_client.messages.create.return_value = _mock_claude_response(fake_response)
+
+        result = suggest_config_for_dna("freight", 1_000_000)
+
+    system = mock_client.messages.create.call_args.kwargs["system"]
+    assert yahoo_taxonomy.prompt_list() in system
+    assert "GICS sector name" not in system and "1-3 GICS sectors" not in system
+    assert result["screener"]["sectors"] == ["Industrials", "Consumer Cyclical"]
+    assert result["screener"]["industries"] == ["Integrated Freight & Logistics", "Multi-location Services"]
+    assert result["screener_names"]["unmatched"] == [{"kind": "industry", "given": "Multi-location Services"}]
