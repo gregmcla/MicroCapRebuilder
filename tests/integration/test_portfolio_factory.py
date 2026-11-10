@@ -404,3 +404,87 @@ def test_pm_model_list_names_each_provider_and_the_default():
     assert ids["claude-opus-5-5"] == "anthropic"
     assert ids["gpt-6.1-sol"] == "openai" and ids["gpt-6.1-terra"] == "openai"
     assert body["default"] == CLAUDE_MODEL
+
+
+# ── screener names: Yahoo's list in the prompt, names resolved after ─────────
+
+class _FakeAnthropic:
+    """Captures the system prompt and returns a canned interview."""
+
+    seen: dict = {}
+
+    def __init__(self, reply: dict):
+        self._reply = reply
+        self.messages = self
+
+    def create(self, **kwargs):
+        _FakeAnthropic.seen = kwargs
+
+        class _Block:
+            text = json.dumps(self._reply)
+
+        class _Response:
+            stop_reason = "end_turn"
+            content = [_Block()]
+
+        return _Response()
+
+
+def _run_interview(monkeypatch, reply):
+    import anthropic
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
+    monkeypatch.setattr(anthropic, "Anthropic", lambda **_k: _FakeAnthropic(reply))
+    return factory.interview_mandate("own the plumbing of American freight", 100_000.0)
+
+
+def test_interview_prompt_holds_yahoos_real_list(monkeypatch):
+    import yahoo_taxonomy
+    _run_interview(monkeypatch, _interview())
+    system = _FakeAnthropic.seen["system"]
+    assert "YAHOO SECTORS AND THEIR INDUSTRIES" in system
+    assert yahoo_taxonomy.prompt_list() in system
+    assert "- Industrials: " in system and "Integrated Freight & Logistics" in system
+    assert "curated_tickers instead" in system
+    assert "GICS" not in system
+
+
+def test_interview_names_are_stored_as_yahoos_and_misses_reported(monkeypatch):
+    reply = _interview(screener={
+        "sectors": ["Industrials", "Financials"],
+        "industries": ["Logistics", "Payroll & HR Services", "Trucking"],
+        "market_cap_min": 50_000_000, "market_cap_max": 2_000_000_000, "why": "freight"})
+    data = _run_interview(monkeypatch, reply)
+    assert data["screener"]["sectors"] == ["Industrials", "Financial Services"]
+    assert data["screener"]["industries"] == ["Integrated Freight & Logistics",
+                                              "Payroll & HR Services", "Trucking"]
+    assert data["screener_names"]["unmatched"] == [{"kind": "industry", "given": "Payroll & HR Services"}]
+    assert {t["given"] for t in data["screener_names"]["translated"]} == {"Financials", "Logistics"}
+
+
+def test_birth_stores_yahoos_names_and_reports_misses(factory_pid):
+    pid = factory_pid()
+    interview = _interview(screener={
+        "sectors": ["Health Care"],
+        "industries": ["Drug Manufacturers—Specialty & Generic", "Power Infrastructure"],
+        "market_cap_min": 50_000_000, "market_cap_max": 2_000_000_000, "why": "pharma"})
+    result = factory.birth(pid, 50_000.0, interview=interview, run_day_zero=False)
+
+    assert result["screener_names"]["unmatched"] == [{"kind": "industry", "given": "Power Infrastructure"}]
+    config = json.loads((_data_portfolios() / pid / "config.json").read_text())
+    screener = config["universe"]["sources"]["screener"]
+    assert screener["sectors"] == ["Healthcare"]
+    assert screener["industries"] == ["Drug Manufacturers - Specialty & Generic", "Power Infrastructure"]
+    assert config["birth"]["screener_names"] == result["screener_names"]
+
+
+
+def test_interview_family_names_are_stored_as_every_member(monkeypatch):
+    reply = _interview(screener={
+        "sectors": ["Tech"], "industries": ["Software", "Semiconductor"],
+        "market_cap_min": 50_000_000, "market_cap_max": 2_000_000_000, "why": "chips and code"})
+    data = _run_interview(monkeypatch, reply)
+    assert data["screener"]["sectors"] == ["Technology"]
+    assert data["screener"]["industries"] == ["Software - Application", "Software - Infrastructure",
+                                              "Semiconductors"]
+    assert data["screener_names"]["unmatched"] == []
+    assert data["screener_names"]["sector_added"] == []

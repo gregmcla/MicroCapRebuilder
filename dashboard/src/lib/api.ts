@@ -262,7 +262,10 @@ export const api = {
   // --- Portfolio config ---
   getPortfolioConfig: (pid: string) => get<Record<string, unknown>>(`/portfolios/${pid}/config`),
   updatePortfolioConfig: (pid: string, changes: Record<string, unknown>) =>
-    put<{ success: boolean; message: string }>(`/portfolios/${pid}/config`, { changes }),
+    put<{ success: boolean; message: string; screener_names?: import("./types").ScreenerNames | null }>(
+      `/portfolios/${pid}/config`,
+      { changes },
+    ),
 
   getDailyReport: (pid: string) => get<{ text: string }>(`/${pid}/report`),
 

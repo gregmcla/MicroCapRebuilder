@@ -2784,6 +2784,7 @@
 }
 .cr-root .watchlist-source-error b,
 .cr-root .history-source-error b { color: var(--red); font-size: 12px; }
+.cr-root .watchlist-names-note { margin: 12px 0 0; color: var(--ink-2); font-size: 12.5px; line-height: 1.45; }
 .cr-root .watchlist-source-error button,
 .cr-root .history-source-error button {
   margin-left: auto;
@@ -4500,6 +4501,7 @@
   font-size: 12px;
   line-height: 1.65;
 }
+.cr-root p.hire-names-note { color: var(--ink-2); }
 .cr-root .hire-result-mark {
   display: grid;
   width: 42px;

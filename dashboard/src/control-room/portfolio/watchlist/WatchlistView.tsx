@@ -4,6 +4,7 @@ import { to } from "../../router";
 import {
   freshnessAge,
   sortWatchlist,
+  unmatchedSearchNames,
   watchlistFreshness,
 } from "./derive";
 
@@ -43,6 +44,7 @@ export default function WatchlistView({ pid }: { pid: string }) {
         ? "failed"
         : freshness.state;
   const result = scan.data?.result;
+  const unmatched = unmatchedSearchNames(scan.data?.screener_names);
 
   return (
     <main className="watchlist-surface" aria-label="Portfolio watchlist">
@@ -93,6 +95,7 @@ export default function WatchlistView({ pid }: { pid: string }) {
           <span>{scan.data.error || scan.data.message || "No failure detail was returned."}</span>
         </div>
       ) : null}
+      {unmatched ? <p className="watchlist-names-note">{unmatched}</p> : null}
 
       <div className="watchlist-facts">
         <div><span>Board</span><b>{watchlist.data?.total ?? "—"}</b></div>

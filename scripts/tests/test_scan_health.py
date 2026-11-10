@@ -325,3 +325,41 @@ def test_the_worker_name_matches_the_real_server_pool():
         return await anyio.to_thread.run_sync(lambda: threading.current_thread().name)
 
     assert anyio.run(main).startswith(sh._SERVER_WORKER_PREFIX)
+
+
+# ── screener search names (2026-11-09) ───────────────────────────────────────
+
+def test_screener_names_land_on_a_running_scan_and_survive_finish(tmp_path, monkeypatch):
+    import scan_health as sh
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    names = {"translated": [{"kind": "sector", "given": "Financials", "yahoo": ["Financial Services"]}],
+             "unmatched": [{"kind": "industry", "given": "Payroll & HR Services"}],
+             "sector_added": [{"industry": "Insurance Brokers", "sector": "Financial Services"}]}
+
+    sh.begin("desk", universe_intended=10, board_before=5)
+    assert sh.record_screener_names("desk", names) is True
+    sh.finish("desk", board_after=5, bars_covered=10, scored=10)
+
+    assert sh.read("desk")["screener_names"] == names
+
+
+def test_screener_names_never_rewrite_a_finished_or_missing_record(tmp_path, monkeypatch):
+    import scan_health as sh
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    names = {"translated": [], "unmatched": [{"kind": "sector", "given": "X"}]}
+
+    assert sh.record_screener_names("nobody", names) is False
+    sh.begin("desk", universe_intended=10, board_before=5)
+    sh.finish("desk", board_after=5, bars_covered=10, scored=10)
+    before = sh.read("desk")
+    assert sh.record_screener_names("desk", names) is False
+    assert sh.read("desk") == before
+
+
+def test_a_new_scan_starts_without_the_last_scans_names(tmp_path, monkeypatch):
+    import scan_health as sh
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    sh.begin("desk", universe_intended=10, board_before=5)
+    sh.record_screener_names("desk", {"translated": [], "unmatched": [{"kind": "sector", "given": "X"}]})
+    sh.begin("desk", universe_intended=10, board_before=5)
+    assert "screener_names" not in sh.read("desk")

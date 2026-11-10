@@ -423,15 +423,19 @@ def test_plain_industries_still_go_to_yahoo_and_are_joined_with_the_local_matche
     assert any('"Insurance Brokers"' in s for s in sent)
 
 
-def test_a_dashed_name_outside_the_desks_sectors_matches_nothing_as_before(monkeypatch):
+def test_a_dashed_name_outside_the_desks_sectors_is_searched_anyway(monkeypatch, capsys):
+    """Review of PR 19: the industry is the more specific statement. Before,
+    this returned nothing, as Yahoo's AND of sector and industry would."""
     import screener_provider as sp
 
     config = dict(LOCAL, sectors=["Technology"])             # Insurance is in Financial Services
     sent = _yahoo(monkeypatch, sp, sector_pool=["TRV"])
     _industries(monkeypatch, sp, cached={"TRV": "Insurance - Property & Casualty"})
 
-    assert sp.run_screen(config, portfolio_id=None) == []
-    assert sent == []
+    assert sp.run_screen(config, portfolio_id=None) == ["TRV"]
+    assert len(sent) == 1 and '"Financial Services"' in sent[0]
+    assert ("Insurance - Life is in Financial Services, which this desk did not list; "
+            "it is searched anyway") in capsys.readouterr().out
 
 
 def test_an_empty_local_result_is_never_cached(tmp_path, monkeypatch):
@@ -514,3 +518,221 @@ def test_fetching_industries_persists_what_it_found_through_the_locked_writer(mo
 
     assert sp._fetch_industries(["MET", "BAD"]) == ({"MET": "Insurance - Life"}, {"BAD"})
     assert set(saved) == {"MET"} and saved["MET"][0]["industry"] == "Insurance - Life"
+
+
+# ── Search-name translation (2026-11-09) ─────────────────────────────────────
+# Configs written by the creation interview held names Yahoo does not know.
+# The screen now translates each name to Yahoo's before the query is built.
+
+
+def test_translated_names_are_what_yahoo_is_asked_for(monkeypatch):
+    import screener_provider as sp
+
+    sent = _yahoo(monkeypatch, sp, sector_pool=[], plain_hits=["CHRW", "ETN"])
+    _industries(monkeypatch, sp, {})
+    config = {"sectors": ["Industrials"], "industries": ["Logistics", "Electrical Equipment"]}
+
+    assert sp.run_screen(config, portfolio_id=None) == ["CHRW", "ETN"]
+    assert len(sent) == 1
+    assert '"Integrated Freight & Logistics"' in sent[0]
+    assert '"Electrical Equipment & Parts"' in sent[0]
+    assert '"Logistics"' not in sent[0]
+
+
+def test_a_translated_sector_queries_yahoos_sector(monkeypatch):
+    import screener_provider as sp
+
+    sent = _yahoo(monkeypatch, sp, sector_pool=["JPM"])
+    assert sp.run_screen({"sectors": ["Financials"]}, portfolio_id=None) == ["JPM"]
+    assert '"Financial Services"' in sent[0] and '"Financials"' not in sent[0]
+
+
+def test_a_long_dash_industry_takes_the_dashed_path(monkeypatch):
+    import screener_provider as sp
+
+    sent = _yahoo(monkeypatch, sp, sector_pool=["TEVA", "PFE"])
+    _industries(monkeypatch, sp, cached={"TEVA": "Drug Manufacturers - Specialty & Generic",
+                                         "PFE": "Drug Manufacturers - General"})
+    config = {"sectors": ["Health Care"], "industries": ["Drug Manufacturers—Specialty & Generic"]}
+
+    assert sp.run_screen(config, portfolio_id=None) == ["TEVA"]
+    assert len(sent) == 1 and '"industry"' not in sent[0] and '"Healthcare"' in sent[0]
+
+
+def test_unmatched_names_are_left_out_of_the_query(monkeypatch, capsys):
+    import screener_provider as sp
+
+    sent = _yahoo(monkeypatch, sp, sector_pool=[], plain_hits=["ADP"])
+    _industries(monkeypatch, sp, {})
+    config = {"sectors": ["Industrials"],
+              "industries": ["Payroll & HR Services", "Staffing & Employment Services",
+                             "Power Infrastructure"]}
+
+    assert sp.run_screen(config, portfolio_id=None) == ["ADP"]
+    assert '"Staffing & Employment Services"' in sent[0]
+    assert "Payroll" not in sent[0] and "Power Infrastructure" not in sent[0]
+    out = capsys.readouterr().out
+    assert "These search names matched nothing on Yahoo: Payroll & HR Services, Power Infrastructure" in out
+
+
+def test_a_screen_whose_names_all_miss_returns_nothing_and_never_widens(tmp_path, monkeypatch):
+    import screener_provider as sp
+
+    monkeypatch.setattr(sp, "DATA_DIR", tmp_path)
+    sent = _yahoo(monkeypatch, sp, sector_pool=["EVERY", "COMPANY"])
+    config = {"industries": ["Payroll & HR Services", "Multi-location Services"],
+              "market_cap_min": 1_000_000_000}
+
+    assert sp.run_screen(config, portfolio_id="desk") == []
+    assert sent == []                                       # no whole-market screen
+    assert list((tmp_path / "portfolios" / "desk").glob("screener_cache.*.json")) == []
+
+
+def test_an_already_exact_config_keeps_its_cache_key():
+    import screener_provider as sp
+
+    exact = {"sectors": ["Financial Services"], "industries": ["Insurance Brokers", "Insurance - Life"],
+             "market_cap_min": 2_000_000_000, "region": "us"}
+    translated, names = sp.translate_screener_names(exact)
+    assert names == {"translated": [], "unmatched": [], "sector_added": []}
+    assert translated["sectors"] == exact["sectors"]
+    assert sp.cache_key(sp._filter_signature(translated)) == sp.cache_key(sp._filter_signature(exact))
+
+
+def test_an_exact_config_is_served_from_its_existing_cache_file(tmp_path, monkeypatch):
+    import screener_provider as sp
+
+    monkeypatch.setattr(sp, "DATA_DIR", tmp_path)
+    exact = {"sectors": ["Industrials"], "industries": ["Trucking"]}
+    path = sp._screener_cache_path("desk", sp.cache_key(sp._filter_signature(exact)))
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({"timestamp": datetime.now(timezone.utc).isoformat(), "count": 1,
+                                "tickers": ["ODFL"], "filter_signature": sp._filter_signature(exact)}))
+    sent = _yahoo(monkeypatch, sp, sector_pool=["X"], plain_hits=["Y"])
+
+    assert sp.run_screen(exact, portfolio_id="desk") == ["ODFL"]
+    assert sent == []
+
+
+def test_a_translated_config_shares_the_cache_of_its_exact_twin(tmp_path, monkeypatch):
+    import screener_provider as sp
+
+    monkeypatch.setattr(sp, "DATA_DIR", tmp_path)
+    _yahoo(monkeypatch, sp, sector_pool=[], plain_hits=["CHRW"])
+    _industries(monkeypatch, sp, {})
+
+    assert sp.run_screen({"industries": ["Logistics"]}, portfolio_id="desk") == ["CHRW"]
+    files = list((tmp_path / "portfolios" / "desk").glob("screener_cache.*.json"))
+    assert len(files) == 1
+    exact_key = sp.cache_key(sp._filter_signature({"industries": ["Integrated Freight & Logistics"]}))
+    assert files[0] == sp._screener_cache_path("desk", exact_key)
+    assert json.loads(files[0].read_text())["filter_signature"]["industries"] == ["Integrated Freight & Logistics"]
+
+
+def test_the_running_scan_records_translations_and_misses(tmp_path, monkeypatch):
+    import scan_health
+    import screener_provider as sp
+
+    monkeypatch.setattr(sp, "DATA_DIR", tmp_path)
+    scan_health.begin("desk", universe_intended=0, board_before=0)
+    _yahoo(monkeypatch, sp, sector_pool=["JPM"])
+
+    sp.run_screen({"sectors": ["Financials", "Power Infrastructure"]}, portfolio_id="desk")
+
+    names = scan_health.read("desk")["screener_names"]
+    assert names == {
+        "translated": [{"kind": "sector", "given": "Financials", "yahoo": ["Financial Services"]}],
+        "unmatched": [{"kind": "sector", "given": "Power Infrastructure"}],
+        "sector_added": [],
+    }
+
+
+def test_an_unreadable_yahoo_list_screens_the_names_as_written(monkeypatch):
+    import screener_provider as sp
+    import yahoo_taxonomy
+
+    def unavailable(*_a, **_k):
+        raise yahoo_taxonomy.TaxonomyUnavailable("gone")
+
+    monkeypatch.setattr(yahoo_taxonomy, "resolve_names", unavailable)
+    sent = _yahoo(monkeypatch, sp, sector_pool=["JPM"])
+    assert sp.run_screen({"sectors": ["Financial Services"]}, portfolio_id=None) == ["JPM"]
+    assert '"Financial Services"' in sent[0]
+
+
+
+# ── Review of PR 19: screen semantics ─────────────────────────────────────────
+
+def test_industries_that_all_miss_never_fall_back_to_their_whole_sectors(tmp_path, monkeypatch, capsys):
+    """Sectors matched, every named industry missed: dropping the industries
+    would screen the whole of Industrials. Return nothing, uncached."""
+    import screener_provider as sp
+
+    monkeypatch.setattr(sp, "DATA_DIR", tmp_path)
+    sent = _yahoo(monkeypatch, sp, sector_pool=["EVERY", "INDUSTRIAL"], plain_hits=["X"])
+    config = {"sectors": ["Industrials"], "industries": ["Payroll & HR Services", "Power Infrastructure"]}
+
+    assert sp.run_screen(config, portfolio_id="desk") == []
+    assert sent == []
+    assert list((tmp_path / "portfolios" / "desk").glob("screener_cache.*.json")) == []
+    assert "No industry this desk names matched Yahoo" in capsys.readouterr().out
+
+
+def test_some_industries_matching_still_screens_those(monkeypatch):
+    import screener_provider as sp
+
+    sent = _yahoo(monkeypatch, sp, sector_pool=["EVERY"], plain_hits=["ODFL"])
+    config = {"sectors": ["Industrials"], "industries": ["Payroll & HR Services", "Trucking"]}
+    assert sp.run_screen(config, portfolio_id=None) == ["ODFL"]
+    assert '"Trucking"' in sent[0] and '"industry"' in sent[0]
+
+
+def test_a_plain_industry_outside_the_listed_sectors_adds_its_sector(monkeypatch, capsys):
+    """Paperwork Arbitrage's case: a misnamed sector hid Insurance Brokers."""
+    import screener_provider as sp
+
+    sent = _yahoo(monkeypatch, sp, sector_pool=[], plain_hits=["AJG", "GWW"])
+    config = {"sectors": ["Industrials"], "industries": ["Insurance Brokers", "Industrial Distribution"]}
+
+    assert sp.run_screen(config, portfolio_id=None) == ["AJG", "GWW"]
+    assert '"Financial Services"' in sent[0] and '"Industrials"' in sent[0]
+    out = capsys.readouterr().out
+    assert out.count("Insurance Brokers is in Financial Services, which this desk did not list; "
+                     "it is searched anyway") == 1
+
+
+def test_a_family_name_screens_every_member(monkeypatch, capsys):
+    import screener_provider as sp
+
+    sent = _yahoo(monkeypatch, sp, sector_pool=["MSFT", "ADBE", "TRV"])
+    _industries(monkeypatch, sp, cached={"MSFT": "Software - Infrastructure",
+                                         "ADBE": "Software - Application", "TRV": "Insurance - Life"})
+
+    assert sp.run_screen({"sectors": ["Technology"], "industries": ["Software"]}, portfolio_id=None) == ["MSFT", "ADBE"]
+    assert len(sent) == 1 and '"Technology"' in sent[0]
+    assert ('Industry "Software" is read as Yahoo\'s "Software - Application" and '
+            '"Software - Infrastructure"') in capsys.readouterr().out
+
+
+def test_an_exact_consistent_config_keeps_its_cache_key_and_adds_no_sector():
+    import screener_provider as sp
+
+    exact = {"sectors": ["Industrials", "Financial Services"],
+             "industries": ["Insurance Brokers", "Trucking"], "market_cap_min": 1}
+    translated, names = sp.translate_screener_names(exact)
+    assert names["sector_added"] == [] and translated["sectors"] == exact["sectors"]
+    assert sp.cache_key(sp._filter_signature(translated)) == sp.cache_key(sp._filter_signature(exact))
+
+
+def test_the_added_sector_is_recorded_on_the_running_scan(tmp_path, monkeypatch):
+    import scan_health
+    import screener_provider as sp
+
+    monkeypatch.setattr(sp, "DATA_DIR", tmp_path)
+    scan_health.begin("desk", universe_intended=0, board_before=0)
+    _yahoo(monkeypatch, sp, sector_pool=[], plain_hits=["AJG"])
+
+    sp.run_screen({"sectors": ["Industrials"], "industries": ["Insurance Brokers"]}, portfolio_id="desk")
+
+    assert scan_health.read("desk")["screener_names"]["sector_added"] == [
+        {"industry": "Insurance Brokers", "sector": "Financial Services"}]

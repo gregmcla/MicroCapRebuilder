@@ -481,7 +481,26 @@ def update_portfolio_config(
     except ConfigContractError as exc:
         raise HTTPException(status_code=400, detail=f"invalid config update: {exc}")
     background_tasks.add_task(_trigger_scan, portfolio_id)
-    return {"success": True, "message": "Config updated. Rescanning watchlist in background."}
+    return {"success": True, "message": "Config updated. Rescanning watchlist in background.",
+            "screener_names": _screener_names(updated)}
+
+
+def _screener_names(config: dict):
+    """How the saved screener's sector and industry names read on Yahoo:
+    ``{"translated", "unmatched", "sector_added"}``, or None when the desk has no
+    screener or Yahoo's list cannot be read. The config is not changed; the
+    scan translates the same way."""
+    screener = ((config.get("universe") or {}).get("sources") or {}).get("screener")
+    if not isinstance(screener, dict):
+        return None
+    import yahoo_taxonomy
+    try:
+        names = yahoo_taxonomy.resolve_names(
+            screener.get("sectors") or [], screener.get("industries") or [])
+    except yahoo_taxonomy.TaxonomyUnavailable as exc:
+        print(f"[config] Yahoo's sector and industry list is unavailable: {exc}")
+        return None
+    return {key: names[key] for key in ("translated", "unmatched", "sector_added")}
 
 
 class DnaProposalRequest(BaseModel):

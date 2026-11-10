@@ -143,7 +143,53 @@ Return ONLY strict JSON (no markdown fences):
 curated_tickers: 5-15 plausible creation seeds for the day-zero SCAN UNIVERSE.
 They receive no special score and do not bypass live listing, liquidity, price,
 metadata, or mandate filters; some or all may be absent from the resulting watchlist.
-Only include names you are confident currently exist and trade."""
+Only include names you are confident currently exist and trade.
+
+screener.sectors and screener.industries search Yahoo Finance's screener, which knows
+ONLY the names below and returns nothing for any other name. Copy names exactly as
+written here; never invent, shorten, or rename one (no "Financials", no "Logistics").
+Each industry belongs to the sector it is listed under. If the mandate wants a kind of
+company that no listed industry covers, leave it out of the screener and name such
+companies in curated_tickers instead.
+
+YAHOO SECTORS AND THEIR INDUSTRIES:
+{yahoo_list}"""
+
+
+def _interview_system_prompt(starting_capital: float) -> str:
+    import yahoo_taxonomy
+    try:
+        yahoo_list = yahoo_taxonomy.prompt_list()
+    except yahoo_taxonomy.TaxonomyUnavailable as exc:
+        raise FactoryError(f"Yahoo's sector and industry list is unavailable: {exc}") from exc
+    return _INTERVIEW_PROMPT.format(starting_capital=starting_capital, yahoo_list=yahoo_list)
+
+
+def resolve_interview_screener(interview: dict) -> Optional[dict]:
+    """Rewrite the interview's screener names as Yahoo's names, in place.
+
+    Translated names are stored as Yahoo's. Names that match nothing stay in
+    the list as written (the screen leaves them out and the desk's Watchlist
+    shows them) and are reported under `screener_names`, so the operator sees
+    every one: never silently dropped, never silently kept. A family name
+    ("Software") is stored as all its Yahoo industries. Returns the report
+    ``{"translated", "unmatched", "sector_added"}`` (see
+    `yahoo_taxonomy.resolve_names`), or None when there is no screener block.
+    The stored sectors are the desk's own; the screen adds the sector of an
+    industry the desk did not list, as `sector_added` says.
+    """
+    scr = interview.get("screener")
+    if not isinstance(scr, dict):
+        return None
+    import yahoo_taxonomy
+    try:
+        sectors, industries, report = yahoo_taxonomy.rewrite_names(
+            [str(s) for s in scr.get("sectors") or []], [str(i) for i in scr.get("industries") or []])
+    except yahoo_taxonomy.TaxonomyUnavailable as exc:
+        raise FactoryError(f"Yahoo's sector and industry list is unavailable: {exc}") from exc
+    scr["sectors"], scr["industries"] = sectors, industries
+    interview["screener_names"] = report
+    return report
 
 
 def interview_mandate(mandate: str, starting_capital: float) -> dict:
@@ -163,7 +209,7 @@ def interview_mandate(mandate: str, starting_capital: float) -> dict:
     response = client.messages.create(
         model=_INTERVIEW_MODEL,
         max_tokens=4096,
-        system=_INTERVIEW_PROMPT.format(starting_capital=starting_capital),
+        system=_interview_system_prompt(starting_capital),
         messages=[{"role": "user", "content": f"MANDATE:\n{mandate}"}],
     )
     if getattr(response, "stop_reason", "") == "max_tokens":
@@ -181,6 +227,7 @@ def interview_mandate(mandate: str, starting_capital: float) -> dict:
     data.setdefault("params", {})
     data.setdefault("curated_tickers", [])
     data["mandate_original"] = mandate
+    resolve_interview_screener(data)
     return data
 
 
@@ -257,6 +304,8 @@ def birth(
         raise FactoryError("no DNA — provide a mandate or an interview with refined_dna")
     display_name = name or str(interview.get("name") or portfolio_id)
     universe = str(interview.get("universe") or "allcap")
+    # An interview passed in may have been edited after it was resolved.
+    screener_names = resolve_interview_screener(interview)
 
     created_registry_entry = False
     try:
@@ -328,6 +377,8 @@ def birth(
             "lineage": fork_from,
             "interview_model": _INTERVIEW_MODEL,
         }
+        if screener_names is not None:
+            config["birth"]["screener_names"] = screener_names
 
         # 3) Fork inheritance: the parent's LEARNED weights, not the defaults.
         inherited_note = ""
@@ -388,6 +439,7 @@ def birth(
         "lineage": fork_from,
         "refined_dna": refined_dna,
         "reasoning": _reasoning_digest(interview),
+        "screener_names": screener_names,
         "day_zero": day_zero_result,
     }
 

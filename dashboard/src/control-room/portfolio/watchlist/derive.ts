@@ -1,4 +1,11 @@
-import type { WatchlistCandidate } from "../../../lib/types";
+import type { ScreenerNames, WatchlistCandidate } from "../../../lib/types";
+
+/** The one plain line for screener names Yahoo did not recognise, or null.
+ * Shared by the Watchlist (both views), the Hiring Desk (both views). */
+export function unmatchedSearchNames(names: ScreenerNames | null | undefined): string | null {
+  const given = (names?.unmatched ?? []).map((item) => item.given).filter(Boolean);
+  return given.length ? `These search names matched nothing on Yahoo: ${given.join(", ")}` : null;
+}
 
 export type WatchlistFreshness = "never" | "current" | "stale" | "invalid";
 

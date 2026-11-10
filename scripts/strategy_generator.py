@@ -50,8 +50,8 @@ Return a JSON object with exactly these fields:
     ...
   ],
   "screener": {{
-    "sectors": ["1-3 sector names from: Basic Materials, Consumer Cyclical, Financial Services, Real Estate, Consumer Defensive, Healthcare, Utilities, Communication Services, Energy, Industrials, Technology"],
-    "industries": ["3-8 specific Yahoo Finance industries within those sectors that match the thesis"],
+    "sectors": ["1-3 Yahoo Finance sector names from the list below"],
+    "industries": ["3-8 Yahoo Finance industries from the list below, within those sectors, that match the thesis"],
     "market_cap_min": "<integer in dollars, e.g. 500000000 for $500M>",
     "market_cap_max": "<integer in dollars, e.g. 15000000000 for $15B>"
   }},
@@ -76,17 +76,31 @@ Guidelines:
   - Match the market cap range of the chosen universe preset.
   - Cover the thesis sectors — diversify within theme, don't cluster in one sub-industry.
   - Include a mix of established leaders and emerging growth names.
-  - Each entry needs: ticker (string), sector (GICS sector name), and rationale (1-sentence).
+  - Each entry needs: ticker (string), sector (Yahoo Finance sector name from the list below), and rationale (1-sentence).
   - For microcap/smallcap: focus on $50M-$2B names. For largecap: $10B+. For allcap: full range.
   - Quality filter: skip SPACs, blank check companies, pre-revenue biotechs (unless DNA specifically targets biotech).
-- screener.sectors: pick the 1-3 GICS sectors that contain the target companies. Use exact names from the list above.
-- screener.industries: pick specific Yahoo Finance industries within those sectors. Be precise — "Engineering & Construction" not just "Industrials".
+- screener.sectors: pick the 1-3 Yahoo Finance sectors that contain the target companies. These are NOT GICS names ("Financial Services", not "Financials"; "Consumer Cyclical", not "Consumer Discretionary").
+- screener.industries: pick specific industries listed under those sectors. Be precise — "Engineering & Construction" not just "Industrials".
+- Yahoo's screener knows ONLY the names below and returns nothing for any other name. Copy names exactly as written; never invent, shorten, or rename one. If the thesis wants a kind of company no listed industry covers, leave it out of the screener and name such companies in curated_tickers instead.
 - screener market cap: match the universe preset (microcap: 50000000-2000000000, smallcap: 300000000-5000000000, midcap: 500000000-15000000000, largecap: 5000000000-999000000000, allcap: 50000000-999000000000).
 - ai_refinement_prompt: write a clear 1-2 sentence filter for thematic strategies. Leave as empty string "" for generic strategies where sector+industry filters are sufficient.
+
+YAHOO SECTORS AND THEIR INDUSTRIES:
+{yahoo_list}
 
 Starting capital: ${starting_capital:,.0f}
 
 Return ONLY the JSON object, no other text."""
+
+
+def suggest_config_prompt(starting_capital: float) -> str:
+    """The system prompt, with Yahoo's real sector and industry list."""
+    import yahoo_taxonomy
+    try:
+        yahoo_list = yahoo_taxonomy.prompt_list()
+    except yahoo_taxonomy.TaxonomyUnavailable as exc:
+        raise ValueError(f"Yahoo's sector and industry list is unavailable: {exc}") from exc
+    return SUGGEST_CONFIG_PROMPT.format(starting_capital=starting_capital, yahoo_list=yahoo_list)
 
 
 def get_api_key() -> Optional[str]:
@@ -122,7 +136,7 @@ def suggest_config_for_dna(strategy_dna: str, starting_capital: float) -> dict:
     response = client.messages.create(
         model=_STRATEGY_MODEL,
         max_tokens=8192,
-        system=SUGGEST_CONFIG_PROMPT.format(starting_capital=starting_capital),
+        system=suggest_config_prompt(starting_capital),
         messages=[{"role": "user", "content": f"Strategy DNA:\n{strategy_dna}"}],
     )
 
@@ -169,10 +183,20 @@ def suggest_config_for_dna(strategy_dna: str, starting_capital: float) -> dict:
             })
 
     screener_data = data.get("screener", {})
+    # Store Yahoo's names; names that match nothing stay as written and are
+    # reported in `screener_names` so the operator sees them.
+    import yahoo_taxonomy
+    raw_sectors = [str(s) for s in screener_data.get("sectors", [])]
+    raw_industries = [str(i) for i in screener_data.get("industries", [])]
+    try:
+        stored_sectors, stored_industries, screener_names = yahoo_taxonomy.rewrite_names(
+            raw_sectors, raw_industries)
+    except yahoo_taxonomy.TaxonomyUnavailable as exc:
+        raise ValueError(f"Yahoo's sector and industry list is unavailable: {exc}") from exc
     screener_config = {
         "enabled": True,
-        "sectors": [str(s) for s in screener_data.get("sectors", [])],
-        "industries": [str(i) for i in screener_data.get("industries", [])],
+        "sectors": stored_sectors,
+        "industries": stored_industries,
         "market_cap_min": int(screener_data.get("market_cap_min", 500000000)),
         "market_cap_max": int(screener_data.get("market_cap_max", 15000000000)),
         "region": "us",
@@ -196,5 +220,6 @@ def suggest_config_for_dna(strategy_dna: str, starting_capital: float) -> dict:
         "reentry_guard": reentry_guard_config,
         "curated_tickers": curated_tickers,
         "screener": screener_config,
+        "screener_names": screener_names,
         "ai_refinement": ai_refinement,
     }
