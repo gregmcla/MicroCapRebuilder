@@ -502,7 +502,13 @@ bar store), saved equity is off on about one day in three since 2026-10-26, by u
 10-28 +3,165, 11-05 -2,522; MAX2 10-28 -4,788, 10-30 -8,897, 11-03 -10,770, 11-05 -2,878; Asymmetric 10-30
 -4,408, 11-03 +3,740; Agentic Economy 10-28 -17,942, 11-03 +2,781; Durable Value 11-03 +6,221). Each error
 reverses the next day, so equity now and Net P&L are right, but daily figures and the curve are not. Not yet
-fixed: a true-up of each day's row to official closes after the ingest, and a restatement of history. Rollback to v54:
+fixed on the server. **Fix on branch `claude/session-row-trueup` (not released):** `scripts/session_rows.py` makes a
+session's saved row its official close (the book at the close, every holding at the stored `close`); the 17:00 ingest
+trues up the last five sessions, an Update after the ingest writes the official row, a late Update refreshes
+`regular_session_pnl`, and there is no weekend or holiday row. `scripts/restate_snapshots.py` restates history (dry
+run by default; `--apply` under the desk lock, keeping `daily_snapshots.<stamp>.prerestate.csv`). Its dry run against
+the server's books is in the shared notes (`snapshot-restatement-dryrun-2026-11-09.md`); applying it is after a
+release, from the main session. Rollback to v54:
 `systemd-run --unit=mcr-rollback-v55 -p RuntimeMaxSec=15min --wait --collect /opt/mcr/venvs/v52-yfinance-1.8.0/bin/python -B /var/tmp/mcr-v55-input/deploy-v55.py rollback`.
 Materials are in `~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v55-20261109/` (`v55-gen.py` rolls v54's
 files forward and adds the Net P&L check to `v55-live.sh`); the next release is v56. Native backups are 11 of 14

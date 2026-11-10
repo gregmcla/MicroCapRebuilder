@@ -1073,6 +1073,12 @@ def save_snapshot(state: PortfolioState, benchmark_value: Optional[float] = None
         Tuple of (total_equity, day_pnl).
     """
     today = date.today().isoformat()
+    from data_freshness import market_status, _ET
+    status = market_status()
+    # One row per trading session: a weekend Update keeps the books but writes no row.
+    if status == "WEEKEND":
+        print("  No daily row on a weekend; the last session's row stands.")
+        return state.total_equity, 0.0
 
     # Fetch benchmark if not provided. Band it against the last trusted level
     # on file so a wrong-ticker frame can never be appended to the series.
@@ -1103,14 +1109,17 @@ def save_snapshot(state: PortfolioState, benchmark_value: Optional[float] = None
         "benchmark_value": benchmark_value if benchmark_value else "",
     }
 
-    # The regular-session P&L can only be read while today's moves are on the positions.
-    # Before the open they are yesterday's, and after 8 PM or on a weekend an Update must
-    # not disturb the number the session ended with, so those keep what today's row has.
+    # The regular-session P&L can only be read while today's moves are on the positions:
+    # in the session, after hours, and after 8 PM on the same day. Before the open (and
+    # after midnight) they are yesterday's, so those keep what today's row has.
     regular_session_pnl = None
-    from data_freshness import market_status
-    if market_status() in {"OPEN", "AFTER_HOURS"}:
+    same_day_evening = status == "CLOSED" and datetime.now(tz=_ET).hour >= 20
+    if status in {"OPEN", "AFTER_HOURS"} or same_day_evening:
         from session_pnl import session_total
         regular_session_pnl = session_total(state.positions, state.transactions, date.fromisoformat(today))
+    # Once the session's official closes are in the bar store (the 17:00 ingest), the row
+    # is that close, whatever the live marks carry (after-hours trades, provisional closes).
+    use_official = status in {"AFTER_HOURS", "CLOSED"}
 
     # Load existing snapshots, remove today's entry if exists, append new
     snapshots_file = get_daily_snapshots_file(state.portfolio_id)
@@ -1127,6 +1136,20 @@ def save_snapshot(state: PortfolioState, benchmark_value: Optional[float] = None
         else:
             df = pd.DataFrame(columns=DAILY_SNAPSHOT_COLUMNS)
 
+        official = None
+        if use_official:
+            try:
+                from session_rows import official_row
+                official = official_row(df, state.transactions, float(state.config.get("starting_capital", 0) or 0),
+                                        date.fromisoformat(today))
+            except Exception as exc:
+                _diag.warning("save_snapshot %s: row kept at live marks, official closes not read: %s",
+                              state.portfolio_id, exc)
+        if official is not None:
+            snapshot.update({k: v for k, v in official.items() if k != "regular_session_pnl"})
+            day_pnl = official["day_pnl"]
+            regular_session_pnl = official["regular_session_pnl"]
+            print(f"  Row at {today}'s official closes (equity ${official['total_equity']:,.2f}).")
         if regular_session_pnl is not None:
             snapshot["regular_session_pnl"] = regular_session_pnl
         df = concat_rows([df, pd.DataFrame([snapshot])])
@@ -1138,7 +1161,7 @@ def save_snapshot(state: PortfolioState, benchmark_value: Optional[float] = None
             tmp_file.unlink(missing_ok=True)
             raise
 
-    return state.total_equity, day_pnl
+    return snapshot["total_equity"], day_pnl
 
 
 # ─── Refresh ─────────────────────────────────────────────────────────────────
