@@ -464,7 +464,36 @@ to -$93,136 and the fleet from -$77,769 to -$167,293, against an equity change o
 
 ## Private hosting and development (verified 2026-10-23)
 
-The private OVH VPS is authoritative on the approved immutable v55 release `v55-59dca1283f8b`,
+The private OVH VPS is authoritative on the approved immutable v56 release `v56-918a86489208`,
+deployed 2026-11-10 17:30:34-17:36:53 ET from main `d6fcd6b3e` (PR 21, merged as `0badd99a2`, plus the one-line
+`.dt.day_of_week` fix for a pandas deprecation warning), at Greg's go, given in the orchestrating session. The
+deploy waiter was launched at 15:01 ET from the orchestrating session; the build, server tests, checks and this
+record from a side session. A first build from `0badd99a2` (`v56-884042096958`) was superseded before launch to
+take the warning fix; its server copies are kept beside the new ones with the suffix `.superseded-884042096958`.
+It is PR 21: `scripts/session_rows.py` makes a session's saved row its official close (the book at the close,
+every holding at the stored `close`); the 17:00 ingest trues up the last five sessions, an Update after the
+ingest writes the official row, a late Update refreshes `regular_session_pnl`, and there is no weekend or
+holiday row. `scripts/restate_snapshots.py` restates history (dry run by default; `--apply` under the desk lock,
+keeping `daily_snapshots.<stamp>.prerestate.csv`); applying it is the main session's, after the release, and is
+not part of this record. Requirements are unchanged, so it uses v52's venv. Harness 1108 passed, 2 skipped, 4
+deselected, one warning (pytest's own, as in v55). The upload-time preflight at 14:43 ET failed
+`quiescent_no_unknown_writers` while the dashboard was in use; the waiter's own preflight passed before the
+switch. After the switch, API state is identical for every desk, `mcr verify` reconciles on all six desks checked
+(MAX2 included), the only non-200 routes are the three known `factor-efficacy` 404s, the API log has no errors
+or warnings, the API worker loads pandas from the v52-yfinance venv, both new modules import cleanly in the
+read-only sandbox, health is green and all seven timers are active. The active roster is five desks: MAX2 was
+paused from the dashboard at 13:57 ET that day, before the deploy (Unloved Microcap Cash Cows is also paused).
+Net P&L equals equity minus starting capital (no deposits) to the cent on all five: MAX 318,495.47, Asymmetric
+Catalyst 190,342.52, Agent Economy -2,946.92, Paperwork Arbitrage 3,288.81, Durable Value 13,187.51. That
+day's 17:00 ET ingest ran on v55 (17:00:00-17:22:48, rc 0, 5,041 of 5,238 tickers covered, 145 quarantined), so
+no ingest true-up has run on the server yet; the first is 2026-11-11 at 17:00 ET. The saved 2026-11-10 rows are
+the 16:15 Update's, written under v55. Rollback to v55:
+`systemd-run --unit=mcr-rollback-v56 -p RuntimeMaxSec=15min --wait --collect /opt/mcr/venvs/v52-yfinance-1.8.0/bin/python -B /var/tmp/mcr-v56-input/deploy-v56.py rollback`.
+Materials are in `~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v56-20261110/` (`v56-gen.py` rolls v55's
+files forward, adds the two PR 21 test files and the new-module import check to `v56-live.sh`); the next release
+is v57. Native backups are 8 of 14, books 15 of 100, and free disk is 27.5 GiB.
+
+Before v56, v55 was the release: `v55-59dca1283f8b`,
 deployed 2026-11-09 22:15-22:22 ET from main `50941d2be` (PR 20), at Greg's go ("Yes, v55 tonight"). The merge and
 the deploy waiter were run from the orchestrating session; the build, server tests, checks and this record from a
 side session. It is PR 20 (section 7): an after-close Update recovers today's close from Yahoo's one-day series and
@@ -502,7 +531,7 @@ bar store), saved equity is off on about one day in three since 2026-10-26, by u
 10-28 +3,165, 11-05 -2,522; MAX2 10-28 -4,788, 10-30 -8,897, 11-03 -10,770, 11-05 -2,878; Asymmetric 10-30
 -4,408, 11-03 +3,740; Agentic Economy 10-28 -17,942, 11-03 +2,781; Durable Value 11-03 +6,221). Each error
 reverses the next day, so equity now and Net P&L are right, but daily figures and the curve are not. Not yet
-fixed on the server. **Fix on branch `claude/session-row-trueup` (not released):** `scripts/session_rows.py` makes a
+fixed on the server. **Fixed in v56 (PR 21, merged as `0badd99a2`):** `scripts/session_rows.py` makes a
 session's saved row its official close (the book at the close, every holding at the stored `close`); the 17:00 ingest
 trues up the last five sessions, an Update after the ingest writes the official row, a late Update refreshes
 `regular_session_pnl`, and there is no weekend or holiday row. `scripts/restate_snapshots.py` restates history (dry
@@ -511,8 +540,7 @@ the server's books is in the shared notes (`snapshot-restatement-dryrun-2026-11-
 release, from the main session. Rollback to v54:
 `systemd-run --unit=mcr-rollback-v55 -p RuntimeMaxSec=15min --wait --collect /opt/mcr/venvs/v52-yfinance-1.8.0/bin/python -B /var/tmp/mcr-v55-input/deploy-v55.py rollback`.
 Materials are in `~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v55-20261109/` (`v55-gen.py` rolls v54's
-files forward and adds the Net P&L check to `v55-live.sh`); the next release is v56. Native backups are 11 of 14
-and free disk is 26 GiB.
+files forward and adds the Net P&L check to `v55-live.sh`). Native backups were 11 of 14.
 
 Before v55, v54 was the release: `v54-83b1a5a2b302`,
 deployed 2026-11-09 19:45-19:52 ET from main `0ee62a7cf` (PR 19), at Greg's go ("Yes, v54 tonight"). The deploy
@@ -621,7 +649,7 @@ Before v46, v45 was the release: `v45-b59c90707bc1`, deployed 2026-11-06 15:16-1
 
 Free disk is 36 GiB since 2026-11-05 19:44 ET: the deploy copies v8 to v40 (43 folders, 26.7 GB) are compressed to 4.8 GB in
 `/var/lib/mcr-old-deploys-20261105/` (`CONTENTS.txt`, `SHA256SUMS`, unpack with `zstd -d --long=27`), each batch compared to its originals first.
-Copies v41 to v49 and v51 to v55 stay in place for rollback. Deploys add about 0.7 GB each and never rotate. The server has a 2 GB swap file (`/swapfile`, in fstab, `vm.swappiness=10`), added 2026-11-05.
+Copies v41 to v49 and v51 to v56 stay in place for rollback. Deploys add about 0.7 GB each and never rotate. The server has a 2 GB swap file (`/swapfile`, in fstab, `vm.swappiness=10`), added 2026-11-05.
 
 Before v44, v42 was the release: `v42-4f7bd5654dc6`,
 deployed 2026-11-04 19:15-19:22 ET from main `4fd3d3780`. v43 (`v43-9a3c897c9796`, all three parts of the dashboard rebuild
