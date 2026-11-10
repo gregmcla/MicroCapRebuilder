@@ -393,7 +393,10 @@ MAX's Saturday buys were measured from Friday's close (Today 36,555.52 against a
 and ROKU's zero round trip read -1,165.84. Saved 2026-11-09 rows were left as they are: MAX's
 `regular_session_pnl` says 36,555.52 (true 40,513.17), Asymmetric Catalyst's says 46,288.11
 (true 45,018.31: BUKS's stored 11-06 close was 4.92 until the 17:06 ingest corrected it to 4.96).
-Restating them is Greg's call. Holidays are not modelled: the previous close is the previous weekday.
+Restating them is Greg's call. The previous session is the newest bar-store date before the
+session for the desk's names, so holidays are skipped. A weekday with no bar is treated as a holiday only
+if an ingest ran after 17:00 that day; otherwise, or with an empty store, the previous weekday is used.
+Early closes (13:00) follow NYSE's standing rules in `session_pnl.close_time`.
 
 ## 8. Dashboard and services
 

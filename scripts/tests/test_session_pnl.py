@@ -22,6 +22,15 @@ from api.routes.state import _serialize_state
 SESSION = date(2026, 11, 5)  # a Thursday
 
 
+@pytest.fixture(autouse=True)
+def _empty_store(monkeypatch):
+    """Each test sees an empty bar store unless it supplies bars, and no remembered session."""
+    monkeypatch.setattr(session_pnl.market_store, "read_bars", lambda **_k: pd.DataFrame())
+    session_pnl._session_cache.clear()
+    yield
+    session_pnl._session_cache.clear()
+
+
 def _ledger(*rows):
     return pd.DataFrame(rows, columns=["transaction_id", "date", "ticker", "action", "shares", "price", "total_value"])
 
@@ -318,3 +327,89 @@ def test_home_today_counts_an_after_hours_buy_sold_today_from_its_fill(frozen, m
     state.transactions = _ledger(_row("2026-11-04T18:30:00", "APG", "BUY", 100, 43.5),
                                  _row("2026-11-05T12:00:00", "APG", "SELL", 100, 43.0))
     assert _overview(monkeypatch, state)["portfolios"][0]["day_pnl"] == -50.0
+
+
+
+# ─── The previous session comes from the bar store, so holidays are skipped ──
+
+THANKSGIVING = date(2026, 11, 26)
+BLACK_FRIDAY = date(2026, 11, 27)  # also an early close, 13:00
+
+
+def _store(monkeypatch, *rows):
+    """rows: (ticker, session date, ingested at)."""
+    frame = pd.DataFrame(rows, columns=["ticker", "date", "ingested_at"])
+    frame["date"] = pd.to_datetime(frame["date"]).dt.date
+    frame["ingested_at"] = pd.to_datetime(frame["ingested_at"])
+    monkeypatch.setattr(session_pnl.market_store, "read_bars",
+                        lambda tickers=None, start=None, end=None, columns=None: frame[
+                            (frame["date"] >= start) & (frame["date"] <= end)].copy())
+
+
+def test_after_a_holiday_the_previous_close_is_the_session_before_it(monkeypatch):
+    _store(monkeypatch, ("APG", "2026-11-24", "2026-11-25 17:05"), ("APG", "2026-11-25", "2026-11-26 17:04"))
+    assert session_pnl.previous_close_at(BLACK_FRIDAY, {"APG"}) == datetime(2026, 11, 25, 16, 0)
+
+
+def test_a_fill_the_evening_before_a_holiday_moves_from_the_fill(monkeypatch):
+    _store(monkeypatch, ("APG", "2026-11-25", "2026-11-26 17:04"))
+    ledger = _ledger(_row("2026-11-25T18:30:00", "APG", "BUY", 100, 41.0))
+    lots = session_pnl.held_lots(ledger, BLACK_FRIDAY)["APG"]
+    assert lots[0] == 0.0  # not held at Wednesday's close
+    reg, *_ = session_pnl.held_session_change(42.0, 44.0, 42.0, 100, lots, BLACK_FRIDAY)
+    assert reg == 100 * (42.0 - 41.0)  # not 100 * (42.0 - 44.0)
+
+
+def test_a_fill_on_the_holiday_moves_from_the_fill(monkeypatch):
+    _store(monkeypatch, ("APG", "2026-11-25", "2026-11-26 17:04"))
+    ledger = _ledger(_row("2026-11-26T11:00:00", "APG", "BUY", 100, 41.0),
+                     _row("2026-11-27T10:00:00", "APG", "SELL", 100, 41.5))
+    assert session_pnl.sold_today_pnl(ledger, BLACK_FRIDAY, _closes(APG=44.0)) == 50.0
+
+
+def test_a_store_a_session_behind_does_not_skip_a_real_session(monkeypatch):
+    # No ingest since Thursday's bar was due: Thursday was not a holiday, the store is late.
+    _store(monkeypatch, ("APG", "2026-11-04", "2026-11-04 17:05"))
+    assert session_pnl.previous_close_at(date(2026, 11, 6), {"APG"}) == datetime(2026, 11, 5, 16, 0)
+    assert session_pnl._session_cache == {}  # a fallback is never remembered
+
+
+def test_an_ingest_before_the_final_bar_was_due_proves_nothing(monkeypatch):
+    _store(monkeypatch, ("APG", "2026-11-04", "2026-11-05 16:40"))
+    assert session_pnl.previous_close_at(date(2026, 11, 6), {"APG"}) == datetime(2026, 11, 5, 16, 0)
+
+
+def test_an_empty_store_falls_back_to_the_previous_weekday():
+    assert session_pnl.previous_close_at(MONDAY, {"APG"}) == datetime(2026, 11, 6, 16, 0)
+    assert session_pnl.previous_close_at(MONDAY) == datetime(2026, 11, 6, 16, 0)
+
+
+def test_after_a_weekend_the_store_gives_friday(monkeypatch):
+    _store(monkeypatch, ("ADP", "2026-11-05", "2026-11-05 17:03"), ("ADP", "2026-11-06", "2026-11-06 17:02"))
+    assert session_pnl.previous_close_at(MONDAY, {"ADP"}) == datetime(2026, 11, 6, 16, 0)
+
+
+def test_the_early_closes():
+    assert session_pnl.close_time(BLACK_FRIDAY) == session_pnl._EARLY_CLOSE
+    assert session_pnl.close_time(date(2026, 12, 24)) == session_pnl._EARLY_CLOSE   # a Thursday
+    assert session_pnl.close_time(date(2027, 12, 24)) == session_pnl._CLOSE         # a Friday: the holiday itself
+    assert session_pnl.close_time(date(2025, 7, 3)) == session_pnl._EARLY_CLOSE     # a Thursday
+    assert session_pnl.close_time(date(2026, 7, 3)) == session_pnl._CLOSE           # a Friday: the holiday itself
+    assert session_pnl.close_time(MONDAY) == session_pnl._CLOSE
+
+
+def test_a_buy_after_an_early_close_moves_from_its_fill_the_next_session(monkeypatch):
+    _store(monkeypatch, ("APG", "2026-11-27", "2026-11-27 17:05"))
+    monday = date(2026, 11, 30)
+    assert session_pnl.previous_close_at(monday, {"APG"}) == datetime(2026, 11, 27, 13, 0)
+    ledger = _ledger(_row("2026-11-27T14:00:00", "APG", "BUY", 100, 41.0))
+    reg, *_ = session_pnl.held_session_change(42.0, 44.0, 42.0, 100, session_pnl.held_lots(ledger, monday)["APG"], monday)
+    assert reg == 100 * (42.0 - 41.0)
+
+
+def test_on_the_early_close_day_a_buy_after_one_oclock_is_after_hours_only(monkeypatch):
+    _store(monkeypatch, ("APG", "2026-11-25", "2026-11-26 17:04"))
+    ledger = _ledger(_row("2026-11-27T14:00:00", "APG", "BUY", 100, 41.0))
+    lots = session_pnl.held_lots(ledger, BLACK_FRIDAY)["APG"]
+    reg, _pct, ext, _ = session_pnl.held_session_change(42.0, 44.0, 41.5, 100, lots, BLACK_FRIDAY)
+    assert (reg, ext) == (0.0, 100 * (42.0 - 41.0))

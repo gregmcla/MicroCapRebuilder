@@ -54,15 +54,84 @@ def prior_closes(tickers, session_date: date) -> dict:
 
 
 _CLOSE = time(16, 0)
+_EARLY_CLOSE = time(13, 0)
+# The ingest withholds a session's bar until 17:00 ET, so only an ingest after that can
+# show that a weekday has no bar.
+_FINAL_BAR_AT = time(17, 0)
+_SESSION_LOOKBACK_DAYS = 10
 _LONG_AGO = datetime(1970, 1, 1)
+# Store-confirmed previous sessions. A weekday fallback is never kept, so the next call
+# looks again once the store has caught up.
+_session_cache: dict = {}
 
 
-def previous_close_at(session_date: date) -> datetime:
-    """The previous weekday's 16:00, naive Eastern like the ledger. Holidays are not modelled."""
+def _thanksgiving(year: int) -> date:
+    first = date(year, 11, 1)
+    return first + timedelta(days=(3 - first.weekday()) % 7 + 21)
+
+
+def close_time(day: date) -> time:
+    """When ``day``'s regular session ends: 13:00 on NYSE's standing early closes (the day
+    after Thanksgiving, and December 24 and July 3 when they fall Monday to Thursday),
+    else 16:00."""
+    if day == _thanksgiving(day.year) + timedelta(days=1):
+        return _EARLY_CLOSE
+    if (day.month, day.day) in ((12, 24), (7, 3)) and day.weekday() < 4:
+        return _EARLY_CLOSE
+    return _CLOSE
+
+
+def _previous_weekday(session_date: date) -> date:
     day = session_date - timedelta(days=1)
     while day.weekday() >= 5:
         day -= timedelta(days=1)
-    return datetime.combine(day, _CLOSE)
+    return day
+
+
+def _stored_previous_session(session_date: date, tickers, weekday: date):
+    """The newest session before ``session_date`` the bar store can vouch for, or None."""
+    if not tickers:
+        return None
+    try:
+        bars = market_store.read_bars(
+            tickers=sorted(tickers), start=session_date - timedelta(days=_SESSION_LOOKBACK_DAYS),
+            end=session_date - timedelta(days=1), columns=["ticker", "date", "ingested_at"],
+        )
+    except Exception as exc:
+        logger.warning("previous session not read from the bar store: %s", exc)
+        return None
+    if bars is None or bars.empty:
+        return None
+    newest = max(pd.to_datetime(bars["date"]).dt.date)
+    if newest >= weekday:
+        return newest
+    # No bar on the weekday before the session: a holiday if an ingest ran after that
+    # weekday's final bar was due and still stored none, else the store is behind.
+    if "ingested_at" not in bars.columns:
+        return None
+    ingested = pd.to_datetime(bars["ingested_at"], errors="coerce").max()
+    if pd.notna(ingested) and ingested.to_pydatetime().replace(tzinfo=None) >= datetime.combine(weekday, _FINAL_BAR_AT):
+        return newest
+    return None
+
+
+def previous_close_at(session_date: date, tickers=()) -> datetime:
+    """When the session before ``session_date`` closed, naive Eastern like the ledger.
+
+    The session is the newest bar date the bar store holds before ``session_date`` for
+    ``tickers``, so a holiday is skipped (on Friday 2026-11-27 the previous close is
+    Wednesday's, not Thanksgiving's). When the store has no bars for them, or is a session
+    behind (no ingest since that weekday's bar was due), it is the previous weekday. The
+    time is that day's close: 13:00 on an early close, else 16:00."""
+    if session_date in _session_cache:
+        day = _session_cache[session_date]
+    else:
+        weekday = _previous_weekday(session_date)
+        stored = _stored_previous_session(session_date, tickers, weekday)
+        if stored is not None:
+            _session_cache[session_date] = stored
+        day = stored or weekday
+    return datetime.combine(day, close_time(day))
 
 
 def fill_time(value) -> datetime:
@@ -128,8 +197,8 @@ def _replay_since(rows: pd.DataFrame, cutoff: datetime, on_sale=None):
 def _sold_lots(transactions: pd.DataFrame, session_date: date):
     """Per sale since the previous close: (ticker, price, shares owned at that close,
     [(shares, fill) bought after it])."""
-    cutoff = previous_close_at(session_date)
     frame = _ledger_rows(transactions)
+    cutoff = previous_close_at(session_date, set(frame["ticker"].astype(str)))
     sold = frame[(frame["fill_at"] > cutoff) & frame["action"].isin(_SELLS)]
     lots = []
     for ticker in sold["ticker"].unique():
@@ -143,8 +212,8 @@ def held_lots(transactions: pd.DataFrame, session_date: date) -> dict:
     after it and still held)}, for every ticker the ledger has bought."""
     if transactions is None or transactions.empty or "action" not in transactions.columns:
         return {}
-    cutoff = previous_close_at(session_date)
     frame = _ledger_rows(transactions)
+    cutoff = previous_close_at(session_date, set(frame["ticker"].astype(str)))
     return {ticker: _replay_since(frame[frame["ticker"] == ticker], cutoff)
             for ticker in frame.loc[frame["action"].isin(_BUYS), "ticker"].unique()}
 
@@ -168,7 +237,7 @@ def held_session_change(current, prev_close, today_close, shares, lots, session_
     if old > 0 and not (prev_close and prev_close > 0):
         return None
     ref = today_close if today_close and today_close > 0 else current
-    closed_at = datetime.combine(session_date, _CLOSE)
+    closed_at = datetime.combine(session_date, close_time(session_date))
     reg = old * (ref - prev_close) if old > 0 else 0.0
     reg_base = old * prev_close if old > 0 else 0.0
     ext, ext_base = old * (current - ref), old * ref
