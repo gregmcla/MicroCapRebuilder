@@ -276,6 +276,23 @@ Timing is also Greg's call: regime work starts after the review's remaining phas
 - **Housekeeping:** delete `should_buy_new_positions` and the all-1.0 multiplier. Use each desk's own benchmark in `strategy_health`, `risk_scoreboard` and the digest.
 - **Switches:** per desk, defaulting ON.
 
+## Built (2026-11-17)
+
+The Decisions above are built: `scripts/market_trend.py` (classifier), `regime.pm_view`
+and `regime.stop_mode` (both on by default), the housekeeping deletions, and the replay
+test `scripts/tests/test_market_trend.py` on recorded history in
+`tests/fixtures/market_history.csv.gz`. See "Market regime redesign" in
+`PROJECT_STATE.md`. Corrections found while building:
+
+- The 2026-11-03 bars in section 3.6 were intraday. On final closes the S&P was 1.6%
+  below its 50-day and 3.5% above its 200-day (the doc says 1.4% and 3.7%), and the
+  Russell was 0.2% above its 200-day (the doc says 0.8%). The labels and the buffered
+  trends are unchanged.
+- `risk_scoreboard` already used each desk's own benchmark (`state.regime` comes from
+  the desk's config); only `strategy_health` and the digest called with no benchmark.
+- No desk-config key fed `should_buy_new_positions` or the size multiplier, so no key
+  was removed with them.
+
 ## On/off switch (2026-11-06)
 
 Greg asked to be able to turn the regime off per desk and see how a desk runs without it, ahead of the redesign above. Added as `regime.enabled` in Desk Settings, on by default, so no desk changes until someone flips it. See "Market regime switch" in `PROJECT_STATE.md` for exactly what off does. The Trend and Risk-weather work above is still to do.

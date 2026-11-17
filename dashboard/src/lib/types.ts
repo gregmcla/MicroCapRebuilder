@@ -366,7 +366,6 @@ export interface RegimeAnalysis {
   sma_50: number;
   sma_200: number;
   benchmark_price: number;
-  position_size_factor: number;
 }
 
 /** An Update's result. `kept` holdings got no new price and keep their saved mark. */

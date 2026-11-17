@@ -130,11 +130,21 @@ def _diff_traces(a: dict, b: dict) -> dict:
                     "step_type": step_type, "kind": "value_changed",
                     "field": "regime", "from": sa.get("regime"), "to": sb.get("regime"),
                 })
-            for f in ("sma_50", "sma_200", "position_size_factor"):
+            for f in ("sma_50", "sma_200"):
                 if sa.get(f) != sb.get(f):
                     out["deltas"].append({
                         "step_type": step_type, "kind": "value_changed",
                         "field": f, "from": sa.get(f), "to": sb.get(f),
+                    })
+
+        elif step_type == "market_view":
+            mva = sa.get("market_view") or {}
+            mvb = sb.get("market_view") or {}
+            for f in ("trend", "weather", "status"):
+                if mva.get(f) != mvb.get(f):
+                    out["deltas"].append({
+                        "step_type": step_type, "kind": "value_changed",
+                        "field": f"market_view.{f}", "from": mva.get(f), "to": mvb.get(f),
                     })
 
         elif step_type == "layer1_risk":

@@ -36,8 +36,12 @@ QUIET = {"enable_stagnation_exit": False, "enable_liquidity_exit": False,
          "enable_momentum_fade_exit": False}
 
 
-def _config(**layer1):
-    return {"enhanced_trading": {"layer1": {**QUIET, **layer1}}}
+def _config(*, stop_mode="by_label", **layer1):
+    # The tests below were written against the stop that moves with the label
+    # (8/7/6), which is now a per-desk option; the default flat stop has its
+    # own tests at the end of the hard-stop section.
+    return {"enhanced_trading": {"layer1": {**QUIET, **layer1}},
+            "regime": {"stop_mode": stop_mode}}
 
 
 def _position(ticker="AAA", *, shares=100, cost=100.0, current=100.0, stop=90.0,
@@ -151,6 +155,29 @@ def test_regime_stop_tightens_as_the_market_weakens(scores, preservation, regime
     stops = out["updated_stops"]["AAA"]
     assert stops.regime_adjusted_stop == pytest.approx(expected)
     assert stops.recommended_stop == pytest.approx(expected) and stops.stop_type == "regime"
+
+
+@pytest.mark.parametrize("regime", [MarketRegime.BULL, MarketRegime.SIDEWAYS,
+                                    MarketRegime.BEAR, MarketRegime.UNKNOWN])
+def test_flat_regime_stop_is_seven_percent_whatever_the_label(scores, preservation, regime):
+    # The default (regime.stop_mode absent): one distance below entry, the
+    # desk's SIDEWAYS value, so a BEAR flip no longer tightens it to 6%.
+    scores["AAA"] = (70.0, 6.0)  # wide volatility stop, so regime decides
+    layer = RiskLayer({"enhanced_trading": {"layer1": {**QUIET}}})
+    stops = layer.process(_state([_position(stop=50.0)], prices={"AAA": 100.0},
+                                 regime=regime))["updated_stops"]["AAA"]
+    assert stops.regime_adjusted_stop == pytest.approx(93.0)
+    assert stops.recommended_stop == pytest.approx(93.0) and stops.stop_type == "regime"
+
+
+@pytest.mark.parametrize("regime", [MarketRegime.BULL, MarketRegime.BEAR])
+def test_flat_regime_stop_keeps_a_desks_own_flat_setting(scores, preservation, regime):
+    # MAX2 sets 5/5/5: flat keeps 5%, not 7%.
+    scores["AAA"] = (70.0, 6.0)
+    stops = _run(_state([_position(stop=50.0)], prices={"AAA": 100.0}, regime=regime),
+                 stop_mode="flat",
+                 regime_stops={"BULL": 5.0, "SIDEWAYS": 5.0, "BEAR": 5.0})["updated_stops"]["AAA"]
+    assert stops.regime_adjusted_stop == pytest.approx(95.0)
 
 
 def test_unscored_position_uses_the_default_atr(scores, preservation):

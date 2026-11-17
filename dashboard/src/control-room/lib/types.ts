@@ -91,6 +91,26 @@ export interface FleetHealthDesk {
   finished_at: string | null;
 }
 
+/* ---------- GET /api/system/market-view ---------- */
+// Trend and Risk weather per benchmark, with the classifier's input health.
+export interface MarketViewRow {
+  symbol: string;
+  status: "OK" | "UNKNOWN" | string;
+  reason: string | null;
+  trend?: "UP" | "DOWN" | null;
+  weather?: "CALM" | "NORMAL" | "STORMY" | null;
+  weather_reason?: string | null;
+  bars_used?: number;
+  last_bar_date?: string | null;
+  desks: string[];
+  pm_desks: string[];
+}
+
+export interface MarketViewDoc {
+  views: MarketViewRow[];
+  unknown_count: number;
+}
+
 export interface FleetHealthDoc {
   desks: FleetHealthDesk[];
   degraded_count: number;

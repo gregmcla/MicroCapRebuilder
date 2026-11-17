@@ -123,6 +123,22 @@ def write_shared_observations(observations: List[Dict[str, Any]]) -> None:
     _atomic_write_json(f, payload)
 
 
+_TRENDS = ("UP", "DOWN")
+# Legacy 3-way tags read under the Trend view (regime.pm_view: trend_weather):
+# BULL is an up trend and BEAR a down one. SIDEWAYS mixed uptrend pullbacks with
+# downtrend rallies (about half each, 2026-11 regime review), so it matches either.
+_TREND_OF_LABEL = {"BULL": "UP", "BEAR": "DOWN"}
+
+
+def regime_tag_matches(tag: Optional[str], current: Optional[str]) -> bool:
+    """Whether a lesson tagged ``tag`` applies under ``current`` (None: everything does)."""
+    if current is None or tag in (current, "ALL"):
+        return True
+    if current in _TRENDS:
+        return _TREND_OF_LABEL.get(tag) == current or tag == "SIDEWAYS"
+    return _TREND_OF_LABEL.get(current) == tag
+
+
 def format_observations_block(observations: List[Dict[str, Any]], regime: Optional[str],
                               shared: Optional[List[Dict[str, Any]]] = None,
                               *, target_dna_id: Optional[str] = None,
@@ -139,10 +155,12 @@ def format_observations_block(observations: List[Dict[str, Any]], regime: Option
     observations stay regime-gated to avoid cross-regime noise.
 
     ``regime=None`` means the desk has the regime switched off: nothing is
-    gated on the label and the block doesn't mention it.
+    gated on the label and the block doesn't mention it. ``regime`` UP or DOWN
+    is the Trend view's filter (``regime_tag_matches``); UNKNOWN shows only
+    ALL-tagged and ledger-grounded lessons.
     """
     def _regime_ok(o):
-        return regime is None or o.get("regime") in (regime, "ALL")
+        return regime_tag_matches(o.get("regime"), regime)
 
     def _is_ledger(o):
         return o.get("stats_source") == "ledger"
@@ -178,8 +196,9 @@ def format_observations_block(observations: List[Dict[str, Any]], regime: Option
         return "" if o.get("stats_source") == "ledger" else ", UNVERIFIED"
 
     if take:
+        _current = (f"current trend {regime}" if regime in _TRENDS else f"current regime {regime}")
         lines.append("\nOBSERVATIONS FROM YOUR OWN HISTORY:" if regime is None else
-                     f"\nOBSERVATIONS FROM YOUR OWN HISTORY (current regime {regime} + ALL + ledger-grounded rules from any regime):")
+                     f"\nOBSERVATIONS FROM YOUR OWN HISTORY ({_current} + ALL + ledger-grounded rules from any regime):")
         for o in take:
             _origin = o.get("regime")
             _approved_note = ", approved by your operator" if _operator_approved(o) else ""
@@ -248,8 +267,18 @@ def build_reflection_prompt(portfolio_id: str, regime: str,
         f"win={o.get('win_rate',0):.0%} from={','.join(o.get('portfolios',[]))} :: {o.get('claim','')}"
         for o in shared_observations
     ) or "  (none yet)"
-    _regime_line = ("This desk does not use a market regime. Tag every new observation ALL."
-                    if regime == "ALL" else f"Current market regime: {regime}")
+    if regime == "ALL":
+        _regime_line = "This desk does not use a market regime. Tag every new observation ALL."
+        _tags = "BULL|BEAR|SIDEWAYS|ALL"
+        _tag_kind = "regime"
+    elif regime in _TRENDS:
+        _regime_line = f"Current market trend: {regime}"
+        _tags = "UP|DOWN|ALL"
+        _tag_kind = "trend (UP or DOWN)"
+    else:
+        _regime_line = f"Current market regime: {regime}"
+        _tags = "BULL|BEAR|SIDEWAYS|ALL"
+        _tag_kind = "regime"
     return f"""You are curating the trading memory for portfolio "{portfolio_id}".
 {_regime_line}
 
@@ -274,10 +303,10 @@ EMIT CURATION OPERATIONS. Output ONLY valid JSON matching this schema:
     {{"id": "obs-id-2", "claim": "...", "sample_size": <int>, "win_rate": <float 0-1>, "evidence_tickers": ["A","B"]}}
   ],
   "add": [                                   // new portfolio-specific observations
-    {{"regime": "BULL|BEAR|SIDEWAYS|ALL", "claim": "...", "sample_size": <int ≥ {MIN_SAMPLE_FOR_NEW}>, "win_rate": <float>, "evidence_tickers": [...]}}
+    {{"regime": "{_tags}", "claim": "...", "sample_size": <int ≥ {MIN_SAMPLE_FOR_NEW}>, "win_rate": <float>, "evidence_tickers": [...]}}
   ],
   "add_shared": [                            // observations that apply across portfolios (factor-level, no business-specific context)
-    {{"regime": "BULL|BEAR|SIDEWAYS|ALL", "claim": "...", "sample_size": <int ≥ {MIN_SAMPLE_FOR_NEW}>, "win_rate": <float>, "evidence_tickers": [...]}}
+    {{"regime": "{_tags}", "claim": "...", "sample_size": <int ≥ {MIN_SAMPLE_FOR_NEW}>, "win_rate": <float>, "evidence_tickers": [...]}}
   ]
 }}
 
@@ -293,7 +322,7 @@ RULES FOR OBSERVATIONS:
 - A good observation cites BOTH conditions AND a measurable outcome. Example:
   GOOD: "BULL momentum entries with price_momentum≥80 AND volume≥75 won 71% (10/14, +6.2% avg); without volume confirmation (vol<60), 27% (3/11, -2.1% avg)."
   BAD:  "Momentum trades work in BULL."  (no sample, no criterion, no falsifiable claim)
-- Tag each with the regime it was OBSERVED IN. Use "ALL" only when the pattern truly does not depend on regime.
+- Tag each with the {_tag_kind} it was OBSERVED IN. Use "ALL" only when the pattern truly does not depend on regime.
 - An `add_shared` observation must be about factor behavior (e.g., "quality<30 had 28% win rate across 67 trades"), NOT about a specific business or sector strategy.
 - Request retirement for an observation whose claim is no longer supported. The
   request is recorded for review; the observation is retained and its lifecycle

@@ -108,3 +108,45 @@ def test_fleet_health_surfaces_nonblocking_scan_warnings(monkeypatch):
 
     assert result["all_healthy"] is True
     assert result["desks"][0]["warnings"] == ["549 tail names excluded"]
+
+
+def test_market_view_reports_each_benchmark_once_with_its_input_health(monkeypatch):
+    import api.routes.system as system
+    import data_files
+    import portfolio_registry
+    import portfolio_state
+    from market_trend import MarketView
+
+    monkeypatch.setattr(
+        portfolio_registry, "list_portfolios",
+        lambda active_only=True: [SimpleNamespace(id="sp1"), SimpleNamespace(id="sp2"),
+                                  SimpleNamespace(id="rut1")])
+    configs = {
+        "sp1": {"benchmark_symbol": "^GSPC"},
+        "sp2": {"benchmark_symbol": "^GSPC", "regime": {"pm_view": "classic"}},
+        "rut1": {"benchmark_symbol": "^RUT"},
+    }
+    monkeypatch.setattr(data_files, "load_config", lambda pid: configs[pid])
+    asked = []
+
+    def view(config):
+        asked.append(config["benchmark_symbol"])
+        if config["benchmark_symbol"] == "^RUT":
+            return MarketView(symbol="^RUT", status="UNKNOWN",
+                              reason="last bar 2026-11-10 is 4 sessions old",
+                              bars_used=480, last_bar_date="2026-11-10")
+        return MarketView(symbol="^GSPC", status="OK", trend="UP", weather="STORMY",
+                          bars_used=502, last_bar_date="2026-11-16")
+
+    monkeypatch.setattr(portfolio_state, "get_cached_market_view", view)
+
+    result = system.market_view()
+
+    assert sorted(asked) == ["^GSPC", "^RUT"]
+    by_symbol = {v["symbol"]: v for v in result["views"]}
+    assert by_symbol["^GSPC"]["desks"] == ["sp1", "sp2"]
+    assert by_symbol["^GSPC"]["pm_desks"] == ["sp1"]
+    assert by_symbol["^GSPC"]["trend"] == "UP"
+    assert by_symbol["^RUT"]["status"] == "UNKNOWN"
+    assert by_symbol["^RUT"]["reason"].endswith("4 sessions old")
+    assert result["unknown_count"] == 1

@@ -39,7 +39,7 @@
   "lock=0 atomic=0 books=d7aeb82cc1 post_mortem.save",
   "lock=0 atomic=0 books=d7aeb82cc1 learning.apply_weights",
   "lock=0 atomic=0 books=d7aeb82cc1 recent_trades",
-  "lock=0 atomic=0 books=d7aeb82cc1 reflection.llm {\"regime\": \"UNKNOWN\", \"trades\": 1}",
+  "lock=0 atomic=0 books=d7aeb82cc1 reflection.llm {\"regime\": \"UP\", \"trades\": 1}",
   "lock=0 atomic=0 books=d7aeb82cc1 trace.attach_execute_step {\"drops\": [], \"fills\": [\"AAA\"]}",
   "lock=0 atomic=0 books=d7aeb82cc1 evaluation.human_decisions",
   "lock=0 atomic=0 books=d7aeb82cc1 evaluation.execution",

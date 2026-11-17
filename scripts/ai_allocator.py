@@ -23,7 +23,11 @@ from datetime import date, datetime, timedelta, timezone
 
 from enhanced_structures import ProposedAction
 from ai_review import ReviewedAction, ReviewDecision, get_ai_client
-from market_regime import MarketRegime, RegimeAnalysis, regime_enabled
+from market_regime import (
+    PM_VIEW_TREND_WEATHER, STOP_MODE_FLAT, MarketRegime, RegimeAnalysis,
+    pm_view, regime_enabled, regime_stop_pct, stop_mode,
+)
+from market_trend import MarketView, format_pm_block
 from schema import CLAUDE_MODEL, DEFAULT_AI_EFFORT
 from llm_provider import (
     OpenAIResponseError,
@@ -109,6 +113,7 @@ def run_ai_allocation(
     mode: str = "full",
     trace=None,
     effective_stops: Optional[dict] = None,
+    market_view: Optional[MarketView] = None,
 ) -> list:
     """
     Run full AI allocation for an AI-driven portfolio.
@@ -276,6 +281,7 @@ def run_ai_allocation(
             info_cache=info_cache,
             full_watchlist=full_watchlist,
             regime_analysis=regime_analysis,
+            market_view=market_view,
             prompt_extras=prompt_extras,
             portfolio_id=state.portfolio_id,
             mode=mode,
@@ -1071,6 +1077,21 @@ def _held_position_evidence(state, *, evaluated_at: datetime) -> dict[str, list[
     return out
 
 
+def _lesson_regime_filter(state, regime_on: bool, trend_view: bool,
+                          market_view: Optional[MarketView]) -> Optional[str]:
+    """The tag the PM's own lessons are filtered by; None shows them all.
+
+    Trend view: the current Trend (UP or DOWN), or UNKNOWN when the view is
+    unknown (then only ALL-tagged and ledger-grounded lessons show). Classic:
+    the 3-way label, as before.
+    """
+    if not regime_on:
+        return None
+    if trend_view:
+        return market_view.trend if market_view is not None and market_view.ok else "UNKNOWN"
+    return state.regime.value if state.regime else "UNKNOWN"
+
+
 def _build_allocation_prompt(
     state,
     layer1_sells: list,
@@ -1082,6 +1103,7 @@ def _build_allocation_prompt(
     info_cache: Optional[dict] = None,
     full_watchlist: bool = False,
     regime_analysis: Optional[RegimeAnalysis] = None,
+    market_view: Optional[MarketView] = None,
     prompt_extras: Optional[dict] = None,
     portfolio_id: str = None,
     mode: str = "full",
@@ -1426,11 +1448,17 @@ def _build_allocation_prompt(
             + "  since exit. Re-buying yesterday's losers is the most common avoidable mistake.\n"
         )
 
-    # Regime context block — rich market data for Claude's judgment. Left out
-    # entirely on a desk with the regime switched off.
+    # Market block. Left out entirely on a desk with the regime switched off.
+    # The default view (regime.pm_view: trend_weather) states the benchmark's
+    # Trend and Risk weather as facts. An UNKNOWN view (short, stale or failed
+    # data) leaves the block out: PM prompts carry no pipeline-health caveats;
+    # the classifier logs it and the decision trace records it.
     _regime_on = regime_enabled(state.config)
+    _trend_view = pm_view(state.config) == PM_VIEW_TREND_WEATHER
     if not _regime_on:
         regime_block = ""
+    elif _trend_view:
+        regime_block = format_pm_block(market_view)
     elif regime_analysis is not None:
         gap = regime_analysis.sma_200_gap_pct
         ret_20d = regime_analysis.recent_return_20d
@@ -1447,7 +1475,12 @@ def _build_allocation_prompt(
     else:
         regime_block = f"MARKET REGIME: {regime.value}\n"
 
-    if _regime_on:
+    if _regime_on and stop_mode(state.config) == STOP_MODE_FLAT:
+        _stop_candidates = (
+            "your fixed stop, a trailing stop, a volatility stop, and a regime stop "
+            f"{regime_stop_pct(state.config, regime):g}% below entry"
+        )
+    elif _regime_on:
         _stop_candidates = "your fixed stop, a trailing stop, a volatility stop, and a regime stop"
     else:
         _stop_candidates = "your fixed stop, a trailing stop, and a volatility stop"
@@ -1699,7 +1732,7 @@ def _build_allocation_prompt(
             _shared_obs = read_shared_observations()
             _observations_block = format_observations_block(
                 _portfolio_obs,
-                regime=(None if not _regime_on else state.regime.value if state.regime else "UNKNOWN"),
+                regime=_lesson_regime_filter(state, _regime_on, _trend_view, market_view),
                 shared=_shared_obs,
                 target_dna_id=dna_fingerprint(state.config),
                 allow_cross_dna=False,

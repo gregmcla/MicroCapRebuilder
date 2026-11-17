@@ -20,6 +20,10 @@ Kept on purpose, so never listed here:
 - the sector and top-3 limit keys (``enhanced_trading.layer3.sector_limit_pct``,
   ``top3_limit_pct``) and their ``constraint_enforcement`` switches: review
   phase 6 makes them switchable per desk.
+- the market-regime switches ``regime.enabled``, ``regime.pm_view`` and
+  ``regime.stop_mode`` (validated in ``portfolio_config``; read by
+  ``market_regime``), and ``enhanced_trading.layer1.regime_stops``, which the
+  flat regime stop still reads (its SIDEWAYS value).
 
 A path segment ``*`` matches every key at that level. Re-measure with
 ``scripts/tests/test_config_keys.py`` before adding or removing an entry.

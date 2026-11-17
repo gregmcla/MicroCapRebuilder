@@ -26,7 +26,7 @@ def test_digest_endpoint_shape(monkeypatch):
     monkeypatch.setattr(portfolio_state, "load_portfolio_state", lambda fetch_prices, portfolio_id: _S())
     monkeypatch.setattr(ds, "_fetch_spy_series", lambda s, e: pd.Series(dtype=float))
     monkeypatch.setattr(ds, "_bench_return_pct", lambda sym, snaps: 0.0)
-    monkeypatch.setattr(ds, "_book_regime", lambda: {"label": "SIDEWAYS", "risk": 0, "risk_prev": 0})
+    monkeypatch.setattr(ds, "_book_regime", lambda labels: {"label": "SIDEWAYS", "risk": 0, "risk_prev": 0})
 
     r = client.get("/api/digest")
     assert r.status_code == 200
@@ -64,7 +64,7 @@ def test_digest_includes_each_registry_rotation_member(monkeypatch):
     monkeypatch.setattr(portfolio_state, "load_portfolio_state",
                         lambda fetch_prices, portfolio_id: _S())
     monkeypatch.setattr(ds, "_fetch_spy_series", lambda s, e: __import__("pandas").Series(dtype=float))
-    monkeypatch.setattr(ds, "_book_regime", lambda: {"label": "SIDEWAYS", "risk": 0, "risk_prev": 0})
+    monkeypatch.setattr(ds, "_book_regime", lambda labels: {"label": "SIDEWAYS", "risk": 0, "risk_prev": 0})
     out = ds.build_digest(range_key="ALL")
     ids = [p["id"] for p in out["portfolios"]]
     assert ids == ["desk1", "desk2"]

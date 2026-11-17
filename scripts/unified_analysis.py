@@ -30,7 +30,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from stock_scorer import StockScorer
-from market_regime import get_position_size_multiplier, regime_enabled
+from market_regime import PM_VIEW_TREND_WEATHER, pm_view, regime_enabled
 from enhanced_structures import ProposedAction
 from analytics import PortfolioAnalytics
 from ai_review import ReviewDecision
@@ -417,6 +417,24 @@ def _refresh_ai_candidate_prices(scored_candidates: list) -> list:
 
 # ─── AI-Driven Analysis Helper ────────────────────────────────────────────────
 
+def _market_view_for(config: dict):
+    """The desk's Trend and Risk-weather view, or None when the PM doesn't use it.
+
+    Read only for a desk with the regime on and ``regime.pm_view`` at its
+    default ``trend_weather``. An UNKNOWN view is returned as is (the prompt
+    then leaves the market block out; the trace records why). Never raises.
+    """
+    if not regime_enabled(config) or pm_view(config) != PM_VIEW_TREND_WEATHER:
+        return None
+    try:
+        from portfolio_state import get_cached_market_view
+        return get_cached_market_view(config)
+    except Exception as e:
+        _diag.warning("market view for %s unavailable: %s",
+                      config.get("benchmark_symbol"), e)
+        return None
+
+
 def _run_ai_driven_analysis(
     state,
     regime,
@@ -425,6 +443,7 @@ def _run_ai_driven_analysis(
     mode: str = "full",
     trace=None,
     effective_stops: dict | None = None,
+    market_view=None,
 ) -> dict:
     """
     AI-driven path: Layer 1 mechanicals + Claude as full portfolio manager.
@@ -791,6 +810,7 @@ def _run_ai_driven_analysis(
         mode=mode,
         trace=trace,
         effective_stops=effective_stops,
+        market_view=market_view,
     )
     # Explicit hand-off (contract 2). Was a module global, which is unsafe when
     # the fleet analyzes several desks in one process.
@@ -1091,14 +1111,20 @@ def run_unified_analysis(dry_run: bool = True, portfolio_id: str = None, mode: s
             "AI-driven desks (the rule-based trading layers were removed)."
         )
     regime = state.regime
-    position_multiplier = get_position_size_multiplier(regime)
+    market_view = _market_view_for(config)
 
     print(f"Portfolio: ${state.total_equity:,.0f} | Cash: ${state.cash:,.0f} | Positions: {state.num_positions}")
-    print(f"Market Regime: {regime.value} | Position Multiplier: {position_multiplier:.0%}")
+    _view_line = ""
+    if market_view is not None:
+        _view_line = (f" | Trend: {market_view.trend} | Risk weather: {market_view.weather or 'UNKNOWN'}"
+                      if market_view.ok else f" | Market view UNKNOWN ({market_view.reason})")
+    print(f"Market Regime: {regime.value}{_view_line}")
     print()
 
     # Initialise decision trace. Every desk is AI-driven and gets full instrumentation.
-    from decision_trace import new_trace as _new_trace, RegimeDetectionStep as _RDStep
+    from decision_trace import (
+        MarketViewStep as _MVStep, RegimeDetectionStep as _RDStep, new_trace as _new_trace,
+    )
     trace = _new_trace(
         portfolio_id=state.portfolio_id,
         portfolio_name=str(config.get("strategy", {}).get("name", state.portfolio_id)),
@@ -1123,9 +1149,16 @@ def run_unified_analysis(dry_run: bool = True, portfolio_id: str = None, mode: s
         regime=regime.value,
         sma_50=float(getattr(_ra, "sma_50", 0.0) or 0.0),
         sma_200=float(getattr(_ra, "sma_200", 0.0) or 0.0),
-        position_size_factor=float(position_multiplier),
+        position_size_factor=1.0,  # deprecated, kept for v56 trace compatibility
         cache_hit=True,  # _get_cached_regime_analysis path; cold-fetch is rare
     ))
+    if market_view is not None:
+        trace.add_step(_MVStep(
+            step_name="market_view",
+            started_at=trace.started_at,
+            duration_ms=0,
+            market_view=market_view.to_dict(),
+        ))
 
     # Step 1: Layer 1 risk management (mechanical sell triggers).
     proposed_actions, layer1_output = _run_layer1_risk(config, state, regime, trace=trace)
@@ -1142,6 +1175,7 @@ def run_unified_analysis(dry_run: bool = True, portfolio_id: str = None, mode: s
         layer1_sell_actions=proposed_actions,  # contains Layer 1 sells only at this point
         mode=mode,
         trace=trace,
+        market_view=market_view,
         # RiskLayer computes recommended_stop = max(fixed, trailing,
         # volatility, regime) per position, then this was historically
         # dropped on the floor. The model was shown positions.csv's FIXED
@@ -2603,11 +2637,15 @@ def _reflect_after_execute(state, transactions: list, portfolio_id: str | None) 
                     break
             _recent = get_recent_trade_details(portfolio_id, limit=15)
             if _recent:
-                run_reflection(
-                    portfolio_id,
-                    (_refl_regime or "UNKNOWN") if regime_enabled(state.config) else "ALL",
-                    _recent,
-                )
+                if not regime_enabled(state.config):
+                    _tag = "ALL"
+                elif pm_view(state.config) == PM_VIEW_TREND_WEATHER:
+                    # New lessons are tagged with the current Trend (UP/DOWN).
+                    _view = _market_view_for(state.config)
+                    _tag = _view.trend if _view is not None and _view.ok else "UNKNOWN"
+                else:
+                    _tag = _refl_regime or "UNKNOWN"
+                run_reflection(portfolio_id, _tag, _recent)
     except Exception as e:
         _diag.warning("reflection for %s skipped after execute: %s", portfolio_id, e)
 

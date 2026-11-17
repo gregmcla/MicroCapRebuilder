@@ -20,7 +20,7 @@ from enhanced_structures import (
 )
 from stock_scorer import StockScorer
 from portfolio_state import PortfolioState
-from market_regime import MarketRegime, regime_enabled
+from market_regime import MarketRegime, regime_enabled, regime_stop_pct
 from capital_preservation import get_preservation_status
 from logging_setup import get_logger as _get_diag_logger
 from price_layer import daily_bars
@@ -251,15 +251,8 @@ class RiskLayer:
             return entry_price * 0.92  # 8%
 
     def _calculate_regime_stop(self, entry_price: float, regime: MarketRegime) -> float:
-        """Calculate regime-aware stop."""
-        regime_stops = self.layer1_config.get("regime_stops", {
-            "BULL": 8.0,
-            "SIDEWAYS": 7.0,
-            "BEAR": 6.0
-        })
-
-        stop_pct = regime_stops.get(regime.value, 8.0) / 100
-        return entry_price * (1 - stop_pct)
+        """Regime stop: flat below entry by default, or by label (``regime.stop_mode``)."""
+        return entry_price * (1 - regime_stop_pct(self.config, regime) / 100)
 
     def _determine_stop_type(
         self, fixed: float, trailing: Optional[float],

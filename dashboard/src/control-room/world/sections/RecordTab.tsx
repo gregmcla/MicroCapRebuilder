@@ -26,6 +26,7 @@ const KINDS: [Kind, string][] = [
 const RANGE_DAYS: Record<Rng, number> = { "1M": 22, "3M": 64, "6M": 127, "1Y": 252, ALL: 1e6 };
 const STEP_NAMES: Record<string, string> = {
   regime_detection: "Regime Reading",
+  market_view: "Trend And Risk Weather",
   layer1_risk: "Checking Stops",
   watchlist_scoring: "Scoring",
   ai_allocator_prompt: "Building The Brief",

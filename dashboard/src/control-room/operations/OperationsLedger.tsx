@@ -4,6 +4,7 @@ import { crApi } from "../lib/api";
 import {
   useDeskState,
   useFleetHealth,
+  useMarketView,
   useOperatorHealth,
   useSystemEvents,
   useSystemLogs,
@@ -13,7 +14,10 @@ import ContextDrawer from "../shell/ContextDrawer";
 import {
   eventRows,
   filterOperations,
+  marketViewHeadline,
+  marketViewHealth,
   pipelineRows,
+  scopedMarketViews,
   transactionRows,
   type OperationsStream,
 } from "./derive";
@@ -37,6 +41,16 @@ export default function OperationsLedger({ pid }: { pid: string | null }) {
   const logs = useSystemLogs();
   const operator = useOperatorHealth();
   const fleet = useFleetHealth();
+  const market = useMarketView();
+  const marketViews = scopedMarketViews(market.data, pid);
+  const marketUnknown = marketViews.filter((v) => v.status !== "OK").length;
+  // Unknown benchmarks first: the line is cut to one row like its neighbours.
+  const marketDetail = marketViews.length
+    ? [...marketViews]
+        .sort((a, b) => Number(a.status === "OK") - Number(b.status === "OK"))
+        .map((v) => `${v.symbol}: ${marketViews.length > 1 ? `${marketViewHeadline(v)}, ` : ""}${marketViewHealth(v)}`)
+        .join(" · ")
+    : market.data ? "no active desk benchmark" : "market view source missing";
   const state = useDeskState(pid);
   const narrative = useQuery({
     queryKey: ["cr", "operational-narrative"],
@@ -101,6 +115,17 @@ export default function OperationsLedger({ pid }: { pid: string | null }) {
             <b>{operator.data?.market_data.status.toUpperCase() ?? "UNAVAILABLE"}</b>
             <small>{operator.data?.market_data.reason ?? "ingest health source missing"}</small>
           </article>
+          <article className={marketUnknown ? "warn" : "ok"}>
+            <span className="microlabel">Market view</span>
+            <b>
+              {!market.data
+                ? "UNAVAILABLE"
+                : marketViews.length === 1
+                  ? marketViewHeadline(marketViews[0])
+                  : `${marketViews.length - marketUnknown}/${marketViews.length} KNOWN`}
+            </b>
+            <small title={marketDetail}>{marketDetail}</small>
+          </article>
           <article className={(operator.data?.journal_finalizations.pending ?? 0) > 0 ? "warn" : "ok"}>
             <span className="microlabel">Working memory</span>
             <b>{operator.data ? `${operator.data.journal_finalizations.pending} PENDING` : "UNAVAILABLE"}</b>
@@ -117,6 +142,7 @@ export default function OperationsLedger({ pid }: { pid: string | null }) {
         {logs.isError && !pid ? <SourceError label="Pipeline log" retry={() => void logs.refetch()} /> : null}
         {operator.isError ? <SourceError label="Operator health" retry={() => void operator.refetch()} /> : null}
         {fleet.isError ? <SourceError label="Fleet scan health" retry={() => void fleet.refetch()} /> : null}
+        {market.isError ? <SourceError label="Market view" retry={() => void market.refetch()} /> : null}
         {state.isError && pid ? <SourceError label="Transaction ledger" retry={() => void state.refetch()} /> : null}
 
         <section className="ops-grid">

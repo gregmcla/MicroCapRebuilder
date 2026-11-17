@@ -50,6 +50,15 @@ export function useOperatorHealth() {
   });
 }
 
+export function useMarketView() {
+  return useQuery({
+    queryKey: ["cr", "market-view"],
+    queryFn: crApi.marketView,
+    refetchInterval: 300000,
+    meta: { silentError: true },
+  });
+}
+
 export function useFleetHealth() {
   return useQuery({
     queryKey: ["cr", "fleet-health"],
