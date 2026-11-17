@@ -1,7 +1,0 @@
-stage,duration_ms,duration_seconds
-Watchlist scoring,28314,28.314
-Context and prompt assembly,18754,18.754
-Claude Opus 4.6 call,272307,272.307
-Structured-output parse,2944,2.944
-Deterministic validation,2493,2.493
-Other trace overhead,2765,2.765
