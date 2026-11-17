@@ -133,7 +133,8 @@ per-desk switches, both on when absent, used only while `regime.enabled` is on:
   BULL as UP, BEAR as DOWN and SIDEWAYS as either. `classic` restores the 3-way label.
 - `regime.stop_mode` (`flat` | `by_label`). Flat: the regime stop sits one distance
   below entry whatever the label, the desk's `regime_stops.SIDEWAYS` (7%; MAX2 5%).
-  Every label read SIDEWAYS when this shipped, so it moved no live stop; it stops a BEAR
+  Every label read SIDEWAYS when this was written; by the v57 deploy (2026-11-17)
+  Asymmetric's `^RUT` read BEAR, so flat widens its regime stops from 6% to 7%. It stops a BEAR
   flip tightening to 6% and a BULL flip loosening to 8%. The regime stop still overrules
   a wider PM stop (Greg, 2026-11-03). `by_label` restores 8/7/6.
 The 3-way label is still worked out, recorded on trades (`regime_at_entry`) and shown.
@@ -486,7 +487,33 @@ to -$93,136 and the fleet from -$77,769 to -$167,293, against an equity change o
 
 ## Private hosting and development (verified 2026-10-23)
 
-The private OVH VPS is authoritative on the approved immutable v56 release `v56-918a86489208`,
+The private OVH VPS is authoritative on the approved immutable v57 release `v57-4416eb9eefd5`,
+deployed 2026-11-17 17:30:31-17:36:44 ET from main `7434bfdd6` (PR 22, the market-regime redesign: Trend and Risk
+weather for the PM, flat regime stop, `scripts/market_trend.py`, `GET /api/system/market-view`), at Greg's go, given
+in the orchestrating session. The deploy waiter (`mcr-deploy-v57-r1`) was launched at 15:01 ET from the orchestrating
+session; the build, server tests, checks and this record from a side session. Requirements are unchanged, so it uses
+v52's venv. Harness 1194 passed, 2 skipped, 4 deselected, one warning (pytest's own); the upload-time preflight was
+ready on the first try. After the switch, API state is identical for every desk, `mcr verify` reconciles on all six
+desks checked (MAX2 included), the only non-200 routes are the three known `factor-efficacy` 404s, the API log has
+no errors (only yfinance's INFO lines about its unwritable TzCache folder), the API worker loads pandas from the
+v52-yfinance venv, `market_trend` imports cleanly in the read-only sandbox, health is green and all seven timers are
+active. The market view reads both benchmarks OK (501 bars to 2026-11-17, VIX 25.46): `^GSPC` Trend UP since
+2026-04-09, weather STORMY, pulling back; `^RUT` Trend DOWN since 2026-10-14, weather STORMY. No desk sets
+`regime.pm_view` or `regime.stop_mode`, so all use `trend_weather` and `flat`; the regime is on for Asymmetric
+Catalyst (`^RUT`), Paperwork Arbitrage and Durable Value (`^GSPC`), and off for MAX and Agent Economy. No live stop
+moved at the deploy (every `positions.csv` was last written by the 16:15 ET Update, under v56), and recent decision
+traces load on every desk. Paperwork and Durable Value read SIDEWAYS, so their regime stops already sit 7% below
+entry. Asymmetric's `^RUT` label read BEAR, so its three regime stops (JAKK, PHR, TWFG) sit 6% below entry and
+flat widens them to 7% at the next Update (2026-11-18 09:32 ET) unless the desk is set to `by_label`. Net P&L
+equals equity minus starting capital (no deposits) to the cent on all five: MAX 267,543.07, Asymmetric Catalyst
+179,264.43, Agent Economy -11,642.15, Paperwork Arbitrage 2,276.65, Durable Value 9,255.05. That day's 17:00 ET
+ingest ran on v56 (17:00:00-17:23:15, rc 0, 5,031 of 5,230 tickers covered, 147 quarantined). Rollback to v56:
+`systemd-run --unit=mcr-rollback-v57 -p RuntimeMaxSec=15min --wait --collect /opt/mcr/venvs/v52-yfinance-1.8.0/bin/python -B /var/tmp/mcr-v57-input/deploy-v57.py rollback`.
+Materials are in `~/.codex/worktrees/mcr-hosting-git-baseline/qa/release-v57-20261117/` (`v57-gen.py` rolls v56's
+files forward, adds the two PR 22 test files and the market fixture to the harness, and the import and market-view
+checks to `v57-live.sh`); the next release is v58. Free disk is 26.7 GiB.
+
+Before v57, v56 was the release: `v56-918a86489208`,
 deployed 2026-11-10 17:30:34-17:36:53 ET from main `d6fcd6b3e` (PR 21, merged as `0badd99a2`, plus the one-line
 `.dt.day_of_week` fix for a pandas deprecation warning), at Greg's go, given in the orchestrating session. The
 deploy waiter was launched at 15:01 ET from the orchestrating session; the build, server tests, checks and this
@@ -673,7 +700,7 @@ Before v46, v45 was the release: `v45-b59c90707bc1`, deployed 2026-11-06 15:16-1
 
 Free disk is 36 GiB since 2026-11-05 19:44 ET: the deploy copies v8 to v40 (43 folders, 26.7 GB) are compressed to 4.8 GB in
 `/var/lib/mcr-old-deploys-20261105/` (`CONTENTS.txt`, `SHA256SUMS`, unpack with `zstd -d --long=27`), each batch compared to its originals first.
-Copies v41 to v49 and v51 to v56 stay in place for rollback. Deploys add about 0.7 GB each and never rotate. The server has a 2 GB swap file (`/swapfile`, in fstab, `vm.swappiness=10`), added 2026-11-05.
+Copies v41 to v49 and v51 to v57 stay in place for rollback. Deploys add about 0.7 GB each and never rotate. The server has a 2 GB swap file (`/swapfile`, in fstab, `vm.swappiness=10`), added 2026-11-05.
 
 Before v44, v42 was the release: `v42-4f7bd5654dc6`,
 deployed 2026-11-04 19:15-19:22 ET from main `4fd3d3780`. v43 (`v43-9a3c897c9796`, all three parts of the dashboard rebuild
