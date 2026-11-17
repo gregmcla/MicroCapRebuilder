@@ -136,6 +136,8 @@ def _diff_traces(a: dict, b: dict) -> dict:
                         "step_type": step_type, "kind": "value_changed",
                         "field": f, "from": sa.get(f), "to": sb.get(f),
                     })
+
+        elif step_type == "market_view":
             mva = sa.get("market_view") or {}
             mvb = sb.get("market_view") or {}
             for f in ("trend", "weather", "status"):

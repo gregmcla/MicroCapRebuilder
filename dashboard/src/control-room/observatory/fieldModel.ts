@@ -110,6 +110,7 @@ export function phaseFor(name: string): FieldPhase {
 }
 const traceLabels: Record<string, [string, string]> = {
   regime_detection: ["Market context loaded", "Recorded market regime."],
+  market_view: ["Market view loaded", "Recorded trend and risk weather."],
   layer1_risk: ["Risk sweep complete", "Recorded position checks and flags."],
   watchlist_scoring: [
     "Candidate board ready",

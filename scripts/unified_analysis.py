@@ -1122,7 +1122,9 @@ def run_unified_analysis(dry_run: bool = True, portfolio_id: str = None, mode: s
     print()
 
     # Initialise decision trace. Every desk is AI-driven and gets full instrumentation.
-    from decision_trace import new_trace as _new_trace, RegimeDetectionStep as _RDStep
+    from decision_trace import (
+        MarketViewStep as _MVStep, RegimeDetectionStep as _RDStep, new_trace as _new_trace,
+    )
     trace = _new_trace(
         portfolio_id=state.portfolio_id,
         portfolio_name=str(config.get("strategy", {}).get("name", state.portfolio_id)),
@@ -1147,9 +1149,16 @@ def run_unified_analysis(dry_run: bool = True, portfolio_id: str = None, mode: s
         regime=regime.value,
         sma_50=float(getattr(_ra, "sma_50", 0.0) or 0.0),
         sma_200=float(getattr(_ra, "sma_200", 0.0) or 0.0),
+        position_size_factor=1.0,  # deprecated, kept for v56 trace compatibility
         cache_hit=True,  # _get_cached_regime_analysis path; cold-fetch is rare
-        market_view=market_view.to_dict() if market_view is not None else None,
     ))
+    if market_view is not None:
+        trace.add_step(_MVStep(
+            step_name="market_view",
+            started_at=trace.started_at,
+            duration_ms=0,
+            market_view=market_view.to_dict(),
+        ))
 
     # Step 1: Layer 1 risk management (mechanical sell triggers).
     proposed_actions, layer1_output = _run_layer1_risk(config, state, regime, trace=trace)

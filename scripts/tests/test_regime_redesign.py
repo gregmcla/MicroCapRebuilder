@@ -196,3 +196,25 @@ def test_only_a_known_view_is_cached(monkeypatch):
     assert portfolio_state.get_cached_market_view(cfg).status == "OK"
     assert portfolio_state.get_cached_market_view(cfg).status == "OK"
     assert calls == ["^X", "^X"]
+
+
+# ─── Decision-trace diff ─────────────────────────────────────────────────────
+
+def test_trace_diff_compares_the_market_view_step_and_tolerates_older_traces():
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    from api.routes.decisions import _diff_traces
+
+    def trace(view):
+        steps = [{"step_type": "regime_detection", "regime": "SIDEWAYS", "sma_50": 1.0,
+                  "sma_200": 1.0, "position_size_factor": 1.0}]
+        if view is not None:
+            steps.append({"step_type": "market_view", "market_view": view})
+        return {"trace_id": "t", "started_at": "2026-11-17", "steps": steps}
+
+    up = {"trend": "UP", "weather": "STORMY", "status": "OK"}
+    down = {"trend": "DOWN", "weather": "STORMY", "status": "OK"}
+    deltas = _diff_traces(trace(up), trace(down))["deltas"]
+    assert deltas == [{"step_type": "market_view", "kind": "value_changed",
+                       "field": "market_view.trend", "from": "UP", "to": "DOWN"}]
+    older = _diff_traces(trace(None), trace(up))["deltas"]
+    assert older == [{"step_type": "market_view", "kind": "added_in_b", "summary": "Step appeared in B"}]

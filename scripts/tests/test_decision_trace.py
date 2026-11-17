@@ -2,12 +2,15 @@
 """Tests for decision_trace module — typed step variants, round-trip, index."""
 import json
 import sys
+from dataclasses import dataclass, fields
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 
 from decision_trace import (
+    BaseStep,
+    MarketViewStep,
     DecisionTrace,
     RegimeDetectionStep,
     Layer1RiskStep,
@@ -40,7 +43,7 @@ def test_all_step_types_registered():
         "regime_detection", "layer1_risk", "watchlist_scoring",
         "ai_allocator_prompt", "ai_allocator_call", "ai_allocator_parse",
         "ai_allocator_validate", "ai_allocator_fallback",
-        "result_assemble", "execute",
+        "result_assemble", "execute", "market_view",
     }
     assert set(STEP_REGISTRY.keys()) == expected
 
@@ -54,6 +57,7 @@ def test_base_step_required_fields():
         regime="BULL",
         sma_50=4800.0,
         sma_200=4500.0,
+        position_size_factor=1.0,
         cache_hit=True,
     )
     assert s.step_name == "regime_detection"
@@ -89,7 +93,7 @@ def _build_full_trace() -> DecisionTrace:
     t.add_step(RegimeDetectionStep(
         step_name="regime_detection", started_at="2026-06-22T16:00:00", duration_ms=12,
         benchmark_symbol="^GSPC", regime="BULL", sma_50=4800.0, sma_200=4500.0,
-        cache_hit=True,
+        position_size_factor=1.0, cache_hit=True,
     ))
     t.add_step(Layer1RiskStep(
         step_name="layer1_risk", started_at="2026-06-22T16:00:01", duration_ms=80,
@@ -160,26 +164,12 @@ def test_round_trip_preserves_typed_steps():
     assert t2.execute_step.transactions_written[0]["ticker"] == "AVGO"
 
 
-def test_an_older_trace_with_the_removed_size_factor_still_loads():
-    # Traces written before 2026-11 carry regime_detection.position_size_factor
-    # (always 1.0; nothing sized by regime). The field is gone; the trace loads.
-    from decision_trace import _step_from_dict
-    step = _step_from_dict({
-        "step_type": "regime_detection", "step_name": "regime_detection",
-        "started_at": "2026-06-22T16:00:00", "duration_ms": 1,
-        "benchmark_symbol": "^GSPC", "regime": "BULL", "sma_50": 1.0, "sma_200": 1.0,
-        "position_size_factor": 1.0, "cache_hit": True,
-    })
-    assert isinstance(step, RegimeDetectionStep)
-    assert step.market_view is None and not hasattr(step, "position_size_factor")
-
-
 def test_finalize_sets_completed_at_and_duration():
     t = new_trace(_TEST_PID, "Test", "full", "ai_driven", {})
     t.add_step(RegimeDetectionStep(
         step_name="regime_detection", started_at="2026-06-22T16:00:00", duration_ms=1,
         benchmark_symbol="^GSPC", regime="BULL", sma_50=0.0, sma_200=0.0,
-        cache_hit=False,
+        position_size_factor=1.0, cache_hit=False,
     ))
     save_trace(t)  # calls finalize internally
     assert t.completed_at != ""
@@ -314,3 +304,82 @@ def test_unknown_step_type_on_read_degrades():
         "step_name": "future", "started_at": "x", "duration_ms": 1, "error": None,
     })
     assert step.step_name == "future"
+
+
+# ─── Rollback compatibility with v56 ─────────────────────────────────────────
+# v56 (the rollback target) loads a step with `cls(**d)` for a known step type
+# and degrades an unknown one to BaseStep. A trace written by this build must
+# load there, so the regime step keeps v56's exact fields and the market view
+# travels as a step type v56 does not know.
+
+@dataclass(kw_only=True)
+class _V56RegimeDetectionStep(BaseStep):
+    """Frozen copy of v56's RegimeDetectionStep."""
+    benchmark_symbol: str
+    regime: str
+    sma_50: float
+    sma_200: float
+    position_size_factor: float
+    cache_hit: bool
+
+
+_V56_REGISTRY = {
+    **{k: v for k, v in STEP_REGISTRY.items() if k != "market_view"},
+    "regime_detection": _V56RegimeDetectionStep,
+}
+
+
+def _v56_step_from_dict(d: dict) -> BaseStep:
+    """Copy of v56's decision_trace._step_from_dict."""
+    d = dict(d)
+    step_type = d.pop("step_type")
+    cls = _V56_REGISTRY.get(step_type)
+    if cls is None:
+        known = {f.name for f in fields(BaseStep)}
+        return BaseStep(**{k: v for k, v in d.items() if k in known})
+    return cls(**d)
+
+
+def _trace_with_market_view() -> DecisionTrace:
+    # The two steps exactly as unified_analysis writes them for a trend-view desk.
+    from market_trend import MarketView
+    t = new_trace(_TEST_PID, "Test", "full", "ai_driven", {})
+    t.add_step(RegimeDetectionStep(
+        step_name="regime_detection", started_at="2026-11-17T10:00:00", duration_ms=0,
+        benchmark_symbol="^GSPC", regime="SIDEWAYS", sma_50=7661.42, sma_200=7342.71,
+        position_size_factor=1.0, cache_hit=True,
+    ))
+    t.add_step(MarketViewStep(
+        step_name="market_view", started_at="2026-11-17T10:00:00", duration_ms=0,
+        market_view=MarketView(symbol="^GSPC", status="OK", trend="UP", weather="STORMY",
+                               bars_used=502, last_bar_date="2026-11-16").to_dict(),
+    ))
+    return t
+
+
+def test_regime_step_keeps_v56s_fields():
+    assert [f.name for f in fields(RegimeDetectionStep)] == \
+        [f.name for f in fields(_V56RegimeDetectionStep)]
+
+
+def test_a_trace_from_this_build_loads_with_v56s_loader():
+    t = _trace_with_market_view()
+    path = save_trace(t)
+    data = json.loads(path.read_text())
+    steps = [_v56_step_from_dict(s) for s in data["steps"]]
+    assert isinstance(steps[0], _V56RegimeDetectionStep)
+    assert steps[0].position_size_factor == 1.0
+    assert type(steps[1]) is BaseStep and steps[1].step_name == "market_view"
+
+
+def test_market_view_step_round_trips_and_older_traces_still_load():
+    t = _trace_with_market_view()
+    save_trace(t)
+    loaded = load_trace(_TEST_PID, t.trace_id)
+    assert isinstance(loaded.steps[1], MarketViewStep)
+    assert loaded.steps[1].market_view["trend"] == "UP"
+    # A trace from before the redesign has no market_view step at all.
+    old = _build_full_trace()
+    save_trace(old)
+    assert not any(isinstance(s, MarketViewStep)
+                   for s in load_trace(_TEST_PID, old.trace_id).steps)

@@ -48,11 +48,23 @@ class RegimeDetectionStep(BaseStep):
     regime: str               # "BULL" / "BEAR" / "SIDEWAYS"
     sma_50: float
     sma_200: float
+    # Deprecated: always 1.0 (nothing sizes by regime; the multiplier was removed
+    # 2026-11). Kept, and still written, so this step stays byte-compatible with
+    # v56's loader, which passes every stored field to this class.
+    position_size_factor: float
     cache_hit: bool
-    # Trend and Risk-weather view the PM was given (market_trend.MarketView.to_dict()),
-    # with its health: status, reason, bars used, last bar date, symbol. None when
-    # the desk uses the classic view or has the regime off.
-    market_view: Optional[dict] = None
+
+
+@dataclass(kw_only=True)
+class MarketViewStep(BaseStep):
+    """The Trend and Risk-weather view the PM was given (2026-11 redesign).
+
+    ``market_view`` is ``market_trend.MarketView.to_dict()``, health included:
+    status, reason, bars used, last bar date, symbol. A step of its own so a
+    build that predates it (v56) degrades it to BaseStep and still loads the
+    trace. Written only for a desk on the trend view with the regime on.
+    """
+    market_view: dict
 
 
 @dataclass(kw_only=True)
@@ -165,6 +177,7 @@ class ExecuteStep(BaseStep):
 
 STEP_REGISTRY: dict[str, type[BaseStep]] = {
     "regime_detection": RegimeDetectionStep,
+    "market_view": MarketViewStep,
     "layer1_risk": Layer1RiskStep,
     "watchlist_scoring": WatchlistScoringStep,
     "ai_allocator_prompt": AiAllocatorPromptStep,
@@ -386,10 +399,7 @@ def _step_from_dict(d: dict) -> BaseStep:
     if cls is None:
         known = {f.name for f in fields(BaseStep)}
         return BaseStep(**{k: v for k, v in d.items() if k in known})
-    # A field a step class no longer has (regime_detection's always-1.0
-    # position_size_factor, removed 2026-11) is dropped, so older traces load.
-    known = {f.name for f in fields(cls)}
-    return cls(**{k: v for k, v in d.items() if k in known})
+    return cls(**d)
 
 
 def _trace_from_dict(data: dict) -> DecisionTrace:

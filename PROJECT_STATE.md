@@ -128,7 +128,7 @@ per-desk switches, both on when absent, used only while `regime.enabled` is on:
   download refuses cache entries older than the 17:00 cutoff), no fallback symbol. Too
   few bars, a stale last bar or a failed download is UNKNOWN: the block is left out of
   the prompt with no caveat, logged, recorded in the decision trace
-  (`regime_detection.market_view`) and shown in Operations (`GET /api/system/market-view`,
+  (a `market_view` step, which v56 reads as an unknown step) and shown in Operations (`GET /api/system/market-view`,
   Market View in both views). Self-written lessons are filtered by Trend; old tags read
   BULL as UP, BEAR as DOWN and SIDEWAYS as either. `classic` restores the 3-way label.
 - `regime.stop_mode` (`flat` | `by_label`). Flat: the regime stop sits one distance
