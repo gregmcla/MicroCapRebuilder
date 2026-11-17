@@ -403,6 +403,10 @@ def _install_stubs(rec: _Recorder, scenario_ref: list, monkeypatch) -> None:
     # another test's run change this one's document.
     monkeypatch.setattr(portfolio_state, "_get_cached_regime_analysis",
                         lambda config: SimpleNamespace(regime=_bull()))
+    # Likewise a fixed Trend view: post-execute reflection tags new lessons
+    # with the current Trend (regime.pm_view: trend_weather, the default).
+    monkeypatch.setattr(portfolio_state, "get_cached_market_view",
+                        lambda config=None: _trend_up())
 
     # ── Lock and rollback scope ────────────────────────────────────────────
     real_lock = portfolio_lock.portfolio_lock
@@ -522,6 +526,11 @@ def _install_stubs(rec: _Recorder, scenario_ref: list, monkeypatch) -> None:
 def _bull():
     from market_regime import MarketRegime
     return MarketRegime.BULL
+
+
+def _trend_up():
+    from market_trend import MarketView
+    return MarketView(symbol="^RUT", status="OK", trend="UP", weather="NORMAL")
 
 
 def _tree(root: Path) -> dict[str, bytes]:

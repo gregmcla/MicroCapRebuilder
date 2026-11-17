@@ -3,6 +3,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent / "scripts"))
 
 import inspect
+
+import pytest
 from unittest.mock import patch, MagicMock
 
 
@@ -148,7 +150,7 @@ def _run_prompt(prompt_extras=None, entry_date=None, portfolio_id="test"):
     return prompt
 
 
-def _regime_prompt(config_regime):
+def _regime_prompt(config_regime, market_view=None):
     from ai_allocator import _build_allocation_prompt
     from market_regime import MarketRegime
     state = _make_state()
@@ -157,19 +159,55 @@ def _regime_prompt(config_regime):
         prompt, _blocks = _build_allocation_prompt(
             state=state, layer1_sells=[], scored_candidates=[], sector_map={},
             regime=MarketRegime.SIDEWAYS, strategy_dna="Test strategy",
-            available_cash=50000.0, portfolio_id="test",
+            available_cash=50000.0, portfolio_id="test", market_view=market_view,
         )
     return prompt
 
 
-def test_prompt_has_regime_block_and_regime_stop_when_on():
-    prompt = _regime_prompt({})
+def _view(**kw):
+    from market_trend import MarketView
+    base = dict(symbol="^GSPC", status="OK", trend="UP", trend_since="2026-04-09",
+                gap_200_pct=1.0, sma_200_rising=True, gap_50_pct=-3.2, return_20d_pct=-3.6,
+                phase="pulling_back", weather="STORMY", vix=22.9, swings_ratio=1.89)
+    return MarketView(**{**base, **kw})
+
+
+def test_classic_view_keeps_the_old_regime_block_and_stop_wording():
+    prompt = _regime_prompt({"regime": {"pm_view": "classic", "stop_mode": "by_label"}})
     assert "MARKET REGIME: SIDEWAYS" in prompt
     assert "and a regime stop" in prompt
+    assert "regime stop 7% below entry" not in prompt
     # The regime stop is one of four candidates. The prompt used to say it was
     # the one in force on every position, which was false for most holdings.
     assert "governs every position" not in prompt
     assert "currently the regime stop" not in prompt
+
+
+def test_default_view_shows_trend_and_risk_weather_not_the_label():
+    prompt = _regime_prompt({}, market_view=_view())
+    assert "MARKET (^GSPC):" in prompt
+    assert "Trend: UP — 1.0% above a rising 200-day average" in prompt
+    assert "Right now: pulling back — 3.2% below the 50-day" in prompt
+    assert "Risk weather: STORMY — VIX 22.9" in prompt
+    assert "MARKET REGIME" not in prompt and "SIDEWAYS" not in prompt
+    assert "(weak)" not in prompt
+    # Flat regime stop (the default) names its distance.
+    assert "and a regime stop 7% below entry" in prompt
+
+
+@pytest.mark.parametrize("view", [None, "unknown"])
+def test_unknown_view_leaves_the_market_block_out_with_no_caveat(view):
+    if view == "unknown":
+        from market_trend import MarketView
+        view = MarketView(symbol="^GSPC", status="UNKNOWN",
+                          reason="last bar 2026-11-10 is 4 sessions old", bars_used=480,
+                          last_bar_date="2026-11-10")
+    prompt = _regime_prompt({}, market_view=view)
+    assert "MARKET (" not in prompt and "MARKET REGIME" not in prompt
+    assert "sessions old" not in prompt and "2026-11-10" not in prompt
+    assert "UNKNOWN" not in prompt
+    # The regime stop itself is unaffected: it does not depend on the label.
+    assert "and a regime stop 7% below entry" in prompt
 
 
 def test_prompt_never_mentions_the_regime_when_switched_off():

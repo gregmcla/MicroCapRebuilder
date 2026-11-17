@@ -94,7 +94,11 @@ class StrategyHealthCalculator:
         # Gather data
         risk_metrics = self.analytics.calculate_all_metrics()
         trade_stats = self.trade_analyzer.calculate_trade_stats()
-        regime_analysis = get_regime_analysis()
+        # This desk's own benchmark, not the fleet default.
+        regime_analysis = get_regime_analysis(
+            benchmark_symbol=self.config.get("benchmark_symbol"),
+            fallback_benchmark=self.config.get("fallback_benchmark"),
+        )
         risk_scoreboard = get_risk_scoreboard(portfolio_id=self.portfolio_id)
         positions_df = self._load_positions()
 

@@ -179,6 +179,48 @@ def operator_health():
     }
 
 
+@router.get("/market-view")
+def market_view():
+    """Trend and Risk weather per benchmark of the active desks, with input health.
+
+    Operator telemetry for the regime classifier (market_trend.py): the symbol,
+    bars used, last bar date and, when UNKNOWN, why. The PM prompt never carries
+    these caveats: an UNKNOWN view simply leaves the market block out. Reads go
+    through the per-benchmark cache (an hour for a known view), never another symbol.
+    """
+    from market_regime import PM_VIEW_TREND_WEATHER, pm_view, regime_enabled
+    from portfolio_registry import list_portfolios
+    from data_files import load_config as load_portfolio_config
+    from portfolio_state import get_cached_market_view
+
+    by_symbol: dict = {}
+    for meta in list_portfolios(active_only=True):
+        pid = getattr(meta, "portfolio_id", None) or getattr(meta, "id", None) or str(meta)
+        try:
+            cfg = load_portfolio_config(pid)
+        except Exception as exc:
+            logging.warning("market view: config for %s unreadable: %s", pid, exc)
+            continue
+        symbol = cfg.get("benchmark_symbol", "^RUT")
+        entry = by_symbol.setdefault(symbol, {"config": cfg, "desks": [], "pm_desks": []})
+        entry["desks"].append(pid)
+        if regime_enabled(cfg) and pm_view(cfg) == PM_VIEW_TREND_WEATHER:
+            entry["pm_desks"].append(pid)
+
+    views = []
+    for symbol, entry in sorted(by_symbol.items()):
+        try:
+            view = get_cached_market_view(entry["config"]).to_dict()
+        except Exception as exc:
+            logging.warning("market view %s unavailable: %s", symbol, exc)
+            view = {"symbol": symbol, "status": "UNKNOWN", "reason": str(exc)}
+        views.append({**view, "desks": entry["desks"], "pm_desks": entry["pm_desks"]})
+    return {
+        "views": views,
+        "unknown_count": sum(1 for v in views if v.get("status") != "OK"),
+    }
+
+
 @router.get("/fleet-health")
 def fleet_health():
     """Per-desk Scan Contract health for the dashboard banner.

@@ -54,7 +54,6 @@ def test_base_step_required_fields():
         regime="BULL",
         sma_50=4800.0,
         sma_200=4500.0,
-        position_size_factor=1.0,
         cache_hit=True,
     )
     assert s.step_name == "regime_detection"
@@ -90,7 +89,7 @@ def _build_full_trace() -> DecisionTrace:
     t.add_step(RegimeDetectionStep(
         step_name="regime_detection", started_at="2026-06-22T16:00:00", duration_ms=12,
         benchmark_symbol="^GSPC", regime="BULL", sma_50=4800.0, sma_200=4500.0,
-        position_size_factor=1.0, cache_hit=True,
+        cache_hit=True,
     ))
     t.add_step(Layer1RiskStep(
         step_name="layer1_risk", started_at="2026-06-22T16:00:01", duration_ms=80,
@@ -161,12 +160,26 @@ def test_round_trip_preserves_typed_steps():
     assert t2.execute_step.transactions_written[0]["ticker"] == "AVGO"
 
 
+def test_an_older_trace_with_the_removed_size_factor_still_loads():
+    # Traces written before 2026-11 carry regime_detection.position_size_factor
+    # (always 1.0; nothing sized by regime). The field is gone; the trace loads.
+    from decision_trace import _step_from_dict
+    step = _step_from_dict({
+        "step_type": "regime_detection", "step_name": "regime_detection",
+        "started_at": "2026-06-22T16:00:00", "duration_ms": 1,
+        "benchmark_symbol": "^GSPC", "regime": "BULL", "sma_50": 1.0, "sma_200": 1.0,
+        "position_size_factor": 1.0, "cache_hit": True,
+    })
+    assert isinstance(step, RegimeDetectionStep)
+    assert step.market_view is None and not hasattr(step, "position_size_factor")
+
+
 def test_finalize_sets_completed_at_and_duration():
     t = new_trace(_TEST_PID, "Test", "full", "ai_driven", {})
     t.add_step(RegimeDetectionStep(
         step_name="regime_detection", started_at="2026-06-22T16:00:00", duration_ms=1,
         benchmark_symbol="^GSPC", regime="BULL", sma_50=0.0, sma_200=0.0,
-        position_size_factor=1.0, cache_hit=False,
+        cache_hit=False,
     ))
     save_trace(t)  # calls finalize internally
     assert t.completed_at != ""

@@ -48,8 +48,11 @@ class RegimeDetectionStep(BaseStep):
     regime: str               # "BULL" / "BEAR" / "SIDEWAYS"
     sma_50: float
     sma_200: float
-    position_size_factor: float
     cache_hit: bool
+    # Trend and Risk-weather view the PM was given (market_trend.MarketView.to_dict()),
+    # with its health: status, reason, bars used, last bar date, symbol. None when
+    # the desk uses the classic view or has the regime off.
+    market_view: Optional[dict] = None
 
 
 @dataclass(kw_only=True)
@@ -383,7 +386,10 @@ def _step_from_dict(d: dict) -> BaseStep:
     if cls is None:
         known = {f.name for f in fields(BaseStep)}
         return BaseStep(**{k: v for k, v in d.items() if k in known})
-    return cls(**d)
+    # A field a step class no longer has (regime_detection's always-1.0
+    # position_size_factor, removed 2026-11) is dropped, so older traces load.
+    known = {f.name for f in fields(cls)}
+    return cls(**{k: v for k, v in d.items() if k in known})
 
 
 def _trace_from_dict(data: dict) -> DecisionTrace:

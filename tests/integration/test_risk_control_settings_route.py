@@ -52,12 +52,26 @@ def test_market_regime_switch_saves_as_a_boolean(desk):
     assert _config(sp)["regime"]["enabled"] is False
 
 
+def test_regime_view_and_stop_switches_save_alongside_enabled(desk):
+    # Turning both off (the classic view and the by-label stop) keeps the
+    # sibling regime.enabled key: the save merges nested changes.
+    sp, client = desk
+    client.put(f"/api/portfolios/{sp.portfolio_id}/config",
+               json={"changes": {"regime": {"enabled": True}}})
+    r = client.put(f"/api/portfolios/{sp.portfolio_id}/config", json={"changes": {
+        "regime": {"pm_view": "classic", "stop_mode": "by_label"}}})
+    assert r.status_code == 200, r.text
+    assert _config(sp)["regime"] == {"enabled": True, "pm_view": "classic", "stop_mode": "by_label"}
+
+
 @pytest.mark.parametrize("changes", [
     {"constraint_enforcement": {"sector_limit_pct": "advisory"}},
     {"constraint_enforcement": {"max_correlated_positions": "hard"}},
     {"execution": {"protective_sells_on_crash_days": "yes"}},
     {"regime": {"enabled": "no"}},
     {"regime": False},
+    {"regime": {"pm_view": "trend"}},
+    {"regime": {"stop_mode": "flat_7"}},
     {"enhanced_trading": {"layer3": {"top3_limit_pct": 0}}},
 ])
 def test_invalid_values_are_refused_and_nothing_is_written(desk, changes):

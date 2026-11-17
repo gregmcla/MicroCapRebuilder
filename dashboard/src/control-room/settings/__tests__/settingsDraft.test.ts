@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { changesToSave, settingsChanges, switchValue, type FieldDef } from "../settingsDraft";
 import { RISK_CONTROL_FIELDS } from "../riskControls";
+import { GROUPS } from "../settingsGroups";
 
 const fields: FieldDef[] = [
   { path: "ai_model", label: "Model", detail: "", kind: "text" },
@@ -245,5 +246,38 @@ describe("risk control switches", () => {
     expect(changesToSave(changes)).toEqual({ enhanced_trading: { layer3: { top3_limit_pct: 60 } } });
     const bad = settingsChanges(live, { "enhanced_trading.layer3.sector_limit_pct": "0" }, RISK_CONTROL_FIELDS);
     expect(bad[0].error).toBe("Minimum 1.");
+  });
+});
+
+describe("regime view and stop switches", () => {
+  const field = (path: string) => GROUPS.flatMap((g) => g.fields).find((item) => item.path === path)!;
+  const view = field("regime.pm_view");
+  const stop = field("regime.stop_mode");
+
+  it("reads On for a desk that never set them, Off only for the old setting", () => {
+    expect(switchValue({}, view)).toBe(true);
+    expect(switchValue({}, stop)).toBe(true);
+    expect(switchValue({ regime: { pm_view: "trend_weather", stop_mode: "flat" } }, view)).toBe(true);
+    expect(switchValue({ regime: { pm_view: "classic" } }, view)).toBe(false);
+    expect(switchValue({ regime: { stop_mode: "by_label" } }, stop)).toBe(false);
+  });
+
+  it("is no edit until flipped, and each value is stored as the server expects", () => {
+    expect(settingsChanges({}, {}, [view, stop])).toEqual([]);
+    const off = settingsChanges({}, { "regime.pm_view": "false", "regime.stop_mode": "false" }, [view, stop]);
+    expect(changesToSave(off)).toEqual({ regime: { pm_view: "classic", stop_mode: "by_label" } });
+    const on = settingsChanges(
+      { regime: { pm_view: "classic", stop_mode: "by_label" } },
+      { "regime.pm_view": "true", "regime.stop_mode": "true" },
+      [view, stop],
+    );
+    expect(changesToSave(on)).toEqual({ regime: { pm_view: "trend_weather", stop_mode: "flat" } });
+  });
+
+  it("sits with the Market Regime switch, under Title Case labels", () => {
+    const paths = GROUPS.flatMap((g) => g.fields).map((f) => f.path);
+    const at = paths.indexOf("regime.enabled");
+    expect(paths.slice(at, at + 3)).toEqual(["regime.enabled", "regime.pm_view", "regime.stop_mode"]);
+    expect([view.label, stop.label]).toEqual(["Trend And Risk Weather", "Flat Regime Stop"]);
   });
 });

@@ -222,19 +222,22 @@ def _spy_today_move(spy_series: list) -> float:
     return 0.0
 
 
-def _book_regime() -> dict:
-    """Best-effort regime detection. Never raises."""
-    try:
-        from market_regime import get_regime_analysis
-        analysis = get_regime_analysis()
-        label = getattr(analysis.regime, "value", str(analysis.regime))
-        return {
-            "label": label,
-            "risk": 0,       # risk/risk_prev are placeholders (0 = not wired); frontend hides the clause when risk == 0
-            "risk_prev": 0,  # risk/risk_prev are placeholders (0 = not wired); frontend hides the clause when risk == 0
-        }
-    except Exception:
-        return {"label": "UNKNOWN", "risk": 0, "risk_prev": 0}
+def _book_regime(labels_by_desk: dict) -> dict:
+    """The book's regime from each desk's own label (each desk's own benchmark).
+
+    ``label`` is the shared label when every desk agrees, MIXED when they don't
+    (an S&P desk and a Russell desk can differ), UNKNOWN with no desks.
+    Previously this asked for the regime with no benchmark, so the book showed
+    the fleet default's label whatever the desks were benchmarked to.
+    """
+    labels = set(labels_by_desk.values())
+    label = labels.pop() if len(labels) == 1 else ("MIXED" if labels else "UNKNOWN")
+    return {
+        "label": label,
+        "by_desk": dict(labels_by_desk),
+        "risk": 0,       # risk/risk_prev are placeholders (0 = not wired); frontend hides the clause when risk == 0
+        "risk_prev": 0,  # risk/risk_prev are placeholders (0 = not wired); frontend hides the clause when risk == 0
+    }
 
 
 def build_digest(range_key: str = "3M") -> dict:
@@ -266,6 +269,7 @@ def build_digest(range_key: str = "3M") -> dict:
 
     portfolios = list_portfolios(active_only=True)
     rows, comp, snaps_by_pid, txns_by_pid = [], [], {}, {}
+    regime_by_desk: dict = {}
     movers = []
     prev_close = (date.today() - timedelta(days=1)).isoformat()
 
@@ -311,6 +315,8 @@ def build_digest(range_key: str = "3M") -> dict:
                          "sparkline": spark, "trend": derive_trend(spark, alpha)})
             snaps_by_pid[p.id] = snaps
             txns_by_pid[p.id] = state.transactions
+            regime_by_desk[p.id] = (
+                getattr(getattr(state, "regime", None), "value", None) or "UNKNOWN")
             # Collect movers inline — avoids a second full portfolio load in _book_movers
             pos = state.positions
             if pos is not None and len(pos) > 0 and "day_change_pct" in pos.columns:
@@ -325,7 +331,7 @@ def build_digest(range_key: str = "3M") -> dict:
     book["vs_spy_alltime_pct"] = _book_vs_spy(book["curve"])
     spy_today = _spy_today_move(book["curve"].get("spy", []))
     book["vs_spy_today_pct"] = round(book.get("day_pnl_pct", 0.0) - spy_today, 2)
-    regime = _book_regime()
+    regime = _book_regime(regime_by_desk)
     recap = build_recap(txns_by_pid, since=prev_close, movers=movers, regime=regime)
     comp.sort(key=lambda c: c.get("vs_bench_pct", -999), reverse=True)
     return {"book": book, "portfolios": comp, "recap": recap}

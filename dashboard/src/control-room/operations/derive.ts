@@ -1,5 +1,5 @@
 import type { DayLog, Transaction } from "../../lib/types";
-import type { SystemEvent } from "../lib/types";
+import type { MarketViewDoc, MarketViewRow, SystemEvent } from "../lib/types";
 
 export type OperationsStream =
   | "ALL"
@@ -100,4 +100,26 @@ export function filterOperations(
       return row.stream === stream;
     })
     .sort((a, b) => new Date(b.ts).getTime() - new Date(a.ts).getTime());
+}
+
+const word = (s: string) => s.charAt(0) + s.slice(1).toLowerCase();
+
+/** The benchmarks a scope reads: the desk's own, or every active desk's. */
+export function scopedMarketViews(doc: MarketViewDoc | undefined, pid: string | null): MarketViewRow[] {
+  const views = doc?.views ?? [];
+  return pid ? views.filter((v) => v.desks.includes(pid)) : views;
+}
+
+/** "Up, Stormy" for a known view, "Unknown" otherwise. */
+export function marketViewHeadline(v: MarketViewRow): string {
+  if (v.status !== "OK") return "Unknown";
+  const trend = v.trend ? word(v.trend) : "Unknown";
+  return `${trend}, ${v.weather ? word(v.weather) : "Weather Unknown"}`;
+}
+
+/** One plain line of input health: the last bar it read, or why it is unknown. */
+export function marketViewHealth(v: MarketViewRow): string {
+  if (v.status !== "OK") return v.reason ?? "No reason recorded.";
+  const bars = `${v.bars_used ?? 0} bars to ${v.last_bar_date ?? "an unknown date"}`;
+  return v.weather ? bars : `${bars}; risk weather: ${v.weather_reason ?? "unknown"}`;
 }

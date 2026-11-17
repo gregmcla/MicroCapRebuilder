@@ -55,6 +55,7 @@ from market_regime import (
 
 _regime_cache: dict = {}  # benchmark_symbol -> (RegimeAnalysis, fetch_time)
 _REGIME_CACHE_TTL = 3600  # 1 hour
+_market_view_cache: dict = {}  # benchmark_symbol -> (MarketView, fetch_time); OK views only
 
 # ─── Live Price Cache ─────────────────────────────────────────────────────────
 # Short TTL cache for position prices so repeated state loads don't hammer the
@@ -238,9 +239,33 @@ def _get_cached_regime_analysis(config: dict = None) -> RegimeAnalysis:
     return analysis
 
 
+def get_cached_market_view(config: dict = None):
+    """Trend and risk weather for the desk's benchmark, cached per benchmark for an hour.
+
+    Only a known (OK) view is cached: an UNKNOWN one is asked for again on the
+    next call rather than kept for an hour. No fallback symbol is ever used.
+    """
+    from market_trend import fetch_market_view
+
+    benchmark = (config or {}).get("benchmark_symbol", "^RUT")
+    now = time.time()
+    cached = _market_view_cache.get(benchmark)
+    if cached is not None:
+        age = now - cached[1]
+        if age < _REGIME_CACHE_TTL:
+            return cached[0]
+    view = fetch_market_view(benchmark)
+    if view.ok:
+        _market_view_cache[benchmark] = (view, now)
+    else:
+        _market_view_cache.pop(benchmark, None)
+    return view
+
+
 def invalidate_regime_cache() -> None:
     """Force regime to be re-fetched on next load (all benchmarks)."""
     _regime_cache.clear()
+    _market_view_cache.clear()
 
 
 # ─── Portfolio State ─────────────────────────────────────────────────────────

@@ -112,6 +112,27 @@ export const GROUPS: GroupDef[] = [
           "The label is still recorded on trades for comparison.",
         kind: "switch",
       },
+      {
+        path: "regime.pm_view",
+        label: "Trend And Risk Weather",
+        detail:
+          "On: the PM is told the benchmark's trend (up or down) and its risk weather (calm, normal or stormy). " +
+          "Off: the PM sees the older Bull, Sideways or Bear label instead. Used only while Market Regime is on.",
+        kind: "switch",
+        offValue: "classic",
+        writes: (after) => ({ "regime.pm_view": after ? "trend_weather" : "classic" }),
+      },
+      {
+        path: "regime.stop_mode",
+        label: "Flat Regime Stop",
+        detail:
+          "On: the regime stop stays the same distance below entry whatever the market does: the desk's Sideways " +
+          "setting, which is 7% unless the desk has its own (MAX2 keeps 5%). Off: it moves with the label, " +
+          "8% in a Bull market, 7% Sideways and 6% in a Bear market. Used only while Market Regime is on.",
+        kind: "switch",
+        offValue: "by_label",
+        writes: (after) => ({ "regime.stop_mode": after ? "flat" : "by_label" }),
+      },
     ],
   },
   {

@@ -72,7 +72,7 @@
   "lock=0 atomic=0 books=fbd73569be post_mortem.save",
   "lock=0 atomic=0 books=fbd73569be learning.apply_weights",
   "lock=0 atomic=0 books=fbd73569be recent_trades",
-  "lock=0 atomic=0 books=fbd73569be reflection.llm {\"regime\": \"BULL\", \"trades\": 1}",
+  "lock=0 atomic=0 books=fbd73569be reflection.llm {\"regime\": \"UP\", \"trades\": 1}",
   "lock=0 atomic=0 books=fbd73569be trace.attach_execute_step {\"drops\": [], \"fills\": [\"SSS\", \"AAA\"]}",
   "lock=0 atomic=0 books=fbd73569be evaluation.human_decisions",
   "lock=0 atomic=0 books=fbd73569be evaluation.execution",

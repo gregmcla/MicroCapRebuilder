@@ -21,6 +21,10 @@ export interface FieldDef {
   // "hard" or true). A missing key then reads Off. Pair with `writes` to
   // store the Off value.
   onValue?: unknown;
+  // A switch that is On unless a key holds exactly this value (e.g. "classic"):
+  // new behaviour that is on by default, so a missing key reads On. Pair with
+  // `writes` to store both values.
+  offValue?: unknown;
 }
 
 export function readPath(root: Record<string, unknown>, path: string): unknown {
@@ -36,10 +40,14 @@ function fieldPaths(field: FieldDef): string[] {
 
 // A switch reads on unless any of its keys is explicitly false: the server
 // treats a missing memory_enabled / journal_enabled as enabled. A switch with
-// `onValue` is the opposite: off unless every key holds that value.
+// `onValue` is the opposite: off unless every key holds that value. A switch
+// with `offValue` reads on unless a key holds that value.
 export function switchValue(config: Record<string, unknown>, field: FieldDef): boolean {
   if (field.onValue !== undefined) {
     return fieldPaths(field).every((path) => readPath(config, path) === field.onValue);
+  }
+  if (field.offValue !== undefined) {
+    return fieldPaths(field).every((path) => readPath(config, path) !== field.offValue);
   }
   return fieldPaths(field).every((path) => readPath(config, path) !== false);
 }

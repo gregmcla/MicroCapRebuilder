@@ -143,3 +143,14 @@ def test_fetch_bench_series_uses_period_not_start_end(monkeypatch):
     assert "start" not in calls["kwargs"] and "end" not in calls["kwargs"]
     assert calls["period"] in {"1mo", "3mo", "6mo", "1y", "2y", "5y", "max"}
     assert len(s) >= 1 and float(s.iloc[-1]) == 410.0
+
+
+def test_book_regime_reads_each_desks_own_label_and_never_fetches():
+    # Each desk's label comes from its own benchmark (state.regime); the book
+    # used to fetch the fleet default's regime with no benchmark at all.
+    from digest_service import _book_regime
+    assert _book_regime({"a": "SIDEWAYS", "b": "SIDEWAYS"})["label"] == "SIDEWAYS"
+    mixed = _book_regime({"sp_desk": "BULL", "rut_desk": "BEAR"})
+    assert mixed["label"] == "MIXED"
+    assert mixed["by_desk"] == {"sp_desk": "BULL", "rut_desk": "BEAR"}
+    assert _book_regime({})["label"] == "UNKNOWN"

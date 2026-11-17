@@ -7,11 +7,14 @@ Detects market regime based on benchmark position relative to moving averages:
 - BEAR: Benchmark below both 50-day and 200-day SMA
 - SIDEWAYS: Mixed signals (above one, below the other)
 
+The label is recorded on trades and drives the regime stop only in
+``regime.stop_mode: by_label``. What the PM sees by default is the Trend and
+Risk-weather view in ``market_trend.py`` (``regime.pm_view``). Nothing blocks
+buys or sizes positions by the label.
+
 Usage:
     from market_regime import get_market_regime, MarketRegime
-    regime = get_market_regime()
-    if regime == MarketRegime.BEAR:
-        # Reduce position sizes or skip buying
+    regime = get_market_regime(benchmark_symbol="^GSPC")
 """
 
 import json
@@ -220,36 +223,50 @@ def regime_enabled(config: Optional[dict]) -> bool:
     return ((config or {}).get("regime") or {}).get("enabled") is not False
 
 
-def get_position_size_multiplier(regime: MarketRegime) -> float:
+# ─── Per-desk regime switches (2026-11 redesign, both on by default) ─────────
+PM_VIEW_TREND_WEATHER = "trend_weather"
+PM_VIEW_CLASSIC = "classic"
+PM_VIEWS = (PM_VIEW_TREND_WEATHER, PM_VIEW_CLASSIC)
+STOP_MODE_FLAT = "flat"
+STOP_MODE_BY_LABEL = "by_label"
+STOP_MODES = (STOP_MODE_FLAT, STOP_MODE_BY_LABEL)
+
+# Regime stop % below entry by label (by_label mode, and the flat value's source).
+DEFAULT_REGIME_STOPS = {"BULL": 8.0, "SIDEWAYS": 7.0, "BEAR": 6.0}
+DEFAULT_FLAT_STOP_PCT = 7.0
+
+
+def _regime_block(config: Optional[dict]) -> dict:
+    block = (config or {}).get("regime")
+    return block if isinstance(block, dict) else {}
+
+
+def pm_view(config: Optional[dict]) -> str:
+    """What the PM is told about the market: ``trend_weather`` (default) or ``classic``."""
+    value = _regime_block(config).get("pm_view")
+    return value if value in PM_VIEWS else PM_VIEW_TREND_WEATHER
+
+
+def stop_mode(config: Optional[dict]) -> str:
+    """How the regime stop is set: ``flat`` (default) or ``by_label``."""
+    value = _regime_block(config).get("stop_mode")
+    return value if value in STOP_MODES else STOP_MODE_FLAT
+
+
+def regime_stop_pct(config: Optional[dict], regime: MarketRegime) -> float:
+    """The regime stop's distance below entry, in percent.
+
+    ``by_label``: the desk's ``enhanced_trading.layer1.regime_stops`` for the
+    label (8/7/6 when absent; 8 for a label it does not list, UNKNOWN included).
+    ``flat``: one distance whatever the label, the desk's SIDEWAYS value (7%
+    unless the desk set its own; MAX2's 5/5/5 stays 5%). Every desk read
+    SIDEWAYS when this shipped, so flat keeps each live stop where it was.
     """
-    Get position size multiplier based on market regime.
-
-    Args:
-        regime: Current market regime
-
-    Returns:
-        Multiplier (0.0 to 1.0) for position sizing
-    """
-    multipliers = {
-        MarketRegime.BULL: 1.0,
-        MarketRegime.SIDEWAYS: 1.0,
-        MarketRegime.BEAR: 1.0,
-        MarketRegime.UNKNOWN: 1.0,
-    }
-    return multipliers.get(regime, 0.5)
-
-
-def should_buy_new_positions(regime: MarketRegime) -> bool:
-    """
-    Determine if new positions should be opened based on regime.
-
-    Args:
-        regime: Current market regime
-
-    Returns:
-        True if buying is allowed, False otherwise
-    """
-    return regime in [MarketRegime.BULL, MarketRegime.SIDEWAYS, MarketRegime.UNKNOWN]
+    layer1 = ((config or {}).get("enhanced_trading") or {}).get("layer1") or {}
+    stops = layer1.get("regime_stops") or DEFAULT_REGIME_STOPS
+    if stop_mode(config) == STOP_MODE_FLAT:
+        return float(stops.get("SIDEWAYS", DEFAULT_FLAT_STOP_PCT))
+    return float(stops.get(regime.value, 8.0))
 
 
 def print_regime_report():
@@ -269,7 +286,6 @@ def print_regime_report():
     print(f"  50-day SMA:  ${analysis.sma_50:,.2f} ({'above' if analysis.above_50 else 'below'})")
     print(f"  200-day SMA: ${analysis.sma_200:,.2f} ({'above' if analysis.above_200 else 'below'})")
     print(f"\n  Regime: {emoji.get(analysis.regime, '')} {analysis.regime.value} ({analysis.regime_strength})")
-    print(f"  Position multiplier: {get_position_size_multiplier(analysis.regime):.0%}")
     print()
 
 

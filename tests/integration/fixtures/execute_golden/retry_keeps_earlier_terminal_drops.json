@@ -101,7 +101,7 @@
   "lock=0 atomic=0 books=168b926fd7 post_mortem.save",
   "lock=0 atomic=0 books=168b926fd7 learning.apply_weights",
   "lock=0 atomic=0 books=168b926fd7 recent_trades",
-  "lock=0 atomic=0 books=168b926fd7 reflection.llm {\"regime\": \"UNKNOWN\", \"trades\": 1}",
+  "lock=0 atomic=0 books=168b926fd7 reflection.llm {\"regime\": \"UP\", \"trades\": 1}",
   "lock=0 atomic=0 books=168b926fd7 trace.attach_execute_step {\"drops\": [\"BBB decision_drift\"], \"fills\": [\"SSS\"]}",
   "lock=0 atomic=0 books=168b926fd7 evaluation.human_decisions",
   "lock=0 atomic=0 books=168b926fd7 evaluation.execution",

@@ -26,6 +26,11 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from portfolio_constraints import ConstraintPolicy, EnforcementMode
+
+# Market-regime switches (first value is the default). Mirrors market_regime,
+# which this module does not import: it pulls in the market-data stack.
+REGIME_PM_VIEWS = ("trend_weather", "classic")
+REGIME_STOP_MODES = ("flat", "by_label")
 from llm_provider import SUPPORTED_PROVIDERS, SUPPORTED_REASONING_EFFORTS
 
 
@@ -233,6 +238,11 @@ class PortfolioConfigV5(BaseModel):
             raise ValueError("regime must be an object")
         if "enabled" in (regime_cfg or {}) and not isinstance(regime_cfg["enabled"], bool):
             raise ValueError("regime.enabled must be true or false")
+        # The 2026-11 redesign's per-desk switches, new behaviour on when absent.
+        # Same values as market_regime.PM_VIEWS / STOP_MODES (a test pins it).
+        for key, allowed in (("pm_view", REGIME_PM_VIEWS), ("stop_mode", REGIME_STOP_MODES)):
+            if key in (regime_cfg or {}) and regime_cfg[key] not in allowed:
+                raise ValueError(f"regime.{key} must be one of: {', '.join(allowed)}")
 
         forbidden_secrets = {
             "api_key", "openai_api_key", "anthropic_api_key", "llm_api_key"

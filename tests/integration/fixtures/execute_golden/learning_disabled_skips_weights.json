@@ -38,7 +38,7 @@
   "lock=0 atomic=0 books=b3cc00e510 post_mortem.analyze {\"avg_cost\": 100.0}",
   "lock=0 atomic=0 books=b3cc00e510 post_mortem.save",
   "lock=0 atomic=0 books=b3cc00e510 recent_trades",
-  "lock=0 atomic=0 books=b3cc00e510 reflection.llm {\"regime\": \"UNKNOWN\", \"trades\": 1}",
+  "lock=0 atomic=0 books=b3cc00e510 reflection.llm {\"regime\": \"UP\", \"trades\": 1}",
   "lock=0 atomic=0 books=b3cc00e510 trace.attach_execute_step {\"drops\": [], \"fills\": [\"SSS\"]}",
   "lock=0 atomic=0 books=b3cc00e510 evaluation.human_decisions",
   "lock=0 atomic=0 books=b3cc00e510 evaluation.execution",

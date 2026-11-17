@@ -118,6 +118,28 @@ the dashboard, so desks can be compared. Off does not restore the PM's own stop:
 volatility stop (entry -8%, or -10% above 5% ATR) still applies. MAX2's 5/5/5 lives in
 `regime_stops`, so off removes its 5% stop too.
 
+**Market regime redesign (2026-11, `docs/review/2026-11-regime-proposal.md`).** Two more
+per-desk switches, both on when absent, used only while `regime.enabled` is on:
+- `regime.pm_view` (`trend_weather` | `classic`). The PM's market block states the
+  benchmark's **Trend** (UP/DOWN against the 200-day with a 2% buffer, ~2-3 flips a
+  year), where it sits against the 50-day, and **Risk weather** (CALM/NORMAL/STORMY
+  from VIX and the index's 20-day swings against their 1-year median), from
+  `market_trend.py`. Completed daily bars only (today's bar only from 17:00 ET; the
+  download refuses cache entries older than the 17:00 cutoff), no fallback symbol. Too
+  few bars, a stale last bar or a failed download is UNKNOWN: the block is left out of
+  the prompt with no caveat, logged, recorded in the decision trace
+  (`regime_detection.market_view`) and shown in Operations (`GET /api/system/market-view`,
+  Market View in both views). Self-written lessons are filtered by Trend; old tags read
+  BULL as UP, BEAR as DOWN and SIDEWAYS as either. `classic` restores the 3-way label.
+- `regime.stop_mode` (`flat` | `by_label`). Flat: the regime stop sits one distance
+  below entry whatever the label, the desk's `regime_stops.SIDEWAYS` (7%; MAX2 5%).
+  Every label read SIDEWAYS when this shipped, so it moved no live stop; it stops a BEAR
+  flip tightening to 6% and a BULL flip loosening to 8%. The regime stop still overrules
+  a wider PM stop (Greg, 2026-11-03). `by_label` restores 8/7/6.
+The 3-way label is still worked out, recorded on trades (`regime_at_entry`) and shown.
+`should_buy_new_positions` (never called) and the all-1.0 position-size multiplier are
+gone; `strategy_health` and the digest read each desk's own benchmark.
+
 **Lesson approval (2026-11-06).** The Learning view lets the operator approve or demote each lesson. An approved lesson reaches that desk's PM while Memory is on, labelled as approved by the operator, and lapses if its wording or the desk's DNA changes. Ledger-bound promotion is unchanged and has never fired. See `docs/learning-governance.md`.
 
 ## PM response contract (2026-09-07)

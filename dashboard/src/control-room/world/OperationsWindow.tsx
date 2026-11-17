@@ -5,9 +5,16 @@ import { setWorldOn } from "./worldSwitch";
 import { useIntegrity } from "../chrome/useIntegrity";
 import { crApi } from "../lib/api";
 import { pct, usd } from "../lib/format";
-import { useFleetHealth, useOperatorHealth, useSystemEvents, useSystemLogs } from "../lib/hooks";
+import { useFleetHealth, useMarketView, useOperatorHealth, useSystemEvents, useSystemLogs } from "../lib/hooks";
 import type { Obligation } from "../lib/types";
-import { eventRows, filterOperations, pipelineRows, type OperationsStream } from "../operations/derive";
+import {
+  eventRows,
+  filterOperations,
+  marketViewHealth,
+  pipelineRows,
+  scopedMarketViews,
+  type OperationsStream,
+} from "../operations/derive";
 import { to } from "../router";
 import type { SceneDesk } from "./engine/scene";
 
@@ -38,6 +45,7 @@ function SystemTab({ obligations, desks }: { obligations: Obligation[]; desks: S
   const lights = useIntegrity();
   const operator = useOperatorHealth();
   const fleet = useFleetHealth();
+  const market = useMarketView();
   const logs = useSystemLogs();
   const narrative = useQuery({ queryKey: ["cr", "operational-narrative"], queryFn: () => crApi.systemNarrative(), enabled: false, retry: false, meta: { silentError: true } });
   const md = operator.data?.market_data;
@@ -92,6 +100,28 @@ function SystemTab({ obligations, desks }: { obligations: Obligation[]; desks: S
           )}
         </div>
       </div>
+      <h3>Market View</h3>
+      {market.data ? (
+        <table className="lm-tb">
+          <thead>
+            <tr><th>Benchmark</th><th>Desks</th><th>Trend</th><th>Risk Weather</th><th>Status</th><th>Input</th></tr>
+          </thead>
+          <tbody>
+            {scopedMarketViews(market.data, null).map((v) => (
+              <tr key={v.symbol}>
+                <td>{v.symbol}</td>
+                <td>{v.desks.map((id) => desks.find((d) => d.id === id)?.name ?? id).join(", ")}</td>
+                <td>{v.status === "OK" && v.trend ? titleCase(v.trend) : ""}</td>
+                <td>{v.status === "OK" && v.weather ? titleCase(v.weather) : ""}</td>
+                <td className={v.status === "OK" ? "" : "amb"}>{v.status === "OK" ? "Known" : "Unknown"}</td>
+                <td>{marketViewHealth(v)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <p className="lm-empty">{market.isError ? "Market view unavailable." : "Reading…"}</p>
+      )}
       <h3>Scan Provenance</h3>
       <table className="lm-tb">
         <thead>
