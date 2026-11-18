@@ -5,7 +5,7 @@
   "instance_id": "REPLACE_EXPLICIT_DESIGNATED_HOST_ID",
   "manifest_sha256": "REPLACE_VERIFIED_FINAL_BUILD_MANIFEST_SHA256",
   "runtime_sha256": "REPLACE_APPROVED_NONSECRET_RUNTIME_FILE_SHA256",
-  "services": ["mcr-api.service", "mcr-bot.service", "mcr-scan.timer", "mcr-update.timer", "mcr-ingest.timer", "mcr-catchup.timer", "mcr-backup.timer", "mcr-health.timer", "mcr-book-backup.socket"],
+  "services": ["mcr-api.service", "mcr-scan.timer", "mcr-update.timer", "mcr-ingest.timer", "mcr-catchup.timer", "mcr-backup.timer", "mcr-health.timer", "mcr-book-backup.socket"],
   "recovery_acknowledgements": {},
   "historical_analysis_acknowledgements": {}
 }

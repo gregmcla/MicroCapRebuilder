@@ -14,7 +14,7 @@ import socket
 import subprocess
 from pathlib import Path
 
-ALLOWED_UNITS = {'mcr-api.service', 'mcr-bot.service', 'mcr-scan.timer', 'mcr-update.timer',
+ALLOWED_UNITS = {'mcr-api.service', 'mcr-scan.timer', 'mcr-update.timer',
                  'mcr-ingest.timer', 'mcr-catchup.timer', 'mcr-backup.timer', 'mcr-health.timer',
                  'mcr-book-backup.socket'}
 

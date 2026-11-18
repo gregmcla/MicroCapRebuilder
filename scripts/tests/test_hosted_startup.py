@@ -159,7 +159,7 @@ def setup(tmp_path):
     data=tmp_path/'data'; data.mkdir()
     approval=tmp_path/'activation.json'; approval.write_text(json.dumps({'version':1,'authorized':True,'profile':'canonical',
         'instance_id':instance.read_text(),'manifest_sha256':boot.sha(app/'BUILD-MANIFEST.json'),'runtime_sha256':boot.sha(runtime),
-        'services':['mcr-api.service','mcr-bot.service','mcr-backup.timer'],'recovery_acknowledgements':{}}))
+        'services':['mcr-api.service','mcr-scan.timer','mcr-backup.timer'],'recovery_acknowledgements':{}}))
     calls=[]
     args=dict(approval_file=approval,app_root=app,data_root=data,runtime_file=runtime,instance_file=instance,
               control_root=controls,operator_fence=tmp_path/'operator-fenced',unit_state=lambda unit:'enabled',
@@ -169,7 +169,7 @@ def setup(tmp_path):
 
 def test_ordinary_reboots_resume_only_approved_enabled_services(setup):
     args,calls=setup
-    args['unit_state']=lambda unit:'disabled' if unit=='mcr-bot.service' else 'enabled'
+    args['unit_state']=lambda unit:'disabled' if unit=='mcr-scan.timer' else 'enabled'
     first=boot.startup(**args)
     assert first['services']==['mcr-api.service','mcr-backup.timer'] and calls==first['services']
     # An ordinary reboot removes /run authority; startup checks recreate it.
@@ -180,7 +180,7 @@ def test_ordinary_reboots_resume_only_approved_enabled_services(setup):
     assert not any('analyze' in call or 'execute' in call or 'retry' in call for call in calls)
 
 
-@pytest.mark.parametrize('reason',['fence','identity','runtime','source','disk','state','service','unauthorized'])
+@pytest.mark.parametrize('reason',['fence','identity','runtime','source','disk','state','service','retired_bot','unauthorized'])
 def test_startup_failure_leaves_all_writers_blocked(setup,reason):
     args,calls=setup
     (args['control_root']/'armed').touch()
@@ -193,6 +193,7 @@ def test_startup_failure_leaves_all_writers_blocked(setup,reason):
     else:
         doc=json.loads(args['approval_file'].read_text())
         if reason=='service':doc['services'].append('mcr-execute.service')
+        elif reason=='retired_bot':doc['services'].append('mcr-bot.service')
         else:doc['authorized']=False
         args['approval_file'].write_text(json.dumps(doc))
     with pytest.raises(ValueError):boot.startup(**args)

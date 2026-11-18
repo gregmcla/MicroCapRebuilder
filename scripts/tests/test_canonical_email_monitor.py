@@ -113,8 +113,8 @@ def test_permitted_units_match_startup_allowlist():
     tree=ast.parse(startup)
     allowed=next(ast.literal_eval(node.value) for node in tree.body
                  if isinstance(node,ast.Assign) and any(getattr(t,'id',None)=='ALLOWED_UNITS' for t in node.targets))
-    assert set(g.BASELINE_SERVICES)|set(g.JOB_TIMERS)|set(g.STANDALONE_JOBS)==allowed
-    assert set(g.OPTIONAL_UNITS)=={*g.JOB_TIMERS,*g.JOB_TIMERS.values(),*g.STANDALONE_JOBS}
+    assert set(g.BASELINE_SERVICES)|set(g.JOB_TIMERS)==allowed
+    assert set(g.OPTIONAL_UNITS)=={*g.JOB_TIMERS,*g.JOB_TIMERS.values()}
 
 
 def test_approved_job_timers_accept_and_others_stay_forbidden(canonical):
@@ -123,7 +123,7 @@ def test_approved_job_timers_accept_and_others_stay_forbidden(canonical):
     assert m.contained()[0]['services']==services
     states['mcr-scan.service']['ActiveState']='activating'  # a scheduled scan mid-run
     m.contained()
-    for unit in ['mcr-ingest.timer','mcr-catchup.service','mcr-bot.service']:
+    for unit in ['mcr-ingest.timer','mcr-catchup.service']:
         saved=states[unit];states[unit]={'ActiveState':'active','UnitFileState':'enabled'}
         with pytest.raises(ValueError,match='unapproved service'):m.contained()
         states[unit]=saved
@@ -224,7 +224,7 @@ def test_known_bounded_backup_allows_temporary_fence_and_api_drain(canonical,mon
     m,e,a,v,states,_=canonical;monkeypatch.setattr(m,'backup_in_progress',lambda:True)
     write(m.CONTROL/'fenced','');states['mcr-api.service']['ActiveState']='deactivating'
     assert m.contained()[3] is True
-    states['mcr-bot.service']['ActiveState']='active'
+    states['mcr-scan.timer']={'ActiveState':'active','UnitFileState':'enabled'}
     with pytest.raises(ValueError,match='unapproved service'):m.contained()
 
 
@@ -257,7 +257,7 @@ def test_disabled_or_failed_approved_service_refuses(canonical,unit):
     with pytest.raises(ValueError):m.contained()
 
 
-@pytest.mark.parametrize('unit',['mcr-bot.service','mcr-scan.timer','mcr-update.service','mcr-ingest.timer','mcr-catchup.timer'])
+@pytest.mark.parametrize('unit',['mcr-scan.timer','mcr-update.service','mcr-ingest.timer','mcr-catchup.timer'])
 def test_unapproved_services_refuse(canonical,unit):
     m,e,a,v,states,_=canonical;states[unit]={'ActiveState':'active','UnitFileState':'enabled'}
     with pytest.raises(ValueError):m.contained()
@@ -272,7 +272,7 @@ def test_nonsecret_runtime_rejects_credentials_even_if_hash_bound(canonical):
 
 
 @pytest.mark.parametrize('field,value',[('budget_bytes',0),('min_free_bytes',1),('backup_max_age_hours',100),
-    ('unit_hashes',{}),('services',['mcr-bot.service']),('manifest_sha256','bad')])
+    ('unit_hashes',{}),('services',['mcr-bot.service']),('services',['mcr-api.service','mcr-book-backup.socket','mcr-backup.timer','mcr-health.timer','mcr-bot.service']),('manifest_sha256','bad')])
 def test_invalid_expectations_fail_closed(canonical,field,value):
     m,e,*_=canonical;write(m.EXPECTED,{**e,field:value})
     with pytest.raises(ValueError):m.contained()

@@ -22,8 +22,12 @@ sys.path.insert(0, str(ROOT / 'scripts'))
 from hosted_runtime import control_dir, writer_lease, enabled, profile, admission_ready, service_authorized
 from native_backup import create, usage_bytes
 
-UNITS = ('mcr-api.service', 'mcr-bot.service', 'mcr-scan.service', 'mcr-update.service',
-         'mcr-ingest.service', 'mcr-catchup.service')
+# Long-running writers (stopped and restarted around a capture) and the
+# scheduled jobs (waited for, never stopped). The Telegram bot unit was retired
+# with the bot in review phase 4; on the server it stays masked.
+LONG_RUNNING = ('mcr-api.service',)
+JOB_UNITS = ('mcr-scan.service', 'mcr-update.service', 'mcr-ingest.service', 'mcr-catchup.service')
+UNITS = LONG_RUNNING + JOB_UNITS
 
 
 def run_command(job, arguments):
@@ -31,7 +35,6 @@ def run_command(job, arguments):
         'api': [sys.executable, '-m', 'uvicorn', 'api.main:app', '--host', '127.0.0.1',
                 '--port', '8001', '--workers', '1', '--timeout-graceful-shutdown', '2700',
                 '--no-proxy-headers'],
-        'bot': [sys.executable, 'scripts/telegram_bot.py'],
         'scan': ['bash', 'cron/scan.sh'], 'update': ['bash', 'cron/update.sh'],
         'ingest': ['bash', 'cron/ingest.sh'],
         'catchup': [sys.executable, 'scripts/maintenance_catchup.py'],
@@ -42,17 +45,15 @@ def run_command(job, arguments):
     if not enabled() or os.getenv('TZ') != 'America/New_York':
         raise ValueError('explicit hosted mode and Eastern timezone required')
     if profile() == 'rehearsal' and job not in {'api', 'cli'}:
-        raise ValueError('rehearsal forbids production bot and scheduled maintenance')
+        raise ValueError('rehearsal forbids scheduled maintenance')
     if profile() == 'canonical':
-        unit = {'api': 'mcr-api.service', 'bot': 'mcr-bot.service', 'scan': 'mcr-scan.timer',
+        unit = {'api': 'mcr-api.service', 'scan': 'mcr-scan.timer',
                 'update': 'mcr-update.timer', 'ingest': 'mcr-ingest.timer', 'catchup': 'mcr-catchup.timer'}.get(job)
         if unit and not service_authorized(unit):
             raise RuntimeError('service not included in operator startup approval')
-    if job == 'bot' and (not os.getenv('TELEGRAM_CHAT_ID') or not os.getenv('TELEGRAM_BOT_TOKEN')):
-        raise ValueError('canonical bot requires the restricted chat and credentials')
     if profile() == 'synthetic':
         if job != 'api':
-            raise ValueError('synthetic pilot permits API health only; all writers/bot disabled')
+            raise ValueError('synthetic pilot permits API health only; all writers disabled')
         # No action route can pass HostedRequestGuard in this profile.
         return _exit_code(subprocess.run(commands[job], cwd=ROOT).returncode)
     # Hold across descendants. Detached finalizers obtain an additional lease.
@@ -87,14 +88,14 @@ def unit_children(properties):
     if own.exists():
         pids.update(int(line) for line in own.read_text().split())
     # The wrapper and Python child normally coexist: the wrapper is MainPID.
-    # Only the two documented API/bot executables are acceptable idle children.
+    # Only the documented API executable is an acceptable idle child.
     busy = []
     for pid in pids - {main}:
         try:
             command = (Path('/proc') / str(pid) / 'cmdline').read_bytes().replace(b'\x00', b' ')
         except FileNotFoundError:
             continue
-        if b'uvicorn api.main:app' not in command and b'scripts/telegram_bot.py' not in command:
+        if b'uvicorn api.main:app' not in command:
             busy.append(pid)
     return busy
 
@@ -205,15 +206,15 @@ def capture(source_package, backup_root, budget_bytes=0, timeout=2700):
             properties, unknown = settled_unknown()
             if unknown:
                 raise RuntimeError('unmanaged mcr-account process; snapshot aborted')
-            busy_jobs = any(properties[unit].get('ActiveState') in {'active', 'activating', 'deactivating'} for unit in UNITS[2:])
+            busy_jobs = any(properties[unit].get('ActiveState') in {'active', 'activating', 'deactivating'} for unit in JOB_UNITS)
             api_idle = 'mcr-api.service' not in started_units or quiescence()
-            children = any(unit_children(properties[unit]) for unit in UNITS[:2])
+            children = any(unit_children(properties[unit]) for unit in LONG_RUNNING)
             if not busy_jobs and api_idle and not children:
                 break
             if _clock() >= deadline:
                 raise RuntimeError('drain timed out; snapshot aborted without force-killing work')
             _sleep(2)
-        for unit in sorted(started_units & set(UNITS[:2])):
+        for unit in sorted(started_units & set(LONG_RUNNING)):
             subprocess.run(['systemctl', 'stop', unit], check=True, timeout=max(1, deadline-_clock()))
         if any(systemd_properties(unit).get('ActiveState') in {'active', 'activating', 'deactivating'} for unit in UNITS):
             raise RuntimeError('writer service did not stop')
@@ -253,7 +254,7 @@ def managed_capture(roots, store, controls, budget_bytes=0, *, synthetic=False, 
 
 
 def capture_main(args):
-    active = {unit for unit in UNITS[:2] if systemd_properties(unit).get('ActiveState') == 'active'}
+    active = {unit for unit in LONG_RUNNING if systemd_properties(unit).get('ActiveState') == 'active'}
     try:
         result = capture(args.source_package, args.backup_root, args.budget_bytes, args.timeout)
         print(result)
@@ -326,7 +327,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest='command', required=True)
     run = sub.add_parser('run')
-    run.add_argument('job', choices=['api','bot','scan','update','ingest','catchup','cli'])
+    run.add_argument('job', choices=['api','scan','update','ingest','catchup','cli'])
     run.add_argument('arguments', nargs=argparse.REMAINDER)
     snap = sub.add_parser('capture')
     snap.add_argument('--source-package', type=Path, required=True)

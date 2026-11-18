@@ -91,8 +91,7 @@ BASELINE_SERVICES = ('mcr-api.service', 'mcr-book-backup.socket', 'mcr-backup.ti
 # Together with the baseline this equals hosted_startup.ALLOWED_UNITS.
 JOB_TIMERS = {'mcr-scan.timer': 'mcr-scan.service', 'mcr-update.timer': 'mcr-update.service',
               'mcr-ingest.timer': 'mcr-ingest.service', 'mcr-catchup.timer': 'mcr-catchup.service'}
-STANDALONE_JOBS = ('mcr-bot.service',)
-OPTIONAL_UNITS = (*JOB_TIMERS, *JOB_TIMERS.values(), *STANDALONE_JOBS)
+OPTIONAL_UNITS = (*JOB_TIMERS, *JOB_TIMERS.values())
 UNIT_NAMES = ['mcr-startup.service', 'mcr-api.service', 'mcr-book-backup.service',
     'mcr-book-backup.socket', 'mcr-backup.service', 'mcr-backup.timer',
     'mcr-health.service', 'mcr-health.timer', 'mcr-alert.service',
@@ -111,8 +110,6 @@ def approved_job_units(services):
     for name in services:
         if name in JOB_TIMERS:
             units += [name, JOB_TIMERS[name]]
-        elif name in STANDALONE_JOBS:
-            units.append(name)
     return units
 
 
@@ -120,7 +117,7 @@ def check_services(services):
     if (not isinstance(services, list) or not all(isinstance(s, str) for s in services)
             or len(set(services)) != len(services)
             or not set(BASELINE_SERVICES) <= set(services)
-            or not set(services) <= {*BASELINE_SERVICES, *JOB_TIMERS, *STANDALONE_JOBS}):
+            or not set(services) <= {*BASELINE_SERVICES, *JOB_TIMERS}):
         raise ValueError('unexpected service whitelist')
     return services
 

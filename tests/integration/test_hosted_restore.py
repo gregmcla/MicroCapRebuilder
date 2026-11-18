@@ -121,7 +121,7 @@ def test_ordinary_startup_with_historical_authority_preserves_books_and_fences(s
     approval = tmp_path/'approval.json'
     approval.write_text(json.dumps({'version': 1, 'authorized': True, 'profile': 'canonical',
         'instance_id': instance.read_text(), 'manifest_sha256': boot.sha(manifest),
-        'runtime_sha256': boot.sha(runtime), 'services': ['mcr-api.service', 'mcr-bot.service'],
+        'runtime_sha256': boot.sha(runtime), 'services': ['mcr-api.service', 'mcr-scan.timer'],
         'historical_analysis_acknowledgements': history, 'recovery_acknowledgements': {}}))
     calls = []
     args = dict(approval_file=approval, app_root=app, data_root=data, runtime_file=runtime,
