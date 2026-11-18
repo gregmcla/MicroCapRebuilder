@@ -195,7 +195,9 @@ def test_daemon_worker_count_covers_queued_and_running(monkeypatch):
 def test_timer_schedule_preserves_et_dst_and_manual_actions():
     schedule = json.loads((DEPLOY / "schedule.json").read_text())
     assert not schedule["auto_analyze"] and not schedule["auto_execute"]
-    assert not schedule["timers_installed_enabled"]
+    # Descriptive only (no code reads it): the job timers run on the server.
+    # Analyze and execute stay manual whatever this says.
+    assert schedule["timers_installed_enabled"] is True
     et = ZoneInfo(schedule["timezone"])
     utc = ZoneInfo("UTC")
     assert datetime(2026, 3, 6, 6, 30, tzinfo=et).astimezone(utc).hour == 11

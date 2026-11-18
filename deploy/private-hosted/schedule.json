@@ -25,5 +25,5 @@
   },
   "auto_analyze": false,
   "auto_execute": false,
-  "timers_installed_enabled": false
+  "timers_installed_enabled": true
 }

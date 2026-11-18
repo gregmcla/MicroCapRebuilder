@@ -4,9 +4,8 @@
 # The backlog was cleared in review phase 8 (2026-11-03); CI checks the
 # whole repository, so any finding fails the run.
 
-# Not application code: article-final-audit holds prose excerpts (not
-# runnable), and .claude holds vendored Claude Code skill scripts.
-extend-exclude = ["article-final-audit", ".claude"]
+# Not application code: .claude holds vendored Claude Code skill scripts.
+extend-exclude = [".claude"]
 
 [lint]
 select = ["F", "E9"]
