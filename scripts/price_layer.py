@@ -15,7 +15,7 @@ decisions: it wraps the existing ones.
     Current price, prior close   fetch_prices_batch           live_bars, 5d daily
     Extended-hours print         fetch_extended_hours_prices  live_bars, 1m
     Last observed print          fetch_last_observed_prices   live_bars, 1m
-    Benchmark level              fetch_benchmark_value        daily_bars, index guards
+    Benchmark level              fetch_benchmark_value        live_bars, index guards
     Public.com quotes            live_quotes                  public_quotes.fetch_live_quotes
     Company info                 company_info                 yfinance Ticker.info
 
@@ -582,13 +582,22 @@ def fetch_benchmark_value(config: dict, last_good: Optional[float] = None) -> Op
     ETF is still used by `market_regime` for regime detection, where a
     same-shape proxy is fine — it is only unusable as a *level* in this series.
 
+    Uncached (2026-11-19): it used `daily_bars`, whose cache keeps a frame 4h in
+    session and 12h after it. The 09:32 update cached a 5-day frame ending in
+    the still-open session; the 12:00 and 16:15 runs reused it, so the saved
+    level was the morning print, not the close (MAX 2026-11-19: 7406.57 against
+    a 7175.83 ^GSPC close, 3.2% off; 75-100% of live rows since late July). The
+    after-ingest true-up keeps `benchmark_value` as saved, so nothing corrected
+    it. `live_bars` never reads or writes the cache and keeps the same
+    mismatched-ticker guard, so each run records the level at that moment.
+
     Args:
         config: desk config; reads `benchmark_symbol`.
         last_good: most recent trusted level for this symbol, when known.
     """
     symbol = config.get("benchmark_symbol", "^RUT")
     try:
-        df = daily_bars(symbol, period="5d", interval="1d", progress=False)
+        df = live_bars(symbol, period="5d", interval="1d", progress=False)
     except Exception as e:
         _diag.warning("benchmark fetch failed for %s: %s", symbol, e)
         return None
