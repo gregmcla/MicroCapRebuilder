@@ -184,10 +184,12 @@ Audience facts in the brief (2026-11-20, on a branch for v60, enabled on no desk
 `numberOfAnalystOpinions` from the `.info` this Analyze scored the candidate with, else the shared
 `.info` cache record (holdings). `volume_surge` (RAW_VALUE/MARKET_BEHAVIOR/bar_store) is mean volume
 over the last 10 sessions / last 63, 2 dp, from one `market_store.current_frames` read
-(`scripts/audience_facts.py`). Local data only, no network. A missing figure, fewer than 63 bars or a
-store that is not current shows `UNKNOWN` (status UNKNOWN), never 0, so it cannot support a buy. Yahoo
-omits the analyst field for uncovered names, so those read UNKNOWN too. Off or absent leaves the prompt
-byte-identical. Scoring, gates and sizing do not read them.
+(`scripts/audience_facts.py`). Local data only, no network. Yahoo omits the analyst field for
+uncovered names, so a real company record (`quoteType` EQUITY with a positive `marketCap`) without it
+and without a rating reads `0` ("Yahoo lists no analyst coverage"), with the record's own provenance; a
+cited 0 can support a buy (Greg's call, 2026-11-20). No record, a failed or partial fetch, an ETF, fewer
+than 63 bars or a store that is not current shows `UNKNOWN` (status UNKNOWN), which cannot support a buy.
+Off or absent leaves the prompt byte-identical. Scoring, gates and sizing do not read them.
 
 Trace receipts include per-attempt input/cache/output usage, prompt hash, schema,
 limits and stop reason. Thinking-token usage is not independently available and

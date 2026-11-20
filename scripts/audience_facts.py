@@ -14,8 +14,11 @@ Two readings per ticker, for the PM brief behind the per-desk
   Yahoo's ``averageVolume10days``/``averageVolume`` are not used: they ride on
   the ``.info`` record and can be days old.
 
-A ticker with no figure has no entry: callers show UNKNOWN, never 0. Nothing
-here feeds scoring, gates or sizing.
+Yahoo leaves the analyst field out when nobody covers a stock, so a real
+company record without it reads 0 ("Yahoo lists no analyst coverage"). A
+ticker with no figure at all (no record, or a failed or partial fetch) has no
+entry: callers show UNKNOWN, never a guessed 0. Nothing here feeds scoring,
+gates or sizing.
 """
 
 from __future__ import annotations
@@ -60,10 +63,47 @@ class AudienceReading:
     volume: dict[str, Observation] = field(default_factory=dict)
 
 
+def is_company_record(info: Optional[dict]) -> bool:
+    """True for a populated Yahoo ``.info`` of a listed company.
+
+    The test is ``quoteType == "EQUITY"`` and a positive, finite
+    ``marketCap``. A failed or partial fetch does not pass: an empty dict, a
+    lone ``trailingPegRatio``, a ``quoteType: NONE`` shell for a delisted
+    name, or a sector-only view of a stale record. Nor does an ETF or fund,
+    which has no analyst coverage to speak of.
+    """
+    info = info or {}
+    if str(info.get("quoteType") or "").upper() != "EQUITY":
+        return False
+    try:
+        cap = float(info.get("marketCap"))
+    except (TypeError, ValueError):
+        return False
+    return math.isfinite(cap) and cap > 0
+
+
+def _has_count(info: Optional[dict]) -> bool:
+    return (info or {}).get(ANALYST_INFO_KEY) is not None
+
+
 def analyst_count(info: Optional[dict]) -> Optional[int]:
-    """``numberOfAnalystOpinions`` as a non-negative int; None when absent or bad."""
-    raw = (info or {}).get(ANALYST_INFO_KEY)
-    if raw is None or isinstance(raw, bool):
+    """Sell-side analysts covering the stock; None when it cannot be told.
+
+    Yahoo never reports a count of 0: for a stock nobody covers it leaves
+    ``numberOfAnalystOpinions`` out. So a real company record without the
+    field is 0, unless it still carries a rating (``recommendationKey`` other
+    than "none"), which contradicts "no coverage". Anything that is not a
+    real company record, or a count that is not a non-negative whole number,
+    is None (UNKNOWN).
+    """
+    info = info or {}
+    raw = info.get(ANALYST_INFO_KEY)
+    if raw is None:
+        if not is_company_record(info):
+            return None
+        rating = str(info.get("recommendationKey") or "none").strip().lower()
+        return 0 if rating == "none" else None
+    if isinstance(raw, bool):
         return None
     try:
         number = float(raw)
@@ -184,10 +224,12 @@ def read_audience(candidates: Iterable[dict], held_tickers: Iterable[str], *,
                   frames_reader: Optional[Callable] = None) -> AudienceReading:
     """Both readings for every candidate and holding. Local data only; never raises.
 
-    A candidate with a non-empty ``.info`` in this run's ``info_cache`` takes
-    its analyst count from that record alone (absent there means UNKNOWN, not
-    an older cached number). Holdings, and candidates the run has no ``.info``
-    for, use the shared cache record, loaded once and only if needed.
+    A candidate whose ``.info`` in this run's ``info_cache`` is a real company
+    record (or carries a count) takes its analyst count from that record
+    alone: a fresh record without the field is 0, never an older cached
+    number. Holdings, and candidates the run has no real ``.info`` for (a
+    failed fetch, or a sector-only view of a stale record), use the shared
+    cache record, loaded once and only if needed.
     """
     now = now or datetime.now(timezone.utc)
     info_cache = info_cache or {}
@@ -200,7 +242,7 @@ def read_audience(candidates: Iterable[dict], held_tickers: Iterable[str], *,
         if not ticker:
             continue
         info = info_cache.get(candidate.get("ticker")) or info_cache.get(ticker)
-        if info:
+        if _has_count(info) or is_company_record(info):
             obs = _analysts_from_this_run(candidate, info)
             if obs is not None:
                 reading.analysts[ticker] = obs

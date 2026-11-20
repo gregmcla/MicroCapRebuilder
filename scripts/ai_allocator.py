@@ -1166,15 +1166,16 @@ VOLUME_SURGE_FIELD = "volume_surge"
 VOLUME_SURGE_SOURCE = "bar_store"
 AUDIENCE_KEY_LINE = (
     "AUDIENCE KEY: analyst_count = number of sell-side analysts covering the "
-    "stock (Yahoo). volume_surge = average daily volume over the last 10 "
-    "sessions divided by the average over the last 63 sessions (1.00 = usual "
-    "volume, above 1 = more trading than usual). UNKNOWN = no figure."
+    "stock (Yahoo); 0 = Yahoo lists no analyst coverage. volume_surge = "
+    "average daily volume over the last 10 sessions divided by the average "
+    "over the last 63 sessions (1.00 = usual volume, above 1 = more trading "
+    "than usual). UNKNOWN = no figure."
 )
 
 
 def _audience_fact(field: str, semantic: EvidenceSemantic, source: str,
                    observation) -> dict:
-    """One typed audience fact; no observation means UNKNOWN, never 0.
+    """One typed audience fact; no observation means UNKNOWN, not a guess.
 
     A cited UNKNOWN cannot support a buy (the mandate validator never
     verifies an UNKNOWN status).

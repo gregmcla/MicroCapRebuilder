@@ -97,9 +97,22 @@ SURGE_VOLUMES = [1_000] * 53 + [2_500] * 10
 # HELD: flat volume -> 1.00.
 FLAT_VOLUMES = [4_000] * 70
 
-# This run's .info: QS1 is covered by 6 analysts; QS2's record has no count.
-INFO_CACHE = {"QS1": {"numberOfAnalystOpinions": 6, "marketCap": 812_500_000},
-              "QS2": {"marketCap": 300_000_000}}
+# This run's .info: QS1 is covered by 6 analysts. QS2 is a real company record
+# with no count, which is how Yahoo says nobody covers it: 0.
+INFO_CACHE = {"QS1": {"quoteType": "EQUITY", "marketCap": 812_500_000,
+                      "numberOfAnalystOpinions": 6, "recommendationKey": "buy"},
+              "QS2": {"quoteType": "EQUITY", "marketCap": 300_000_000,
+                      "recommendationKey": "none"}}
+# What a failed or partial fetch leaves behind (seen in the real cache).
+PARTIAL_RECORDS = {
+    "empty": {},
+    "peg-only": {"trailingPegRatio": None},
+    "delisted-shell": {"quoteType": "NONE", "symbol": "XYZ", "tradeable": False},
+    "sector-only-view": {"sector": "Industrials"},
+    "no-market-cap": {"quoteType": "EQUITY", "sector": "Industrials"},
+    "zero-market-cap": {"quoteType": "EQUITY", "marketCap": 0},
+    "etf": {"quoteType": "ETF", "marketCap": 500_000_000},
+}
 
 
 def _cache_record(count, age_days):
@@ -189,7 +202,9 @@ def test_switch_on_shows_both_facts_for_candidates_and_holdings(full_watchlist):
     qs1 = _line_for(prompt, "QS1", span)
     assert '"analyst_count":6' in qs1 and '"volume_surge":2.02' in qs1
     qs2 = _line_for(prompt, "QS2", span)
-    assert '"analyst_count":"UNKNOWN"' in qs2 and '"volume_surge":"UNKNOWN"' in qs2
+    assert '"analyst_count":0' in qs2 and '"volume_surge":"UNKNOWN"' in qs2
+    # The 0 carries the record's ordinary provenance, not UNKNOWN.
+    assert "yfinance.info@2026-11-20T12:30:00-05:00|0.0d|CURRENT" in qs2
     holding = _line_for(prompt, "HELD:", 0)
     assert '"analyst_count":11' in holding and '"volume_surge":1.0' in holding
     # Provenance: the holding's count is from a 2-day-old cache record; its
@@ -205,9 +220,10 @@ def test_switch_on_shows_both_facts_for_candidates_and_holdings(full_watchlist):
 def test_key_line_says_what_each_fact_is():
     assert AUDIENCE_KEY_LINE == (
         "AUDIENCE KEY: analyst_count = number of sell-side analysts covering the "
-        "stock (Yahoo). volume_surge = average daily volume over the last 10 "
-        "sessions divided by the average over the last 63 sessions (1.00 = usual "
-        "volume, above 1 = more trading than usual). UNKNOWN = no figure.")
+        "stock (Yahoo); 0 = Yahoo lists no analyst coverage. volume_surge = "
+        "average daily volume over the last 10 sessions divided by the average "
+        "over the last 63 sessions (1.00 = usual volume, above 1 = more trading "
+        "than usual). UNKNOWN = no figure.")
 
 
 def test_switch_on_does_not_mutate_the_callers_candidates():
@@ -218,7 +234,7 @@ def test_switch_on_does_not_mutate_the_callers_candidates():
     assert candidates == snapshot
 
 
-# ── Missing data is UNKNOWN, never 0 ─────────────────────────────────────────
+# ── No coverage is 0; no figure is UNKNOWN ───────────────────────────────────
 
 
 def _store_raises(tickers, lookback_sessions):
@@ -240,12 +256,12 @@ def test_no_cache_record_shows_analyst_unknown_not_zero():
     prompt, _ = _brief({"audience_facts_prompt": True}, True, _reader(cache={}))
     holding = _line_for(prompt, "HELD:", 0)
     assert '"analyst_count":"UNKNOWN"' in holding
-    assert '"analyst_count":0' not in prompt
+    assert '"analyst_count":0' not in holding
     assert "yfinance.info@?|?d|UNKNOWN" in holding
 
 
 def test_this_runs_info_wins_over_an_older_cached_count():
-    """QS2's fresh .info has no count: UNKNOWN, not the cache's old number."""
+    """QS2's fresh .info lists no coverage: 0, not the cache's old 9."""
     loads = []
 
     def loader():
@@ -259,7 +275,8 @@ def test_this_runs_info_wins_over_an_older_cached_count():
                             frames_reader=lambda t, lookback_sessions: None)
     assert reading.analysts["QS1"].value == 6
     assert reading.analysts["QS1"].status is EvidenceStatus.CURRENT
-    assert "QS2" not in reading.analysts
+    assert reading.analysts["QS2"].value == 0
+    assert reading.analysts["QS2"].status is EvidenceStatus.CURRENT
     assert reading.analysts["QS3"].value == 4  # no .info this run: cache record
     assert loads == [1]
 
@@ -280,6 +297,44 @@ def test_old_cache_record_is_shown_stale():
     assert obs.status is EvidenceStatus.STALE
 
 
+def test_cached_record_without_the_field_gives_zero_with_its_provenance():
+    record = ({"quoteType": "EQUITY", "marketCap": 4.1e8, "recommendationKey": "none"},
+              NOW.timestamp() - 3 * 86400)
+    stale = ({"quoteType": "EQUITY", "marketCap": 4.1e8},
+             NOW.timestamp() - 40 * 86400)
+    reading = read_audience([], ["HELD", "OLD"], now=NOW,
+                            cache_loader=lambda: {"HELD": record, "OLD": stale},
+                            frames_reader=lambda t, lookback_sessions: None)
+    held = reading.analysts["HELD"]
+    assert held.value == 0 and held.age_days == 3.0
+    assert held.status is EvidenceStatus.CURRENT
+    old = reading.analysts["OLD"]
+    assert old.value == 0 and old.status is EvidenceStatus.STALE
+
+
+@pytest.mark.parametrize("record", list(PARTIAL_RECORDS.values()), ids=list(PARTIAL_RECORDS))
+def test_empty_or_failed_record_gives_unknown(record):
+    """In this run's .info (with no cache to fall back on) and in the cache."""
+    cands = [{"ticker": "QS9", "fundamentals_as_of": PREWARM_AT,
+              "fundamentals_age_days": 0.0}]
+    reading = read_audience(cands, ["HELD"], info_cache={"QS9": record}, now=NOW,
+                            cache_loader=lambda: {"HELD": (record, NOW.timestamp())},
+                            frames_reader=lambda t, lookback_sessions: None)
+    assert reading.analysts == {}
+
+
+def test_partial_record_this_run_falls_back_to_the_cache():
+    """A sector-only view of a stale record is not a fresh 'no coverage'."""
+    cands = [{"ticker": "QS9", "fundamentals_as_of": PREWARM_AT,
+              "fundamentals_age_days": 0.0}]
+    reading = read_audience(
+        cands, [], info_cache={"QS9": {"sector": "Industrials"}}, now=NOW,
+        cache_loader=lambda: {"QS9": _cache_record(5, 40.0)},
+        frames_reader=lambda t, lookback_sessions: None)
+    obs = reading.analysts["QS9"]
+    assert obs.value == 5 and obs.status is EvidenceStatus.STALE
+
+
 @pytest.mark.parametrize("info,expected", [
     ({"numberOfAnalystOpinions": 6}, 6),
     ({"numberOfAnalystOpinions": 6.0}, 6),
@@ -287,6 +342,14 @@ def test_old_cache_record_is_shown_stale():
     ({}, None),
     (None, None),
     ({"numberOfAnalystOpinions": None}, None),
+    # A real company record without the field: Yahoo lists no coverage.
+    ({"quoteType": "EQUITY", "marketCap": 2e8}, 0),
+    ({"quoteType": "equity", "marketCap": 2e8, "recommendationKey": "none"}, 0),
+    ({"quoteType": "EQUITY", "marketCap": 2e8, "numberOfAnalystOpinions": None}, 0),
+    # ...unless it still carries a rating, which contradicts "no coverage".
+    ({"quoteType": "EQUITY", "marketCap": 2e8, "recommendationKey": "hold"}, None),
+    ({"quoteType": "EQUITY", "marketCap": float("nan")}, None),
+    *[(record, None) for record in PARTIAL_RECORDS.values()],
     ({"numberOfAnalystOpinions": float("nan")}, None),
     ({"numberOfAnalystOpinions": -1}, None),
     ({"numberOfAnalystOpinions": 2.5}, None),
@@ -385,10 +448,12 @@ def test_default_reader_uses_the_store_and_cache_with_no_network(monkeypatch):
 # ── The facts are citable; UNKNOWN cannot support a buy ──────────────────────
 
 
-def _buy(field, value, semantic):
+def _buy(field, value, semantic, ticker="QS1"):
+    price = {"QS1": 21.40, "QS2": 9.85}[ticker]
     return {
-        "ticker": "QS1", "shares": 100, "price": 21.40, "stop_loss": 19.5,
-        "take_profit": 26.0, "reasoning": "strength nobody follows yet",
+        "ticker": ticker, "shares": 100, "price": price,
+        "stop_loss": round(price * 0.9, 2), "take_profit": round(price * 1.25, 2),
+        "reasoning": "strength nobody follows yet",
         "mandate_fit": {
             "dna_quote": "buy strength with no audience",
             "citations": [{"field": field, "value": value,
@@ -411,17 +476,20 @@ def _live_reader():
     return read
 
 
-@pytest.mark.parametrize("field,value,semantic,accepted", [
-    ("analyst_count", 6, "ANALYST_COVERAGE", True),
-    ("analyst_count", 6, "MARKET_BEHAVIOR", False),       # wrong semantic
-    ("volume_surge", "UNKNOWN", "MARKET_BEHAVIOR", False),  # no bars
-], ids=["count-verifies", "coverage-is-not-market-behavior", "unknown-cannot-support"])
-def test_audience_citation_flows_into_mandate_validation(field, value, semantic, accepted):
+@pytest.mark.parametrize("field,value,semantic,ticker,accepted", [
+    ("analyst_count", 6, "ANALYST_COVERAGE", "QS1", True),
+    ("analyst_count", 0, "ANALYST_COVERAGE", "QS2", True),  # no coverage, cited
+    ("analyst_count", 6, "MARKET_BEHAVIOR", "QS1", False),  # wrong semantic
+    ("volume_surge", "UNKNOWN", "MARKET_BEHAVIOR", "QS1", False),  # no bars
+], ids=["count-verifies", "zero-verifies", "coverage-is-not-market-behavior",
+        "unknown-cannot-support"])
+def test_audience_citation_flows_into_mandate_validation(field, value, semantic, ticker,
+                                                         accepted):
     dna = "Buy strength with no audience: few analysts, no crowd."
     candidates, held, _ = _apply_audience_facts(
         {"audience_facts_prompt": True}, _candidates(), {},
         info_cache=INFO_CACHE, read=_live_reader())
-    buy = _buy(field, value, semantic)
+    buy = _buy(field, value, semantic, ticker)
     buys, _ = _validate_allocation(
         {"allocation_plan": [buy], "sells": []}, 45_000, 50_000, candidates,
         strategy_dna=dna, require_mandate_evidence=True, held_evidence_map=held,
