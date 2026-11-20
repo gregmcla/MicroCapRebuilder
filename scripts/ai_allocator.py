@@ -268,6 +268,10 @@ def run_ai_allocation(
     scored_candidates, _held_evidence, _social_heat_key_line = _apply_social_heat(
         state.config, scored_candidates, _held_evidence,
     )
+    # Same contract for the audience facts (analyst coverage, volume surge).
+    scored_candidates, _held_evidence, _audience_key_line = _apply_audience_facts(
+        state.config, scored_candidates, _held_evidence, info_cache=info_cache,
+    )
     _prompt_sections = {}
     try:
         prompt, _blocks_included = _build_allocation_prompt(
@@ -291,6 +295,7 @@ def run_ai_allocation(
             portfolio_id=state.portfolio_id,
             mode=mode,
             social_heat_key=_social_heat_key_line,
+            audience_key=_audience_key_line,
         )
     except Exception as e:
         ai_mode = "mechanical_fallback"
@@ -1154,6 +1159,83 @@ def _apply_social_heat(config: dict, scored_candidates: list,
     return candidates, held, _social_heat_key(reading)
 
 
+AUDIENCE_SWITCH = "audience_facts_prompt"
+ANALYST_COUNT_FIELD = "analyst_count"
+ANALYST_COUNT_SOURCE = "yfinance.info"
+VOLUME_SURGE_FIELD = "volume_surge"
+VOLUME_SURGE_SOURCE = "bar_store"
+AUDIENCE_KEY_LINE = (
+    "AUDIENCE KEY: analyst_count = number of sell-side analysts covering the "
+    "stock (Yahoo). volume_surge = average daily volume over the last 10 "
+    "sessions divided by the average over the last 63 sessions (1.00 = usual "
+    "volume, above 1 = more trading than usual). UNKNOWN = no figure."
+)
+
+
+def _audience_fact(field: str, semantic: EvidenceSemantic, source: str,
+                   observation) -> dict:
+    """One typed audience fact; no observation means UNKNOWN, never 0.
+
+    A cited UNKNOWN cannot support a buy (the mandate validator never
+    verifies an UNKNOWN status).
+    """
+    if observation is None:
+        fact = EvidenceFact(
+            field=field, value="UNKNOWN", kind=EvidenceKind.RAW_VALUE,
+            semantics=frozenset({semantic}), source=source, as_of=None,
+            age_days=None, status=EvidenceStatus.UNKNOWN,
+        )
+    else:
+        fact = EvidenceFact(
+            field=field, value=observation.value, kind=EvidenceKind.RAW_VALUE,
+            semantics=frozenset({semantic}), source=source,
+            as_of=observation.as_of, age_days=observation.age_days,
+            status=observation.status,
+        )
+    return evidence_fact_to_dict(fact)
+
+
+def _audience_facts_for(reading, ticker: str) -> list[dict]:
+    key = str(ticker or "").strip().upper()
+    return [
+        _audience_fact(ANALYST_COUNT_FIELD, EvidenceSemantic.ANALYST_COVERAGE,
+                       ANALYST_COUNT_SOURCE, reading.analysts.get(key)),
+        _audience_fact(VOLUME_SURGE_FIELD, EvidenceSemantic.MARKET_BEHAVIOR,
+                       VOLUME_SURGE_SOURCE, reading.volume.get(key)),
+    ]
+
+
+def _apply_audience_facts(config: dict, scored_candidates: list,
+                          held_evidence: dict, *, info_cache: Optional[dict] = None,
+                          read=None):
+    """Add typed ``analyst_count`` and ``volume_surge`` facts to candidates and holdings.
+
+    Off unless the desk sets ``audience_facts_prompt: true``. Off returns the
+    very same objects and reads nothing, so the prompt is byte-identical. On
+    reads local data only (``audience_facts.read_audience``: this run's
+    ``.info``, the shared ``.info`` cache, one bar-store read). Candidate dicts
+    are copied, never mutated. Scoring, gates and sizing never see these.
+
+    Returns ``(candidates, held_evidence, key_line_or_None)``.
+    """
+    if not bool((config or {}).get(AUDIENCE_SWITCH, False)):
+        return scored_candidates, held_evidence, None
+    if read is None:
+        from audience_facts import read_audience as read
+    reading = read(scored_candidates, list((held_evidence or {}).keys()),
+                   info_cache=info_cache)
+    candidates = [
+        {**c, "evidence_facts": [*(c.get("evidence_facts") or []),
+                                 *_audience_facts_for(reading, c.get("ticker", ""))]}
+        for c in scored_candidates
+    ]
+    held = {
+        ticker: [*facts, *_audience_facts_for(reading, ticker)]
+        for ticker, facts in (held_evidence or {}).items()
+    }
+    return candidates, held, AUDIENCE_KEY_LINE
+
+
 def _lesson_regime_filter(state, regime_on: bool, trend_view: bool,
                           market_view: Optional[MarketView]) -> Optional[str]:
     """The tag the PM's own lessons are filtered by; None shows them all.
@@ -1190,6 +1272,7 @@ def _build_allocation_prompt(
     held_evidence_map: Optional[dict] = None,
     section_sink: Optional[dict] = None,
     social_heat_key: Optional[str] = None,
+    audience_key: Optional[str] = None,
 ) -> "tuple[str, list[str]]":
     """Build the full allocation prompt for Claude.
 
@@ -1504,6 +1587,9 @@ def _build_allocation_prompt(
     # beside the schema line it extends. Absent unless the desk switch is on.
     if social_heat_key:
         header += f"\n{social_heat_key}"
+    # Same for the audience facts (analyst_count, volume_surge).
+    if audience_key:
+        header += f"\n{audience_key}"
 
     _cg_note = (prompt_extras or {}).get("candidate_gate_note")
     if _cg_note:
@@ -2169,6 +2255,7 @@ Note: buy validation uses current cash + proceeds from your sells[], so you can 
             ("candidates", candidates_block),
             ("sector_overlap", sector_block),
             ("social_heat", social_heat_key),
+            ("audience", audience_key),
         ) if text and str(text).strip()
     ]
 

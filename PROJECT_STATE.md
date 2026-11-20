@@ -178,6 +178,17 @@ ApeWisdom read per Analyze (`social_sentiment.read_heat`, 10 s deadline on a dae
 empty, late or `DISABLE_SOCIAL` read shows `UNKNOWN` with status UNKNOWN, never COLD, so it cannot
 support a buy. Off or absent leaves the prompt byte-identical. Scoring, gates and sizing do not read it.
 
+Audience facts in the brief (2026-11-20, on a branch for v60, enabled on no desk): a desk with
+`audience_facts_prompt: true` gets two typed facts on every candidate and every holding, plus one
+`AUDIENCE KEY` line. `analyst_count` (RAW_VALUE/ANALYST_COVERAGE/yfinance.info) is Yahoo's
+`numberOfAnalystOpinions` from the `.info` this Analyze scored the candidate with, else the shared
+`.info` cache record (holdings). `volume_surge` (RAW_VALUE/MARKET_BEHAVIOR/bar_store) is mean volume
+over the last 10 sessions / last 63, 2 dp, from one `market_store.current_frames` read
+(`scripts/audience_facts.py`). Local data only, no network. A missing figure, fewer than 63 bars or a
+store that is not current shows `UNKNOWN` (status UNKNOWN), never 0, so it cannot support a buy. Yahoo
+omits the analyst field for uncovered names, so those read UNKNOWN too. Off or absent leaves the prompt
+byte-identical. Scoring, gates and sizing do not read them.
+
 Trace receipts include per-attempt input/cache/output usage, prompt hash, schema,
 limits and stop reason. Thinking-token usage is not independently available and
 is not fabricated. Trade Review receives the durable validated slot before journal

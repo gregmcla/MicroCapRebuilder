@@ -63,6 +63,8 @@ class EvidenceSemantic(str, Enum):
     BALANCE_SHEET = "BALANCE_SHEET"
     MARKET_BEHAVIOR = "MARKET_BEHAVIOR"
     DERIVED_RANKING = "DERIVED_RANKING"
+    # Who follows the stock (sell-side analyst coverage), not how it trades.
+    ANALYST_COVERAGE = "ANALYST_COVERAGE"
 
 
 class Comparison(str, Enum):

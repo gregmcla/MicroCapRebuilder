@@ -236,6 +236,10 @@ class PortfolioConfigV5(BaseModel):
         # be a real boolean, like the switches below.
         if "social_heat_prompt" in value and not isinstance(value["social_heat_prompt"], bool):
             raise ValueError("social_heat_prompt must be true or false")
+        # Audience facts in the PM brief (analyst_count, volume_surge). Same
+        # contract: optional, off when absent, a real boolean when present.
+        if "audience_facts_prompt" in value and not isinstance(value["audience_facts_prompt"], bool):
+            raise ValueError("audience_facts_prompt must be true or false")
 
         # Market regime switch. Optional and on when absent; a present value
         # must be a real boolean, like the protective-sell switches above.
