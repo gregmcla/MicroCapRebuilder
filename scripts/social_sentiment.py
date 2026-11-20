@@ -15,9 +15,12 @@ Heat levels:
 """
 
 import json
+import logging
 import os
+import threading
 import time
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
@@ -123,6 +126,66 @@ def fetch_ape_rank_map() -> dict[str, dict]:
         for r in results
         if r.get("ticker")
     }
+
+
+HEAT_READ_DEADLINE_S = 10.0
+
+
+@dataclass(frozen=True)
+class HeatReading:
+    """One ApeWisdom read for a whole Analyze run.
+
+    ``ranks`` is None when there is no reading (disabled, failed, empty or too
+    slow). Then ``heat()`` answers None for every ticker: "unknown", never
+    COLD. With a reading, a ticker absent from the top 100 is COLD, the same
+    definition the watchlist and ``entry_signals`` use.
+    """
+
+    ranks: Optional[dict] = None
+    as_of: Optional[datetime] = None
+
+    @property
+    def ok(self) -> bool:
+        return self.ranks is not None
+
+    def heat(self, ticker: str) -> Optional[str]:
+        if self.ranks is None:
+            return None
+        return classify_heat((self.ranks.get(str(ticker).upper()) or {}).get("rank"))
+
+
+def read_heat(deadline_s: Optional[float] = None) -> HeatReading:
+    """Fetch the ApeWisdom rank map once, returning by the deadline. Never raises.
+
+    ``requests``' timeout bounds each socket wait, not the whole call, so the
+    fetch runs on a daemon thread that is abandoned if it answers late (the
+    pattern ``entry_signals.fetch_buy_facts`` uses). ``DISABLE_SOCIAL`` skips
+    the call entirely.
+    """
+    if os.environ.get("DISABLE_SOCIAL"):
+        return HeatReading()
+    deadline_s = HEAT_READ_DEADLINE_S if deadline_s is None else deadline_s
+    box: dict = {}
+
+    def _fetch() -> None:
+        try:
+            box["ranks"] = fetch_ape_rank_map()
+            box["as_of"] = datetime.now(timezone.utc)
+        except Exception as exc:
+            logging.getLogger(__name__).warning("ApeWisdom heat read failed: %s", exc)
+
+    thread = threading.Thread(target=_fetch, daemon=True, name="heat-read")
+    thread.start()
+    thread.join(deadline_s)
+    if thread.is_alive():
+        logging.getLogger(__name__).warning(
+            "ApeWisdom heat read still running after %.0fs, heat unknown", deadline_s)
+        return HeatReading()
+    # ApeWisdom always lists a top 100. An empty list is a failed read, not
+    # "nothing is trending": taking it as COLD would invent a value.
+    if not box.get("ranks"):
+        return HeatReading()
+    return HeatReading(ranks=dict(box["ranks"]), as_of=box["as_of"])
 
 
 class SocialSentimentProvider:

@@ -171,6 +171,13 @@ per-section gates; no evidence is silently dropped. Transport retries are disabl
 Generation deadlines are 15/20 minutes; late worker results cannot publish proposals.
 Remote cancellation/billing cannot be guaranteed after a network interruption.
 
+Social heat in the brief (2026-11-20, on a branch for v59, enabled on no desk): a desk with
+`social_heat_prompt: true` gets a typed `social_heat` fact (COLD/WARM/HOT/SPIKING, source
+`apewisdom`) on every candidate and every holding, plus one `SOCIAL HEAT KEY` line, from one
+ApeWisdom read per Analyze (`social_sentiment.read_heat`, 10 s deadline on a daemon thread). A failed,
+empty, late or `DISABLE_SOCIAL` read shows `UNKNOWN` with status UNKNOWN, never COLD, so it cannot
+support a buy. Off or absent leaves the prompt byte-identical. Scoring, gates and sizing do not read it.
+
 Trace receipts include per-attempt input/cache/output usage, prompt hash, schema,
 limits and stop reason. Thinking-token usage is not independently available and
 is not fabricated. Trade Review receives the durable validated slot before journal

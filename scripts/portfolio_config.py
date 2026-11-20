@@ -231,6 +231,12 @@ class PortfolioConfigV5(BaseModel):
             if key in (execution or {}) and not isinstance(execution[key], bool):
                 raise ValueError(f"execution.{key} must be true or false")
 
+        # Social heat in the PM brief (ai_allocator). Optional and off when
+        # absent, so existing desk files stay byte-stable; a present value must
+        # be a real boolean, like the switches below.
+        if "social_heat_prompt" in value and not isinstance(value["social_heat_prompt"], bool):
+            raise ValueError("social_heat_prompt must be true or false")
+
         # Market regime switch. Optional and on when absent; a present value
         # must be a real boolean, like the protective-sell switches above.
         regime_cfg = value.get("regime")

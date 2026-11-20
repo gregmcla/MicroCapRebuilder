@@ -263,6 +263,11 @@ def run_ai_allocation(
     _pb_started_at = _dt.now().isoformat()
     _evidence_at = datetime.now(timezone.utc)
     _held_evidence = _held_position_evidence(state, evaluated_at=_evidence_at)
+    # Rebinds scored_candidates so the prompt, the menu record and the buy
+    # validator all see the same heat facts. Off: the same objects, untouched.
+    scored_candidates, _held_evidence, _social_heat_key_line = _apply_social_heat(
+        state.config, scored_candidates, _held_evidence,
+    )
     _prompt_sections = {}
     try:
         prompt, _blocks_included = _build_allocation_prompt(
@@ -285,6 +290,7 @@ def run_ai_allocation(
             prompt_extras=prompt_extras,
             portfolio_id=state.portfolio_id,
             mode=mode,
+            social_heat_key=_social_heat_key_line,
         )
     except Exception as e:
         ai_mode = "mechanical_fallback"
@@ -1077,6 +1083,77 @@ def _held_position_evidence(state, *, evaluated_at: datetime) -> dict[str, list[
     return out
 
 
+SOCIAL_HEAT_SWITCH = "social_heat_prompt"
+SOCIAL_HEAT_FIELD = "social_heat"
+SOCIAL_HEAT_SOURCE = "apewisdom"
+
+
+def _social_heat_fact(reading, ticker: str) -> dict:
+    """The typed ``social_heat`` fact for one ticker from one ApeWisdom read.
+
+    No reading means UNKNOWN with status UNKNOWN, never COLD: a failed read
+    must not look like "nobody is talking about it". A cited UNKNOWN cannot
+    support a buy (the mandate validator never verifies an UNKNOWN status).
+    """
+    heat = reading.heat(ticker)
+    if heat is None:
+        fact = EvidenceFact(
+            field=SOCIAL_HEAT_FIELD, value="UNKNOWN", kind=EvidenceKind.RAW_VALUE,
+            semantics=frozenset({EvidenceSemantic.MARKET_BEHAVIOR}),
+            source=SOCIAL_HEAT_SOURCE, as_of=None, age_days=None,
+            status=EvidenceStatus.UNKNOWN,
+        )
+    else:
+        fact = EvidenceFact(
+            field=SOCIAL_HEAT_FIELD, value=heat, kind=EvidenceKind.RAW_VALUE,
+            semantics=frozenset({EvidenceSemantic.MARKET_BEHAVIOR}),
+            source=SOCIAL_HEAT_SOURCE, as_of=reading.as_of, age_days=0.0,
+            status=EvidenceStatus.CURRENT,
+        )
+    return evidence_fact_to_dict(fact)
+
+
+def _social_heat_key(reading) -> str:
+    """The one-time legend for ``social_heat``, with the read's provenance."""
+    read_at = (f", read {reading.as_of.strftime('%Y-%m-%d %H:%M')} UTC"
+               if reading.ok and reading.as_of is not None else "")
+    unknown = "" if reading.ok else " UNKNOWN = no rank reading."
+    return (
+        f"SOCIAL HEAT KEY: social_heat = retail attention by ApeWisdom top-100 "
+        f"Reddit mention rank{read_at}. SPIKING = rank 1-10, HOT = rank 11-50, "
+        f"WARM = rank 51-100, COLD = not in the top 100.{unknown}"
+    )
+
+
+def _apply_social_heat(config: dict, scored_candidates: list,
+                       held_evidence: dict, *, read=None):
+    """Add a typed ``social_heat`` fact to every candidate and holding.
+
+    Off unless the desk sets ``social_heat_prompt: true``. Off returns the very
+    same objects and reads nothing, so the prompt is byte-identical. On makes
+    one bounded ApeWisdom read (``social_sentiment.read_heat``) for the whole
+    run; holdings need it because they are usually not on the watchlist.
+    Candidate dicts are copied, never mutated: the caller's list is shared.
+
+    Returns ``(candidates, held_evidence, key_line_or_None)``.
+    """
+    if not bool((config or {}).get(SOCIAL_HEAT_SWITCH, False)):
+        return scored_candidates, held_evidence, None
+    if read is None:
+        from social_sentiment import read_heat as read
+    reading = read()
+    candidates = [
+        {**c, "evidence_facts": [*(c.get("evidence_facts") or []),
+                                 _social_heat_fact(reading, c.get("ticker", ""))]}
+        for c in scored_candidates
+    ]
+    held = {
+        ticker: [*facts, _social_heat_fact(reading, ticker)]
+        for ticker, facts in (held_evidence or {}).items()
+    }
+    return candidates, held, _social_heat_key(reading)
+
+
 def _lesson_regime_filter(state, regime_on: bool, trend_view: bool,
                           market_view: Optional[MarketView]) -> Optional[str]:
     """The tag the PM's own lessons are filtered by; None shows them all.
@@ -1112,6 +1189,7 @@ def _build_allocation_prompt(
     preservation=None,
     held_evidence_map: Optional[dict] = None,
     section_sink: Optional[dict] = None,
+    social_heat_key: Optional[str] = None,
 ) -> "tuple[str, list[str]]":
     """Build the full allocation prompt for Claude.
 
@@ -1422,6 +1500,11 @@ def _build_allocation_prompt(
     # Gate transparency: when candidate_gates pre-filtered the board, the PM
     # is told what was removed and why — a filtered board must never look
     # like the whole board.
+    # One legend for the social_heat typed fact (candidates and holdings),
+    # beside the schema line it extends. Absent unless the desk switch is on.
+    if social_heat_key:
+        header += f"\n{social_heat_key}"
+
     _cg_note = (prompt_extras or {}).get("candidate_gate_note")
     if _cg_note:
         header += f"\n  NOTE: {_cg_note}"
@@ -2085,6 +2168,7 @@ Note: buy validation uses current cash + proceeds from your sells[], so you can 
             ("reentry_guard", recently_sold_block),
             ("candidates", candidates_block),
             ("sector_overlap", sector_block),
+            ("social_heat", social_heat_key),
         ) if text and str(text).strip()
     ]
 
