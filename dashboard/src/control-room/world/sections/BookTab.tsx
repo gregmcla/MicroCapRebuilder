@@ -7,6 +7,7 @@ import { to } from "../../router";
 import { sectorCss } from "../engine/scene";
 import { operativeStop } from "../model";
 import { SortHead, type SortDir } from "./common";
+import MissionPanel from "./MissionPanel";
 
 type Key = "ticker" | "sector" | "value" | "share" | "day" | "pnl" | "ret" | "stop" | "target" | "held" | "real";
 const TEXT_KEYS: Key[] = ["ticker", "sector"];
@@ -76,6 +77,7 @@ export default function BookTab({ pid, name, state }: { pid: string; name: strin
       <p className="lm-lead">
         {name}, {n} {n === 1 ? "position" : "positions"}
       </p>
+      <MissionPanel pid={pid} config={state?.config as Record<string, unknown> | undefined} />
       {!state ? (
         <p className="lm-empty">Reading the book…</p>
       ) : n === 0 ? (

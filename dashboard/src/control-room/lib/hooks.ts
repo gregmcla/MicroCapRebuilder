@@ -2,7 +2,7 @@
  *  prototype's honesty rules: status/obligations 5s, events 15s, books 30s,
  *  analyze progress 500ms only while a run is live. */
 
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { crApi } from "./api";
 
 export function useStatusVector() {
@@ -384,5 +384,28 @@ export function usePortfolioConfig(pid: string | null) {
     queryFn: () => crApi.config(pid!),
     enabled: !!pid,
     staleTime: 0,
+  });
+}
+
+/** The desk's mission (return-target sprints). Off on most desks: {enabled: false}. */
+export function useMission(pid: string) {
+  return useQuery({
+    queryKey: ["cr", "mission", pid],
+    queryFn: () => crApi.mission(pid),
+    refetchInterval: 30000,
+    enabled: !!pid,
+    meta: { silentError: true },
+  });
+}
+
+/** Operator restart of a failed mission (a new sprint at current equity). */
+export function useMissionRestart(pid: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => crApi.restartMission(pid),
+    onSuccess: (view) => {
+      qc.setQueryData(["cr", "mission", pid], view);
+      return qc.invalidateQueries({ queryKey: ["cr", "mission", pid] });
+    },
   });
 }

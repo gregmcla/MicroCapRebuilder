@@ -113,6 +113,9 @@ export const crApi = {
   clearMemory: (pid: string, choice: import("../settings/clearMemoryPlan").ClearMemoryChoice) =>
     apiPost<import("../settings/clearMemoryPlan").ClearMemoryResult>(
       `/portfolios/${pid}/memory/clear`, choice),
+  mission: (pid: string) => apiGet<import("./mission").MissionView>(`/${pid}/mission`),
+  restartMission: (pid: string) =>
+    apiPost<import("./mission").MissionView>(`/${pid}/mission/restart`, {}),
   /** One AI interview call; reads only. Owner applies via updateConfig. */
   proposeDnaSettings: (pid: string, strategyDna: string) =>
     apiPost<import("../settings/dnaProposal").DnaProposal>(

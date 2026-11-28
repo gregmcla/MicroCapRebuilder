@@ -4902,3 +4902,42 @@
 .cr-toast.error b { color: var(--red); }
 .cr-toast span { display: block; color: var(--ink-2); font-size: 14px; margin-top: 2px; overflow-wrap: anywhere; }
 @media (max-width: 760px) { .cr-toasts { top: calc(env(safe-area-inset-top, 0px) + 10px); } }
+
+/* Mission tracker strip on the desk page (desk/MissionStrip.tsx). */
+.cr-root .mission-strip { margin-top: 10px; padding: 11px 14px 12px; background: var(--inset); border: 1px solid var(--line); border-radius: 6px; }
+.cr-root .mission-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.cr-root .mission-head b { font: 600 15px var(--sans); color: var(--ink); }
+.cr-root .mission-headline { font-size: 14px; color: var(--ink-2); }
+.cr-root .mission-strip.won .mission-headline { color: var(--green); }
+.cr-root .mission-strip.failed .mission-headline,
+.cr-root .mission-strip.unavailable .mission-headline { color: var(--red); }
+.cr-root .mission-bar { margin: 12px 2px 0; }
+.cr-root .mission-track { position: relative; height: 6px; border-radius: 3px; background: var(--panel-2); }
+.cr-root .mission-fill { position: absolute; top: 0; bottom: 0; border-radius: 3px; background: var(--ink-3); }
+.cr-root .mission-fill.up { background: var(--green-dim); }
+.cr-root .mission-fill.down { background: var(--red-dim); }
+.cr-root .mission-tick.start { position: absolute; top: -4px; width: 1px; height: 14px; background: var(--ink-3); }
+.cr-root .mission-now { position: absolute; top: -5px; width: 3px; height: 16px; margin-left: -1px; border-radius: 1px; background: var(--ink); }
+.cr-root .mission-now.up { background: var(--green); }
+.cr-root .mission-now.down { background: var(--red); }
+.cr-root .mission-scale { position: relative; height: 18px; margin-top: 6px; font: 500 12px var(--mono); color: var(--ink-3); }
+.cr-root .mission-scale span { position: absolute; top: 0; white-space: nowrap; }
+.cr-root .mission-scale .mid { transform: translateX(-50%); }
+.cr-root .mission-facts { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px 16px; margin: 10px 0 0; }
+.cr-root .mission-facts dt { font-size: 12px; color: var(--ink-3); }
+.cr-root .mission-facts dd { margin: 2px 0 0; font: 500 13.5px var(--mono); color: var(--ink); }
+.cr-root .mission-note { margin: 10px 0 0; font-size: 13px; line-height: 1.5; color: var(--ink-2); }
+.cr-root .mission-detail { margin: 4px 0 0; font: 12px var(--mono); color: var(--ink-3); }
+.cr-root .mission-restart { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.cr-root .mission-restart p { flex-basis: 100%; margin: 0; font-size: 13px; color: var(--ink); }
+.cr-root .mission-restart .mission-error { color: var(--red); }
+.cr-root .mission-restart button { padding: 6px 12px; border: 1px solid var(--line-2); border-radius: 5px; background: var(--panel-2); color: var(--ink); font: 500 13px var(--sans); cursor: pointer; }
+.cr-root .mission-restart button.go { border-color: var(--blue-dim); }
+.cr-root .mission-restart button:disabled { opacity: .55; cursor: default; }
+.cr-root .mission-history { margin-top: 8px; font-size: 12.5px; color: var(--ink-2); }
+.cr-root .mission-history summary { cursor: pointer; color: var(--ink-3); }
+.cr-root .mission-history ul { margin: 6px 0 0; padding-left: 18px; line-height: 1.6; }
+@media (max-width: 760px) {
+  .cr-root .mission-facts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .cr-root .mission-scale .mid { display: none; }
+}

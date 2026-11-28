@@ -397,3 +397,30 @@
   .lm-btn.lm-snd { display: none; }
   .lm-next { max-width: 300px; }
 }
+
+/* Mission tracker (sections/MissionPanel.tsx), top of the Book tab. */
+.lm-mission { margin: 4px 0 26px; }
+.lm-mission h3 { margin-top: 10px; font-size: 19px; }
+.lm-mission h3 .hl { margin-left: 4px; font-weight: 500; color: var(--ink2); }
+.lm-mission h3 .hl.solo { margin-left: 0; }
+.lm-mission.won h3 .hl { color: var(--up); }
+.lm-mission.failed h3 .hl, .lm-mission.unavailable h3 .hl { color: var(--dn); }
+.lm-mission .lm-lead.strong { color: var(--ink); }
+.lm-mission .lm-lead.detail { font-size: 14px; color: var(--ink3); }
+.lm-mission-bar { margin: 14px 2px 16px; max-width: 880px; }
+.lm-mission-bar .track { position: relative; height: 6px; border-radius: 3px; background: var(--soft); }
+.lm-mission-bar .fill { position: absolute; top: 0; bottom: 0; border-radius: 3px; background: rgba(255, 255, 255, 0.3); }
+.lm-mission-bar .fill.up { background: rgba(127, 227, 180, 0.45); }
+.lm-mission-bar .fill.down { background: rgba(255, 154, 146, 0.45); }
+.lm-mission-bar .start { position: absolute; top: -4px; width: 1px; height: 14px; background: var(--ink3); }
+.lm-mission-bar .now { position: absolute; top: -5px; width: 3px; height: 16px; margin-left: -1px; border-radius: 1px; background: var(--ink); }
+.lm-mission-bar .now.up { background: var(--up); }
+.lm-mission-bar .now.down { background: var(--dn); }
+.lm-mission-bar .scale { position: relative; height: 20px; margin-top: 8px; font-size: 14px; color: var(--ink2); }
+.lm-mission-bar .scale span { position: absolute; top: 0; white-space: nowrap; }
+.lm-mission-bar .scale .mid { transform: translateX(-50%); }
+.lm-mission-hist summary { cursor: pointer; font-size: 15px; color: var(--ink2); }
+.lm-mission-hist .lm-ul { margin-top: 6px; }
+.lm-mission-line { margin-top: 12px; font-size: 14.5px; font-weight: 500; color: var(--ink2); }
+.lm-mission-line.won { color: var(--up); }
+.lm-mission-line.failed, .lm-mission-line.unavailable { color: var(--dn); }

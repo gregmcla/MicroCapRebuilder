@@ -22,6 +22,7 @@ import ReviewWorld, { type ReviewCallbacks } from "./ReviewWorld";
 import { setWorldOn } from "./worldSwitch";
 import Toasts from "../chrome/Toasts";
 import BookTab from "./sections/BookTab";
+import { MissionLine } from "./sections/MissionPanel";
 import HealthTab from "./sections/HealthTab";
 import JournalTab from "./sections/JournalTab";
 import PmTab from "./sections/PmTab";
@@ -722,6 +723,7 @@ export default function WorldApp({ route }: { route: CrRoute }) {
               <div className="lm-hmore">{deskFacts}</div>
             </div>
             <DeskChart pid={desk.id} />
+            <MissionLine pid={desk.id} config={deskState?.config as Record<string, unknown> | undefined} />
             {problem ? <div className="stl">{problem.text.replace(/^⚠\s*/, "")}</div> : null}
             {waiting ? <a className="lm-btn pri lm-wait" href={to.review(desk.id, undefined, (waiting.batch?.mode as AnalysisMode | undefined) ?? "full")}>{waitingLabel(waiting.headline)}</a> : null}
             {tab === "book" && desk.num_positions > 1 ? (
