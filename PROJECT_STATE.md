@@ -458,6 +458,16 @@ session for the desk's names, so holidays are skipped. A weekday with no bar is 
 if an ingest ran after 17:00 that day; otherwise, or with an empty store, the previous weekday is used.
 Early closes (13:00) follow NYSE's standing rules in `session_pnl.close_time`.
 
+**Average cost kept at full precision (2026-11-28, on main for v62).** Averaging into a
+position stored `round(new_cost, 2)` as `avg_cost_basis`, so Net P&L (ledger-realized plus
+the positions file's unrealized) drifted from equity minus capital by shares × the rounding
+error: the v61 check found MAX −$8.47 (ANT) and Quiet Strength +$1.20 (HAYW), with cash
+matching the ledger exactly. `portfolio_state.update_position` now stores the unrounded
+average; every reader formats it for display. `scripts/repair_avg_cost.py` restates open
+positions from the same file-order replay (`ledger_pnl.open_holdings`): dry run by default,
+`--apply` under the desk lock with a `positions.*.prerepair.csv` backup, and a desk whose
+ledger shares disagree with its positions file is refused. Not yet run on the server.
+
 ## 8. Dashboard and services
 
 API: `127.0.0.1:8001`. Vite: `127.0.0.1:5173`, proxying `/api`.

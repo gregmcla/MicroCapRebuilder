@@ -28,18 +28,18 @@
   "lock=2 atomic=1 books=7ab2087973 books.save_positions",
   "lock=2 atomic=1 books=7ab2087973 lock.wait",
   "lock=3 atomic=1 books=7ab2087973 lock.held",
-  "lock=3 atomic=1 books=7068223372 lock.release",
-  "lock=2 atomic=0 books=7068223372 lock.release",
-  "lock=1 atomic=0 books=7068223372 atomic.exit",
-  "lock=1 atomic=0 books=7068223372 lock.release",
-  "lock=0 atomic=0 books=7068223372 verify_ledger",
-  "lock=0 atomic=0 books=7068223372 alerts.set {\"kind\": \"ledger_divergence\", \"lines\": []}",
-  "lock=0 atomic=0 books=7068223372 recent_trades",
-  "lock=0 atomic=0 books=7068223372 trace.attach_execute_step {\"drops\": [], \"fills\": [\"AAA\"]}",
-  "lock=0 atomic=0 books=7068223372 evaluation.human_decisions",
-  "lock=0 atomic=0 books=7068223372 evaluation.execution",
-  "lock=0 atomic=0 books=7068223372 evaluation.cycle_closed {\"decision_origin\": \"ai_model\", \"disposition\": \"FILLED\"}",
-  "lock=0 atomic=0 books=7068223372 journal.finalize {\"drops\": 0, \"transactions\": 1}"
+  "lock=3 atomic=1 books=a73086ad91 lock.release",
+  "lock=2 atomic=0 books=a73086ad91 lock.release",
+  "lock=1 atomic=0 books=a73086ad91 atomic.exit",
+  "lock=1 atomic=0 books=a73086ad91 lock.release",
+  "lock=0 atomic=0 books=a73086ad91 verify_ledger",
+  "lock=0 atomic=0 books=a73086ad91 alerts.set {\"kind\": \"ledger_divergence\", \"lines\": []}",
+  "lock=0 atomic=0 books=a73086ad91 recent_trades",
+  "lock=0 atomic=0 books=a73086ad91 trace.attach_execute_step {\"drops\": [], \"fills\": [\"AAA\"]}",
+  "lock=0 atomic=0 books=a73086ad91 evaluation.human_decisions",
+  "lock=0 atomic=0 books=a73086ad91 evaluation.execution",
+  "lock=0 atomic=0 books=a73086ad91 evaluation.cycle_closed {\"decision_origin\": \"ai_model\", \"disposition\": \"FILLED\"}",
+  "lock=0 atomic=0 books=a73086ad91 journal.finalize {\"drops\": 0, \"transactions\": 1}"
  ],
  "files_changed": {
   "pipeline_status/_test_pipeline_golden.json": [
@@ -148,7 +148,7 @@
   ],
   "portfolios/_test_pipeline_golden/positions.csv": [
    "ticker,shares,avg_cost_basis,current_price,market_value,unrealized_pnl,unrealized_pnl_pct,stop_loss,take_profit,entry_date,day_change,day_change_pct,price_high,sector,effective_stop,effective_stop_type,regular_session_change,regular_session_change_pct,extended_hours_change,extended_hours_change_pct",
-   "AAA,120,101.67,110.0,13200.0,1000.0,8.2,99.0,143.0,2026-04-01,100.0,0.92,110.0,Technology,,,100.0,0.92,0.0,0.0",
+   "AAA,120,101.66666666666667,110.0,13200.0,1000.0,8.2,99.0,143.0,2026-04-01,100.0,0.92,110.0,Technology,,,100.0,0.92,0.0,0.0",
    ""
   ],
   "portfolios/_test_pipeline_golden/stale_prices.json": [

@@ -64,8 +64,10 @@ def test_add_and_trim_a_whole_number_book(whole_number_desk):
     state = update_position(_load(whole_number_desk), "ABC", 5, 16.55, stop_loss=13.25, take_profit=21.5, sector="Energy")
     state = reduce_position(state, "ABC", 3)
     save_positions(state)
+    # The average is kept unrounded (2026-11-28), so the trim's unrealized is
+    # 12 x (16.55 - 15.5167) = 12.40, not the 12.36 a cents-rounded cost gave.
     assert whole_number_desk.positions_path().read_text().splitlines()[1] == (
-        "ABC,12,15.52,16.55,198.6,12.36,6.66,13.25,21.5,2026-04-01,0,0,15,Energy,,"
+        "ABC,12,15.516666666666667,16.55,198.6,12.4,6.66,13.25,21.5,2026-04-01,0,0,15,Energy,,"
     )
 
 

@@ -950,7 +950,11 @@ def update_position(
         new_cost = ((existing_shares * existing_cost) + (shares * price)) / new_shares
 
         set_cell(df, idx, "shares", new_shares)
-        set_cell(df, idx, "avg_cost_basis", round(new_cost, 2))
+        # Full precision, never cents: shares × a rounded average is not the
+        # ledger's cost, so Net P&L (ledger-realized + this file's unrealized)
+        # drifted from equity minus capital by shares × the rounding error
+        # (MAX ANT −$8.46, Quiet Strength HAYW +$1.20, 2026-11-28). Round on display.
+        set_cell(df, idx, "avg_cost_basis", new_cost)
         set_cell(df, idx, "current_price", price)
         set_cell(df, idx, "market_value", round(new_shares * price, 2))
         set_cell(df, idx, "unrealized_pnl", round(new_shares * price - new_shares * new_cost, 2))

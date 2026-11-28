@@ -17,13 +17,16 @@ _BUYS = {"BUY", "ADD"}
 _SELLS = {"SELL", "TRIM"}
 
 
-def realized_pnl(transactions: pd.DataFrame) -> tuple[float, dict]:
-    """``(realized, {transaction_id: (pnl, pnl_pct, average_entry)})`` for every sale."""
+def _replay(transactions: pd.DataFrame) -> tuple[float, dict, dict]:
+    """``(realized, per_sale, holdings)`` from one pass over the ledger in file order.
+
+    ``holdings`` maps ticker to ``(shares, total cost)`` after the last row.
+    """
     realized = 0.0
     per_sale: dict = {}
-    if transactions is None or transactions.empty or "action" not in transactions.columns:
-        return 0.0, per_sale
     holdings: dict = {}  # ticker -> (shares, total cost)
+    if transactions is None or transactions.empty or "action" not in transactions.columns:
+        return 0.0, per_sale, holdings
     for _, tx in transactions.iterrows():
         ticker = str(tx.get("ticker", ""))
         action = str(tx.get("action", ""))
@@ -45,4 +48,20 @@ def realized_pnl(transactions: pd.DataFrame) -> tuple[float, dict]:
             if tid:
                 pct = (pnl / sold_cost) * 100 if sold_cost > 0 else 0.0
                 per_sale[tid] = (round(pnl, 2), round(pct, 2), round(average, 2))
+    return realized, per_sale, holdings
+
+
+def realized_pnl(transactions: pd.DataFrame) -> tuple[float, dict]:
+    """``(realized, {transaction_id: (pnl, pnl_pct, average_entry)})`` for every sale."""
+    realized, per_sale, _holdings = _replay(transactions)
     return round(realized, 2), per_sale
+
+
+def open_holdings(transactions: pd.DataFrame) -> dict:
+    """``{ticker: (shares, total cost)}`` still held after the ledger, average cost.
+
+    The same replay as ``realized_pnl``, so a position's cost here is exactly the
+    cost that Net P&L's realized half has already measured its sales against.
+    """
+    _realized, _per_sale, holdings = _replay(transactions)
+    return {t: (sh, cost) for t, (sh, cost) in holdings.items() if sh > 0}
