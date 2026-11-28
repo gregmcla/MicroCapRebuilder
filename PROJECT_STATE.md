@@ -191,6 +191,23 @@ cited 0 can support a buy (Greg's call, 2026-11-20). No record, a failed or part
 than 63 bars or a store that is not current shows `UNKNOWN` (status UNKNOWN), which cannot support a buy.
 Off or absent leaves the prompt byte-identical. Scoring, gates and sizing do not read them.
 
+Mission tracker (2026-11-28, on main for v61, enabled on no desk; built for `sprint-15`): a desk with
+`"mission": {"enabled": true, "target_pct": 15.0, "floor_pct": 10.0, "on_target": "rearm",
+"on_floor": "stop"}` runs in return-target sprints (`scripts/mission.py`, ledger
+`data/portfolios/<id>/mission.json`, atomic under `portfolio_lock`). Sprint 1 seeds from
+`starting_capital` and `created_at`. A sprint is won at start × 1.15 and failed at start × 0.90, found
+from the live equity at Analyze and from the daily `total_equity` rows of sessions that closed after
+the sprint began (so a crossing between Analyzes counts); money deposited or withdrawn during a sprint
+is left out. Only Analyze (`observe_at_analyze`, the run that sees it) and the operator restart write
+the ledger; untrusted live equity (a holding without a live price) makes no transition. Won or failed:
+a `MISSION` block in the PM brief directs a full sell and no buys, `_validate_allocation` rejects every
+buy, and any holding the PM did not fully sell gets a full close-out sell (validated like a PM sell).
+Won re-arms at the first Analyze that finds the book flat; failed waits for
+`POST /api/{id}/mission/restart`. An unreadable ledger never raises: the desk shows "Mission
+unavailable", nothing is written, and buys are refused that run. `GET /api/{id}/mission` is a pure
+read. Both desk views show it (Classic strip under the status line; new view Book tab and one line in
+the left summary); the phone view does not yet.
+
 Trace receipts include per-attempt input/cache/output usage, prompt hash, schema,
 limits and stop reason. Thinking-token usage is not independently available and
 is not fabricated. Trade Review receives the durable validated slot before journal

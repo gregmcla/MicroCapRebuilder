@@ -114,6 +114,7 @@ def run_ai_allocation(
     trace=None,
     effective_stops: Optional[dict] = None,
     market_view: Optional[MarketView] = None,
+    mission_view: Optional[dict] = None,
 ) -> list:
     """
     Run full AI allocation for an AI-driven portfolio.
@@ -257,6 +258,13 @@ def run_ai_allocation(
 
     full_watchlist = bool(state.config.get("full_watchlist_prompt", False))
 
+    # Mission tracker (opt-in). Off: no block, no halt, no close-out sells.
+    import mission as _mission
+    _mission_block = _mission.prompt_block(mission_view)
+    _mission_halt = _mission.buy_halt_reason(mission_view)
+    if _mission_halt:
+        print(f"  [mission] new buys refused this run: {_mission_halt}")
+
     import time as _time
     from datetime import datetime as _dt
     _pb_start = _time.time()
@@ -296,6 +304,7 @@ def run_ai_allocation(
             mode=mode,
             social_heat_key=_social_heat_key_line,
             audience_key=_audience_key_line,
+            mission_block=_mission_block,
         )
     except Exception as e:
         ai_mode = "mechanical_fallback"
@@ -616,6 +625,13 @@ def run_ai_allocation(
         # (e.g. a phantom stop-breach) still funded buys that then got silently
         # share-capped at execute time.
 
+        # A won or failed sprint sells every holding: the PM's full sells stand,
+        # anything it left (or only trimmed) gets a full sell, validated below.
+        if (mission_view or {}).get("status") in (_mission.WON, _mission.FAILED):
+            allocation_data["sells"] = _mission.close_out_sells(
+                mission_view, allocation_data.get("sells"), state.positions,
+            )
+
         _val_start = _time.time()
         _val_started_at = _dt.now().isoformat()
         valid_buys, ai_sells = _validate_allocation(
@@ -635,6 +651,7 @@ def run_ai_allocation(
             halt_new_buys=_halt_buys,
             size_multiplier=_size_mult,
             held_evidence_map=_held_evidence,
+            mission_halt_reason=_mission_halt,
         )
 
         response_model = getattr(response, "model", model)
@@ -1274,6 +1291,7 @@ def _build_allocation_prompt(
     section_sink: Optional[dict] = None,
     social_heat_key: Optional[str] = None,
     audience_key: Optional[str] = None,
+    mission_block: Optional[str] = None,
 ) -> "tuple[str, list[str]]":
     """Build the full allocation prompt for Claude.
 
@@ -2144,7 +2162,7 @@ def _build_allocation_prompt(
 
 YOUR MANDATE — STRATEGY DNA:
 {strategy_dna or "Generate alpha through disciplined stock selection. Buy high-quality companies with strong momentum. Preserve capital. Manage risk tightly."}
-{_asymmetric_portfolio_directive}
+{_asymmetric_portfolio_directive}{mission_block or ""}
 {_strategy_change_block}{_incubation_block}{_no_record_block}{_journal_block}
 
 PORTFOLIO STATE:
@@ -2257,6 +2275,7 @@ Note: buy validation uses current cash + proceeds from your sells[], so you can 
             ("sector_overlap", sector_block),
             ("social_heat", social_heat_key),
             ("audience", audience_key),
+            ("mission", mission_block),
         ) if text and str(text).strip()
     ]
 
@@ -2377,6 +2396,7 @@ def _validate_allocation(
     halt_new_buys: bool = False,
     size_multiplier: float = 1.0,
     held_evidence_map: dict | None = None,
+    mission_halt_reason: Optional[str] = None,
 ) -> tuple[list, list]:
     """
     Enforce hard constraints on AI allocation output.
@@ -2446,6 +2466,18 @@ def _validate_allocation(
     if halt_new_buys and allocation_data.get("allocation_plan"):
         print(f"  [Validate] CAPITAL PRESERVATION: halting {len(allocation_data['allocation_plan'])} "
               f"new buy(s) — preservation active")
+        allocation_data = {**allocation_data, "allocation_plan": []}
+
+    # Mission tracker: a won or failed sprint (or an unreadable mission) buys
+    # nothing. Hard, like the preservation halt; sells are untouched.
+    if mission_halt_reason and allocation_data.get("allocation_plan"):
+        for _buy in allocation_data["allocation_plan"]:
+            if isinstance(_buy, dict):
+                _buy["_validation_status"] = f"mission: {mission_halt_reason}"
+        print(f"  [Validate] MISSION: rejecting {len(allocation_data['allocation_plan'])} "
+              f"new buy(s) — {mission_halt_reason}")
+        logging.warning("mission buy block: %d buy(s) rejected (%s)",
+                        len(allocation_data["allocation_plan"]), mission_halt_reason)
         allocation_data = {**allocation_data, "allocation_plan": []}
 
     valid_buys = []

@@ -444,6 +444,7 @@ def _run_ai_driven_analysis(
     trace=None,
     effective_stops: dict | None = None,
     market_view=None,
+    mission_view: dict | None = None,
 ) -> dict:
     """
     AI-driven path: Layer 1 mechanicals + Claude as full portfolio manager.
@@ -811,6 +812,7 @@ def _run_ai_driven_analysis(
         trace=trace,
         effective_stops=effective_stops,
         market_view=market_view,
+        mission_view=mission_view,
     )
     # Explicit hand-off (contract 2). Was a module global, which is unsafe when
     # the fleet analyzes several desks in one process.
@@ -1112,6 +1114,10 @@ def run_unified_analysis(dry_run: bool = True, portfolio_id: str = None, mode: s
         )
     regime = state.regime
     market_view = _market_view_for(config)
+    # Mission tracker (opt-in): this run writes any sprint transition it
+    # observes, before the PM is asked. Off: {"enabled": False}, nothing read.
+    from mission import observe_at_analyze
+    mission_view = observe_at_analyze(state)
 
     print(f"Portfolio: ${state.total_equity:,.0f} | Cash: ${state.cash:,.0f} | Positions: {state.num_positions}")
     _view_line = ""
@@ -1172,6 +1178,7 @@ def run_unified_analysis(dry_run: bool = True, portfolio_id: str = None, mode: s
         state=state,
         regime=regime,
         stale_positions=state.stale_alerts,
+        mission_view=mission_view,
         layer1_sell_actions=proposed_actions,  # contains Layer 1 sells only at this point
         mode=mode,
         trace=trace,

@@ -240,6 +240,11 @@ class PortfolioConfigV5(BaseModel):
         # contract: optional, off when absent, a real boolean when present.
         if "audience_facts_prompt" in value and not isinstance(value["audience_facts_prompt"], bool):
             raise ValueError("audience_facts_prompt must be true or false")
+        # Mission tracker (scripts/mission.py): return-target sprints. Optional
+        # and off when absent; a present block must be well formed.
+        if "mission" in value:
+            from mission import validate_mission_block
+            validate_mission_block(value["mission"])
 
         # Market regime switch. Optional and on when absent; a present value
         # must be a real boolean, like the protective-sell switches above.
