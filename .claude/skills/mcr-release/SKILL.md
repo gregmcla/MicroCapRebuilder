@@ -65,8 +65,11 @@ passphrase-protected key is not in the agent. Run the `ssh-add` line; never edit
    - the new tests to add to the harness;
    - a deploy grep marker that is **unique to the new bundle**.
 3. Make a clean detached worktree at the SHA. If anything under `dashboard/`
-   changed, run `npm run build` there first. Otherwise the generator asserts
-   that `dashboard/dist` equals the previous bytes.
+   changed, run `npm ci` and then `npm run build` there first: a fresh worktree
+   has no `node_modules`. If the dashboard did not change, extract the previous
+   release's build with `tar -xzf <previous>.tar.gz dashboard/dist`, because
+   `dashboard/dist` is gitignored and a fresh worktree has none. The generator
+   asserts it equals the previous bytes.
 4. Move `api/.DS_Store` and `scripts/.DS_Store` aside, or they become source
    overlays. Then run `build_package.py --expected-commit <sha> --output
    <folder>/mcr-private-hosted-source-vNN.tar.gz`. The manifest must show no
@@ -75,8 +78,15 @@ passphrase-protected key is not in the agent. Run the `ssh-add` line; never edit
    unchanged `requirements.txt`, the venv and no stale version strings.
    - **A changed `requirements.txt` is not a roll-forward.** It needs a release
      with its own venv; use the v52 materials as the pattern.
-   - Leave tests that read live `data/` files out of the synthetic bundle; one
-     example is `test_fundamentals_debt.py`.
+   - Leave two kinds of test out of the synthetic bundle:
+     - tests that read live `data/` files, such as `test_fundamentals_debt.py`;
+     - tests that find the repo by parent paths. In the harness the code sits in
+       `release/scripts`, so these fail on layout alone. Examples:
+       `test_execute_characterization.py` (152 failures on v62's first attempt),
+       `test_benchmark_value`'s price_layer read, and the `hosted_startup` drift
+       check.
+
+     Run any you leave out locally at the release SHA and report that they pass.
 6. Run `vNN-upload.sh`. It checks hashes, installs the inputs, runs the Linux
    harness, then runs the read-only preflight. It needs: harness passes, `ok:
    True`, preflight `ready: True`.
@@ -97,8 +107,15 @@ folder. The waiter polls every 30 s and starts the deploy only when **all** hold
 - the latest 17:00 ET ingest finished successfully (before 17:00, yesterday's
   counts). The weekday ingest runs until about 18:45, so avoid 17:00–19:00;
 - no dashboard requests in the last 30 s (ask Greg to close dashboard tabs);
-- **8+ clear minutes before the next quarter-hour tick**. The deploy takes about
-  6.5 min, and a tick firing inside it fails the state-parity check.
+- **8+ clear minutes before the next quarter-hour tick**. The deploy unit takes
+  about 7 min (about 7.7 from decision to end), and a timer firing inside it
+  fails the state-parity check.
+
+**The waiter only knows quarter-hour ticks.** On weekdays the update runs at 09:32
+and the scan at 09:35, off the quarter. A window opening at 09:30 passes the waiter
+but runs across both. Launch so the deploy ends before 09:30 (a window by about
+09:22), or after 09:37. If a waiter launched before the open hasn't started by
+about 09:23, cancel it (below) and relaunch after 09:37.
 
 **Weekends and holidays:** the ingest runs on weekdays only. A waiter launched at
 or after 17:00 on a Saturday, at any time on a Sunday, or on Monday before that
