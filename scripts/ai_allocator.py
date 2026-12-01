@@ -2183,7 +2183,7 @@ HARD CONSTRAINTS (non-negotiable):
 1. Total cost of ALL buys MUST NOT exceed available cash: ${available_cash:,.2f}
 2. Every BUY entry in allocation_plan MUST include stop_loss and take_profit. NOTE: your stop_loss is a STARTING point — from the next cycle on, the risk layer sets the OPERATIVE stop as the TIGHTEST of {_stop_candidates}, so the position is usually protected TIGHTER than the number you set. Set an honest stop; the system will not run it looser than you asked.
 {_position_constraint_line}3. "shares" must be positive integers (whole shares only)
-4. Use each candidate's decision_price. During an active session, candidates without a trusted current quote have already been removed.
+4. Use each candidate's decision_price. During the regular session, candidates without a trusted current quote have already been removed. Before the open, after hours and when the market is closed, a decision_price is the latest observed print or the last regular bar; its source and as_of say which.
 5. Every BUY must include mandate_fit. Copy a short, exact dna_quote from YOUR MANDATE and cite one or more typed_facts shown for that candidate. Every citation must repeat the exact displayed field, JSON value, kind, and one displayed semantic. Do not use memory or unstated facts. Citations authenticate what you read; without an explicit system-authored requirement they are labeled CITED_NOT_PROVEN, never VERIFIED and never proof that the stock fits. If the displayed facts cannot support your claim, do not buy it.
 
 YOUR AUTHORITY:

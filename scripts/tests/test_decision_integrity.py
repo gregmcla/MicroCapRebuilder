@@ -2,6 +2,7 @@ import pytest
 """Regression tests for the system-wide decision-integrity contract."""
 
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -104,7 +105,7 @@ def test_closed_session_decides_on_the_print_execution_will_fill_at():
     assert out[0]["decision_price_fresh"] is False
 
 
-@pytest.mark.parametrize("status", ["AFTER_HOURS", "CLOSED", "WEEKEND"])
+@pytest.mark.parametrize("status", ["PRE_MARKET", "AFTER_HOURS", "CLOSED", "WEEKEND"])
 def test_off_session_keeps_unprinted_candidates_at_their_last_regular_bar(status):
     """Sparse extended-hours trading must not erase the PM's buy board."""
     candidates = [_candidate("AAA", 90.0), _candidate("BBB", 80.0)]
@@ -173,6 +174,131 @@ def test_off_session_print_fetch_failure_keeps_the_board_at_last_regular_bar():
     assert [c["current_price"] for c in out] == [90.0, 80.0]
     assert all(c["decision_price_source"] == "last_regular_bar" for c in out)
     assert all(c["decision_price_as_of"] is None for c in out)
+
+
+def _premarket_board(n=477):
+    return [_candidate(f"T{i:03d}", 10.0 + i) for i in range(n)]
+
+
+@pytest.mark.parametrize("failure", [
+    {"return_value": ({}, [], {})},
+    {"side_effect": TimeoutError("yf.download timed out after 20s")},
+])
+def test_premarket_keeps_the_whole_board_when_the_print_fetch_fails(failure, capsys):
+    """2026-12-01 MAX: one 477-ticker pre-market request timed out and the
+    refresh dropped every candidate, so two Analyze runs proposed nothing.
+    A failed fetch now leaves each candidate at its last regular bar."""
+    candidates = _premarket_board()
+    with patch("data_freshness.market_status", return_value="PRE_MARKET"), \
+         patch("unified_analysis.fetch_last_observed_prices", **failure) as fetch, \
+         patch("unified_analysis.fetch_extended_hours_prices") as extended_quotes:
+        out = _refresh_ai_candidate_prices(candidates)
+    assert len(out) == 477
+    assert [c["current_price"] for c in out] == [10.0 + i for i in range(477)]
+    assert all(c["decision_price_source"] == "last_regular_bar" for c in out)
+    assert all(c["decision_price_as_of"] is None for c in out)
+    assert all(c["decision_price_fresh"] is False for c in out)
+    fetch.assert_called_once()
+    assert len(fetch.call_args.args[0]) == 50
+    extended_quotes.assert_not_called()
+    assert ("Decision-price refresh (PRE_MARKET): 0/477 candidates at their last "
+            "observed print (0 from this pre-market session), the rest at their "
+            "last regular bar") in capsys.readouterr().out
+
+
+_ET = ZoneInfo("America/New_York")
+_PREMARKET_NOW = datetime(2026, 12, 1, 6, 23, tzinfo=_ET)
+
+
+class _FrozenPremarketClock(datetime):
+    @classmethod
+    def now(cls, tz=None):
+        return _PREMARKET_NOW.astimezone(tz) if tz else _PREMARKET_NOW.replace(tzinfo=None)
+
+
+def test_premarket_candidates_with_a_print_get_it(capsys):
+    """This morning's pre-market trade, or else the prior session's last
+    print, is the decision price; the summary says how many are from this
+    pre-market session. Names with no print keep their last regular bar."""
+    import data_freshness
+
+    real_status = data_freshness.market_status
+    this_morning = datetime(2026, 12, 1, 6, 20, tzinfo=_ET).isoformat()
+    last_evening = datetime(2026, 11, 30, 18, 5, tzinfo=_ET).isoformat()
+    calls = []
+
+    def fetch(tickers, **kwargs):
+        calls.append(len(tickers))
+        prices, times = {}, {}
+        for t in tickers:
+            i = int(t[1:])
+            if i % 3 == 0:
+                prices[t], times[t] = 1000.0 + i, this_morning
+            elif i % 3 == 1:
+                prices[t], times[t] = 2000.0 + i, last_evening
+        return prices, [t for t in tickers if t not in prices], times
+
+    with patch("unified_analysis.datetime", _FrozenPremarketClock), \
+         patch("data_freshness.market_status",
+               side_effect=lambda now=None: real_status(now or _PREMARKET_NOW)), \
+         patch("unified_analysis.fetch_last_observed_prices", side_effect=fetch), \
+         patch("unified_analysis.fetch_extended_hours_prices") as extended_quotes:
+        out = _refresh_ai_candidate_prices(_premarket_board(120))
+
+    extended_quotes.assert_not_called()
+    assert calls == [50, 50, 20]
+    assert len(out) == 120
+    for c in out:
+        i = int(c["ticker"][1:])
+        assert c["decision_price_fresh"] is False
+        if i % 3 == 0:
+            assert c["current_price"] == 1000.0 + i
+            assert c["scan_price"] == 10.0 + i
+            assert c["decision_price_source"] == "yfinance_last_observed_1m"
+            assert c["decision_price_as_of"] == this_morning
+        elif i % 3 == 1:
+            assert c["current_price"] == 2000.0 + i
+            assert c["decision_price_source"] == "yfinance_last_observed_1m"
+            assert c["decision_price_as_of"] == last_evening
+        else:
+            assert c["current_price"] == 10.0 + i
+            assert c["decision_price_source"] == "last_regular_bar"
+            assert c["decision_price_as_of"] is None
+    assert ("Decision-price refresh (PRE_MARKET): 80/120 candidates at their last "
+            "observed print (40 from this pre-market session), the rest at their "
+            "last regular bar") in capsys.readouterr().out
+
+
+def test_premarket_never_sends_more_than_fifty_tickers_per_request():
+    seen = []
+
+    def fetch(tickers, **kwargs):
+        seen.append((len(tickers), kwargs.get("threads")))
+        return ({t: 1.0 for t in tickers}, [], {t: "2026-11-30T15:59:00-05:00" for t in tickers})
+
+    with patch("data_freshness.market_status", return_value="PRE_MARKET"), \
+         patch("unified_analysis.fetch_last_observed_prices", side_effect=fetch):
+        out = _refresh_ai_candidate_prices(_premarket_board())
+    assert seen == [(50, True)] * 9 + [(27, True)]
+    assert len(out) == 477
+
+
+def test_premarket_stops_at_the_first_empty_batch():
+    calls = []
+
+    def fetch(tickers, **kwargs):
+        calls.append(len(tickers))
+        if len(calls) == 3:
+            return ({}, list(tickers), {})
+        return ({t: 1.0 for t in tickers}, [], {t: "2026-11-30T15:59:00-05:00" for t in tickers})
+
+    with patch("data_freshness.market_status", return_value="PRE_MARKET"), \
+         patch("unified_analysis.fetch_last_observed_prices", side_effect=fetch):
+        out = _refresh_ai_candidate_prices(_premarket_board())
+    assert calls == [50, 50, 50]
+    sources = [c["decision_price_source"] for c in out]
+    assert sources[:100] == ["yfinance_last_observed_1m"] * 100
+    assert sources[100:] == ["last_regular_bar"] * 377
 
 
 def test_configured_max_position_is_the_actual_resulting_cap():

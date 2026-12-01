@@ -149,7 +149,7 @@ def test_decision_price_never_asks_public_before_the_open(public_configured):
 
     candidate = {"ticker": "AAA", "current_price": 90.0}
     with patch("data_freshness.market_status", return_value="PRE_MARKET"), \
-         patch("unified_analysis.fetch_extended_hours_prices",
+         patch("unified_analysis.fetch_last_observed_prices",
                return_value=({"AAA": 101.0}, [], {"AAA": "2026-11-03T08:00:00-05:00"})), \
          patch("public_quotes.fetch_live_quotes") as asked, \
          patch("unified_analysis.fetch_live_quotes", asked, create=True):

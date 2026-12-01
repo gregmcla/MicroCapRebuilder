@@ -468,6 +468,17 @@ positions from the same file-order replay (`ledger_pnl.open_holdings`): dry run 
 `--apply` under the desk lock with a `positions.*.prerepair.csv` backup, and a desk whose
 ledger shares disagree with its positions file is refused. Not yet run on the server.
 
+**Pre-market decision prices batched, board kept (2026-12-01, on main for v62).** MAX's two
+pre-market Analyze runs on 12-01 proposed nothing: the decision-price refresh sent all 477
+candidates in one extended-hours request, which hit the 20 s download bound, and PRE_MARKET
+dropped every candidate without a quote from the last five minutes. PRE_MARKET now takes the
+after-hours path in `unified_analysis._refresh_ai_candidate_prices`: `fetch_last_observed_prices`
+in batches of 50, stop at the first empty batch, a candidate with no print keeps its last regular
+bar (`decision_price_source="last_regular_bar"`). Before the open the latest observed print is
+this morning's trade or the prior session's last print, the price pre-market execution falls back
+to; the summary line counts how many are from this pre-market session. Only OPEN still removes
+candidates; PM prompt constraint 4 says so. Execution's fill rules are unchanged.
+
 ## 8. Dashboard and services
 
 API: `127.0.0.1:8001`. Vite: `127.0.0.1:5173`, proxying `/api`.

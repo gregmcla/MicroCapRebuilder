@@ -412,7 +412,7 @@ def test_premarket_large_drift_defers_even_without_desk_flag(seed_portfolio,
                for d in result["execution_summary"]["dropped"])
 
 
-@pytest.mark.parametrize("status", ["AFTER_HOURS", "CLOSED", "WEEKEND"])
+@pytest.mark.parametrize("status", ["PRE_MARKET", "AFTER_HOURS", "CLOSED", "WEEKEND"])
 def test_off_session_analyze_and_commit_agree_on_the_same_print(seed_portfolio,
                                                                 mock_yfinance,
                                                                 mock_public_com,

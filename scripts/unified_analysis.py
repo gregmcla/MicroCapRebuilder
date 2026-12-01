@@ -283,19 +283,43 @@ def _store_scoring_bars(tickers: list) -> dict:
 _DECISION_PRINT_BATCH = 50
 
 
+def _count_prints_from_this_premarket(quote_times) -> int:
+    """How many observed-print timestamps fall in today's pre-market session.
+
+    Before the open the latest observed print can be this morning's trade or
+    the prior session's last print (an after-hours trade or the closing
+    minute); the summary says which, so 'last observed print' is not read as
+    'pre-market quote'.
+    """
+    from data_freshness import market_status
+
+    today = datetime.now(tz=ZoneInfo("America/New_York")).date()
+    count = 0
+    for raw in quote_times:
+        try:
+            quote_at = datetime.fromisoformat(str(raw))
+        except (TypeError, ValueError):
+            continue
+        if quote_at.tzinfo is None:
+            quote_at = quote_at.replace(tzinfo=ZoneInfo("America/New_York"))
+        quote_at = quote_at.astimezone(ZoneInfo("America/New_York"))
+        if quote_at.date() == today and market_status(quote_at) == "PRE_MARKET":
+            count += 1
+    return count
+
+
 def _refresh_ai_candidate_prices(scored_candidates: list) -> list:
     """Put a session-appropriate decision price in every AI candidate.
 
     Scan scores can remain useful for hours, but the price used to size a
-    proposed trade cannot. During regular and pre-market sessions, candidates
-    without a trustworthy current quote are removed rather than shown with an
-    old price.
-    After-hours, closed, and weekend analyses decide on the latest observed
-    one-minute print, the same price off-session execution fills at, so the
-    decision-drift guard only fires on a real move between analyze and
-    commit. A candidate with no print keeps the last regular bar from scoring,
-    labeled honestly: sparse extended-hours trading must not erase the PM's
-    buy board.
+    proposed trade cannot. During the regular session, candidates without a
+    trustworthy current quote are removed rather than shown with an old price.
+    Pre-market, after-hours, closed, and weekend analyses decide on the latest
+    observed one-minute print, the price off-session execution falls back to
+    when it has no fresh extended-hours quote, so the decision-drift guard only
+    fires on a real move between analyze and commit. A candidate with no print
+    keeps the last regular bar from scoring, labeled honestly: sparse
+    extended-hours trading must not erase the PM's buy board.
     """
     if not scored_candidates:
         return scored_candidates
@@ -306,7 +330,7 @@ def _refresh_ai_candidate_prices(scored_candidates: list) -> list:
     now_iso = datetime.now().astimezone().isoformat(timespec="seconds")
     tickers = [str(c.get("ticker") or "").upper() for c in scored_candidates]
 
-    if status in {"AFTER_HOURS", "CLOSED", "WEEKEND"}:
+    if status in {"PRE_MARKET", "AFTER_HOURS", "CLOSED", "WEEKEND"}:
         # 2026-10-22 JAKK: deciding at the $29.05 regular close while the
         # commit priced the $30.30 after-hours print made the drift guard drop
         # a trade whose price never moved between analyze and commit.
@@ -315,6 +339,12 @@ def _refresh_ai_candidate_prices(scored_candidates: list) -> list:
         # print, and the stuck transport suppressed the macro downloads after
         # it. An empty batch is a throttle or a stuck transport, so stop rather
         # than amplify it; the rest keep their last regular bar.
+        # 2026-12-01 MAX: PRE_MARKET still sent all 477 candidates in one
+        # extended-hours request, which hit the same bound, and then dropped
+        # every candidate for lacking a quote from the last five minutes. The
+        # PM got an empty board twice. Before the open, the latest observed
+        # print is this morning's pre-market trade when there is one, else the
+        # prior session's last print: the price execution falls back to.
         observed, observed_at = {}, {}
         for start in range(0, len(tickers), _DECISION_PRINT_BATCH):
             batch = tickers[start:start + _DECISION_PRINT_BATCH]
@@ -349,10 +379,14 @@ def _refresh_ai_candidate_prices(scored_candidates: list) -> list:
                 candidate["decision_price_source"] = "last_regular_bar"
                 candidate["decision_price_as_of"] = None
             candidate["decision_price_fresh"] = False
+        this_session = ""
+        if status == "PRE_MARKET":
+            premarket = _count_prints_from_this_premarket(observed_at.values())
+            this_session = f" ({premarket} from this pre-market session)"
         print(
             f"  Decision-price refresh ({status}): {repriced}/"
-            f"{len(scored_candidates)} candidates at their last observed print, "
-            f"the rest at their last regular bar"
+            f"{len(scored_candidates)} candidates at their last observed print"
+            f"{this_session}, the rest at their last regular bar"
         )
         return scored_candidates
 
@@ -360,40 +394,35 @@ def _refresh_ai_candidate_prices(scored_candidates: list) -> list:
     source: dict[str, str] = {}
     quote_at: dict[str, str] = {}
 
-    if status in {"PRE_MARKET", "AFTER_HOURS"}:
-        trusted, _, quote_at = fetch_extended_hours_prices(
-            tickers, session_status=status,
+    # OPEN: the regular session. The Yahoo batch and the Public.com
+    # cross-check are independent network calls; run them together rather
+    # than one after the other.
+    from concurrent.futures import ThreadPoolExecutor
+    pub_prices: dict[str, float] = {}
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        yf_future = pool.submit(fetch_prices_batch, tickers)
+        pub_future = (
+            pool.submit(live_quotes, tickers, session_status=status)
+            if live_quotes_available(status) else None
         )
-        source = {ticker: "yfinance_extended_1m" for ticker in trusted}
-    else:
-        # The Yahoo batch and the Public.com cross-check are independent
-        # network calls; run them together rather than one after the other.
-        from concurrent.futures import ThreadPoolExecutor
-        pub_prices: dict[str, float] = {}
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            yf_future = pool.submit(fetch_prices_batch, tickers)
-            pub_future = (
-                pool.submit(live_quotes, tickers, session_status=status)
-                if live_quotes_available(status) else None
-            )
-            yf_prices, _, _, _ = yf_future.result()
-            if pub_future is not None:
-                pub_prices, _ = pub_future.result()
-        for ticker in tickers:
-            yf_price = yf_prices.get(ticker)
-            pub_price = pub_prices.get(ticker)
-            if yf_price and yf_price > 0:
-                if pub_price and pub_price > 0:
-                    if fill_sources_agree(pub_price, yf_price):
-                        trusted[ticker] = pub_price
-                        source[ticker] = "public.com+yfinance"
-                    else:
-                        trusted[ticker] = yf_price
-                        source[ticker] = "yfinance_crosscheck_won"
+        yf_prices, _, _, _ = yf_future.result()
+        if pub_future is not None:
+            pub_prices, _ = pub_future.result()
+    for ticker in tickers:
+        yf_price = yf_prices.get(ticker)
+        pub_price = pub_prices.get(ticker)
+        if yf_price and yf_price > 0:
+            if pub_price and pub_price > 0:
+                if fill_sources_agree(pub_price, yf_price):
+                    trusted[ticker] = pub_price
+                    source[ticker] = "public.com+yfinance"
                 else:
                     trusted[ticker] = yf_price
-                    source[ticker] = "yfinance"
-                quote_at[ticker] = now_iso
+                    source[ticker] = "yfinance_crosscheck_won"
+            else:
+                trusted[ticker] = yf_price
+                source[ticker] = "yfinance"
+            quote_at[ticker] = now_iso
 
     refreshed = []
     for candidate in scored_candidates:
