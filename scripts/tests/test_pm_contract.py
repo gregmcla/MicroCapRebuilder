@@ -78,7 +78,7 @@ def test_stale_recovery_is_not_dispatched():
 
 def test_oversized_input_never_generates():
     client = client_for("end_turn")
-    client.messages.count_tokens.return_value = NS(input_tokens=64001)
+    client.messages.count_tokens.return_value = NS(input_tokens=96001)
     with pytest.raises(ValueError, match="admission"):
         call(client)
     client.messages.stream.assert_not_called()
@@ -90,7 +90,18 @@ def test_default_input_budget_admits_large_bounded_prompt():
     _, receipts = call(client)
     assert client.messages.stream.call_count == 1
     assert receipts[0]["counted_input_tokens"] == 43827
-    assert receipts[0]["input_token_ceiling"] == 64000
+    assert receipts[0]["input_token_ceiling"] == 96000
+
+
+def test_default_input_budget_admits_a_brief_above_the_old_64k_gate():
+    """The ceiling is an admission gate: a brief with the candidate tail
+    must not fail the run into mechanical fallback (2026-12-01)."""
+    client = client_for("end_turn")
+    client.messages.count_tokens.side_effect = [NS(input_tokens=72000), NS(input_tokens=52000)]
+    _, receipts = call(client, sections={"candidates": "top 50 plus the tail"})
+    assert client.messages.stream.call_count == 1
+    assert receipts[0]["input_token_ceiling"] == 96000
+    assert receipts[0]["section_budgets"]["candidates"]["ceiling"] == 64000
 
 
 def test_explicit_larger_input_budget_still_fails_closed_above_ceiling():
@@ -103,7 +114,7 @@ def test_explicit_larger_input_budget_still_fails_closed_above_ceiling():
 
 def test_section_limit_never_drops_evidence():
     client = client_for("end_turn")
-    client.messages.count_tokens.side_effect = [NS(input_tokens=30000), NS(input_tokens=40001)]
+    client.messages.count_tokens.side_effect = [NS(input_tokens=30000), NS(input_tokens=64001)]
     with pytest.raises(ValueError, match="no evidence omitted"):
         call(client, sections={"candidates": "entire menu"})
     client.messages.stream.assert_not_called()

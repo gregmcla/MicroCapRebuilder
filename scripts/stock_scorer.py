@@ -23,7 +23,7 @@ Usage:
 
 import json
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
@@ -77,6 +77,10 @@ class StockScore:
     trailing_pe: Optional[float] = None
     company_description: str = ""
     data_completeness: int = 0  # 0-6: how many factors had real data (not default 50)
+    # Measured price trajectory for the PM brief's opt-in price facts:
+    # return_5d/20d/60d, rsi_14, atr_pct and the last bar's session date.
+    # Only values computed from real bars; neutral fallbacks are left out.
+    price_facts: dict = field(default_factory=dict)
 
 
 def load_config() -> dict:
@@ -715,8 +719,14 @@ class StockScorer:
         Calculate Average True Range as percentage of price.
         Used for volatility-adjusted position sizing.
         """
+        atr_pct = self._measured_atr_percent(df)
+        return 3.0 if atr_pct is None else atr_pct  # Default to 3%
+
+    @staticmethod
+    def _measured_atr_percent(df: pd.DataFrame) -> Optional[float]:
+        """14-session ATR as % of the last close, or None when the bars cannot say."""
         if df is None or len(df) < 14:
-            return 3.0  # Default to 3%
+            return None
 
         high = df["High"]
         low = df["Low"]
@@ -732,10 +742,39 @@ class StockScorer:
 
         current_price = float(close.iloc[-1])
         if math.isnan(atr) or math.isnan(current_price) or current_price <= 0:
-            return 3.0
+            return None
 
         atr_pct = (atr / current_price) * 100
         return round(atr_pct, 2)
+
+    @staticmethod
+    def _price_facts(df: pd.DataFrame, mom_metadata: dict, rsi_value: float) -> dict:
+        """The price-trajectory numbers this score was built from, only where measured.
+
+        The factor code substitutes neutral values when bars are short (0%
+        momentum, RSI 50, ATR 2-3%) so a score can still be formed. Those are
+        not facts about the stock, so they are left out here. A return over N
+        closes needs N bars (the scorer reads a shorter window when it has
+        fewer, which would mislabel it). ``session`` is the date of the last bar.
+        """
+        n = 0 if df is None else len(df)
+        out: dict = {}
+        for field_name, key, closes in (("return_5d", "mom_5d", 5),
+                                        ("return_20d", "mom_20d", 20),
+                                        ("return_60d", "mom_60d", 60)):
+            value = (mom_metadata or {}).get(key)
+            if n >= closes and isinstance(value, (int, float)) and math.isfinite(value):
+                out[field_name] = round(float(value), 1)
+        if n >= 15 and isinstance(rsi_value, (int, float)) and math.isfinite(rsi_value):
+            out["rsi_14"] = round(float(rsi_value), 1)
+        atr_pct = StockScorer._measured_atr_percent(df)
+        if atr_pct is not None:
+            out["atr_pct"] = atr_pct
+        if out and n:
+            last = df.index[-1]
+            if hasattr(last, "date"):
+                out["session"] = last.date().isoformat()
+        return out
 
     def score_stock(
         self,
@@ -828,6 +867,7 @@ class StockScorer:
             trailing_pe=info_dict.get("trailingPE"),
             company_description=(info_dict.get("longBusinessSummary") or "")[:200],
             data_completeness=data_completeness,
+            price_facts=self._price_facts(df, mom_metadata, rsi_value),
         )
 
     def score_watchlist(

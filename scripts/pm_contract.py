@@ -14,7 +14,15 @@ from jsonschema import Draft202012Validator
 
 PRIMARY_TOKENS = 48_000
 RECOVERY_TOKENS = 64_000
-INPUT_LIMIT = 64_000
+# INPUT_LIMIT and the section ceilings in call_plan are admission gates, not a
+# cost control. Breaching one fails the whole PM run into mechanical fallback
+# (sells only, no buys), so they must sit well above the largest real brief.
+# 2026-12-01 server measurement, 30 days: largest whole prompt 46.9K tokens and
+# largest candidates section 28.7K (quiet-strength), before the opt-in
+# price_facts_prompt and candidate_tail_prompt (up to 250 compact lines) add
+# to them. An extra 20K input tokens costs about $0.10 a call, so roominess
+# here is cheap; a failed run is not. Output budgets are unchanged.
+INPUT_LIMIT = 96_000
 INPUT_TARGET = 24_000
 PRIMARY_SECONDS = 900
 RECOVERY_SECONDS = 1200
@@ -176,10 +184,11 @@ def call_plan(client, *, prompt, model, effort, on_thinking, on_output,
     if not isinstance(count, int) or count < 1 or count > input_limit:
         raise ValueError(f"PM input admission failed: {count} tokens; ceiling {input_limit}")
     # Section limits are admission gates, never silent candidate/book truncation.
-    # The 64K whole-request ceiling is the primary cost and latency bound.
-    # Section ceilings detect pathological prompt composition without rejecting
-    # normal day-to-day variation in headlines, history, or candidate density.
-    limits = {"book_risk": (4000, 10000), "candidates": (12000, 40000),
+    # Like INPUT_LIMIT (see its comment) they are not a cost bound: breaching
+    # one sends the run to mechanical fallback. They detect pathological prompt
+    # composition without rejecting normal day-to-day variation in headlines,
+    # history, or candidate density, including the opt-in candidate tail.
+    limits = {"book_risk": (4000, 10000), "candidates": (12000, 64000),
               "market": (2000, 16000), "memory": (2000, 16000)}
     if section_limits:
         limits.update(section_limits)

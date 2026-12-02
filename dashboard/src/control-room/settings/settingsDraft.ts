@@ -137,6 +137,24 @@ export function writePath(root: Record<string, unknown>, path: string, value: un
   });
 }
 
+// Keys that change only the PM's brief. The server saves a change made of these
+// alone without a watchlist rescan (PROMPT_ONLY_CONFIG_KEYS in
+// api/routes/portfolios.py; keep the two lists the same).
+export const PROMPT_ONLY_KEYS: ReadonlySet<string> = new Set([
+  "price_facts_prompt",
+  "candidate_tail_prompt",
+  "candidate_tail_size",
+  "social_heat_prompt",
+  "audience_facts_prompt",
+  "ai_effort",
+]);
+
+// Whether saving this PUT body starts a watchlist rescan. No body, no rescan.
+export function savesWithRescan(changes: Record<string, unknown>): boolean {
+  const keys = Object.keys(changes);
+  return keys.length > 0 && !keys.every((key) => PROMPT_ONLY_KEYS.has(key));
+}
+
 // The PUT body for reviewed edits: every key a field owns gets its new value.
 export function changesToSave(changed: ReturnType<typeof settingsChanges>): Record<string, unknown> {
   const changes: Record<string, unknown> = {};

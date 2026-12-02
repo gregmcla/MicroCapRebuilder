@@ -481,9 +481,33 @@ def update_portfolio_config(
         atomic_write_config(path, updated)
     except ConfigContractError as exc:
         raise HTTPException(status_code=400, detail=f"invalid config update: {exc}")
-    background_tasks.add_task(_trigger_scan, portfolio_id)
-    return {"success": True, "message": "Config updated. Rescanning watchlist in background.",
+    rescan = _needs_rescan(req.changes)
+    if rescan:
+        background_tasks.add_task(_trigger_scan, portfolio_id)
+        message = "Config updated. Rescanning watchlist in background."
+    else:
+        message = "Config updated. No rescan needed: takes effect at the next Analyze."
+    return {"success": True, "message": message, "rescan_queued": rescan,
             "screener_names": _screener_names(updated)}
+
+
+# Settings that change only what the PM's prompt holds or how it reasons.
+# Scan, discovery and watchlist code reads none of them (grep-checked, and
+# pinned by tests/test_portfolio_config_api.py), so a change to these alone does
+# not need a full watchlist rescan; it takes effect at the next Analyze.
+PROMPT_ONLY_CONFIG_KEYS = frozenset({
+    "price_facts_prompt",
+    "candidate_tail_prompt",
+    "candidate_tail_size",
+    "social_heat_prompt",
+    "audience_facts_prompt",
+    "ai_effort",
+})
+
+
+def _needs_rescan(changes: dict) -> bool:
+    """True unless every changed key is a prompt-only setting."""
+    return not changes or not set(changes) <= PROMPT_ONLY_CONFIG_KEYS
 
 
 def _screener_names(config: dict):

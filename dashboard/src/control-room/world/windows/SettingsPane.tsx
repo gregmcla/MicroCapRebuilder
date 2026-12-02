@@ -5,7 +5,7 @@ import { crApi } from "../../lib/api";
 import { usePmModels, usePortfolioConfig } from "../../lib/hooks";
 import { to } from "../../router";
 import { derivationToSave, proposalPlan, type DnaProposal } from "../../settings/dnaProposal";
-import { changesToSave, readPath, settingsChanges, switchValue, writePath, type FieldDef } from "../../settings/settingsDraft";
+import { changesToSave, readPath, savesWithRescan, settingsChanges, switchValue, writePath, type FieldDef } from "../../settings/settingsDraft";
 import { GROUPS, type GroupDef } from "../../settings/settingsGroups";
 import { SourceError } from "../sections/common";
 import ClearMemoryPane from "./ClearMemoryPane";
@@ -60,6 +60,10 @@ export default function SettingsPane({ pid, name, universe }: { pid: string; nam
   const draftDna = dnaEdit ? String(dnaEdit.after) : undefined;
   const fresh = proposal && draftDna != null && proposalFor === draftDna ? proposal : null;
   const plan = fresh ? proposalPlan(fresh, accepted, new Set(changed.map((c) => c.field.path))) : { apply: [], overridden: [] };
+  // The config body Save would send, to say whether it starts a rescan.
+  const body = changesToSave(changed);
+  plan.apply.forEach((c) => writePath(body, c.path, c.after));
+  const rescan = savesWithRescan(body);
 
   const alignment = useQuery({ queryKey: ["cr", "dna-alignment", pid], queryFn: () => crApi.dnaAlignment(pid), staleTime: 60_000 });
   const propose = useMutation({
@@ -111,7 +115,13 @@ export default function SettingsPane({ pid, name, universe }: { pid: string; nam
       <>
         <div className="pscroll">
           <h3 style={{ marginTop: 0 }}>Review {count} Change{count === 1 ? "" : "s"}</h3>
-          <p className="lm-lead">Saving writes these changes, then rescans the watchlist in the background.</p>
+          <p className="lm-lead">
+            {rescan
+              ? "Saving writes these changes, then rescans the watchlist in the background."
+              : changed.length
+                ? "Saving writes these changes. They take effect at the next Analyze, with no rescan."
+                : "Saving renames the desk, with no rescan."}
+          </p>
           {nameChanged ? (
             <div className="lm-diff">
               <b>Desk Name</b>

@@ -7,6 +7,7 @@ import { to } from "../router";
 import {
   changesToSave,
   readPath,
+  savesWithRescan,
   settingsChanges,
   switchValue,
   writePath,
@@ -88,6 +89,10 @@ export default function PortfolioSettings({
   const plan = freshProposal
     ? proposalPlan(freshProposal, accepted, new Set(changed.map((item) => item.field.path)))
     : { apply: [], overridden: [] };
+  // The config body Save would send, to say whether it starts a rescan.
+  const body = changesToSave(changed);
+  plan.apply.forEach((change) => writePath(body, change.path, change.after));
+  const rescan = savesWithRescan(body);
 
   const alignment = useQuery({
     queryKey: ["cr", "dna-alignment", pid],
@@ -175,7 +180,11 @@ export default function PortfolioSettings({
           <span className="microlabel">Required before / after review</span>
           <h3>Review {changeCount} configuration change{changeCount === 1 ? "" : "s"}</h3>
           <p>
-            Saving writes these exact keys, then starts the existing background watchlist rescan.
+            {rescan
+              ? "Saving writes these exact keys, then starts the existing background watchlist rescan."
+              : changed.length
+                ? "Saving writes these exact keys. They take effect at the next Analyze, with no watchlist rescan."
+                : "Saving renames the desk, with no watchlist rescan."}
           </p>
           <div className="config-diff">
             {nameChanged ? (

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { changesToSave, settingsChanges, switchValue, type FieldDef } from "../settingsDraft";
+import { PROMPT_ONLY_KEYS, changesToSave, savesWithRescan, settingsChanges, switchValue, type FieldDef } from "../settingsDraft";
 import { RISK_CONTROL_FIELDS } from "../riskControls";
 import { GROUPS } from "../settingsGroups";
 
@@ -279,5 +279,37 @@ describe("regime view and stop switches", () => {
     const at = paths.indexOf("regime.enabled");
     expect(paths.slice(at, at + 3)).toEqual(["regime.enabled", "regime.pm_view", "regime.stop_mode"]);
     expect([view.label, stop.label]).toEqual(["Trend And Risk Weather", "Flat Regime Stop"]);
+  });
+});
+
+describe("PM brief switches", () => {
+  const brief = GROUPS.find((group) => group.id === "brief")!.fields;
+  const priceFacts = brief.find((field) => field.path === "price_facts_prompt")!;
+  const tail = brief.find((field) => field.path === "candidate_tail_prompt")!;
+
+  it("reads off on a desk that has never set them, on only for true", () => {
+    expect(brief.map((field) => field.path)).toEqual(["price_facts_prompt", "candidate_tail_prompt"]);
+    expect(switchValue({}, priceFacts)).toBe(false);
+    expect(switchValue({}, tail)).toBe(false);
+    expect(switchValue({ price_facts_prompt: true }, priceFacts)).toBe(true);
+    expect(switchValue({ candidate_tail_prompt: false }, tail)).toBe(false);
+  });
+
+  it("flipping one writes only its own boolean", () => {
+    const changes = settingsChanges({}, { candidate_tail_prompt: "true" }, brief);
+    expect(changesToSave(changes)).toEqual({ candidate_tail_prompt: true });
+    const off = settingsChanges({ price_facts_prompt: true }, { price_facts_prompt: "false" }, brief);
+    expect(changesToSave(off)).toEqual({ price_facts_prompt: false });
+  });
+
+  it("saves without a rescan only when every key is prompt-only", () => {
+    expect(savesWithRescan({ price_facts_prompt: true, candidate_tail_prompt: true })).toBe(false);
+    expect(savesWithRescan({ price_facts_prompt: true, max_position_pct: 12 })).toBe(true);
+    expect(savesWithRescan({ universe: { filters: { min_price: 1 } } })).toBe(true);
+    expect(savesWithRescan({})).toBe(false);
+    expect([...PROMPT_ONLY_KEYS].sort()).toEqual([
+      "ai_effort", "audience_facts_prompt", "candidate_tail_prompt", "candidate_tail_size",
+      "price_facts_prompt", "social_heat_prompt",
+    ]);
   });
 });

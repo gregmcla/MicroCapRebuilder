@@ -149,6 +149,31 @@ export const GROUPS: GroupDef[] = [
     fields: [],
   },
   {
+    id: "brief",
+    label: "PM brief",
+    detail: "What the PM is shown at each Analyze. These take effect at the next Analyze, with no rescan.",
+    fields: [
+      {
+        path: "price_facts_prompt",
+        label: "Price facts",
+        detail:
+          "On: every candidate and holding shows its 5, 20 and 60-day returns, its 14-day RSI and its " +
+          "average daily range (ATR %), and the PM can cite them. Off: the PM sees price behaviour only as 0-100 scores.",
+        kind: "switch",
+        onValue: true,
+      },
+      {
+        path: "candidate_tail_prompt",
+        label: "More candidates",
+        detail:
+          "On: after the top 50 in full, the PM also sees the next names on the board (150 unless the desk " +
+          "sets another number), one short line each, and may buy them. Off: the PM sees the top 50 only.",
+        kind: "switch",
+        onValue: true,
+      },
+    ],
+  },
+  {
     id: "memory",
     label: "Memory",
     detail: "What the PM remembers between runs.",

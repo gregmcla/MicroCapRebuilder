@@ -81,7 +81,7 @@ from risk_layer import RiskLayer
 from stock_discovery import prewarm_info_for_tickers
 from data_files import get_watchlist_file
 from trade_analyzer import TradeAnalyzer
-from ai_allocator import run_ai_allocation
+from ai_allocator import presented_candidates_for, run_ai_allocation
 from reentry_guard import get_reentry_context
 from mandate_evidence import (
     EvidenceFact,
@@ -498,6 +498,7 @@ def _run_ai_driven_analysis(
     effective_stops: dict | None = None,
     market_view=None,
     mission_view: dict | None = None,
+    held_scores: dict | None = None,
 ) -> dict:
     """
     AI-driven path: Layer 1 mechanicals + Claude as full portfolio manager.
@@ -526,6 +527,10 @@ def _run_ai_driven_analysis(
     # Real five-close moves from scoring, for the Analyze view only. Kept apart
     # from the candidate dicts so nothing here reaches the PM prompt.
     _candidate_moves: dict[str, float] = {}
+    # Measured price trajectory per ticker (StockScore.price_facts): this
+    # run's candidate scores, then the risk layer's re-score of the holdings.
+    # Reaches the PM only through the desk's price_facts_prompt switch.
+    _price_trajectories: dict[str, dict] = {}
     _gate_outcomes: list[dict] = []
     _gate_survivors: list[dict] = []
     if mode == "sells_only":
@@ -649,6 +654,8 @@ def _run_ai_driven_analysis(
                             logging.warning("reentry_guard: AI path failed for %s: %s", s.ticker, e)
                     scored_candidates.append(candidate)
                     _candidate_moves[s.ticker] = s.momentum_5d
+                    if s.price_facts:
+                        _price_trajectories[s.ticker] = s.price_facts
             scored_candidates.sort(key=lambda x: x["composite_score"], reverse=True)
             print(f"  Scored {len(scored_candidates)} candidate(s) for AI review")
 
@@ -773,11 +780,15 @@ def _run_ai_driven_analysis(
             _diag.warning("analyze %s: progress sector map failed: %s",
                           state.portfolio_id, _smap_exc)
             _smap = {}
+        # Count and cast what the PM will be shown (top 50, plus the tail or
+        # the whole board when the desk opts in), not the whole scored board.
+        _shown = presented_candidates_for(config, scored_candidates)
         _emit("scored",
-              candidates=len(scored_candidates),
+              candidates=len(_shown),
+              scored=len(scored_candidates),
               top=[{"ticker": c.get("ticker"), "score": round(float(c.get("composite_score", 0)), 1)}
                    for c in _top],
-              cast=_cast_rows(scored_candidates, _smap, _candidate_moves))
+              cast=_cast_rows(_shown, _smap, _candidate_moves))
     except Exception as _emit_exc:
         _diag.warning("analyze %s: board progress update failed: %s",
                       state.portfolio_id, _emit_exc)
@@ -866,6 +877,14 @@ def _run_ai_driven_analysis(
         effective_stops=effective_stops,
         market_view=market_view,
         mission_view=mission_view,
+        price_trajectories={
+            **{
+                str(ticker): score.price_facts
+                for ticker, score in (held_scores or {}).items()
+                if getattr(score, "price_facts", None)
+            },
+            **_price_trajectories,
+        },
     )
     # Explicit hand-off (contract 2). Was a module global, which is unsafe when
     # the fleet analyzes several desks in one process.
@@ -1244,6 +1263,9 @@ def run_unified_analysis(dry_run: bool = True, portfolio_id: str = None, mode: s
         # that would never fire. Thread it through so the prompt and the
         # phantom-breach guard both use the operative stop.
         effective_stops=layer1_output.get("updated_stops") or {},
+        # The risk layer's re-score of the holdings, for the opt-in price
+        # facts on held positions (no extra fetch).
+        held_scores=layer1_output.get("held_score_map") or {},
     )
 
 

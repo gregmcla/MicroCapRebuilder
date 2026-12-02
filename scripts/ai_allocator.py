@@ -93,9 +93,48 @@ def _stamp_proposal_ids(allocation_data: dict) -> None:
                 item["_proposal_id"] = _uuid.uuid4().hex
 
 
-def _presented_candidates(scored_candidates: list, full_watchlist: bool) -> list:
+DETAILED_CANDIDATES = 50
+CANDIDATE_TAIL_SWITCH = "candidate_tail_prompt"
+CANDIDATE_TAIL_SIZE_KEY = "candidate_tail_size"
+DEFAULT_CANDIDATE_TAIL_SIZE = 150
+# portfolio_config enforces the same range. 250 compact lines plus a full
+# detailed top 50 stay well inside pm_contract's candidates ceiling.
+MAX_CANDIDATE_TAIL_SIZE = 250
+
+
+def candidate_tail_size(config: Optional[dict]) -> int:
+    """How many names past the detailed top 50 the PM sees as compact lines.
+
+    0 unless the desk sets ``candidate_tail_prompt: true``. A full-watchlist
+    desk already sees every name, so it has no tail.
+    """
+    config = config or {}
+    if not bool(config.get(CANDIDATE_TAIL_SWITCH, False)):
+        return 0
+    if bool(config.get("full_watchlist_prompt", False)):
+        return 0
+    size = config.get(CANDIDATE_TAIL_SIZE_KEY, DEFAULT_CANDIDATE_TAIL_SIZE)
+    if isinstance(size, bool) or not isinstance(size, int):
+        size = DEFAULT_CANDIDATE_TAIL_SIZE
+    return max(0, min(MAX_CANDIDATE_TAIL_SIZE, size))
+
+
+def _presented_candidates(scored_candidates: list, full_watchlist: bool,
+                          tail_size: int = 0) -> list:
     """The exact candidate menu rendered into the allocator prompt."""
-    return list(scored_candidates if full_watchlist else scored_candidates[:50])
+    if full_watchlist:
+        return list(scored_candidates)
+    return list(scored_candidates[:DETAILED_CANDIDATES + max(0, int(tail_size))])
+
+
+def presented_candidates_for(config: Optional[dict], scored_candidates: list) -> list:
+    """The menu the PM will see for this desk's config (prompt, menu record, dashboard)."""
+    config = config or {}
+    return _presented_candidates(
+        scored_candidates,
+        bool(config.get("full_watchlist_prompt", False)),
+        candidate_tail_size(config),
+    )
 
 
 # ─── Main Entry Point ─────────────────────────────────────────────────────────
@@ -115,6 +154,7 @@ def run_ai_allocation(
     effective_stops: Optional[dict] = None,
     market_view: Optional[MarketView] = None,
     mission_view: Optional[dict] = None,
+    price_trajectories: Optional[dict] = None,
 ) -> list:
     """
     Run full AI allocation for an AI-driven portfolio.
@@ -131,6 +171,8 @@ def run_ai_allocation(
         regime: current MarketRegime
         strategy_dna: free-text strategy mandate from portfolio config
         info_cache: yfinance .info dict per ticker (fundamentals)
+        price_trajectories: {ticker: StockScore.price_facts} for candidates and
+            holdings; read only when the desk's price_facts_prompt is on
     """
     provider = normalize_provider(state.config.get("ai_provider", "anthropic"))
     client = get_openai_client() if provider == "openai" else get_ai_client()
@@ -257,6 +299,7 @@ def run_ai_allocation(
               f"(enforced on AI path)")
 
     full_watchlist = bool(state.config.get("full_watchlist_prompt", False))
+    _tail_size = candidate_tail_size(state.config)
 
     # Mission tracker (opt-in). Off: no block, no halt, no close-out sells.
     import mission as _mission
@@ -280,6 +323,14 @@ def run_ai_allocation(
     scored_candidates, _held_evidence, _audience_key_line = _apply_audience_facts(
         state.config, scored_candidates, _held_evidence, info_cache=info_cache,
     )
+    # And the price-trajectory facts the scorer already computed.
+    scored_candidates, _held_evidence, _price_key_line = _apply_price_facts(
+        state.config, scored_candidates, _held_evidence,
+        trajectories=price_trajectories, now=_evidence_at,
+    )
+    # What the PM is actually shown: the menu record, the trace and the
+    # progress stream all count this, not the whole scored board.
+    _presented = _presented_candidates(scored_candidates, full_watchlist, _tail_size)
     _prompt_sections = {}
     try:
         prompt, _blocks_included = _build_allocation_prompt(
@@ -305,6 +356,8 @@ def run_ai_allocation(
             social_heat_key=_social_heat_key_line,
             audience_key=_audience_key_line,
             mission_block=_mission_block,
+            price_key=_price_key_line,
+            candidate_tail_size=_tail_size,
         )
     except Exception as e:
         ai_mode = "mechanical_fallback"
@@ -356,7 +409,7 @@ def run_ai_allocation(
                 portfolio_id=state.portfolio_id,
                 trace_id=trace.trace_id,
                 occurred_at=_pb_started_at,
-                candidates=_presented_candidates(scored_candidates, full_watchlist),
+                candidates=_presented,
             )
         except Exception as _evaluation_exc:
             logging.exception(
@@ -375,7 +428,7 @@ def run_ai_allocation(
             blocks_included=_blocks_included,
             prompt_char_count=len(prompt),
             prompt_text=prompt,
-            candidate_count=len(scored_candidates),
+            candidate_count=len(_presented),
             held_count=len(held_tickers),
         ))
 
@@ -401,7 +454,8 @@ def run_ai_allocation(
                 emit_thinking as _emit_thinking, emit_output_progress as _emit_out
             _emit_stage("pm_reading",
                         prompt_chars=len(prompt),
-                        candidates=len(scored_candidates),
+                        candidates=len(_presented),
+                        scored=len(scored_candidates),
                         model=model,
                         effort=effort or "off")
         except Exception as _emit_exc:
@@ -1254,6 +1308,116 @@ def _apply_audience_facts(config: dict, scored_candidates: list,
     return candidates, held, AUDIENCE_KEY_LINE
 
 
+PRICE_FACTS_SWITCH = "price_facts_prompt"
+PRICE_FACT_FIELDS = ("return_5d", "return_20d", "return_60d", "rsi_14", "atr_pct")
+PRICE_FACTS_SOURCE = "stock_scorer"
+# Bars this old still read CURRENT across a long weekend; older is STALE.
+PRICE_FACTS_CURRENT_MAX_AGE_DAYS = 5.0
+PRICE_KEY_LINE = (
+    "PRICE KEY: return_5d, return_20d, return_60d = % price change from the "
+    "first to the last of the most recent 5, 20 and 60 daily closes. rsi_14 = "
+    "14-session RSI (0-100). atr_pct = average true range over the last 14 "
+    "sessions as % of the last close (a typical day's range). Computed from "
+    "the daily bars the scores use, so the last close can be older than "
+    "decision_price. A missing field means there were too few bars to compute it."
+)
+
+
+def _price_facts_for(trajectory: Optional[dict], *, now: datetime) -> list[dict]:
+    """Typed price facts from one ``StockScore.price_facts`` dict; [] when none.
+
+    ``as_of`` is the last bar's session close (16:00 ET), never later than
+    ``now``: an intraday bar is as of now, not of a close that has not happened.
+    """
+    if not trajectory:
+        return []
+    as_of = None
+    age = None
+    status = EvidenceStatus.UNKNOWN
+    session = trajectory.get("session")
+    if session:
+        try:
+            from zoneinfo import ZoneInfo
+            close = datetime.combine(
+                date.fromisoformat(str(session)), datetime.min.time().replace(hour=16),
+                tzinfo=ZoneInfo("America/New_York"),
+            )
+            as_of = min(close, now)
+            age = round(max(0.0, (now - as_of).total_seconds() / 86400), 2)
+            status = (EvidenceStatus.CURRENT if age <= PRICE_FACTS_CURRENT_MAX_AGE_DAYS
+                      else EvidenceStatus.STALE)
+        except (TypeError, ValueError) as exc:
+            logging.warning("price facts: unreadable session %r: %s", session, exc)
+    facts = []
+    for field_name in PRICE_FACT_FIELDS:
+        value = trajectory.get(field_name)
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            continue
+        if not math.isfinite(float(value)):
+            continue
+        facts.append(evidence_fact_to_dict(EvidenceFact(
+            field=field_name, value=value, kind=EvidenceKind.RAW_VALUE,
+            semantics=frozenset({EvidenceSemantic.MARKET_BEHAVIOR}),
+            source=PRICE_FACTS_SOURCE, as_of=as_of, age_days=age, status=status,
+        )))
+    return facts
+
+
+def _apply_price_facts(config: dict, scored_candidates: list, held_evidence: dict,
+                       *, trajectories: Optional[dict], now: datetime):
+    """Add typed price-trajectory facts to every candidate and holding that has them.
+
+    Off unless the desk sets ``price_facts_prompt: true``. Off returns the very
+    same objects, so the prompt is byte-identical. On reads nothing new: the
+    values come from the scorer's ``StockScore.price_facts`` (candidates from
+    Analyze's scoring, holdings from the risk layer's re-score), passed in as
+    ``trajectories`` {ticker: price_facts}. Candidate dicts are copied, never
+    mutated.
+
+    Returns ``(candidates, held_evidence, key_line_or_None)``.
+    """
+    if not bool((config or {}).get(PRICE_FACTS_SWITCH, False)):
+        return scored_candidates, held_evidence, None
+    trajectories = {str(t).strip().upper(): v for t, v in (trajectories or {}).items()}
+    candidates = [
+        {**c, "evidence_facts": [
+            *(c.get("evidence_facts") or []),
+            *_price_facts_for(trajectories.get(str(c.get("ticker") or "").upper()), now=now),
+        ]}
+        for c in scored_candidates
+    ]
+    held = {
+        ticker: [*facts, *_price_facts_for(trajectories.get(str(ticker).upper()), now=now)]
+        for ticker, facts in (held_evidence or {}).items()
+    }
+    return candidates, held, PRICE_KEY_LINE
+
+
+# The tail line shows the facts PMs cite most often (decision traces, 226
+# buys): revenue_growth, earnings_growth and forward_pe, after the composite
+# score and market cap. Price facts follow when price_facts_prompt is on.
+TAIL_FACT_FIELDS = ("composite_score", "market_cap_m", "revenue_growth",
+                    "earnings_growth", "forward_pe", *PRICE_FACT_FIELDS)
+
+
+def _tail_line(candidate: dict, sector: str) -> str:
+    """One compact, citable line for a candidate past the detailed top 50."""
+    by_field = {
+        str(f.get("field")): f for f in (candidate.get("evidence_facts") or [])
+        if isinstance(f, dict) and f.get("value") is not None
+    }
+    values = {name: by_field[name]["value"] for name in TAIL_FACT_FIELDS if name in by_field}
+    not_current = [name for name in values
+                   if str(by_field[name].get("status")) != EvidenceStatus.CURRENT.value]
+    rendered = json.dumps(values, ensure_ascii=False, separators=(",", ":"))
+    price = candidate.get("current_price", 0) or 0
+    line = (f"\n  {candidate['ticker']} | ${float(price):.2f} | {sector or 'Unknown'} "
+            f"| typed_facts={rendered}")
+    if not_current:
+        line += f" | not_current={','.join(not_current)}"
+    return line
+
+
 def _lesson_regime_filter(state, regime_on: bool, trend_view: bool,
                           market_view: Optional[MarketView]) -> Optional[str]:
     """The tag the PM's own lessons are filtered by; None shows them all.
@@ -1292,6 +1456,8 @@ def _build_allocation_prompt(
     social_heat_key: Optional[str] = None,
     audience_key: Optional[str] = None,
     mission_block: Optional[str] = None,
+    price_key: Optional[str] = None,
+    candidate_tail_size: int = 0,
 ) -> "tuple[str, list[str]]":
     """Build the full allocation prompt for Claude.
 
@@ -1501,6 +1667,7 @@ def _build_allocation_prompt(
 
     cand_lines = []
     recently_sold_summary: list = []  # (ticker, days_since_exit, exit_reason, meaningful_change)
+    _tail_shown = 0  # compact tail lines rendered (candidate_tail_prompt)
 
     def _overlap_str(sec: str) -> str:
         # Audit 4.6: an unknown sector is NOT an affirmative diversification
@@ -1599,6 +1766,35 @@ def _build_allocation_prompt(
                   f"\nTYPED FACT SCHEMA: "
                   f"{_typed_evidence_schema(scored_candidates, held_evidence_map)}")
 
+        # Opt-in tail (candidate_tail_prompt): the next names past the
+        # detailed top 50, one compact citable line each. Absent when off.
+        tail = _presented_candidates(
+            scored_candidates, False, candidate_tail_size)[len(candidates_to_show):]
+        _tail_shown = len(tail)
+        if tail:
+            first = len(candidates_to_show) + 1
+            cand_lines.append(
+                f"\n\nMORE CANDIDATES (ranks {first}-{first + len(tail) - 1} of "
+                f"{len(scored_candidates)} scored, same quant order; one line each: "
+                f"ticker | decision price | sector | typed_facts). These are as "
+                f"buyable and citable as the detailed rows, with the same schema; "
+                f"a field named in not_current is STALE or undated and cannot "
+                f"support a buy."
+            )
+            for c in tail:
+                ticker = c["ticker"]
+                sector = sector_map.get(ticker, c.get("sector", "Unknown"))
+                line = _tail_line(c, sector)
+                rc = _visible_reentry(c)
+                if rc is not None:
+                    days = rc.get("days_since_exit")
+                    line += (f" | RECENTLY SOLD "
+                             f"{f'{days}d ago' if days is not None else 'recently'}")
+                    recently_sold_summary.append((
+                        ticker, days, rc.get("exit_reason"), rc.get("meaningful_change", False)
+                    ))
+                cand_lines.append(line)
+
     # Gate transparency: when candidate_gates pre-filtered the board, the PM
     # is told what was removed and why — a filtered board must never look
     # like the whole board.
@@ -1609,6 +1805,9 @@ def _build_allocation_prompt(
     # Same for the audience facts (analyst_count, volume_surge).
     if audience_key:
         header += f"\n{audience_key}"
+    # Same for the price-trajectory facts (returns, RSI, ATR%).
+    if price_key:
+        header += f"\n{price_key}"
 
     _cg_note = (prompt_extras or {}).get("candidate_gate_note")
     if _cg_note:
@@ -2275,6 +2474,8 @@ Note: buy validation uses current cash + proceeds from your sells[], so you can 
             ("sector_overlap", sector_block),
             ("social_heat", social_heat_key),
             ("audience", audience_key),
+            ("price_facts", price_key),
+            ("candidate_tail", "tail" if _tail_shown else ""),
             ("mission", mission_block),
         ) if text and str(text).strip()
     ]

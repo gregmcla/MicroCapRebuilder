@@ -166,8 +166,8 @@ deterministic validation. High effort remains the default;
 48,000 output tokens are allowed initially and one 64,000-token fresh generation
 is permitted only after explicit `max_tokens`, with unchanged book/config and
 bounded evidence age. Refusals, transport failures and invalid schemas fail closed.
-There is no partial-JSON recovery. Input admission is 64,000 counted tokens with
-per-section gates; no evidence is silently dropped. Transport retries are disabled.
+There is no partial-JSON recovery. Input admission is 96,000 counted tokens with
+per-section gates (64,000 before 2026-12-01); no evidence is silently dropped. Transport retries are disabled.
 Generation deadlines are 15/20 minutes; late worker results cannot publish proposals.
 Remote cancellation/billing cannot be guaranteed after a network interruption.
 
@@ -190,6 +190,27 @@ and without a rating reads `0` ("Yahoo lists no analyst coverage"), with the rec
 cited 0 can support a buy (Greg's call, 2026-11-20). No record, a failed or partial fetch, an ETF, fewer
 than 63 bars or a store that is not current shows `UNKNOWN` (status UNKNOWN), which cannot support a buy.
 Off or absent leaves the prompt byte-identical. Scoring, gates and sizing do not read them.
+
+Price facts and the candidate tail in the brief (2026-12-01, on main for v63, enabled on no desk;
+Greg approved turning both on fleet-wide after v63): a desk with `price_facts_prompt: true` gets typed
+`return_5d`, `return_20d`, `return_60d`, `rsi_14` and `atr_pct` (RAW_VALUE/MARKET_BEHAVIOR/
+stock_scorer) on every candidate and every holding, plus one `PRICE KEY` line. They come from
+`StockScore.price_facts`, which keeps only values measured from real bars (the scorer's neutral
+fallbacks for short history are left out); candidates from Analyze's scoring, holdings from the risk
+layer's re-score (`held_score_map`). No new fetch. `as_of` is the last bar's 16:00 ET close (never later
+than now); bars older than 5 days read STALE. A desk with `candidate_tail_prompt: true` keeps the
+detailed top 50 unchanged and adds the next `candidate_tail_size` names (default 150, 1-250; none on a
+full-watchlist desk) as one line each: ticker, decision price, sector, and typed facts
+composite_score, market_cap_m, revenue_growth, earnings_growth, forward_pe (the most-cited raw facts),
+plus the price facts when that switch is on; non-CURRENT fields are named in `not_current`. Tail names
+are buyable and citable like detailed rows. `record_menu`, the trace's `candidate_count`, the
+`pm_reading` stage and the dashboard's "Candidates Go To The PM" count and cast now count the
+presented menu (top 50 + tail, or the whole board on a full-watchlist desk), not the scored board,
+on every desk. Off or absent leaves the prompt byte-identical. Both switches are in Settings > PM brief
+in both views. `PUT /config` skips the watchlist rescan when every changed key is prompt-only
+(`price_facts_prompt`, `candidate_tail_prompt`, `candidate_tail_size`, `social_heat_prompt`,
+`audience_facts_prompt`, `ai_effort`; scan, discovery and watchlist code read none, pinned by
+`tests/test_portfolio_config_api.py`) and says so in its message and `rescan_queued`.
 
 Mission tracker (2026-11-28, on main for v61, enabled on no desk; built for `sprint-15`): a desk with
 `"mission": {"enabled": true, "target_pct": 15.0, "floor_pct": 10.0, "on_target": "rearm",
@@ -215,9 +236,12 @@ prose work. New-contract terminal cycles enqueue idempotent recovery records for
 an independent, per-desk serialized worker; legacy slots retain reconciliation.
 The journal finalizer refuses truncated output. No effort-quality replay has been
 run; the new ceilings are operating defaults, not empirically optimal settings.
-Anthropic PM desks admit up to 64,000 counted input tokens. Section targets remain
-book 4K, candidates 12K, market 2K, and memory 2K; hard section ceilings are 10K,
-40K, 16K, and 16K respectively. MAX2's ranked short-horizon board counted at 43,827
+Anthropic PM desks admit up to 96,000 counted input tokens (64,000 until 2026-12-01).
+Section targets remain book 4K, candidates 12K, market 2K, and memory 2K; hard section
+ceilings are 10K, 64K (40K until 2026-12-01), 16K, and 16K respectively. The 2026-12-01
+raise made room for the opt-in candidate tail: the ceilings are admission gates whose
+breach sends the run to mechanical fallback, not a cost control (about $0.10 per extra
+20K input tokens). Largest measured brief before it: 46.9K whole, 28.7K candidates. MAX2's ranked short-horizon board counted at 43,827
 and MAX counted at 33,215 on 2026-09-08, so the former 32,000 fleet ceiling rejected
 both before provider dispatch. A subsequent MAX prompt exposed an overly tight 4K
 market-section ceiling at 4,314 tokens; the rebalanced ceilings treat the 64K total

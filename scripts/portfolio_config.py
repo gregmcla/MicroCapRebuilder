@@ -240,6 +240,15 @@ class PortfolioConfigV5(BaseModel):
         # contract: optional, off when absent, a real boolean when present.
         if "audience_facts_prompt" in value and not isinstance(value["audience_facts_prompt"], bool):
             raise ValueError("audience_facts_prompt must be true or false")
+        # Price-trajectory facts and the compact candidate tail in the PM brief
+        # (ai_allocator). Same contract: optional, off when absent.
+        for key in ("price_facts_prompt", "candidate_tail_prompt"):
+            if key in value and not isinstance(value[key], bool):
+                raise ValueError(f"{key} must be true or false")
+        if "candidate_tail_size" in value:
+            size = value["candidate_tail_size"]
+            if isinstance(size, bool) or not isinstance(size, int) or not 1 <= size <= 250:
+                raise ValueError("candidate_tail_size must be a whole number from 1 to 250")
         # Mission tracker (scripts/mission.py): return-target sprints. Optional
         # and off when absent; a present block must be well formed.
         if "mission" in value:

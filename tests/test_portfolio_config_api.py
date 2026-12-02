@@ -138,3 +138,83 @@ def test_api_recomputes_a_derived_loss_limit_when_its_input_changes(
     saved = json.loads(path.read_text())
     assert saved["max_loss_at_stop_pct"] == 0.6
     assert saved["max_loss_at_stop_source"] == "derived_legacy_allocation_x_stop"
+
+
+# ── Prompt-only settings take effect at the next Analyze, with no rescan ─────
+
+
+@pytest.mark.parametrize("changes", [
+    {"price_facts_prompt": True},
+    {"candidate_tail_prompt": True, "candidate_tail_size": 150},
+    {"social_heat_prompt": False, "audience_facts_prompt": True},
+    {"ai_effort": "xhigh"},
+])
+def test_prompt_only_change_saves_without_queueing_a_rescan(tmp_path, monkeypatch, changes):
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps(_config()))
+    monkeypatch.setattr(routes, "_config_path", lambda _pid: path)
+    tasks = BackgroundTasks()
+    out = routes.update_portfolio_config(
+        routes.UpdateConfigRequest(changes=changes), tasks, portfolio_id="desk")
+    saved = json.loads(path.read_text())
+    assert {key: saved[key] for key in changes} == changes
+    assert not tasks.tasks
+    assert out["rescan_queued"] is False
+    assert out["message"] == "Config updated. No rescan needed: takes effect at the next Analyze."
+
+
+@pytest.mark.parametrize("changes", [
+    {"price_facts_prompt": True, "max_position_pct": 12.0},  # mixed: one key needs it
+    {"max_position_pct": 12.0},
+    {"strategy_dna": "New mandate."},
+])
+def test_any_other_key_still_queues_the_rescan(tmp_path, monkeypatch, changes):
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps(_config()))
+    monkeypatch.setattr(routes, "_config_path", lambda _pid: path)
+    tasks = BackgroundTasks()
+    out = routes.update_portfolio_config(
+        routes.UpdateConfigRequest(changes=changes), tasks, portfolio_id="desk")
+    assert [task.func for task in tasks.tasks] == [routes._trigger_scan]
+    assert out["rescan_queued"] is True
+    assert out["message"] == "Config updated. Rescanning watchlist in background."
+
+
+def test_scan_discovery_and_watchlist_code_read_no_prompt_only_key():
+    """The no-rescan allowlist is safe only while the scan path never reads it.
+
+    Whole-word match over every non-test module: a new reader of any of these
+    keys must be reviewed here (and dropped from the allowlist if it is on the
+    scan, discovery or watchlist path).
+    """
+    import re
+    root = Path(__file__).resolve().parent.parent
+    names = re.compile(r"\b(" + "|".join(sorted(routes.PROMPT_ONLY_CONFIG_KEYS)) + r")\b")
+    readers = sorted(
+        str(p.relative_to(root))
+        for folder in ("scripts", "api")
+        for p in (root / folder).rglob("*.py")
+        if "tests" not in p.parts and names.search(p.read_text())
+    )
+    assert readers == [
+        "api/routes/portfolios.py",     # this allowlist
+        "scripts/ai_allocator.py",      # the PM brief and call
+        "scripts/audience_facts.py",    # docstring naming its switch
+        "scripts/llm_provider.py",      # effort normalisation label for the PM call
+        "scripts/pm_contract.py",       # comment on the input ceilings
+        "scripts/portfolio_config.py",  # config validation
+        "scripts/schema.py",            # DEFAULT_AI_EFFORT comment
+        "scripts/unified_analysis.py",  # comment: trajectories reach the PM via the switch
+    ]
+    for scan_module in ("watchlist_manager.py", "stock_discovery.py", "screener_provider.py",
+                        "candidate_gates.py", "market_store.py", "scan_health.py"):
+        assert not names.search((root / "scripts" / scan_module).read_text())
+
+
+def test_dashboard_prompt_only_list_matches_the_server():
+    """The settings review says "no rescan" from its own copy of the list."""
+    import re
+    root = Path(__file__).resolve().parent.parent
+    source = (root / "dashboard/src/control-room/settings/settingsDraft.ts").read_text()
+    block = re.search(r"PROMPT_ONLY_KEYS[^=]*= new Set\(\[(.*?)\]\)", source, re.S).group(1)
+    assert set(re.findall(r'"([a-z_]+)"', block)) == set(routes.PROMPT_ONLY_CONFIG_KEYS)
