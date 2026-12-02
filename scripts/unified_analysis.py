@@ -215,13 +215,20 @@ def _upsert_sector_evidence(candidate: dict, sector: str | None) -> None:
     candidate["evidence_facts"] = facts
 
 def _build_sector_map(state) -> dict:
-    """Build a ticker→sector dict from positions CSV then watchlist.
+    """Build a ticker→sector dict from positions CSV, watchlist, then the cache.
 
     Real-sector wins over blank/Unknown regardless of source. Previously,
     positions.csv always won — meaning a position stamped with `""` or
     `"Unknown"` at buy time could never be healed even if a later scan
     populated the watchlist with the correct sector. Now the watchlist
     fills in any gap left by the positions file.
+
+    A held name still without a real sector after both is looked up in the
+    local metadata cache (read-only: no network, no write to positions.csv). A
+    post-IPO buy can be stamped blank because Yahoo had not classified it yet,
+    and once it leaves the watchlist nothing else would ever name its sector:
+    MAX's 2026-12-01 brief showed ANT, 10.4% of the book, as "Unknown" and
+    understated Technology exposure.
     """
     _BLANK = {"", "nan", "None", "Unknown"}
 
@@ -249,6 +256,23 @@ def _build_sector_map(state) -> dict:
                         sector_map[t] = s
     except Exception as e:
         _diag.warning("failed to build sector map from watchlist: %s", e)
+
+    if not state.positions.empty and "ticker" in state.positions.columns:
+        unresolved = sorted({
+            str(t).strip().upper() for t in state.positions["ticker"]
+            if not _is_real(sector_map.get(t, ""))
+        })
+        if unresolved:
+            try:
+                import metadata_cache
+                resolved = metadata_cache.resolve(unresolved).resolved
+                for t in state.positions["ticker"]:
+                    sector = resolved.get(str(t).strip().upper())
+                    if sector and not _is_real(sector_map.get(t, "")):
+                        sector_map[t] = sector
+            except Exception as e:
+                _diag.warning("failed to fill held-name sectors from the "
+                              "metadata cache: %s", e)
     return sector_map
 
 

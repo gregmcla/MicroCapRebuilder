@@ -479,6 +479,15 @@ this morning's trade or the prior session's last print, the price pre-market exe
 to; the summary line counts how many are from this pre-market session. Only OPEN still removes
 candidates; PM prompt constraint 4 says so. Execution's fill rules are unchanged.
 
+**Held names with a blank sector (2026-12-01, on main; ships in v63).** A post-IPO buy can be
+stamped with a blank `sector` (Yahoo had not classified it), and once the name leaves the watchlist
+nothing named its sector: MAX's 12-01 brief showed ANT (10.4% of the book) as "Unknown" and
+understated Technology. `unified_analysis._build_sector_map` now fills a held name still blank
+after positions.csv and the watchlist from `metadata_cache.resolve()` (local, read-only; positions.csv
+is not written during Analyze). ANT and SPCX in MAX's positions.csv were stamped by hand on the
+server 2026-12-01. Not covered: the dashboard's own sector breakdowns, `api/routes/intelligence.py`
+`_compute_sector_breakdown` and `portfolio_state` buy-time stamping still read the raw column.
+
 ## 8. Dashboard and services
 
 API: `127.0.0.1:8001`. Vite: `127.0.0.1:5173`, proxying `/api`.
