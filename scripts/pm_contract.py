@@ -22,7 +22,26 @@ RECOVERY_TOKENS = 64_000
 # price_facts_prompt and candidate_tail_prompt (up to 250 compact lines) add
 # to them. An extra 20K input tokens costs about $0.10 a call, so roominess
 # here is cheap; a failed run is not. Output budgets are unchanged.
-INPUT_LIMIT = 96_000
+#
+# 2026-12-04 miss: the Dec 1 change raised INPUT_LIMIT and the candidates
+# ceiling but left book_risk at 10,000 tokens, and price facts also land in the
+# book (typed_facts + fact_provenance on every held line, about 580 chars).
+# MAX, 38 holdings, measured 13,242 tokens (about 348 per holding including
+# its share of the sector, Layer-1 sell, stale and freshness blocks), so its
+# Analyze fell to mechanical fallback with no PM ("book_risk 13242 > 10000").
+# book_risk is now 32,000: that is 92 holdings at the measured 348, or 74 at
+# 435 (a line 25% fatter), against MAX at 38 and every finite max_positions
+# in the desk configs at 14 or fewer. Desks with max_positions null (MAX,
+# MAX2, MAX Fork) are unbounded by config; 32,000 is about 2.4x MAX's book
+# today. Price facts and the candidate tail render into the candidates
+# section only (the PRICE KEY line, the tail lines), so market and memory,
+# which hold regime/macro text and journal/history text, are unchanged.
+# INPUT_LIMIT was also raised 96K -> 128K: the worst plausible brief with both
+# opt-ins on is about 80 holdings (~28K) + top 50 and the 250-line tail
+# (~59K) + market (9.5K recorded) + memory (8.6K recorded) + rules and DNA
+# (~8K), roughly 114K, which the old 96K would have rejected. 128K plus the
+# 64K recovery output budget is 192K, inside a 200K context window.
+INPUT_LIMIT = 128_000
 INPUT_TARGET = 24_000
 PRIMARY_SECONDS = 900
 RECOVERY_SECONDS = 1200
@@ -188,7 +207,7 @@ def call_plan(client, *, prompt, model, effort, on_thinking, on_output,
     # one sends the run to mechanical fallback. They detect pathological prompt
     # composition without rejecting normal day-to-day variation in headlines,
     # history, or candidate density, including the opt-in candidate tail.
-    limits = {"book_risk": (4000, 10000), "candidates": (12000, 64000),
+    limits = {"book_risk": (12800, 32000), "candidates": (12000, 64000),
               "market": (2000, 16000), "memory": (2000, 16000)}
     if section_limits:
         limits.update(section_limits)
