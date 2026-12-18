@@ -4,7 +4,7 @@ import { useQueries, useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import "./world.css";
 import type { PortfolioState } from "../../lib/types";
-import { usePortfolioCommandActions } from "../commands/usePortfolioCommandActions";
+import { usePortfolioCommandActions, watchAnalysis } from "../commands/usePortfolioCommandActions";
 import { useFleetHeadline } from "../fleet/useFleetHeadline";
 import { bulkCounts, bulkLabel, bulkUpdateNote } from "../fleet/management/state";
 import { useBulkOperations } from "../fleet/management/useBulkOperations";
@@ -148,8 +148,8 @@ function DeskActionsRow({ pid, name, onJob }: { pid: string; name: string; onJob
   return (
     <>
       <div className="lm-acts">
-        <button type="button" className="lm-btn pri" disabled={a.analyzing} onClick={() => a.launchAnalysis("full")}>
-          {a.analyzing ? "Analyzing…" : "Analyze"}
+        <button type="button" className="lm-btn pri" onClick={() => (a.analyzing ? watchAnalysis(pid) : a.launchAnalysis("full"))}>
+          {a.analyzing ? "Watch" : "Analyze"}
         </button>
         <button type="button" className="lm-btn" aria-expanded={modes} onClick={() => setModes(!modes)}>
           Mode

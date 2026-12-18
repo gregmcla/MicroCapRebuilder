@@ -2,7 +2,7 @@ import ContextDrawer from "../shell/ContextDrawer";
 import { age } from "../lib/format";
 import { to, type AnalysisMode } from "../router";
 import { play } from "../../lib/sounds";
-import { MODE_LABEL, usePortfolioCommandActions } from "./usePortfolioCommandActions";
+import { MODE_LABEL, usePortfolioCommandActions, watchAnalysis } from "./usePortfolioCommandActions";
 
 function sourceTime(value: string | null | undefined): string {
   if (!value) return "not recorded";
@@ -77,10 +77,9 @@ export default function PortfolioCommands({
           <button
             type="button"
             className="command-primary"
-            disabled={!!analyzing}
-            onClick={() => launchAnalysis("full")}
+            onClick={() => (analyzing ? watchAnalysis(pid) : launchAnalysis("full"))}
           >
-            {analyzing ? "Analysis running…" : "Full Analyze"}
+            {analyzing ? "Watch" : "Full Analyze"}
           </button>
           <button
             type="button"

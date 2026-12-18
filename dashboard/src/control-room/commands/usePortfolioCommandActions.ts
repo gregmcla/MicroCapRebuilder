@@ -21,6 +21,11 @@ export const MODE_LABEL: Record<AnalysisMode, string> = {
   sells_only: "Sells Only",
 };
 
+/** Jump to a desk's live Analyze run (the same destination as Home's Watch). */
+export function watchAnalysis(pid: string) {
+  window.location.hash = to.observatory(pid, "running").slice(1);
+}
+
 async function refreshPortfolioQueries(
   queryClient: ReturnType<typeof useQueryClient>,
   pid: string,

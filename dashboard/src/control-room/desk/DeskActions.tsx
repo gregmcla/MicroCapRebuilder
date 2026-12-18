@@ -3,7 +3,7 @@
  *  both behave alike: Analyze opens the live Analyze view, Scan and Update
  *  report through toasts. */
 
-import { usePortfolioCommandActions } from "../commands/usePortfolioCommandActions";
+import { usePortfolioCommandActions, watchAnalysis } from "../commands/usePortfolioCommandActions";
 
 export default function DeskActions({ pid, name }: { pid: string; name: string }) {
   const { analyzing, scanning, scanMutation, updateMutation, launchAnalysis } =
@@ -16,8 +16,12 @@ export default function DeskActions({ pid, name }: { pid: string; name: string }
       <button type="button" className="scan" disabled={scanBusy} onClick={() => scanMutation.mutate()}>
         {scanBusy ? "Scanning…" : "Scan"}
       </button>
-      <button type="button" className="analyze" disabled={analyzing} onClick={() => launchAnalysis("full")}>
-        {analyzing ? "Analyzing…" : "Analyze"}
+      <button
+        type="button"
+        className="analyze"
+        onClick={() => (analyzing ? watchAnalysis(pid) : launchAnalysis("full"))}
+      >
+        {analyzing ? "Watch" : "Analyze"}
       </button>
       <button type="button" className="update" disabled={updateBusy} onClick={() => updateMutation.mutate()}>
         {updateBusy ? "Updating…" : "Update"}

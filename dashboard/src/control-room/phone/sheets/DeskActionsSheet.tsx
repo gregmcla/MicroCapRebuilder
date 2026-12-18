@@ -43,9 +43,9 @@ export default function DeskActionsSheet({ pid, name, go }: { pid: string; name:
     <div className="phone-actions">
       <h3 className="phone-sheet-title">{name}</h3>
       <Action
-        label={actions.analyzing ? "Analyze (running)" : "Analyze…"}
-        detail="The PM reviews the book. Proposals arrive in Trade Review, and nothing trades."
-        onClick={() => setAnalyze(true)}
+        label={actions.analyzing ? "Watch" : "Analyze…"}
+        detail={actions.analyzing ? "Analyze is running now. Open the live run." : "The PM reviews the book. Proposals arrive in Trade Review, and nothing trades."}
+        onClick={() => (actions.analyzing ? go(to.observatory(pid, "running")) : setAnalyze(true))}
       />
       <Action
         label={actions.updateMutation.isPending ? "Updating prices…" : "Update prices"}

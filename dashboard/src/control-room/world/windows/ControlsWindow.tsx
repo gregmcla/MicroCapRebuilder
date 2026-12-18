@@ -1,6 +1,6 @@
 // Controls and Settings, one pop-up window with two tabs. Same actions and calls as Classic's Commands drawer.
 import { play } from "../../../lib/sounds";
-import { MODE_LABEL, usePortfolioCommandActions } from "../../commands/usePortfolioCommandActions";
+import { MODE_LABEL, usePortfolioCommandActions, watchAnalysis } from "../../commands/usePortfolioCommandActions";
 import { to } from "../../router";
 import { dateTime, titleWords } from "../sections/text";
 import SettingsPane from "./SettingsPane";
@@ -24,8 +24,8 @@ function ControlsPane({ pid, name }: { pid: string; name: string }) {
         <h3>Analyze</h3>
         <p className="lm-lead">Full evaluates the held book and new opportunities. Buys Only proposes buys with current cash. Sells Only evaluates held positions. Nothing trades until you approve it in Trade Review.</p>
         <div className="lm-acts">
-          <button type="button" className="lm-btn pri" disabled={a.analyzing} onClick={() => a.launchAnalysis("full")}>
-            {a.analyzing ? "Analyzing…" : "Full"}
+          <button type="button" className="lm-btn pri" onClick={() => (a.analyzing ? watchAnalysis(pid) : a.launchAnalysis("full"))}>
+            {a.analyzing ? "Watch" : "Full"}
           </button>
           <button type="button" className="lm-btn" disabled={a.analyzing} onClick={() => a.launchAnalysis("buys_only")}>Buys Only</button>
           <button type="button" className="lm-btn" disabled={a.analyzing} onClick={() => a.launchAnalysis("sells_only")}>Sells Only</button>
