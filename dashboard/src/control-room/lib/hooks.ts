@@ -519,13 +519,15 @@ export function useOperatorPlan(pid: string | null) {
   });
 }
 
-/** A Talk First chat's records. Not polled: turns refresh it when they settle. */
+/** A Talk First chat's records. Turns refresh it when they settle; it polls
+ *  only while the server says a turn is running (one sent from another tab). */
 export function useTalkChat(pid: string, chatId: string | null) {
   return useQuery({
     queryKey: ["cr", "talk", pid, chatId],
     queryFn: () => crApi.talk(pid, chatId!),
     enabled: !!chatId,
     retry: false,
+    refetchInterval: (query) => (query.state.data?.busy ? 2000 : false),
     meta: { silentError: true },
   });
 }

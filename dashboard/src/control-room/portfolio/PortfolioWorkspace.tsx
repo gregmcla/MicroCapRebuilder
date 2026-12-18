@@ -19,6 +19,7 @@ import PortfolioCommands from "../commands/PortfolioCommands";
 import ManualTradeFlow from "../commands/ManualTradeFlow";
 import EmergencyActions from "../commands/EmergencyActions";
 import PortfolioSettings from "../settings/PortfolioSettings";
+import TalkPanel from "../talk/TalkPanel";
 
 type DeskRoute = Extract<CrRoute, { view: "desk" }>;
 
@@ -135,6 +136,10 @@ export default function PortfolioWorkspace({ route }: { route: DeskRoute }) {
 
         {route.panel === "emergency" ? (
           <EmergencyActions pid={route.deskId} portfolioName={name} />
+        ) : null}
+
+        {route.panel === "talk" && !phone ? (
+          <TalkPanel key={route.deskId} pid={route.deskId} name={name} />
         ) : null}
 
         {!route.panel && route.position && (route.workspace !== "watchlist" || deskState) ? (

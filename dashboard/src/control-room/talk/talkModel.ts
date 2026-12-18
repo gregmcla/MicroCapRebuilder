@@ -242,6 +242,20 @@ export function planErrors(e: EditablePlan): string[] {
   return errors;
 }
 
+export type PlanList = "limits" | "goals";
+
+export function setItem(e: EditablePlan, list: PlanList, idx: number, patch: Partial<EditableItem>): EditablePlan {
+  return { ...e, [list]: e[list].map((it, i) => (i === idx ? { ...it, ...patch } : it)) };
+}
+
+export function addItem(e: EditablePlan, list: PlanList): EditablePlan {
+  return { ...e, [list]: [...e[list], { text: "", tickers: "" }] };
+}
+
+export function removeItem(e: EditablePlan, list: PlanList, idx: number): EditablePlan {
+  return { ...e, [list]: e[list].filter((_, i) => i !== idx) };
+}
+
 /** Approve and Analyze: the plan is approved first, and Analyze starts only
  *  if the approval succeeded. */
 export async function approveThenAnalyze(approve: () => Promise<unknown>, launch: () => void): Promise<void> {

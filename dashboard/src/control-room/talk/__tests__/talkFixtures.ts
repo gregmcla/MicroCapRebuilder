@@ -1,4 +1,5 @@
 import type { TalkRecord } from "../../lib/types";
+import type { TalkState } from "../useTalk";
 
 export const ctx: TalkRecord = { type: "context", as_of: "2026-12-18T09:30:00", sections: ["strategy_dna", "books"], model: "claude-opus-5-5", at: "2026-12-18T09:30:00" };
 
@@ -35,3 +36,12 @@ export const drafted: TalkRecord[] = [
     },
   },
 ];
+
+export function talkState(over: Partial<TalkState> = {}): TalkState {
+  return {
+    phase: "ready", startError: null, asOf: "Desk data as of Dec 18, 09:30.", usage: "$0.21 of the $3.00 limit used",
+    items: [], pendingText: null, makingPlan: false, running: false, thinking: "", error: null, ceiling: null,
+    draft: null, approved: null, approving: false, approveError: null, ...over,
+  };
+}
+

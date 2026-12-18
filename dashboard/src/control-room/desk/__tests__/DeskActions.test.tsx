@@ -1,7 +1,9 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, expect, it, vi } from "vitest";
 
-const hook = vi.hoisted(() => ({ analyzing: false }));
+const hook = vi.hoisted(() => ({ analyzing: false, phone: false }));
+
+vi.mock("../../phone/useIsPhone", () => ({ useIsPhone: () => hook.phone }));
 
 vi.mock("../../commands/usePortfolioCommandActions", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../commands/usePortfolioCommandActions")>();
@@ -22,6 +24,14 @@ import { watchAnalysis } from "../../commands/usePortfolioCommandActions";
 
 beforeEach(() => {
   hook.analyzing = false;
+  hook.phone = false;
+});
+
+it("puts Talk first right after Analyze, and not on a phone", () => {
+  const html = renderToStaticMarkup(<DeskActions pid="max" name="MAX" />);
+  expect(html).toMatch(/>Analyze<\/button><button type="button" class="talk">Talk first</);
+  hook.phone = true;
+  expect(renderToStaticMarkup(<DeskActions pid="max" name="MAX" />)).not.toContain("Talk first");
 });
 
 it("offers Analyze when no run is going", () => {
