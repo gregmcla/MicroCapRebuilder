@@ -1,6 +1,6 @@
 # Talk First Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. Greg asked (2026-12-18) for this feature's design and build work to run on `claude-opus-5-5`, not Sonnet.
+> Steps use checkbox (`- [ ]`) syntax for tracking. Greg asked (2026-12-18) for this feature's design and build work to run on `claude-opus-5-5`, not Sonnet.
 
 **Goal:** A "Talk first" side door on every desk: a read-only chat with the desk's PM that ends in a run plan Greg approves, which steers exactly one Analyze, is shown beside the proposals in Trade Review, and can also produce a separately approved, versioned DNA change.
 
