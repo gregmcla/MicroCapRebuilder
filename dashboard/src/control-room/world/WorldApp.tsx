@@ -30,6 +30,7 @@ import PmTab from "./sections/PmTab";
 import RecordTab from "./sections/RecordTab";
 import WatchlistTab from "./sections/WatchlistTab";
 import ControlsWindow from "./windows/ControlsWindow";
+import TalkWindow from "./windows/TalkWindow";
 import FleetWindow, { type FleetTab } from "./windows/FleetWindow";
 import LifecyclePanel from "./windows/LifecyclePanel";
 import EmergencyWindow from "./windows/EmergencyWindow";
@@ -152,6 +153,9 @@ function DeskActionsRow({ pid, name, onJob }: { pid: string; name: string; onJob
         <button type="button" className="lm-btn pri" onClick={() => (a.analyzing ? watchAnalysis(pid) : a.launchAnalysis("full"))}>
           {a.analyzing ? "Watch" : "Analyze"}
         </button>
+        <button type="button" className="lm-btn" onClick={() => go(to.talk(pid))}>
+          Talk First
+        </button>
         <button type="button" className="lm-btn" aria-expanded={modes} onClick={() => setModes(!modes)}>
           Mode
         </button>
@@ -217,7 +221,7 @@ export default function WorldApp({ route }: { route: CrRoute }) {
   const [forkParent, setForkParent] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const panel = routeDeskRoute?.panel ?? null;
-  const routeWin = panel === "commands" || panel === "settings" || panel === "manual" || panel === "emergency" ? panel : null;
+  const routeWin = panel === "commands" || panel === "settings" || panel === "manual" || panel === "emergency" || panel === "talk" ? panel : null;
   const winRef = useRef<string | null>(win);
   winRef.current = win ?? routeWin ?? (fleetWin ? "fleet" : null);
   // Links into a tab (Watchlist, Record, Journal and so on) open that tab below the world.
@@ -572,7 +576,7 @@ export default function WorldApp({ route }: { route: CrRoute }) {
             <>
               <button type="button" aria-current={tab === "book"} onClick={() => setTab("book")}>Book</button>
               <button type="button" aria-current={tab === "watch"} onClick={() => setTab("watch")}>Watchlist</button>
-              <button type="button" aria-current={!!routeWin && routeWin !== "emergency" && routeWin !== "manual"} onClick={() => desk && go(to.commands(desk.id))}>Controls</button>
+              <button type="button" aria-current={routeWin === "commands" || routeWin === "settings"} onClick={() => desk && go(to.commands(desk.id))}>Controls</button>
             </>
           ) : routeDesk ? null : (
             <button
@@ -882,7 +886,9 @@ export default function WorldApp({ route }: { route: CrRoute }) {
       {routeDeskRoute && routeWin ? (
         <>
           <div className="lm-scrim" onClick={() => go(to.desk(routeDeskRoute.deskId))} />
-          {routeWin === "commands" || routeWin === "settings" ? (
+          {routeWin === "talk" ? (
+            <TalkWindow key={routeDeskRoute.deskId} pid={routeDeskRoute.deskId} name={routeName} onClose={() => go(to.desk(routeDeskRoute.deskId))} />
+          ) : routeWin === "commands" || routeWin === "settings" ? (
             <ControlsWindow pid={routeDeskRoute.deskId} name={routeName} universe={routeMeta?.universe} tab={routeWin} onClose={() => go(to.desk(routeDeskRoute.deskId))} />
           ) : routeWin === "manual" ? (
             <ManualTradeWindow

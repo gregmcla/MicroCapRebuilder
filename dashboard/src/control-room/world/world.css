@@ -455,3 +455,32 @@
 .lm-mission-line { margin-top: 12px; font-size: 14.5px; font-weight: 500; color: var(--ink2); }
 .lm-mission-line.won { color: var(--up); }
 .lm-mission-line.failed, .lm-mission-line.unavailable { color: var(--dn); }
+
+/* Talk First window: the conversation scrolls, the composer stays in the footer. */
+.lm-talk { width: min(860px, calc(100vw - 48px)); }
+.lm-talklog { display: grid; align-content: start; gap: 16px; }
+.lm-tk .who { display: block; font-size: 14px; font-weight: 600; color: var(--ink3); margin-bottom: 3px; }
+.lm-tk.you p { margin: 0; font-size: 15.5px; line-height: 1.5; color: var(--ink2); white-space: pre-wrap; }
+.lm-tk.thinking .who { color: var(--ink2); }
+.lm-tk .lm-note { margin-top: 4px; white-space: pre-wrap; }
+.lm-tk .lm-quote { margin: 0; }
+.lm-tk .lm-quote p { margin: 0 0 9px; }
+.lm-tk .lm-quote p:last-child { margin-bottom: 0; }
+.lm-tk .lm-quote ul { margin: 0 0 9px; padding-left: 20px; }
+.lm-tk .lm-quote li { margin: 3px 0; }
+.lm-tk .lm-dt { margin-top: 4px; }
+.lm-talklog > .lm-note { margin: 0; }
+.lm-talkfoot { flex-direction: column; align-items: stretch; gap: 10px; }
+.lm-talkfoot textarea.lm-input { width: 100%; line-height: 1.5; resize: vertical; }
+.lm-talkfoot .lm-acts { margin: 0; }
+.lm-talkfoot .lm-acts .new-chat { margin-left: auto; }
+.lm-plancard { padding: 6px 0 10px; border-top: 1px solid rgba(255, 255, 255, 0.07); border-bottom: 1px solid rgba(255, 255, 255, 0.07); }
+.lm-plancard h3 { margin-top: 12px; }
+.lm-plancard h4 { margin: 0; font-size: 15px; font-weight: 600; }
+.lm-plancard .lm-note { margin-top: 2px; }
+.lm-planrow { display: grid; grid-template-columns: 1fr 170px auto; gap: 10px; align-items: end; }
+.lm-planrow .lm-fld { margin: 8px 0; }
+.lm-planrow .lm-fld .lm-input { max-width: none; width: 100%; }
+.lm-planrow .lm-btn { margin-bottom: 8px; }
+.lm-plancard .lm-fld textarea.lm-input { width: 100%; }
+.lm-planerr .lm-note { margin: 4px 0 0; }
