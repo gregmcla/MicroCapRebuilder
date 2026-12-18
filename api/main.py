@@ -35,6 +35,7 @@ from api.routes import lineage as lineage_routes
 from api.routes import dna as dna_routes
 from api.routes import bench as bench_routes
 from api.routes import mission as mission_routes
+from api.routes import talk as talk_routes
 
 app = FastAPI(title="GScott Trading Cockpit", version="0.1.0")
 
@@ -73,6 +74,7 @@ app.include_router(lineage_routes.router)
 app.include_router(dna_routes.router)
 app.include_router(bench_routes.router)
 app.include_router(mission_routes.router)
+app.include_router(talk_routes.router)
 
 
 @app.get("/api/health")

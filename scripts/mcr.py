@@ -16,6 +16,7 @@ the shared path (scripts/analysis_service.py + execute_approved_actions).
     mcr backup  [--portfolio ID]
     mcr config ignored [--desk ID]            settings nothing reads
     mcr config prune --desk ID | --all [--apply]   remove them (dry run unless --apply)
+    mcr plan show|set|withdraw|reactivate ID [--file plan.json]   Talk First run plan
 
 Authorization model: `mcr approve` is the same human gate as approving in the
 dashboard (explicit confirmation of AI proposals). `mcr trade` needs no
@@ -928,6 +929,73 @@ def cmd_config(args) -> int:
     return 0
 
 
+def _print_plan(plan: dict) -> None:
+    import talk_plan
+    print(json.dumps({k: plan[k] for k in plan if k != "retired"}, indent=2))
+    print()
+    print("The next Analyze (full mode) will see:")
+    print(talk_plan.operator_plan_block(plan, mode="full"))
+
+
+def cmd_plan(args) -> int:
+    """Talk First plans by hand: the desk's next Analyze is steered by the active plan."""
+    import talk_plan
+    pid = args.id
+    try:
+        if args.plan_cmd == "show":
+            try:
+                active = talk_plan.read_active(pid)
+            except talk_plan.PlanUnreadable as exc:
+                print(f"✗ the active plan cannot be read: {exc}")
+                print("  `mcr plan set` replaces it.")
+                return 1
+            if active:
+                print(f"{pid}: a plan is waiting for the next Analyze ({active['plan_id']})")
+                _print_plan(active)
+                return 0
+            old = talk_plan.reusable(pid)
+            if old:
+                r = old.get("retired") or {}
+                print(f"{pid}: no plan waiting. The last plan ({old['plan_id']}) was "
+                      f"{r.get('event')} at {r.get('at')}; `mcr plan reactivate {pid}` uses it again.")
+            else:
+                print(f"{pid}: no plan waiting")
+            return 0
+        if args.plan_cmd == "set":
+            if not args.file:
+                print("✗ give --file plan.json ({\"limits\": [...], \"goals\": [...], \"notes\": \"...\"})")
+                return 2
+            items = json.loads(Path(args.file).read_text())
+            plan = talk_plan.approve(pid, items)
+            print(f"✓ {pid}: plan {plan['plan_id']} approved; it steers the next Analyze")
+            _print_plan(plan)
+            return 0
+        if args.plan_cmd == "withdraw":
+            active = talk_plan.read_active(pid)
+            if not active:
+                print(f"✗ {pid}: no plan is waiting")
+                return 1
+            if not talk_plan.withdraw(pid, active["plan_id"]):
+                print(f"✗ {pid}: the plan changed while withdrawing; run `mcr plan show {pid}`")
+                return 1
+            print(f"✓ {pid}: plan {active['plan_id']} withdrawn")
+            return 0
+        if args.plan_cmd == "reactivate":
+            old = talk_plan.reusable(pid)
+            if not old:
+                print(f"✗ {pid}: no used or withdrawn plan to use again (or a plan is waiting)")
+                return 1
+            plan = talk_plan.reactivate(pid, old["plan_id"])
+            print(f"✓ {pid}: plan {old['plan_id']} is waiting again as {plan['plan_id']}")
+            _print_plan(plan)
+            return 0
+    except (talk_plan.PlanInvalid, talk_plan.PlanConflict, talk_plan.PlanUnreadable,
+            json.JSONDecodeError, OSError) as exc:
+        print(f"✗ {exc}")
+        return 1
+    return 2
+
+
 def cmd_ledger(args) -> int:
     """Add the declared columns a desk's transactions.csv lacks (dry run unless --apply)."""
     from ledger_normalize import NormalizeRefused, normalize_desk, plan_normalize
@@ -1146,6 +1214,18 @@ def build_parser() -> argparse.ArgumentParser:
                     help="rewrite the config (locked, backed up, atomic); default is a dry run")
     cp.add_argument("--from-file", help="dry run against a copy of a config file instead of the desk's own")
     cp.set_defaults(fn=cmd_config)
+
+    pl = sub.add_parser("plan", help="Talk First run plan for a desk's next Analyze")
+    plsub = pl.add_subparsers(dest="plan_cmd", required=True)
+    for verb, hlp in (("show", "the active plan and the block the PM will see"),
+                      ("set", "approve a plan from a JSON file (replaces the active plan)"),
+                      ("withdraw", "drop the active plan"),
+                      ("reactivate", "use the last used or withdrawn plan again")):
+        pv = plsub.add_parser(verb, help=hlp)
+        pv.add_argument("id", help="portfolio id")
+        if verb == "set":
+            pv.add_argument("--file", help='{"limits": [{"text", "tickers"}], "goals": [...], "notes": "..."}')
+        pv.set_defaults(fn=cmd_plan)
 
     lg = sub.add_parser("ledger", help="transactions.csv upkeep")
     lgsub = lg.add_subparsers(dest="ledger_cmd", required=True)
