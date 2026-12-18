@@ -391,6 +391,20 @@ def _commit_resolved_cycle(portfolio_id: str, serialized: dict) -> None:
         _diag.warning("journal resolved-cycle commit for %s skipped: %s", portfolio_id, e)
 
 
+def _plan_newer_than(portfolio_id: str, slot_file: Path) -> bool:
+    """A Talk First plan approved after the cached result was written must get
+    its own run, not the cached one. ``approved_at`` is stored to the second,
+    so an approval in the same second as the slot write counts as newer."""
+    try:
+        from talk_plan import active_approved_at
+        approved = active_approved_at(portfolio_id)
+    except Exception as exc:
+        _diag.error("analyze %s: could not check for a newer plan, using the "
+                    "recent result: %s", portfolio_id, exc)
+        return False
+    return approved is not None and approved + 1.0 > slot_file.stat().st_mtime
+
+
 def analyze(
     portfolio_id: str,
     mode: str = "full",
@@ -432,7 +446,8 @@ def analyze(
         # one fresh run and N-1 cached responses, never N Opus calls.
         if not force:
             f = slot_path(portfolio_id, mode)
-            if f.exists() and (time.time() - f.stat().st_mtime) < ANALYZE_COOLDOWN_SECONDS:
+            if (f.exists() and (time.time() - f.stat().st_mtime) < ANALYZE_COOLDOWN_SECONDS
+                    and not _plan_newer_than(portfolio_id, f)):
                 try:
                     with open(f) as fh:
                         cached_result = json.load(fh)

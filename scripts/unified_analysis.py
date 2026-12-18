@@ -499,6 +499,8 @@ def _run_ai_driven_analysis(
     market_view=None,
     mission_view: dict | None = None,
     held_scores: dict | None = None,
+    operator_plan: dict | None = None,
+    operator_plan_error: str | None = None,
 ) -> dict:
     """
     AI-driven path: Layer 1 mechanicals + Claude as full portfolio manager.
@@ -877,6 +879,7 @@ def _run_ai_driven_analysis(
         effective_stops=effective_stops,
         market_view=market_view,
         mission_view=mission_view,
+        operator_plan=operator_plan,
         price_trajectories={
             **{
                 str(ticker): score.price_facts
@@ -966,6 +969,37 @@ def _run_ai_driven_analysis(
             "committed": False,
         }
 
+    # Talk First. Without a plan (and without an unreadable plan file) none of
+    # these keys is written, so the slot is what it was before plans existed.
+    _plan_consumed = bool(operator_plan and _alloc.plan_consumed)
+    if operator_plan or operator_plan_error:
+        import talk_plan as _talk_plan
+        result["steered"] = _plan_consumed
+        if _plan_consumed:
+            result["operator_plan"] = _talk_plan.plan_review(
+                operator_plan, response=_alloc.plan_response,
+                problem=_alloc.plan_response_problem,
+                system_deps=_alloc.plan_system_departures,
+                actions=[{"original": {"proposal_id": r.original.proposal_id,
+                                       "ticker": r.original.ticker,
+                                       "action_type": r.original.action_type}}
+                         for r in approved])
+            if "pending_journal" in result:
+                result["pending_journal"]["steered"] = True
+                result["pending_journal"]["operator_plan_id"] = operator_plan["plan_id"]
+            if trace is not None:
+                trace.steered = True
+                trace.operator_plan_id = operator_plan["plan_id"]
+        elif operator_plan:
+            result["operator_plan"] = _talk_plan.not_used_review(
+                operator_plan,
+                _alloc.plan_response_problem
+                if _alloc.ai_mode != "mechanical_fallback" and _alloc.plan_response_problem
+                else "The PM call did not complete, so the plan was not used. "
+                     "It is still waiting for the next Analyze.")
+        else:
+            result["operator_plan"] = _talk_plan.unreadable_review(operator_plan_error)
+
     if trace is not None:
         from decision_trace import ResultAssembleStep as _RAStep, save_trace as _save_trace
         trace.add_step(_RAStep(
@@ -992,6 +1026,21 @@ def _run_ai_driven_analysis(
             # record it cannot guard against filling a proposal twice.
             result["decision_record_error"] = (
                 f"{type(_trace_err).__name__}: {str(_trace_err)[:200]}")
+
+    if _plan_consumed:
+        # The plan has done its one run. Compare-and-swap: a plan approved while
+        # this run was going stays active for the next one.
+        import talk_plan as _talk_plan
+        try:
+            if not _talk_plan.retire(state.portfolio_id, operator_plan["plan_id"],
+                                     trace_id=getattr(trace, "trace_id", None)):
+                _diag.warning("analyze %s: plan %s was not retired: a newer plan was "
+                              "approved during this run and stays active",
+                              state.portfolio_id, operator_plan["plan_id"])
+        except Exception as _retire_exc:
+            _diag.error("analyze %s: plan %s steered this run but could not be retired, "
+                        "so it is still active: %s", state.portfolio_id,
+                        operator_plan["plan_id"], _retire_exc)
 
     # A cycle with no executable proposal is normally resolved at analyze time;
     # there is no human/execute step to wait for. Incubating desks are the one
@@ -1246,7 +1295,19 @@ def run_unified_analysis(dry_run: bool = True, portfolio_id: str = None, mode: s
     print("=" * 60)
     print("AI-DRIVEN MODE — Claude allocates")
     print("=" * 60)
+    # Talk First: the desk's active plan, if any, steers this run. Unreadable:
+    # the run goes ahead unsteered and Trade Review says so first.
+    operator_plan, operator_plan_error = None, None
+    try:
+        import talk_plan as _talk_plan
+        operator_plan = _talk_plan.read_active(state.portfolio_id)
+    except Exception as _plan_exc:
+        operator_plan_error = str(_plan_exc)
+        _diag.error("analyze %s: the active plan could not be read, so this run is "
+                    "not steered: %s", state.portfolio_id, _plan_exc)
     return _run_ai_driven_analysis(
+        operator_plan=operator_plan,
+        operator_plan_error=operator_plan_error,
         state=state,
         regime=regime,
         stale_positions=state.stale_alerts,

@@ -88,6 +88,10 @@ def _isolate_data_dir(tmp_path, monkeypatch):
 
     monkeypatch.setattr(analysis_service, "DATA_DIR", tmp_path)
     monkeypatch.setattr(analysis_service, "PORTFOLIOS_DIR", tmp_path / "portfolios")
+    # The Analyze progress file (analysis_progress, bound at import) is written
+    # by every analysis_service.analyze call, cached ones included.
+    import analysis_progress
+    monkeypatch.setattr(analysis_progress, "DATA_DIR", tmp_path)
     monkeypatch.setattr(decision_trace, "_DATA_DIR", tmp_path / "portfolios")
     monkeypatch.setattr(risk_adjustments, "_DATA_DIR", tmp_path)
     monkeypatch.setattr(yf_session, "_CACHE_DIR", tmp_path / "yf_cache")

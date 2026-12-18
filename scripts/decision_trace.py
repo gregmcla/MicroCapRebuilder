@@ -234,6 +234,11 @@ class DecisionTrace:
     final_summary: dict = field(default_factory=dict)
     config_snapshot: dict = field(default_factory=dict)
     execute_step: Optional[ExecuteStep] = None
+    # Talk First: True when an operator plan steered this run (the PM call
+    # finished and parsed with the plan in its brief), so scorecards can split
+    # steered from unsteered runs.
+    steered: bool = False
+    operator_plan_id: Optional[str] = None
     _start_time: float = field(default=0.0, repr=False)
 
     def add_step(self, step: BaseStep) -> None:
@@ -257,6 +262,8 @@ class DecisionTrace:
             "duration_ms": self.duration_ms,
             "final_summary": self.final_summary,
             "config_snapshot": self.config_snapshot,
+            "steered": self.steered,
+            "operator_plan_id": self.operator_plan_id,
             "steps": [
                 {**asdict(s), "step_type": _step_type_key(s)}
                 for s in self.steps
@@ -381,6 +388,8 @@ def _index_line(trace: DecisionTrace) -> dict:
         "vetoed": summary.get("vetoed", 0),
         "tickers": sorted(tickers),
         "proposal_ids": proposal_ids,
+        "steered": bool(trace.steered),
+        "operator_plan_id": trace.operator_plan_id,
     }
 
 
