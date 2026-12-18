@@ -3,7 +3,9 @@ desk Settings. Each entry pairs the exact API model id with its provider,
 because an OpenAI model also needs `ai_provider: "openai"` (portfolio_config
 refuses an OpenAI provider without a model, and the allocator routes on it).
 
-IDs checked against the providers' model lists on 2026-11-02.
+IDs checked against the providers' model lists on 2026-11-02; Claude Fable 5.2
+added 2026-12-18. It always thinks (adaptive or no `thinking` field; the PM call
+sends adaptive) and costs $8/$40 per MTok against Opus 4.8's $5/$25.
 """
 
 from __future__ import annotations
@@ -11,6 +13,7 @@ from __future__ import annotations
 from schema import CLAUDE_MODEL
 
 PM_MODELS: tuple[dict, ...] = (
+    {"id": "claude-fable-5-2", "label": "Claude Fable 5.2", "provider": "anthropic"},
     {"id": "claude-opus-5-5", "label": "Claude Opus 5.5", "provider": "anthropic"},
     {"id": "claude-sonnet-5-5", "label": "Claude Sonnet 5.5", "provider": "anthropic"},
     {"id": "claude-opus-5", "label": "Claude Opus 5", "provider": "anthropic"},
