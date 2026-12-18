@@ -804,7 +804,7 @@ def create_portfolio(
         etf_source["enabled"] = False
 
     # Store strategy metadata
-    created_via ="ai_driven" if ai_driven else ("ai" if ai_config else "wizard")
+    created_via = "ai_driven" if ai_driven else ("ai" if ai_config else "wizard")
     config["strategy"] = {
         "name": (TRADING_STYLES[trading_style]["label"] if trading_style and trading_style in TRADING_STYLES
                  else ai_config.get("strategy_name", "Custom") if ai_config else "Default"),
