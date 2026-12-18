@@ -1,5 +1,7 @@
 // Throwaway local preview served from a snapshot of the live API; writes are refused.
 // ?review=1 adds a waiting MAX batch built from MAX's real Oct 24 proposals.
+// ?plan=1 (with ?review=1) adds a canned Talk First plan and PM response to that batch;
+// ?plan=missing | notused | unreadable shows the other states.
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import "@fontsource-variable/geist";
@@ -19,6 +21,43 @@ if (new URLSearchParams(location.search).get("review") === "1") {
     headline: `${slot.approved.length} trades awaiting review`, detail: `${slot.approved.length} buys`,
     batch: { mode: "full", trace_id: slot.trace_id, buys: slot.approved.length, sells: 0, validator_rejected: 0, total: slot.approved.length },
   });
+}
+const planParam = new URLSearchParams(location.search).get("plan");
+if (planParam && snap["/max/analyze/pending"]) {
+  const plan = {
+    plan_id: "5c1d0e8a9b2f4c6d8e0f1a2b3c4d5e6f", desk: "max", chat_id: "0f9e8d7c6b5a49382716051f2e3d4c5b",
+    model: "claude-opus-5-5", created_at: "2026-10-24T17:52:00", approved_at: "2026-10-24T17:58:00", as_of: "2026-10-24T17:40:00",
+    limits: [
+      { text: "Keep any single tanker under 20% of the book", tickers: ["FRO", "HAFN", "STNG"] },
+      { text: "No new software names this week", tickers: ["SHOP"] },
+    ],
+    goals: [{ text: "Add one insurance name if the board has a clean one", tickers: [] }],
+    notes: "Oil is doing the work; don't chase it.",
+    baseline: { STNG: { held_shares: 0, price: 51.3, stop: null, source: "chat" }, FRO: { held_shares: 0, price: 53.12, stop: null, source: "chat" }, HAFN: { held_shares: 0, price: 6.42, stop: null, source: "chat" }, SHOP: { held_shares: 0, price: null, stop: null, source: "unknown" } },
+    edited_from_draft: true, reactivated_from: null,
+  };
+  const response = {
+    limits: [
+      { item: 1, status: "followed", why: "FRO is 18.7% of the book and HAFN 16.6%." },
+      { item: 2, status: "not_followed", why: "SHOP scored first on the board and fits the mandate." },
+    ],
+    goals: [{ item: 1, status: "done", why: "HCI is the insurance name." }],
+    departures: [{ plan_said: "no new software names this week", proposed: "a starter SHOP position", because: "it scored first on the board and the size is small" }],
+  };
+  const flags = (s: { approved: { original: { proposal_id: string; ticker: string; action_type: string } }[] }) =>
+    s.approved.flatMap((r) => plan.limits.flatMap((l, i) => (l.tickers.includes(r.original.ticker) ? [{ kind: "names_limited_ticker", limit: i + 1, limit_text: l.text, proposal_id: r.original.proposal_id, ticker: r.original.ticker, action_type: r.original.action_type }] : [])));
+  const slot = snap["/max/analyze/pending"] as { approved: { original: { proposal_id: string; ticker: string; action_type: string } }[]; operator_plan?: unknown; steered?: boolean };
+  const systemDep = { source: "system", ticker: "STNG", action_type: "BUY", proposal_id: null, because: "constraint engine: sector cap Energy 35%" };
+  const empty = { response: null, response_missing: false, problem: null, departures: [], limit_flags: [], unanswered: { limits: [], goals: [] } };
+  slot.steered = planParam !== "notused" && planParam !== "unreadable";
+  slot.operator_plan =
+    planParam === "missing" ? { state: "steered", plan, response: null, response_missing: true, problem: "The plan response did not match its format ('why' is a required property at goals/0).", departures: [systemDep], limit_flags: flags(slot), unanswered: { limits: [1, 2], goals: [1] } }
+    : planParam === "notused" ? { ...empty, state: "not_used", plan, notice: "The PM call did not complete, so the plan was not used. It is still waiting for the next Analyze." }
+    : planParam === "unreadable" ? { ...empty, state: "unreadable", plan: null, notice: "The desk's plan could not be read, so this run was not steered. Approving a new plan replaces it.", error: "active_plan.json is not valid JSON (Expecting value: line 1 column 1 (char 0))" }
+    : { state: "steered", plan, response, response_missing: false, problem: null,
+        departures: [{ source: "pm", ...response.departures[0] }, systemDep],
+        limit_flags: [...flags(slot), { kind: "pm_reported_not_followed", limit: 2, limit_text: plan.limits[1].text, why: response.limits[1].why }],
+        unanswered: { limits: [], goals: [] } };
 }
 const realFetch = window.fetch.bind(window);
 window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {

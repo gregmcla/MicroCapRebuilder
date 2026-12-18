@@ -498,6 +498,24 @@
    status whose fill rules open on demand. */
 .cr-root .review-thesis { margin: 2px 0 14px; }
 .cr-root .review-thesis .dnatext.folded { -webkit-line-clamp: 3; }
+/* Talk First: the operator's plan above the thesis. Plain text, no edges or dots. */
+.cr-root .review-plan { margin: 2px 0 14px; display: grid; gap: 6px; font-size: 13px; line-height: 1.45; color: var(--ink-2); }
+.cr-root .review-plan > .microlabel { margin-bottom: 2px; }
+.cr-root .review-plan-alert { margin: 0; }
+.cr-root .review-plan-alert b { display: block; color: var(--amber); font-weight: 600; }
+.cr-root .review-plan-alert span { display: block; color: var(--ink-3); }
+.cr-root .review-plan-line { margin: 0; }
+.cr-root .review-plan-item { display: grid; grid-template-columns: 64px 1fr auto; column-gap: 10px; row-gap: 2px; align-items: baseline; }
+.cr-root .review-plan-label { color: var(--ink-3); font-size: 12px; }
+.cr-root .review-plan-text { color: var(--ink); }
+.cr-root .review-plan-status { font-size: 12.5px; white-space: nowrap; }
+.cr-root .review-plan-why { grid-column: 2 / 4; color: var(--ink-3); font-size: 12.5px; }
+.cr-root .review-plan-written p { margin: 4px 0; display: grid; gap: 2px; }
+.cr-root .review-plan-written p b { font-weight: 600; font-size: 12px; color: var(--ink-3); }
+.cr-root .review-plan-written summary { cursor: pointer; color: var(--ink-3); font-size: 12.5px; }
+.cr-root .review-plan-stamp { color: var(--ink-3); font-size: 12px; }
+.cr-root .proprow .planflag { display: block; padding: 0 12px 10px 56px; color: var(--ink-2); font-size: 12px; line-height: 1.4; }
+.cr-root .proprow.phone-prop .planflag { padding: 2px 0 4px; font-size: 13px; }
 .cr-root .review-session { margin: 0 0 12px; color: var(--ink-3); font-size: 12.5px; }
 .cr-root .review-session > summary { cursor: pointer; width: fit-content; color: var(--ink-2); }
 .cr-root .review-session > summary:focus-visible { outline: 2px solid var(--signal-dim); outline-offset: 2px; }

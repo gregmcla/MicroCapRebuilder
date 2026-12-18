@@ -11,6 +11,8 @@ import { string, traceStep } from "../observatory/fieldModel";
 import { to, type AnalysisMode } from "../router";
 import type { ScenePick, WorldScene } from "./engine/scene";
 import { titleWords } from "./sections/text";
+import PlanResponseWorld from "./PlanResponseWorld";
+import { flagsByProposal } from "../review/planReview";
 
 const LIMIT_LABELS: Record<string, string> = {
   MAX_INVESTED_PCT: "maximum invested",
@@ -196,6 +198,8 @@ export default function ReviewWorld({
   const share = (v: number) => (equity ? `${((v / equity) * 100).toFixed(1)}%` : "");
   const thesisText = slot?.trace_id && latestCall?.trace_id === slot.trace_id && !rv.isFallbackBatch ? (latestCall.thesis ?? "").trim() : "";
   const [thesisHead, thesisRest] = firstSentence(thesisText);
+  const planReview = slot?.operator_plan ?? null;
+  const planFlags = flagsByProposal(planReview);
   const noBatch = slot !== undefined && rows.length === 0;
   const session = rv.executionSessionLabel === "market closed" ? "Market Closed" : titleWords(rv.executionSessionLabel);
   const title = rows.length === 1 ? "One Trade To Review" : `${rows.length} Trades To Review`;
@@ -215,6 +219,7 @@ export default function ReviewWorld({
         </button>
         {dependent ? <p className="lm-warn" style={{ margin: "0 0 6px" }}>A size or cash limit stops this as approved.</p> : null}
         {fundCut ? <p className="lm-warn" style={{ margin: "0 0 6px" }}>Rejecting this removed funding the buys need.</p> : null}
+        {(planFlags.get(f.id) ?? []).map((t) => <p key={t} className="planflag">{t}</p>)}
         {isOpen ? (
           <div className="bd">
             <div className="lm-lv">
@@ -258,6 +263,7 @@ export default function ReviewWorld({
         ) : noBatch ? (
           <div className="pscroll">
             <h2>{rv.discarded ? "Run Discarded" : "Nothing To Review"}</h2>
+            {!rv.discarded ? <PlanResponseWorld review={planReview} /> : null}
             <p className="lm-lead">{rv.discarded ? `Nothing was executed and the PM was not told. The batch is kept on record, marked discarded. Run Analyze to make a new one for ${name}.` : rv.isFallbackBatch ? `No fallback trades are pending for ${name}. Start Analyze yourself if you want to retry the PM.` : `No trades are waiting on ${name}. Run Analyze to make a batch. Proposals land here undecided and nothing trades until you commit.`}</p>
             <button type="button" className="lm-btn" onClick={onClose}>Back To The Desk</button>
           </div>
@@ -284,6 +290,7 @@ export default function ReviewWorld({
                   {rv.retryState.completed} {rv.retryState.completed === 1 ? "trade is" : "trades are"} done and can’t replay. {rv.retryState.remaining} {rv.retryState.remaining === 1 ? "remains" : "remain"}, and your decisions were kept. Arm again when you’re ready. Prices refresh at commit.
                 </p>
               ) : null}
+              <PlanResponseWorld review={planReview} />
               {thesisText ? (
                 <>
                   <p className="lm-quote" style={{ margin: "8px 0 4px" }}>{thesisHead}</p>

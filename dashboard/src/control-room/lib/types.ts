@@ -187,6 +187,72 @@ export interface ReviewedAction {
   ai_model?: string | null;
 }
 
+/* ---------- Talk First: the operator's run plan ---------- */
+export interface PlanItem {
+  text: string;
+  tickers: string[];
+}
+
+export interface PlanBaseline {
+  held_shares: number;
+  price: number | null;
+  stop: number | null;
+  source: "books" | "chat" | "unknown" | string;
+}
+
+export interface OperatorPlan {
+  plan_id: string;
+  desk: string;
+  chat_id: string | null;
+  /** The model that drafted it, or "operator" for a plan written by hand. */
+  model: string;
+  created_at: string;
+  approved_at: string;
+  as_of: string;
+  limits: PlanItem[];
+  goals: PlanItem[];
+  notes: string;
+  baseline: Record<string, PlanBaseline>;
+  edited_from_draft: boolean;
+  reactivated_from: string | null;
+  /** Only on a reusable plan: how it left the active slot. */
+  retired?: { event: "consumed" | "withdrawn" | string; at: string | null; trace_id: string | null };
+}
+
+export interface PlanResponse {
+  limits: { item: number; status: "followed" | "not_followed"; why: string }[];
+  goals: { item: number; status: "done" | "partly_done" | "not_done" | "not_done_mode"; why: string }[];
+  departures: { plan_said: string; proposed: string; because: string }[];
+}
+
+export type PlanDeparture =
+  | { source: "pm"; plan_said: string; proposed: string; because: string }
+  | { source: "system"; ticker: string; action_type: string; proposal_id: string | null; because: string | null };
+
+export type PlanLimitFlag =
+  | { kind: "names_limited_ticker"; limit: number; limit_text: string; proposal_id: string | null; ticker: string; action_type: string }
+  | { kind: "pm_reported_not_followed"; limit: number; limit_text: string; why: string };
+
+export interface OperatorPlanReview {
+  state: "steered" | "not_used" | "unreadable";
+  plan: OperatorPlan | null;
+  notice?: string;
+  error?: string;
+  response: PlanResponse | null;
+  response_missing: boolean;
+  problem: string | null;
+  departures: PlanDeparture[];
+  limit_flags: PlanLimitFlag[];
+  unanswered: { limits: number[]; goals: number[] };
+}
+
+/** GET /api/{pid}/talk/plan */
+export interface OperatorPlanDoc {
+  active: OperatorPlan | null;
+  reusable: OperatorPlan | null;
+  error: string | null;
+}
+
 export interface PendingSlot {
   pending?: boolean;
   approved?: ReviewedAction[];
@@ -210,8 +276,14 @@ export interface PendingSlot {
     claim_set?: unknown;
     created_at?: string;
     committed?: boolean;
+    /** Talk First: an operator plan steered this run. */
+    steered?: boolean;
+    operator_plan_id?: string;
   } | null;
   portfolio_thesis?: string | null;
+  /** Talk First: set only when the desk had a plan (or an unreadable plan file). */
+  steered?: boolean;
+  operator_plan?: OperatorPlanReview | null;
   retry_state?: {
     status: "RETRYABLE" | string;
     attempts: number;

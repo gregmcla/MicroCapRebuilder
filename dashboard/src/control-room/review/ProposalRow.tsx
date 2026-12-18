@@ -18,6 +18,7 @@ export default function ProposalRow({
   onToggleWhy,
   dispatch,
   phone = false,
+  planFlags = [],
 }: {
   r: ReviewedAction;
   row: RowDecision | undefined;
@@ -28,6 +29,8 @@ export default function ProposalRow({
   onToggleWhy: () => void;
   dispatch: (a: ReviewAction) => void;
   phone?: boolean;
+  /** Talk First: plain lines when this trade names a ticker a plan limit is about. */
+  planFlags?: string[];
 }) {
   const o = r.original;
   const id = o.proposal_id;
@@ -64,6 +67,7 @@ export default function ProposalRow({
         </div>
         {dependent ? <div className="pp-warn">Size or constraint limit</div> : null}
         {fundCut ? <div className="pp-warn">Funding removed</div> : null}
+        {planFlags.map((t) => <div key={t} className="planflag">{t}</div>)}
         {isBuy && stop != null && target != null && o.price > 0 ? (
           <RangeBar
             stopPct={(stop / o.price - 1) * 100}
@@ -190,6 +194,7 @@ export default function ProposalRow({
           </span>
         </span>
       </div>
+      {planFlags.map((t) => <span key={t} className="planflag">{t}</span>)}
       {expanded ? (
         <div className="whypanel">
           {isBuy && stop != null && target != null ? (

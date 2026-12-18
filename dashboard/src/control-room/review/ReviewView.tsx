@@ -36,6 +36,8 @@ import { useTradeReview, type DevState } from "./useTradeReview";
 import { to, type AnalysisMode } from "../router";
 import { play } from "../../lib/sounds";
 import AnalysisFallbackNotice from "../observatory/AnalysisFallbackNotice";
+import PlanResponse from "./PlanResponse";
+import { flagsByProposal } from "./planReview";
 
 const DEV_STATES: Array<[string, string]> = [
   ["", "LIVE"],
@@ -96,6 +98,8 @@ export default function ReviewView({
   // must never sit above these trades.
   const batchThesis =
     slot?.trace_id && latestCall?.trace_id === slot.trace_id ? (latestCall.thesis ?? "").trim() : "";
+  const planReview = slot?.operator_plan ?? null;
+  const planFlags = flagsByProposal(planReview);
   const pendingObligation = (obligations?.items ?? []).find(
     (o) => o.kind === "pending_batch" && o.portfolio_id === pid,
   );
@@ -185,9 +189,12 @@ export default function ReviewView({
           ) : committed ? (
             <ResultPanel result={result} devState={devState} rows={rows} d={d} pid={pid} mode={mode} />
           ) : noBatch ? (
+            <>
+            {!discarded ? <PlanResponse review={planReview} /> : null}
             <p className="docknote" style={{ fontSize: 12 }}>
               {discarded ? `The run was discarded. Nothing was executed, and the PM was not told. Run Analyze to produce a new batch for ${name}.` : isFallbackBatch ? `No fallback trades are pending for ${name}. Analyze must be started manually if you choose to retry the PM call.` : `No proposed trades are pending for ${name}. Run Analyze to produce a batch — proposals land here undecided, and nothing trades until you commit.`}
             </p>
+            </>
           ) : (
             <>
               {retryState?.status === "RETRYABLE" ? (
@@ -199,6 +206,7 @@ export default function ReviewView({
                   Re-arm when you are ready to refresh observed prices and retry.
                 </div>
               ) : null}
+              <PlanResponse review={planReview} />
               {batchThesis && !isFallbackBatch ? (
                 <DnaBlock className="review-thesis" label="PM's thesis" text={batchThesis} />
               ) : null}
@@ -316,6 +324,7 @@ export default function ReviewView({
                       }
                       dispatch={dispatch}
                       phone={phone}
+                      planFlags={planFlags.get(r.original.proposal_id)}
                     />
                   ))}
                 </div>
@@ -345,6 +354,7 @@ export default function ReviewView({
                         }
                         dispatch={dispatch}
                         phone={phone}
+                        planFlags={planFlags.get(r.original.proposal_id)}
                       />
                     ))}
                   </div>
