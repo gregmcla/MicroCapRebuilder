@@ -1,5 +1,4 @@
 """Talk First plan API (Task 2.6): approve / read / withdraw / reactivate."""
-import json
 import sys
 from pathlib import Path
 
