@@ -98,8 +98,8 @@ export const crApi = {
     stop_loss_pct?: number;
     take_profit_pct?: number;
   }) => api.buyPosition(pid, body),
-  sell: (pid: string, ticker: string, shares?: number) =>
-    api.sellPosition(pid, ticker, shares),
+  sell: (pid: string, ticker: string, shares?: number, price?: number) =>
+    api.sellPosition(pid, ticker, shares, price),
   closeAll: (pid: string) => api.closeAll(pid),
   config: (pid: string) => api.getPortfolioConfig(pid),
   updateConfig: (

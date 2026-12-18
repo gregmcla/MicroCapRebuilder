@@ -73,6 +73,17 @@ const BASE = "/api";
  *  reuses this exact error-handling path instead of forking it. */
 export { get as apiGet, post as apiPost };
 
+/** An error from the API that keeps the HTTP status, so a screen can tell
+ *  "the server said no quote exists" (404) from "the server could not be reached". */
+export class ApiError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
 /** Resolve a response, extracting FastAPI's `{detail: ...}` on error so the
  *  message reaching the UI explains *what* failed, not just the status code. */
 async function handle<T>(res: Response): Promise<T> {
@@ -87,7 +98,7 @@ async function handle<T>(res: Response): Promise<T> {
     } catch {
       // Error body wasn't JSON — keep the status-line message.
     }
-    throw new Error(message);
+    throw new ApiError(message, res.status);
   }
   return res.json() as Promise<T>;
 }
@@ -202,7 +213,9 @@ export const api = {
   scan: (pid: string) => post<ScanJobStatus>(`/${pid}/scan`),
   scanStatus: (pid: string) => get<ScanJobStatus>(`/${pid}/scan/status`),
   getWatchlist: (pid: string) => get<WatchlistData>(`/${pid}/watchlist`),
-  sellPosition: (pid: string, ticker: string, shares?: number) =>
+  /** `price` is the owner's price per share for a held name with no live quote.
+   *  The server refuses it (409) when a live quote exists. */
+  sellPosition: (pid: string, ticker: string, shares?: number, price?: number) =>
     post<{
       transaction_id: string;
       ticker: string;
@@ -214,8 +227,14 @@ export const api = {
       unrealized_pnl: number;
       unrealized_pnl_pct: number;
       partial: boolean;
+      price_source: "market" | "operator";
       message: string;
-    }>(`/${pid}/sell/${ticker}`, shares != null ? { shares } : undefined),
+    }>(
+      `/${pid}/sell/${ticker}`,
+      shares != null || price != null
+        ? { ...(shares != null ? { shares } : {}), ...(price != null ? { price } : {}) }
+        : undefined,
+    ),
 
   getQuote: (pid: string, ticker: string) =>
     get<{

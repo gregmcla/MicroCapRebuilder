@@ -4,9 +4,10 @@ import ContextDrawer from "../shell/ContextDrawer";
 import { useCandidateQuote, useDeskState } from "../lib/hooks";
 import { crApi } from "../lib/api";
 import { usd } from "../lib/format";
+import { failedRefreshes, isNoQuoteError, lastKnownPrice, parseEnteredPrice } from "../lib/manualSell";
 import { to, type ManualTradeSide } from "../router";
 
-type TradeResult =
+export type TradeResult =
   | {
       side: "buy";
       transaction_id: string;
@@ -28,6 +29,7 @@ type TradeResult =
       total_value: number;
       remaining_shares: number;
       partial: boolean;
+      price_source: "market" | "operator";
       message: string;
     };
 
@@ -57,6 +59,69 @@ async function refreshAfterTrade(
   ]);
 }
 
+export function ManualTradeReceipt({
+  pid,
+  result,
+  onAnother,
+}: {
+  pid: string;
+  result: TradeResult;
+  onAnother: () => void;
+}) {
+  return (
+    <section className="manual-result" aria-live="polite">
+      <span className="manual-result-mark">✓</span>
+      <span className="microlabel">Ledger mutation recorded</span>
+      <h3>{result.side === "buy" ? "Manual Buy complete" : "Manual Sell complete"}</h3>
+      <p>{result.message}</p>
+      <dl>
+        <div><dt>Transaction ID</dt><dd><code>{result.transaction_id}</code></dd></div>
+        <div><dt>Filled</dt><dd>{result.shares.toLocaleString()} {result.ticker} @ {usd(result.price, { cents: true })}</dd></div>
+        <div><dt>Notional</dt><dd>{usd(result.total_value, { cents: true })}</dd></div>
+        {result.side === "sell" && result.price_source === "operator" ? (
+          <div><dt>Price source</dt><dd>Entered by you, no live quote</dd></div>
+        ) : null}
+        {result.side === "buy" ? (
+          <>
+            <div><dt>Fixed stop</dt><dd>{usd(result.stop_loss, { cents: true })}</dd></div>
+            <div><dt>Target</dt><dd>{usd(result.take_profit, { cents: true })}</dd></div>
+            <div><dt>Cash after</dt><dd>{usd(result.remaining_cash, { cents: true })}</dd></div>
+          </>
+        ) : (
+          <div><dt>Shares remaining</dt><dd>{result.remaining_shares.toLocaleString()}</dd></div>
+        )}
+      </dl>
+      <div className="manual-result-actions">
+        <a href={to.position(pid, result.ticker)}>Inspect {result.ticker}</a>
+        <button type="button" onClick={onAnother}>
+          Start another manual trade
+        </button>
+      </div>
+    </section>
+  );
+}
+
+export function OwnerPriceReview({
+  ticker,
+  shares,
+  price,
+  total,
+}: {
+  ticker: string;
+  shares: number;
+  price: number;
+  total: number;
+}) {
+  return (
+    <p className="manual-owner-price-review">
+      There is no live quote for {ticker}. Sell {shares.toLocaleString()} {ticker} at{" "}
+      {usd(price, { cents: true })} a share, the price you entered, for total proceeds of{" "}
+      {usd(total, { cents: true })}. This action writes immediately to the portfolio ledger and is
+      not part of PM proposal execution.
+    </p>
+  );
+}
+
 export default function ManualTradeFlow({
   pid,
   portfolioName,
@@ -76,6 +141,7 @@ export default function ManualTradeFlow({
   const [shares, setShares] = useState("");
   const [stopPct, setStopPct] = useState("");
   const [targetPct, setTargetPct] = useState("");
+  const [enteredPrice, setEnteredPrice] = useState("");
   const [step, setStep] = useState<"input" | "review" | "result">("input");
   const [result, setResult] = useState<TradeResult | null>(null);
 
@@ -87,26 +153,38 @@ export default function ManualTradeFlow({
     (row) => row.ticker.toUpperCase() === (quoteTicker ?? "").toUpperCase(),
   );
 
+  // A held name with no live quote (delisted, bought out) can be closed at a price
+  // the owner enters. Buy never gets this: it still needs a live quote.
+  const noQuoteSell =
+    side === "sell" && !quote.isFetching && quote.isError && isNoQuoteError(quote.error) && !!position;
+  const priceValue = enteredPrice || lastKnownPrice(position);
+  const ownerPrice = noQuoteSell ? parseEnteredPrice(priceValue) : null;
+  const staleRefreshes = failedRefreshes(state.data?.stale_alerts, quoteTicker ?? "");
+
   const defaultShares = quote.data
     ? String(
         side === "buy"
           ? Math.max(1, quote.data.suggested_shares)
           : position?.shares ?? 0,
       )
-    : "";
+    : noQuoteSell
+      ? String(position?.shares ?? 0)
+      : "";
   const sharesValue = shares || defaultShares;
   const stopValue = stopPct || (quote.data ? String(quote.data.default_stop_loss_pct) : "");
   const targetValue =
     targetPct || (quote.data ? String(quote.data.default_take_profit_pct) : "");
   const integerShares = Math.floor(Number(sharesValue) || 0);
-  const notional = quote.data ? integerShares * quote.data.price : 0;
+  const unitPrice = quote.data ? quote.data.price : ownerPrice ?? 0;
+  const notional = integerShares * unitPrice;
+  const cashNow = quote.data?.available_cash ?? state.data?.cash ?? 0;
   const currentShares = position?.shares ?? 0;
   const resultingShares =
     side === "buy" ? currentShares + integerShares : Math.max(0, currentShares - integerShares);
-  const resultingCash = quote.data
+  const resultingCash = quote.data || noQuoteSell
     ? side === "buy"
-      ? quote.data.available_cash - notional
-      : quote.data.available_cash + notional
+      ? cashNow - notional
+      : cashNow + notional
     : 0;
   const validBuy =
     side === "buy" &&
@@ -117,7 +195,7 @@ export default function ManualTradeFlow({
     Number(targetValue) > 0;
   const validSell =
     side === "sell" &&
-    !!quote.data &&
+    (!!quote.data || (noQuoteSell && ownerPrice !== null)) &&
     !!position &&
     integerShares > 0 &&
     integerShares <= position.shares;
@@ -125,7 +203,18 @@ export default function ManualTradeFlow({
 
   const mutation = useMutation({
     mutationFn: async () => {
-      if (!quote.data || !valid) throw new Error("Trade details are not valid.");
+      if (!valid) throw new Error("Trade details are not valid.");
+      if (side === "sell" && !quote.data) {
+        if (!position || ownerPrice === null) throw new Error("Trade details are not valid.");
+        const response = await crApi.sell(
+          pid,
+          position.ticker,
+          integerShares === position.shares ? undefined : integerShares,
+          ownerPrice,
+        );
+        return { side: "sell" as const, ...response };
+      }
+      if (!quote.data) throw new Error("Trade details are not valid.");
       if (side === "buy") {
         const response = await crApi.buy(pid, {
           ticker: quote.data.ticker,
@@ -142,6 +231,10 @@ export default function ManualTradeFlow({
       );
       return { side: "sell" as const, ...response };
     },
+    onError: () => {
+      // A refused owner price (a live quote has appeared) is fixed by re-asking for the quote.
+      if (noQuoteSell) void queryClient.invalidateQueries({ queryKey: ["cr", "candidate-quote", pid, quoteTicker] });
+    },
     onSuccess: async (response) => {
       setResult(response);
       setStep("result");
@@ -154,6 +247,7 @@ export default function ManualTradeFlow({
     setStep("input");
     setResult(null);
     setShares("");
+    setEnteredPrice("");
     setStopPct("");
     setTargetPct("");
     setQuoteTicker(null);
@@ -165,6 +259,7 @@ export default function ManualTradeFlow({
     if (!ticker) return;
     setQuoteTicker(ticker);
     setShares("");
+    setEnteredPrice("");
     setStep("input");
     setResult(null);
   };
@@ -173,6 +268,7 @@ export default function ManualTradeFlow({
     setTickerInput(ticker);
     setQuoteTicker(ticker);
     setShares("");
+    setEnteredPrice("");
     setStep("input");
   };
 
@@ -228,38 +324,18 @@ export default function ManualTradeFlow({
       </div>
 
       {step === "result" && result ? (
-        <section className="manual-result" aria-live="polite">
-          <span className="manual-result-mark">✓</span>
-          <span className="microlabel">Ledger mutation recorded</span>
-          <h3>{result.side === "buy" ? "Manual Buy complete" : "Manual Sell complete"}</h3>
-          <p>{result.message}</p>
-          <dl>
-            <div><dt>Transaction ID</dt><dd><code>{result.transaction_id}</code></dd></div>
-            <div><dt>Filled</dt><dd>{result.shares.toLocaleString()} {result.ticker} @ {usd(result.price, { cents: true })}</dd></div>
-            <div><dt>Notional</dt><dd>{usd(result.total_value, { cents: true })}</dd></div>
-            {result.side === "buy" ? (
-              <>
-                <div><dt>Fixed stop</dt><dd>{usd(result.stop_loss, { cents: true })}</dd></div>
-                <div><dt>Target</dt><dd>{usd(result.take_profit, { cents: true })}</dd></div>
-                <div><dt>Cash after</dt><dd>{usd(result.remaining_cash, { cents: true })}</dd></div>
-              </>
-            ) : (
-              <div><dt>Shares remaining</dt><dd>{result.remaining_shares.toLocaleString()}</dd></div>
-            )}
-          </dl>
-          <div className="manual-result-actions">
-            <a href={to.position(pid, result.ticker)}>Inspect {result.ticker}</a>
-            <button type="button" onClick={() => {
-              setStep("input");
-              setResult(null);
-              setShares("");
-              setQuoteTicker(null);
-              setTickerInput("");
-            }}>
-              Start another manual trade
-            </button>
-          </div>
-        </section>
+        <ManualTradeReceipt
+          pid={pid}
+          result={result}
+          onAnother={() => {
+            setStep("input");
+            setResult(null);
+            setShares("");
+            setEnteredPrice("");
+            setQuoteTicker(null);
+            setTickerInput("");
+          }}
+        />
       ) : (
         <>
           <section className="manual-ticket">
@@ -301,6 +377,39 @@ export default function ManualTradeFlow({
 
             {quote.isFetching ? (
               <div className="manual-quote loading"><span className="led warn" /> Fetching current quote…</div>
+            ) : noQuoteSell && position ? (
+              <div className="manual-quote noquote">
+                <div>
+                  <b>No live quote for {position.ticker}</b>
+                  <p>
+                    There’s no live quote for {position.ticker}. If it’s been delisted or bought out,
+                    enter the price per share you received, or the last price, to close it.
+                  </p>
+                  <p>
+                    Last price on the books: {usd(position.current_price, { cents: true })}
+                    {staleRefreshes >= 2 ? `, unpriced for ${staleRefreshes} refreshes in a row` : ""}.
+                  </p>
+                </div>
+                <div className="manual-field">
+                  <label htmlFor="manual-owner-price">Price per share</label>
+                  <input
+                    id="manual-owner-price"
+                    type="number"
+                    min={0.01}
+                    step={0.01}
+                    inputMode="decimal"
+                    value={priceValue}
+                    onChange={(event) => setEnteredPrice(event.target.value)}
+                  />
+                  <small>
+                    {ownerPrice === null
+                      ? "Enter a price of at least $0.01."
+                      : enteredPrice
+                        ? "Entered by you, not a market price."
+                        : "Starts at the last price. Change it to what you received."}
+                  </small>
+                </div>
+              </div>
             ) : quote.isError ? (
               <div className="manual-quote failure" role="alert">
                 <span className="led fault" />
@@ -326,7 +435,7 @@ export default function ManualTradeFlow({
               </div>
             )}
 
-            {quote.data ? (
+            {quote.data || noQuoteSell ? (
               <>
                 <div className="manual-field-grid">
                   <div className="manual-field">
@@ -341,7 +450,7 @@ export default function ManualTradeFlow({
                       onChange={(event) => setShares(event.target.value)}
                     />
                     <small>
-                      {side === "buy"
+                      {side === "buy" && quote.data
                         ? `Risk-sized suggestion: ${quote.data.suggested_shares.toLocaleString()}`
                         : position
                           ? `${position.shares.toLocaleString()} held`
@@ -351,11 +460,15 @@ export default function ManualTradeFlow({
                   <div className="manual-field">
                     <label>Estimated notional</label>
                     <output>{usd(notional, { cents: true })}</output>
-                    <small>Final fill uses the endpoint’s fetched market price.</small>
+                    <small>
+                      {noQuoteSell
+                        ? "Final fill uses the price you entered."
+                        : "Final fill uses the endpoint’s fetched market price."}
+                    </small>
                   </div>
                 </div>
 
-                {side === "buy" ? (
+                {side === "buy" && quote.data ? (
                   <div className="manual-field-grid">
                     <div className="manual-field">
                       <label htmlFor="manual-stop">Stop loss %</label>
@@ -373,40 +486,51 @@ export default function ManualTradeFlow({
             ) : null}
           </section>
 
-          {quote.data ? (
+          {quote.data || noQuoteSell ? (
             <section className="manual-impact">
               <span className="microlabel">Portfolio impact estimate</span>
               <dl>
-                <div><dt>Cash now</dt><dd>{usd(quote.data.available_cash, { cents: true })}</dd></div>
+                <div><dt>Cash now</dt><dd>{usd(cashNow, { cents: true })}</dd></div>
                 <div><dt>{side === "buy" ? "Cost" : "Proceeds"}</dt><dd className={side === "buy" ? "neg" : "pos"}>{side === "buy" ? "−" : "+"}{usd(notional, { cents: true })}</dd></div>
                 <div><dt>Estimated cash after</dt><dd>{usd(resultingCash, { cents: true })}</dd></div>
                 <div><dt>Resulting position</dt><dd>{resultingShares.toLocaleString()} shares</dd></div>
               </dl>
               {!valid && integerShares > 0 ? (
                 <p className="manual-validation" role="alert">
-                  {side === "buy" && notional > quote.data.available_cash
+                  {side === "buy" && quote.data && notional > quote.data.available_cash
                     ? `Insufficient cash: this estimate exceeds available cash by ${usd(notional - quote.data.available_cash, { cents: true })}.`
                     : side === "sell" && !position
-                      ? `${quote.data.ticker} is not held in this portfolio.`
+                      ? `${quote.data?.ticker ?? quoteTicker} is not held in this portfolio.`
                       : side === "sell" && position && integerShares > position.shares
                         ? `Cannot sell ${integerShares.toLocaleString()} shares; only ${position.shares.toLocaleString()} are held.`
-                        : "Enter a positive whole-share quantity and valid risk percentages."}
+                        : noQuoteSell
+                          ? "Enter a positive whole-share quantity and a price of at least $0.01."
+                          : "Enter a positive whole-share quantity and valid risk percentages."}
                 </p>
               ) : null}
             </section>
           ) : null}
 
-          {step === "review" && quote.data && valid ? (
+          {step === "review" && (quote.data || noQuoteSell) && valid ? (
             <section className="manual-confirmation">
               <span className="microlabel">Final review</span>
               <h3>
                 Confirm Manual {side === "buy" ? "Buy" : "Sell"}
               </h3>
-              <p>
-                Submit {integerShares.toLocaleString()} {quote.data.ticker} at the endpoint’s current
-                fetched market price. This action writes immediately to the portfolio ledger and is
-                not part of PM proposal execution.
-              </p>
+              {ownerPrice !== null && !quote.data && position ? (
+                <OwnerPriceReview
+                  ticker={position.ticker}
+                  shares={integerShares}
+                  price={ownerPrice}
+                  total={notional}
+                />
+              ) : quote.data ? (
+                <p>
+                  Submit {integerShares.toLocaleString()} {quote.data.ticker} at the endpoint’s current
+                  fetched market price. This action writes immediately to the portfolio ledger and is
+                  not part of PM proposal execution.
+                </p>
+              ) : null}
               <div className="manual-confirm-line">
                 <button type="button" onClick={() => setStep("input")}>Back to ticket</button>
                 <button

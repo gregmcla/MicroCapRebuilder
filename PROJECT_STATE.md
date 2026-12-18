@@ -564,6 +564,16 @@ while Settings has unsaved edits. Decision traces now load when written by a new
 build (unknown fields are ignored on read), so a later Phase 2 release can roll back.
 Plan: `docs/superpowers/plans/2026-12-18-talk-first-desk-chat.md`.
 
+Manual Sell with no live quote (2026-12-18, on main, not released). `POST /api/{pid}/sell/{ticker}`
+accepts an optional `price` for a held name that has been delisted or bought out. It is refused
+(400) unless finite and at least $0.01, refused (409) when `fetch_prices_batch` can price the
+name, and refused (503) when that check itself errors. The price is rounded to the cent and
+used for the ledger row, cash and position; `reason` stays `MANUAL` (the ledger has no
+price-source column, so an INFO log line `operator-priced manual sell` is the record). The
+response carries `price_source` (`operator` or `market`). Buy still needs a live quote. Manual
+Sell in Classic and Liquid Metal (and the phone, which uses Classic) shows a price field
+prefilled with the position's last price when the quote request returns 404.
+
 ## 9. Deliberate exclusions and open edges
 
 Explicitly out of scope for the 2026-07-29 remediation:
