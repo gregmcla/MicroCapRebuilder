@@ -452,11 +452,15 @@ def latest_call(portfolio_id: str) -> dict:
     thesis the PM wrote, and how many buys and sells passed validation. Home
     shows one per desk; loading whole traces (~100 KB each) for a sentence was
     the alternative. Read-only: never creates the decisions directory."""
-    out: dict = {"trace_id": None}
-    decisions = _DATA_DIR / portfolio_id / "decisions"
-    index_path = decisions / ".index.jsonl"
+    calls = recent_calls(portfolio_id, 1)
+    return calls[0] if calls else {"trace_id": None}
+
+
+def _full_mode_rows(portfolio_id: str):
+    """Index rows of full-mode runs, newest first."""
+    index_path = _DATA_DIR / portfolio_id / "decisions" / ".index.jsonl"
     if not index_path.exists():
-        return out
+        return
     lines = [l for l in index_path.read_text().strip().split("\n") if l]
     for line in reversed(lines):
         try:
@@ -465,12 +469,25 @@ def latest_call(portfolio_id: str) -> dict:
             continue
         if (row.get("mode") or "full") != "full":
             continue
+        yield row
+
+
+def recent_calls(portfolio_id: str, limit: int = 3) -> list:
+    """The desk's last ``limit`` full Analyze runs, newest first, each as
+    ``{"trace_id", "timestamp", "thesis", "buys", "sells", "steered"}``.
+    Read-only. A trace that cannot be read keeps its index facts."""
+    decisions = _DATA_DIR / portfolio_id / "decisions"
+    calls: list = []
+    for row in _full_mode_rows(portfolio_id):
+        if len(calls) >= limit:
+            break
         out = {"trace_id": row.get("trace_id"), "timestamp": row.get("timestamp"),
-               "thesis": "", "buys": 0, "sells": 0}
+               "thesis": "", "buys": 0, "sells": 0, "steered": bool(row.get("steered"))}
+        calls.append(out)
         try:
             data = json.loads((decisions / f"{row['trace_id']}.json").read_text())
         except (OSError, ValueError, KeyError):
-            return out
+            continue
         for step in data.get("steps", []):
             name = step.get("step_name") or step.get("name")
             if name == "ai_allocator_call" and step.get("raw_response"):
@@ -490,7 +507,41 @@ def latest_call(portfolio_id: str) -> dict:
                         out["buys"] += 1
                     elif kind == "SELL":
                         out["sells"] += 1
+    return calls
+
+
+def last_prompt_sections(portfolio_id: str) -> dict:
+    """What the PM was shown at the desk's newest full Analyze: the recorded
+    market and candidate blocks (cut from the prompt by ``section_spans``) and
+    each presented candidate's decision price. A trace from before spans were
+    recorded gives ``fallback_candidates`` (the scored top 50) and no texts.
+    Read-only; ``{}`` when there is no readable full-mode trace."""
+    decisions = _DATA_DIR / portfolio_id / "decisions"
+    for row in _full_mode_rows(portfolio_id):
+        try:
+            data = json.loads((decisions / f"{row['trace_id']}.json").read_text())
+        except (OSError, ValueError, KeyError):
+            continue
+        out = {"trace_id": row.get("trace_id"), "timestamp": row.get("timestamp") or data.get("timestamp"),
+               "regime": None, "macro": None, "candidates": None,
+               "presented_prices": {}, "fallback_candidates": []}
+        scored: list = []
+        for step in data.get("steps", []):
+            name = step.get("step_name") or step.get("name")
+            if name == "ai_allocator_prompt":
+                text = step.get("prompt_text") or ""
+                for key, span in (step.get("section_spans") or {}).items():
+                    if key in ("regime", "macro", "candidates") and isinstance(span, list) and len(span) == 2:
+                        out[key] = text[span[0]:span[1]].strip() or None
+                out["presented_prices"] = dict(step.get("presented_prices") or {})
+            elif name == "watchlist_scoring":
+                scored = step.get("candidates") or []
+        if out["candidates"] is None:
+            out["fallback_candidates"] = [
+                {"ticker": c.get("ticker"), "score": c.get("score")}
+                for c in scored[:50] if isinstance(c, dict) and c.get("ticker")]
         return out
+    return {}
     return out
 
 
