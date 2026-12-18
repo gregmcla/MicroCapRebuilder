@@ -261,10 +261,23 @@ export const api = {
 
   // --- Portfolio config ---
   getPortfolioConfig: (pid: string) => get<Record<string, unknown>>(`/portfolios/${pid}/config`),
-  updatePortfolioConfig: (pid: string, changes: Record<string, unknown>) =>
-    put<{ success: boolean; message: string; screener_names?: import("./types").ScreenerNames | null }>(
+  /** `meta.source` records where a DNA change came from in the desk's DNA
+   *  history (default "settings"); `chat_id` only with source "chat". */
+  updatePortfolioConfig: (
+    pid: string,
+    changes: Record<string, unknown>,
+    meta?: { source?: "settings" | "chat" | "rollback"; chat_id?: string },
+  ) =>
+    put<{
+      success: boolean;
+      message: string;
+      rescan_queued?: boolean;
+      screener_names?: import("./types").ScreenerNames | null;
+      /** Set when the config saved but its DNA history line was not written. */
+      dna_history_error?: string;
+    }>(
       `/portfolios/${pid}/config`,
-      { changes },
+      { changes, ...(meta ?? {}) },
     ),
 
   getDailyReport: (pid: string) => get<{ text: string }>(`/${pid}/report`),

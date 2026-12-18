@@ -3,6 +3,7 @@
  *  analyze progress 500ms only while a run is live. */
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
 import { crApi } from "./api";
 
 export function useStatusVector() {
@@ -384,6 +385,103 @@ export function usePortfolioConfig(pid: string | null) {
     queryFn: () => crApi.config(pid!),
     enabled: !!pid,
     staleTime: 0,
+  });
+}
+
+/** The desk's Strategy DNA versions, newest first (Settings, both views). */
+export function useDnaHistory(pid: string | null) {
+  return useQuery({
+    queryKey: ["cr", "dna-history", pid],
+    queryFn: () => crApi.dnaHistory(pid!),
+    enabled: !!pid,
+    staleTime: 0,
+  });
+}
+
+export type HistoryLoad =
+  | { status: "loading" }
+  | { status: "error"; message: string }
+  | { status: "ready"; entries: import("./types").DnaHistoryEntry[] };
+
+export interface RestoreOutcome {
+  version: number;
+  rescan: boolean;
+  /** The config was restored but its history line was not written. */
+  historyError?: string;
+}
+
+const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/** State for the DNA history list in Settings, shared by both views: which
+ *  version's restore confirm is open, the restore call and what it reported. */
+export function useDnaHistoryController(pid: string) {
+  const history = useDnaHistory(pid);
+  const mutation = useDnaRestore(pid);
+  const [confirming, setConfirming] = useState<number | null>(null);
+  const [showAll, setShowAll] = useState(false);
+  const [outcome, setOutcome] = useState<RestoreOutcome | null>(null);
+  const load: HistoryLoad = history.isLoading
+    ? { status: "loading" }
+    : history.isError
+      ? { status: "error", message: message(history.error) }
+      : { status: "ready", entries: history.data?.entries ?? [] };
+  return {
+    load,
+    confirming,
+    showAll,
+    setShowAll,
+    outcome,
+    pending: mutation.isPending,
+    error: mutation.isError ? message(mutation.error) : null,
+    ask: (version: number) => {
+      mutation.reset();
+      setOutcome(null);
+      setConfirming(version);
+    },
+    cancel: () => {
+      mutation.reset();
+      setConfirming(null);
+    },
+    restore: (entry: import("./types").DnaHistoryEntry) =>
+      mutation.mutate(entry, {
+        onSuccess: (response) => {
+          setConfirming(null);
+          setOutcome({
+            version: entry.version,
+            rescan: response.rescan_queued !== false,
+            historyError: response.dna_history_error,
+          });
+        },
+      }),
+    retry: () => {
+      void history.refetch();
+    },
+  };
+}
+
+/** Restore a DNA version: its text and settings, through the validated config
+ *  route with source "rollback". Refreshes what a Settings save refreshes. */
+export function useDnaRestore(pid: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (entry: import("./types").DnaHistoryEntry) =>
+      crApi.updateConfig(pid, entry.rollback_changes, { source: "rollback" }),
+    onSuccess: async () => {
+      await Promise.all(
+        [
+          ["config", pid],
+          ["dna-history", pid],
+          ["dna-alignment", pid],
+          ["state", pid],
+          ["overview"],
+          ["intelligence-brief", pid],
+          ["dna-profile", pid],
+          ["watchlist", pid],
+          ["scan-status", pid],
+          ["fleet-health"],
+        ].map((key) => qc.invalidateQueries({ queryKey: ["cr", ...key] })),
+      );
+    },
   });
 }
 

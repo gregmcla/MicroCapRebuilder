@@ -373,3 +373,25 @@ export interface EquityIntradayDoc {
   session: string | null;
   missing: string[];
 }
+
+/** One version of a desk's Strategy DNA and the settings derived from it
+ *  (GET /api/portfolios/{pid}/dna/history, newest first). */
+export type DnaHistorySource = "baseline" | "settings" | "chat" | "rollback" | "created" | "forked";
+
+export interface DnaHistoryEntry {
+  version: number;
+  dna: string;
+  dna_sha256: string;
+  settings: Record<string, unknown>;
+  derivation: unknown;
+  changed_at: string | null;
+  source: DnaHistorySource;
+  chat_id: string | null;
+  parent_id: string | null;
+  /** The PUT /config changes that restore this version (source "rollback"). */
+  rollback_changes: Record<string, unknown>;
+}
+
+export interface DnaHistoryDoc {
+  entries: DnaHistoryEntry[];
+}

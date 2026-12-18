@@ -287,6 +287,18 @@
 .lm-diff > div { color: #cfd3da; white-space: pre-wrap; line-height: 1.45; max-height: 220px; overflow: auto; }
 .lm-diff > div span { color: var(--ink2); display: inline-block; width: 58px; }
 .lm-diff p { margin: 4px 0 0; }
+.lm-dnah-list { list-style: none; margin: 10px 0 0; padding: 0; border-top: 1px solid rgba(255, 255, 255, 0.07); }
+.lm-dnah-list > li { padding: 10px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.07); }
+.lm-dnah-row { display: flex; justify-content: space-between; align-items: center; gap: 14px; min-width: 0; }
+.lm-dnah-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 14px; min-width: 0; font-size: 14.5px; }
+.lm-dnah-meta b { font-weight: 600; }
+.lm-dnah-meta span { color: var(--ink2); font-size: 14px; }
+.lm-dnah-cur { flex: none; color: var(--ink2); font-size: 14px; }
+.lm-dnah-line { margin: 4px 0 0; color: #cfd3da; font-size: 14.5px; line-height: 1.45; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lm-dnah-confirm { margin-top: 10px; padding: 12px 14px; border-radius: 11px; background: rgba(255, 255, 255, 0.04); }
+.lm-dnah-confirm > b { display: block; font-size: 15px; font-weight: 600; }
+.lm-dnah-text { margin: 6px 0 4px; max-height: 240px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14.5px; line-height: 1.5; color: #d6dae0; }
+.lm-dnah-more { margin-top: 10px; }
 .lm-saved { font-size: 14.5px; line-height: 1.42; margin: 0 0 12px; color: var(--ink2); }
 .lm-saved b { color: var(--up); font-weight: 600; display: block; }
 .lm-btn.dq { color: var(--dn); }

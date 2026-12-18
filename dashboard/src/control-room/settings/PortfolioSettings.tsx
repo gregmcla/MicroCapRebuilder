@@ -16,6 +16,7 @@ import {
 import { derivationToSave, proposalPlan, type DnaProposal } from "./dnaProposal";
 import { GROUPS, type GroupDef } from "./settingsGroups";
 import ClearMemory from "./ClearMemory";
+import DnaHistoryPanel from "./DnaHistoryPanel";
 
 function displayValue(value: unknown, field?: FieldDef): string {
   if (value === undefined) return "Unavailable";
@@ -459,6 +460,9 @@ export default function PortfolioSettings({
                       </label>
                     );
                   })}
+                  {group.id === "mandate" ? (
+                    <DnaHistoryPanel pid={pid} config={config.data} blocked={changeCount > 0} />
+                  ) : null}
                   {group.id === "memory" ? <ClearMemory pid={pid} portfolioName={portfolioName} /> : null}
                 </div>
               </section>

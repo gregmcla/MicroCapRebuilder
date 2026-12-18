@@ -4052,6 +4052,38 @@
 .cr-root .clear-memory-actions { display: flex; gap: 10px; max-width: 70ch; margin-top: 16px; }
 .cr-root .clear-memory button.go { margin-left: auto; color: var(--ink); }
 .cr-root .clear-memory button.danger { margin-left: auto; border-color: var(--red-dim); color: var(--red); }
+.cr-root .dna-history { grid-column: 1 / -1; min-width: 0; padding-top: 16px; border-top: 1px solid var(--line); color: var(--ink-2); font-size: 13px; line-height: 1.5; }
+.cr-root .dna-history-title { display: block; color: var(--ink); font-size: 14px; font-weight: 650; }
+.cr-root .dna-history > p { max-width: 70ch; margin-top: 8px; color: var(--ink-3); font-size: 13px; line-height: 1.5; }
+.cr-root .dna-history button { min-height: 32px; padding: 0 12px; border: 1px solid var(--line-2); color: var(--ink-2); font-size: 12.5px; font-weight: 600; text-transform: none; white-space: nowrap; }
+.cr-root .dna-history button:disabled { opacity: .4; cursor: not-allowed; }
+.cr-root .dna-history-list { margin-top: 10px; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+.cr-root .dna-history-list > li { padding: 11px 0; border-bottom: 1px solid var(--line); }
+.cr-root .dna-history-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-width: 0; }
+.cr-root .dna-history-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; min-width: 0; }
+.cr-root .dna-history-meta b { color: var(--ink); font-size: 13px; font-weight: 650; }
+.cr-root .dna-history-meta span { color: var(--ink-3); font-size: 12.5px; }
+.cr-root .dna-history-side { flex: none; }
+.cr-root .dna-history-current { color: var(--ink-3); font-size: 12.5px; }
+.cr-root .dna-history-line { margin-top: 4px; max-width: 90ch; overflow: hidden; color: var(--ink-2); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+.cr-root .dna-history-confirm { max-width: 78ch; margin-top: 12px; padding: 12px 14px; background: var(--panel-2, rgba(255, 255, 255, .03)); }
+.cr-root .dna-history-confirm > b { display: block; color: var(--ink); font-size: 13.5px; font-weight: 650; }
+.cr-root .dna-history-confirm > p { margin-top: 8px; color: var(--ink-3); font-size: 13px; }
+.cr-root .dna-history-confirm ul { margin-top: 6px; padding-left: 18px; }
+.cr-root .dna-history-confirm li { margin-top: 3px; }
+.cr-root .dna-history-confirm li b { color: var(--ink); font-weight: 600; }
+.cr-root .dna-history-text { max-height: 240px; margin-top: 6px; overflow: auto; color: var(--ink-2); font-family: inherit; font-size: 13px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.cr-root .dna-history-actions { display: flex; gap: 10px; margin-top: 14px; }
+.cr-root .dna-history button.go { margin-left: auto; color: var(--ink); }
+.cr-root .dna-history-more { margin-top: 10px; }
+.cr-root .dna-history-error { max-width: 70ch; margin-top: 12px; padding: 11px 13px; background: var(--red-dim); }
+.cr-root .dna-history-error b { color: var(--red); font-size: 13px; }
+.cr-root .dna-history-error p { margin-top: 4px; color: var(--ink-2); font-size: 13px; }
+.cr-root .dna-history-error button { margin-top: 8px; }
+.cr-root .dna-history-done { margin-top: 10px; color: var(--ink-2); }
+.cr-root .dna-history-done p { max-width: 70ch; }
+.cr-root .dna-history-warn { margin-top: 4px; color: var(--amber); }
+.cr-root .dna-history-note { color: var(--ink-3); }
 .cr-root .settings-group.lifecycle a { display: inline-block; margin-top: 14px; color: var(--blue); font-size: 11.5px; }
 .cr-root .settings-review { padding: 10px 0 20px; }
 .cr-root .settings-review h3 { margin-top: 7px; color: var(--ink); font-family: var(--serif); font-size: 21px; }

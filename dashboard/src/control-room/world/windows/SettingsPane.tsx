@@ -9,6 +9,7 @@ import { changesToSave, readPath, savesWithRescan, settingsChanges, switchValue,
 import { GROUPS, type GroupDef } from "../../settings/settingsGroups";
 import { SourceError } from "../sections/common";
 import ClearMemoryPane from "./ClearMemoryPane";
+import DnaHistoryPane from "./DnaHistoryPane";
 
 /** Title Case for a label, leaving initials such as PM and DNA alone. */
 const label = (s: string) => s.replace(/(^|[\s(])([a-z])/g, (_, a: string, b: string) => a + b.toUpperCase());
@@ -279,6 +280,7 @@ export default function SettingsPane({ pid, name, universe }: { pid: string; nam
                 </label>
               );
             })}
+            {g.id === "mandate" ? <DnaHistoryPane pid={pid} config={config.data} blocked={count > 0} /> : null}
             {g.id === "memory" ? <ClearMemoryPane pid={pid} name={name} /> : null}
           </details>
         ))}

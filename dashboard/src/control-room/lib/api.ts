@@ -102,8 +102,14 @@ export const crApi = {
     api.sellPosition(pid, ticker, shares),
   closeAll: (pid: string) => api.closeAll(pid),
   config: (pid: string) => api.getPortfolioConfig(pid),
-  updateConfig: (pid: string, changes: Record<string, unknown>) =>
-    api.updatePortfolioConfig(pid, changes),
+  updateConfig: (
+    pid: string,
+    changes: Record<string, unknown>,
+    meta?: { source?: "settings" | "chat" | "rollback"; chat_id?: string },
+  ) => api.updatePortfolioConfig(pid, changes, meta),
+  /** Every DNA version, newest first, each with the changes that restore it. */
+  dnaHistory: (pid: string) =>
+    apiGet<import("./types").DnaHistoryDoc>(`/portfolios/${pid}/dna/history`),
   lessons: (pid: string) => apiGet<import("../intelligence/lessons").LessonsView>(`/portfolios/${pid}/lessons`),
   decideLesson: (pid: string, lessonId: string, decision: "approve" | "demote") =>
     apiPost<{ lesson_id: string; status: string }>(
