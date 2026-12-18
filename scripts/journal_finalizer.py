@@ -56,8 +56,16 @@ import portfolio_journal as pj
 # judgment. A desk may therefore select a distinct journal provider/model and
 # effort; absent those overrides it inherits the PM route and uses medium.
 FINALIZER_EFFORT = "medium"
-MAX_TOKENS = 8000
-TIMEOUT_SECONDS = 300.0
+# Thinking counts against max_tokens. At 8,000 the newer models (Opus 5.5,
+# Sonnet 5.5, Fable 5.2) ran out mid-answer and every finalization from late
+# October to 2026-12-18 was discarded as incomplete; journals froze for weeks.
+MAX_TOKENS = 32000
+TIMEOUT_SECONDS = 600.0
+# The prompt asks for at most WORD_TARGET words. A longer first draft gets one
+# rewrite with its length quoted back; a second draft is accepted up to
+# WORD_HARD_LIMIT, so one wordy cycle no longer freezes the journal.
+WORD_TARGET = 600
+WORD_HARD_LIMIT = 900
 
 # A pending record stops auto-retrying after this many failures and becomes
 # eligible for consolidation into a later cycle (see finalize_pending).
@@ -288,7 +296,8 @@ def build_finalization_prompt(*, prior_journal: str, prior_is_legacy: bool,
                               draft: str, reconciliation: dict, ledger: dict,
                               outcome: str, incubating: bool,
                               carried: Optional[list] = None,
-                              violations: Optional[list] = None) -> str:
+                              violations: Optional[list] = None,
+                              too_long_words: Optional[int] = None) -> str:
     legacy_note = ""
     if prior_is_legacy:
         legacy_note = (
@@ -321,6 +330,14 @@ def build_finalization_prompt(*, prior_journal: str, prior_is_legacy: bool,
             "actions occurred. They did NOT execute:\n" + quoted +
             "\nRewrite so no unexecuted proposal is described as completed. You "
             "may say what you intended and that it did not execute.\n"
+        )
+
+    if too_long_words:
+        violation_block += (
+            f"\n## LENGTH CORRECTION\nYour previous draft was {too_long_words} words. "
+            f"The limit is {WORD_TARGET}. Rewrite it at {WORD_TARGET} words or fewer: "
+            "keep the live thesis, what you are watching and why, and drop "
+            "anything older that no longer bears on the next decision.\n"
         )
 
     research_note = ""
@@ -586,12 +603,13 @@ def finalize(portfolio_id: str, *, trace_id: str, draft: str,
 
         text = None
         violations: list = []
+        too_long_words: Optional[int] = None
         for attempt in (1, 2):
             prompt = build_finalization_prompt(
                 prior_journal=prior_journal, prior_is_legacy=prior_is_legacy,
                 draft=draft, reconciliation=reconciliation, ledger=ledger,
                 outcome=outcome, incubating=incubating, carried=carried,
-                violations=violations or None,
+                violations=violations or None, too_long_words=too_long_words,
             )
             raw = _call_model(
                 prompt, model, provider=provider, effort=effort
@@ -605,9 +623,16 @@ def finalize(portfolio_id: str, *, trace_id: str, draft: str,
                 _set_failure("empty candidate")
                 return False
             words = len(candidate.split())
-            if words > 600:
-                _set_failure(f"candidate too long: {words} words (limit 600)")
+            if words > WORD_TARGET and attempt == 1:
+                print(f"  [journal] finalization attempt 1: {words} words, "
+                      f"asking for {WORD_TARGET} or fewer")
+                too_long_words = words
+                violations = []
+                continue
+            if words > WORD_HARD_LIMIT:
+                _set_failure(f"candidate too long: {words} words (limit {WORD_HARD_LIMIT})")
                 return False
+            too_long_words = None
             violations = find_unsupported_execution_claims(candidate, not_executed)
             if not violations:
                 text = candidate

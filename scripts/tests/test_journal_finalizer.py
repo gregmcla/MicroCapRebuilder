@@ -873,9 +873,34 @@ def test_no_client_is_recorded(desk, monkeypatch):
 
 
 def test_candidate_too_long_records_word_count(desk, monkeypatch):
-    _mock_model(monkeypatch, " ".join(["word"] * 650))
+    _mock_model(monkeypatch, " ".join(["word"] * 950))
     assert _fail_once_and_read_error(desk) == \
-        "candidate too long: 650 words (limit 600)"
+        "candidate too long: 950 words (limit 900)"
+
+
+def test_long_first_draft_gets_one_rewrite_with_its_length(desk, monkeypatch):
+    calls = _mock_model(monkeypatch, " ".join(["word"] * 700), "## Thesis\nshort and current")
+    assert jf.finalize(PID, trace_id="t-long", draft="draft",
+                       reconciliation={"executed": [], "not_executed": []},
+                       outcome=pj.OUTCOME_FULL, ledger={})
+    assert len(calls) == 2
+    assert "LENGTH CORRECTION" not in calls[0]["prompt"]
+    assert "Your previous draft was 700 words" in calls[1]["prompt"]
+    assert "short and current" in (pj.read_journal(PID) or "")
+
+
+def test_second_draft_within_hard_limit_is_accepted(desk, monkeypatch):
+    calls = _mock_model(monkeypatch, " ".join(["word"] * 700))
+    assert jf.finalize(PID, trace_id="t-long2", draft="draft",
+                       reconciliation={"executed": [], "not_executed": []},
+                       outcome=pj.OUTCOME_FULL, ledger={})
+    assert len(calls) == 2
+
+
+def test_token_budget_leaves_room_for_thinking():
+    # 8,000 tokens ran out mid-answer on thinking models; keep real headroom.
+    assert jf.MAX_TOKENS >= 32000
+    assert jf.TIMEOUT_SECONDS >= 600
 
 
 def test_empty_candidate_is_recorded(desk, monkeypatch):
