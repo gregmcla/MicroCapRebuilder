@@ -46,6 +46,9 @@ INPUT_TARGET = 24_000
 PRIMARY_SECONDS = 900
 RECOVERY_SECONDS = 1200
 SCHEMA_VERSION = "pm-plan-v1"
+# Recorded instead of SCHEMA_VERSION for runs that were given an OPERATOR PLAN
+# (Talk First): the same core contract plus a required plan_response.
+PLAN_SCHEMA_VERSION = "pm-plan-v1+operator-plan-v1"
 
 
 def obj(properties):
@@ -76,6 +79,31 @@ LOCAL_SCHEMA = obj({
 })
 
 
+# The PM's answer to an OPERATOR PLAN (Talk First). Items are the plan's
+# limits (L1, L2...) and goals (G1, G2...) by number. Prose only: it never
+# authorizes or blocks a trade. Missing or invalid, it is dropped and recorded,
+# like portfolio_thesis, and the action plan is kept.
+PLAN_RESPONSE = obj({
+    "limits": {"type": "array", "items": obj({
+        "item": {"type": "integer", "minimum": 1},
+        "status": {"enum": ["followed", "not_followed"]},
+        "why": string(600)})},
+    "goals": {"type": "array", "items": obj({
+        "item": {"type": "integer", "minimum": 1},
+        "status": {"enum": ["done", "partly_done", "not_done", "not_done_mode"]},
+        "why": string(600)})},
+    "departures": {"type": "array", "items": obj({
+        "plan_said": string(400), "proposed": string(400), "because": string(600)})},
+})
+
+
+def schema_for(plan_given: bool) -> dict:
+    """The local contract: today's, or today's plus a required plan_response."""
+    if not plan_given:
+        return LOCAL_SCHEMA
+    return obj({**LOCAL_SCHEMA["properties"], "plan_response": PLAN_RESPONSE})
+
+
 def provider_schema(value):
     """Keep application constraints local; Anthropic supports a subset."""
     if isinstance(value, list):
@@ -86,7 +114,7 @@ def provider_schema(value):
             if k not in {"maxLength", "maxItems", "minimum", "exclusiveMinimum"}}
 
 
-def parse_plan(text, cleanup_applied=None):
+def parse_plan(text, cleanup_applied=None, plan_given=False):
     def pairs(items):
         result = {}
         for key, value in items:
@@ -110,6 +138,11 @@ def parse_plan(text, cleanup_applied=None):
     # when it satisfies its own local contract. The provider's structured-output
     # subset cannot enforce maxLength/maxItems, so these checks remain local.
     missing = object()
+    # Only a run that was given an OPERATOR PLAN may carry plan_response. It is
+    # taken out before the core validation and admitted on its own, so a bad
+    # one never costs the trades. Without a plan the key is an unknown field
+    # and fails the core schema exactly as before.
+    raw_plan_response = data.pop("plan_response", missing) if plan_given else missing
     raw_thesis = data.get("portfolio_thesis", missing)
     raw_notes = data.get("decision_notes", missing)
     data["portfolio_thesis"] = ""
@@ -150,6 +183,17 @@ def parse_plan(text, cleanup_applied=None):
         else:
             data["decision_notes"] = raw_notes
 
+    if plan_given:
+        data["plan_response"] = None
+        if raw_plan_response is missing:
+            drop("plan_response", "missing")
+        else:
+            response_errors = list(Draft202012Validator(PLAN_RESPONSE).iter_errors(raw_plan_response))
+            if response_errors:
+                drop("plan_response", schema_reason("plan_response", response_errors[0]))
+            else:
+                data["plan_response"] = raw_plan_response
+
     seen = set()
     for action in data["allocation_plan"] + data["sells"]:
         ticker = action["ticker"].strip().upper()
@@ -186,11 +230,11 @@ def bounded_call(fn, seconds):
 
 def call_plan(client, *, prompt, model, effort, on_thinking, on_output,
               on_attempt, recovery_allowed=lambda: True, sections=None,
-              input_limit=INPUT_LIMIT, section_limits=None):
+              input_limit=INPUT_LIMIT, section_limits=None, plan_given=False):
     """At most two generation dispatches, only max_tokens permits recovery."""
     # with_options retains credentials without exposing them and disables hidden retries.
     client = client.with_options(max_retries=0)
-    fmt = {"type": "json_schema", "schema": provider_schema(LOCAL_SCHEMA)}
+    fmt = {"type": "json_schema", "schema": provider_schema(schema_for(plan_given))}
     request = {"model": model, "messages": [{"role": "user", "content": prompt}],
                "output_config": {"format": fmt}}
     if effort:
@@ -208,7 +252,10 @@ def call_plan(client, *, prompt, model, effort, on_thinking, on_output,
     # composition without rejecting normal day-to-day variation in headlines,
     # history, or candidate density, including the opt-in candidate tail.
     limits = {"book_risk": (12800, 32000), "candidates": (12000, 64000),
-              "market": (2000, 16000), "memory": (2000, 16000)}
+              "market": (2000, 16000), "memory": (2000, 16000),
+              # Talk First: 12 limits + 12 goals at 400 chars, 2000 chars of
+              # notes and a baseline line per ticker stay far below 8,000.
+              "operator_plan": (1000, 8000)}
     if section_limits:
         limits.update(section_limits)
     manifest = {}
@@ -225,7 +272,8 @@ def call_plan(client, *, prompt, model, effort, on_thinking, on_output,
                                       (2, RECOVERY_TOKENS, RECOVERY_SECONDS)):
         started = time.monotonic()
         metadata = dict(attempt=attempt, max_tokens=ceiling, effort=effort or "off",
-                        schema_version=SCHEMA_VERSION, prompt_sha256=digest,
+                        schema_version=PLAN_SCHEMA_VERSION if plan_given else SCHEMA_VERSION,
+                        prompt_sha256=digest,
                         counted_input_tokens=count, input_token_ceiling=input_limit,
                         section_budgets=manifest, started_at=datetime.now(timezone.utc).isoformat())
         def generate(cancelled):
@@ -263,6 +311,6 @@ def call_plan(client, *, prompt, model, effort, on_thinking, on_output,
             raise ValueError("AI allocation truncated (stop_reason=max_tokens); no complete proposal")
         if response.stop_reason != "end_turn":
             raise ValueError(f"PM did not complete: {response.stop_reason}")
-        parse_plan(text)
+        parse_plan(text, plan_given=plan_given)
         return response
     raise AssertionError("unreachable")

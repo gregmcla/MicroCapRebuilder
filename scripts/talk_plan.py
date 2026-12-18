@@ -444,3 +444,203 @@ def reactivate(pid: str, plan_id: str, *, now: Optional[datetime] = None) -> dic
                  "reactivated_from": plan_id})
     _install(pid, plan, stamp, precheck=_check)  # re-checked under the lock
     return plan
+
+
+# ─── The OPERATOR PLAN block ─────────────────────────────────────────────────
+# Facts and the rules of use, nothing else (like the operator-veto block): the
+# plan quoted as the operator's, the as-of prices of the names it mentions so
+# the PM can see what moved, and the follow / attempt / depart rule. No scan or
+# pipeline-health wording: as-of times are labels on data, not health reports.
+
+def _stamp(value) -> str:
+    try:
+        return datetime.fromisoformat(str(value)).strftime("%Y-%m-%d %H:%M")
+    except (TypeError, ValueError):
+        return str(value or "an unknown time")
+
+
+def _money(value) -> Optional[str]:
+    v = _num(value)
+    return None if v is None else f"${v:,.2f}"
+
+
+def _baseline_line(ticker: str, b: dict, *, from_chat: bool) -> str:
+    shares = int(b.get("held_shares") or 0)
+    price = _money(b.get("price"))
+    if shares > 0:
+        stop = _money(b.get("stop"))
+        return (f"{ticker}: held {shares} sh, price {price or 'unknown'}, "
+                f"stop {stop or 'none set'}")
+    if b.get("source") == "unknown" or (price is None and not from_chat):
+        return (f"{ticker}: not in the books or the candidates then" if from_chat
+                else f"{ticker}: not held then")
+    return f"{ticker}: not held, price {price or 'unknown'}"
+
+
+def operator_plan_block(plan: dict, *, mode: str) -> str:
+    """The OPERATOR PLAN block for the PM brief. ``mode`` is the Analyze mode."""
+    from_chat = bool(plan.get("chat_id"))
+    if from_chat:
+        lines = [f"OPERATOR PLAN (written by the operator, Greg, in a conversation with you "
+                 f"before this run. Approved {_stamp(plan.get('approved_at'))}. The data in "
+                 f"that conversation was as of {_stamp(plan.get('as_of'))}.)"]
+    else:
+        # A plan written by hand (mcr plan) had no conversation; don't claim one.
+        lines = [f"OPERATOR PLAN (written by the operator, Greg, before this run. "
+                 f"Approved {_stamp(plan.get('approved_at'))}.)"]
+    limits = plan.get("limits") or []
+    goals = plan.get("goals") or []
+    if limits:
+        lines.append("Limits, to follow strictly:")
+        lines += [f'  L{i}. "{item.get("text", "")}"' for i, item in enumerate(limits, start=1)]
+    if goals:
+        lines.append("Goals, to attempt:")
+        lines += [f'  G{i}. "{item.get("text", "")}"' for i, item in enumerate(goals, start=1)]
+    notes = str(plan.get("notes") or "").strip()
+    if notes:
+        lines.append(f'Notes: "{notes}"')
+    baseline = plan.get("baseline") or {}
+    if baseline:
+        lines.append("At the time of the conversation:" if from_chat else "At approval:")
+        lines += [f"  {_baseline_line(t, baseline[t] or {}, from_chat=from_chat)}"
+                  for t in sorted(baseline)]
+    since = "since the conversation" if from_chat else "since the plan was approved"
+    compare = (" Compare the prices above with CURRENT POSITIONS and the candidates."
+               if baseline else "")
+    lines += [
+        "Rules of use:",
+        "- Follow every limit. If one cannot be followed, for example a breached stop on a "
+        "name a limit says to leave alone, say so in plan_response.",
+        "- Attempt every goal. Coming back with nothing and saying why is acceptable; "
+        "forcing a trade to satisfy a goal is not.",
+        f"- Depart from the plan only when something changed {since}: a price gap, a stop "
+        f"trigger, news, or a safety check.{compare} Report each departure in "
+        "plan_response.departures.",
+        "- The plan does not change stops, sizing, validation or approval.",
+    ]
+    if mode in ("buys_only", "sells_only"):
+        label = "buys-only" if mode == "buys_only" else "sells-only"
+        lines.append(f"- This run is {label}. Report a goal this mode cannot reach as not_done_mode.")
+    return "\n".join(lines) + "\n"
+
+
+# Inserted into the brief's JSON format right after "decision_notes": [] (so it
+# begins with the comma), only when the run was given a plan.
+PLAN_RESPONSE_EXAMPLE = (
+    ',\n'
+    '  "plan_response": {\n'
+    '    "limits": [{"item": 1, "status": "followed", "why": "..."}],\n'
+    '    "goals": [{"item": 1, "status": "done", "why": "..."}],\n'
+    '    "departures": [{"plan_said": "...", "proposed": "...", "because": "..."}]\n'
+    '  }'
+)
+# Follows the format block, only when the run was given a plan.
+PLAN_RESPONSE_REQUIRED = (
+    "plan_response is required this run: one entry for every limit (L1, L2...) and goal "
+    "(G1, G2...) in the OPERATOR PLAN, by number, and one entry for each departure. "
+    "Limit status is followed or not_followed; goal status is done, partly_done, not_done "
+    "or not_done_mode.\n"
+)
+
+
+# ─── The PM's plan response ──────────────────────────────────────────────────
+
+def parse_plan_response(raw, plan: dict) -> tuple[Optional[dict], Optional[str]]:
+    """``(response, None)`` when ``raw`` fits the contract and every item number
+    names one of the plan's limits or goals; else ``(None, reason)``.
+    Items the PM left out are not an error: the review marks them unanswered."""
+    from jsonschema import Draft202012Validator
+    from pm_contract import PLAN_RESPONSE
+    if raw is None:
+        return None, "The PM did not include a plan response."
+    errors = list(Draft202012Validator(PLAN_RESPONSE).iter_errors(raw))
+    if errors:
+        e = errors[0]
+        where = ".".join(str(p) for p in e.absolute_path) or "plan_response"
+        return None, f"The plan response did not match its format ({e.validator} at {where})."
+    for key, prefix in (("limits", "L"), ("goals", "G")):
+        count = len(plan.get(key) or [])
+        for entry in raw.get(key) or []:
+            if entry["item"] > count:
+                return None, (f"The plan response answers {prefix}{entry['item']}, "
+                              f"but the plan has {count} {key}.")
+    return raw, None
+
+
+def system_departures(plan: dict, rejected: list[dict]) -> list[dict]:
+    """Safety-check drops that touch a name the plan mentions. The PM answers
+    before the checks run, so it cannot report these itself."""
+    named = plan_tickers(plan)
+    out = []
+    for r in rejected or []:
+        ticker = str(r.get("ticker") or "").strip().upper()
+        if ticker and ticker in named:
+            out.append({"ticker": ticker, "action_type": r.get("action_type"),
+                        "proposal_id": r.get("proposal_id"),
+                        "because": r.get("validation_status"), "source": "system"})
+    return out
+
+
+def _original(action) -> dict:
+    if isinstance(action, dict):
+        return action.get("original") or {}
+    o = getattr(action, "original", None)
+    return {"proposal_id": getattr(o, "proposal_id", None), "ticker": getattr(o, "ticker", None),
+            "action_type": getattr(o, "action_type", None)}
+
+
+def plan_review(plan: dict, *, response: Optional[dict], problem: Optional[str],
+                system_deps: list[dict], actions: list) -> dict:
+    """What Trade Review shows for a steered run, in the order it is shown."""
+    limits = plan.get("limits") or []
+    goals = plan.get("goals") or []
+    departures = [{**d, "source": "pm"} for d in ((response or {}).get("departures") or [])]
+    departures += list(system_deps or [])
+    flags: list[dict] = []
+    for action in actions or []:
+        o = _original(action)
+        ticker = str(o.get("ticker") or "").upper()
+        for i, item in enumerate(limits, start=1):
+            if ticker and ticker in (item.get("tickers") or []):
+                flags.append({"kind": "names_limited_ticker", "limit": i,
+                              "limit_text": item.get("text"), "proposal_id": o.get("proposal_id"),
+                              "ticker": ticker, "action_type": o.get("action_type")})
+    for entry in (response or {}).get("limits") or []:
+        if entry.get("status") == "not_followed" and 1 <= entry["item"] <= len(limits):
+            flags.append({"kind": "pm_reported_not_followed", "limit": entry["item"],
+                          "limit_text": limits[entry["item"] - 1].get("text"),
+                          "why": entry.get("why")})
+    answered_l = {e["item"] for e in (response or {}).get("limits") or []}
+    answered_g = {e["item"] for e in (response or {}).get("goals") or []}
+    return {
+        "state": "steered",
+        "plan": plan,
+        "response": response,
+        "response_missing": response is None,
+        "problem": problem,
+        "departures": departures,
+        "limit_flags": flags,
+        "unanswered": {"limits": [i for i in range(1, len(limits) + 1) if i not in answered_l],
+                       "goals": [i for i in range(1, len(goals) + 1) if i not in answered_g]},
+    }
+
+
+def _empty_review(state: str, plan: Optional[dict], notice: str) -> dict:
+    return {"state": state, "plan": plan, "notice": notice, "response": None,
+            "response_missing": False, "problem": None, "departures": [], "limit_flags": [],
+            "unanswered": {"limits": [], "goals": []}}
+
+
+def not_used_review(plan: dict, reason: str) -> dict:
+    """A plan was waiting but this run did not use it (it is still waiting)."""
+    return _empty_review("not_used", plan, reason)
+
+
+def unreadable_review(error: str) -> dict:
+    """The active plan file could not be read; the run went ahead unsteered."""
+    out = _empty_review(
+        "unreadable", None,
+        "The desk's plan could not be read, so this run was not steered. "
+        "Approving a new plan replaces it.")
+    out["error"] = error
+    return out
