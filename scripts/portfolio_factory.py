@@ -392,6 +392,16 @@ def birth(
                 )
         _save_config(portfolio_id, config)
 
+        # The desk's first DNA version, so the history starts at birth. A
+        # history failure must not abort an otherwise valid atomic birth.
+        try:
+            import dna_history
+            dna_history.record_birth(
+                _config_path(portfolio_id), _load_config(portfolio_id),
+                source="forked" if fork_from else "created", parent_id=fork_from)
+        except Exception as he:
+            print(f"[factory] DNA history not recorded for {portfolio_id} (non-fatal): {he}")
+
         # 4) Journal entry #1 — mandate received.
         try:
             from portfolio_journal import write_journal, read_journal

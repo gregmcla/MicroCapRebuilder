@@ -2,6 +2,7 @@
 """Portfolio management endpoints."""
 
 import json
+import logging
 import math
 import re
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -9,7 +10,9 @@ from datetime import date
 from pathlib import Path
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
-from pydantic import BaseModel, field_validator
+from typing import Literal, Optional
+
+from pydantic import BaseModel, field_validator, model_validator
 from api.deps import validate_portfolio_id
 
 from portfolio_registry import (
@@ -23,6 +26,7 @@ from session_pnl import sold_today_pnl
 from dataclasses import asdict
 
 DATA_DIR = Path(__file__).parent.parent.parent / "data"
+logger = logging.getLogger(__name__)
 
 
 def _deep_merge(base: dict, overrides: dict) -> dict:
@@ -389,6 +393,18 @@ def get_portfolio_config(portfolio_id: str = Depends(validate_portfolio_id)):
 
 class UpdateConfigRequest(BaseModel):
     changes: dict
+    # Where a DNA change came from, recorded in the desk's DNA history.
+    source: Literal["settings", "chat", "rollback"] = "settings"
+    chat_id: Optional[str] = None
+
+    @model_validator(mode="after")
+    def chat_id_only_for_chat(self) -> "UpdateConfigRequest":
+        if self.chat_id is not None:
+            if self.source != "chat":
+                raise ValueError("chat_id is only accepted with source 'chat'")
+            if not re.fullmatch(r"[0-9a-f]{32}", self.chat_id):
+                raise ValueError("chat_id must be 32 lowercase hex characters")
+        return self
 
 
 _REGISTRY_OWNED_CONFIG_KEYS = {
@@ -478,17 +494,42 @@ def update_portfolio_config(
         )
     from portfolio_config import ConfigContractError, atomic_write_config
     try:
-        atomic_write_config(path, updated)
+        saved = atomic_write_config(path, updated)
     except ConfigContractError as exc:
         raise HTTPException(status_code=400, detail=f"invalid config update: {exc}")
+    # Version the DNA and its derived settings. The config is already saved; a
+    # history failure is reported, never allowed to undo the save.
+    history_error = None
+    try:
+        import dna_history
+        dna_history.append_change(path, current, saved, source=req.source, chat_id=req.chat_id)
+    except Exception as exc:
+        history_error = f"{type(exc).__name__}: {exc}"
+        logger.error("[config] %s: DNA history was not recorded: %s", portfolio_id, history_error)
     rescan = _needs_rescan(req.changes)
     if rescan:
         background_tasks.add_task(_trigger_scan, portfolio_id)
         message = "Config updated. Rescanning watchlist in background."
     else:
         message = "Config updated. No rescan needed: takes effect at the next Analyze."
-    return {"success": True, "message": message, "rescan_queued": rescan,
-            "screener_names": _screener_names(updated)}
+    response = {"success": True, "message": message, "rescan_queued": rescan,
+                "screener_names": _screener_names(updated)}
+    if history_error is not None:
+        response["dna_history_error"] = history_error
+    return response
+
+
+@router.get("/{portfolio_id}/dna/history")
+def dna_history_route(portfolio_id: str = Depends(validate_portfolio_id)):
+    """Every DNA version, newest first, each with the PUT /config changes that
+    restore it (source "rollback"). Reads only."""
+    import dna_history
+    path = _config_path(portfolio_id)
+    if not path.exists():
+        raise HTTPException(status_code=404, detail=f"Portfolio '{portfolio_id}' not found")
+    entries = [{**entry, "rollback_changes": dna_history.rollback_changes(entry)}
+               for entry in reversed(dna_history.read_history(path))]
+    return {"entries": entries}
 
 
 # Settings that change only what the PM's prompt holds or how it reasons.
