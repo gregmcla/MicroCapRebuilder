@@ -172,6 +172,18 @@ describe("hash router — Phase 4 capability map", () => {
     expect(parseHash("#/portfolio/max2/emergency")).toMatchObject({ panel: "emergency" });
   });
 
+  it("parses and writes the Talk First route", () => {
+    expect(parseHash("#/portfolio/max%202/talk")).toMatchObject({
+      view: "desk",
+      deskId: "max 2",
+      workspace: "positions",
+      panel: "talk",
+    });
+    expect(parseHash("#/portfolio/max2/talk/extra")).toEqual({ view: "fleet", panel: null });
+    expect(to.talk("max 2")).toBe("#/portfolio/max%202/talk");
+    expect(parseHash(to.talk("max2"))).toMatchObject({ panel: "talk" });
+  });
+
   it("parses global and portfolio-scoped Operations routes", () => {
     expect(parseHash("#/operations")).toEqual({ view: "operations", pid: null });
     expect(parseHash("#/operations/max2")).toEqual({ view: "operations", pid: "max2" });

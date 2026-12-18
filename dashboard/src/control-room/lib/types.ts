@@ -253,6 +253,63 @@ export interface OperatorPlanDoc {
   error: string | null;
 }
 
+/** The items of a plan: what a draft holds and what approval sends. */
+export interface PlanItems {
+  limits: PlanItem[];
+  goals: PlanItem[];
+  notes: string;
+}
+
+/** One line of a Talk First chat (GET /api/{pid}/talk/{chat_id}). */
+export interface TalkRecord {
+  type: "context" | "user" | "assistant" | "plan_draft" | "error";
+  kind?: "message" | "make_plan" | "draft_dna";
+  at?: string;
+  text?: string;
+  as_of?: string;
+  sections?: string[];
+  thinking_summary?: string;
+  stop_reason?: string | null;
+  stop_details?: { type?: string; category?: string | null; explanation?: string | null } | null;
+  model?: string;
+  fell_back?: boolean;
+  cost_usd?: number;
+  draft_id?: string;
+  draft?: PlanItems;
+}
+
+export interface TalkChat {
+  chat_id: string;
+  as_of: string;
+  sections: string[];
+  records: TalkRecord[];
+  spent_usd: number;
+  ceiling_usd: number;
+  busy: boolean;
+}
+
+export interface TalkStart {
+  chat_id: string;
+  as_of: string;
+  ceiling_usd: number;
+  spent_usd: number;
+}
+
+export interface TalkProgress {
+  status: "running" | "idle";
+  thinking?: string;
+  started_at?: string;
+}
+
+/** POST /api/{pid}/talk/{chat_id}/plan-draft */
+export interface PlanDraft {
+  type: "plan_draft";
+  draft_id: string;
+  draft: PlanItems;
+  model: string;
+  at: string;
+}
+
 export interface PendingSlot {
   pending?: boolean;
   approved?: ReviewedAction[];

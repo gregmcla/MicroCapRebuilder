@@ -16,7 +16,8 @@ export type PortfolioPanel =
   | "commands"
   | "manual"
   | "settings"
-  | "emergency";
+  | "emergency"
+  | "talk";
 export type IntelligenceSection = "snapshot" | "learning" | "record";
 export type AnalysisMode = "full" | "buys_only" | "sells_only";
 export type ManualTradeSide = "buy" | "sell";
@@ -164,6 +165,9 @@ export function parseHash(hash: string): CrRoute {
     if (seg[2] === "emergency" && !seg[3]) {
       return portfolioRoute(deskId, "positions", { panel: "emergency" });
     }
+    if (seg[2] === "talk" && !seg[3]) {
+      return portfolioRoute(deskId, "positions", { panel: "talk" });
+    }
     return FLEET;
   }
 
@@ -243,6 +247,7 @@ export const to = {
   },
   settings: (id: string) => `#/portfolio/${enc(id)}/settings`,
   emergency: (id: string) => `#/portfolio/${enc(id)}/emergency`,
+  talk: (id: string) => `#/portfolio/${enc(id)}/talk`,
   position: (id: string, ticker: string, workspace: PortfolioWorkspace = "positions") =>
     `${to.workspace(id, workspace)}?position=${enc(ticker)}`,
   operations: (pid?: string | null) => (pid ? `#/operations/${enc(pid)}` : "#/operations"),

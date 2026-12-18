@@ -519,6 +519,28 @@ export function useOperatorPlan(pid: string | null) {
   });
 }
 
+/** A Talk First chat's records. Not polled: turns refresh it when they settle. */
+export function useTalkChat(pid: string, chatId: string | null) {
+  return useQuery({
+    queryKey: ["cr", "talk", pid, chatId],
+    queryFn: () => crApi.talk(pid, chatId!),
+    enabled: !!chatId,
+    retry: false,
+    meta: { silentError: true },
+  });
+}
+
+/** The thinking summary of a turn in flight, every second while one runs. */
+export function useTalkProgress(pid: string, chatId: string | null, running: boolean) {
+  return useQuery({
+    queryKey: ["cr", "talk-progress", pid, chatId],
+    queryFn: () => crApi.talkProgress(pid, chatId!),
+    enabled: !!chatId && running,
+    refetchInterval: running ? 1000 : false,
+    meta: { silentError: true },
+  });
+}
+
 /** Withdraw the active plan, or use the last one again. */
 export function usePlanAction(pid: string) {
   const qc = useQueryClient();

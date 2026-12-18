@@ -122,7 +122,7 @@ export const crApi = {
   /** Talk First: the desk's active plan, or the last one that can be used again. */
   operatorPlan: (pid: string) =>
     apiGet<import("./types").OperatorPlanDoc>(`/${encodeURIComponent(pid)}/talk/plan`),
-  approvePlan: (pid: string, plan: { limits: import("./types").PlanItem[]; goals: import("./types").PlanItem[]; notes: string }, chatId?: string, draftId?: string) =>
+  approvePlan: (pid: string, plan: import("./types").PlanItems, chatId?: string | null, draftId?: string | null) =>
     apiPost<import("./types").OperatorPlan>(`/${encodeURIComponent(pid)}/talk/plan/approve`, {
       plan, chat_id: chatId ?? null, draft_id: draftId ?? null,
     }),
@@ -130,6 +130,17 @@ export const crApi = {
     apiPost<{ withdrawn: boolean; plan_id: string }>(`/${encodeURIComponent(pid)}/talk/plan/withdraw`, { plan_id: planId }),
   reactivatePlan: (pid: string, planId: string) =>
     apiPost<import("./types").OperatorPlan>(`/${encodeURIComponent(pid)}/talk/plan/reactivate`, { plan_id: planId }),
+  /* Talk First chats. A turn answers when the PM has; poll talkProgress meanwhile. */
+  startTalk: (pid: string) =>
+    apiPost<import("./types").TalkStart>(`/${encodeURIComponent(pid)}/talk`, {}),
+  talk: (pid: string, chatId: string) =>
+    apiGet<import("./types").TalkChat>(`/${encodeURIComponent(pid)}/talk/${encodeURIComponent(chatId)}`),
+  talkProgress: (pid: string, chatId: string) =>
+    apiGet<import("./types").TalkProgress>(`/${encodeURIComponent(pid)}/talk/${encodeURIComponent(chatId)}/progress`),
+  talkTurn: (pid: string, chatId: string, message: string) =>
+    apiPost<import("./types").TalkRecord>(`/${encodeURIComponent(pid)}/talk/${encodeURIComponent(chatId)}/turn`, { message }),
+  talkPlanDraft: (pid: string, chatId: string) =>
+    apiPost<import("./types").PlanDraft>(`/${encodeURIComponent(pid)}/talk/${encodeURIComponent(chatId)}/plan-draft`, {}),
   mission: (pid: string) => apiGet<import("./mission").MissionView>(`/${pid}/mission`),
   restartMission: (pid: string) =>
     apiPost<import("./mission").MissionView>(`/${pid}/mission/restart`, {}),
