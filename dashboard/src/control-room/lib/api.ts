@@ -1,7 +1,7 @@
 /** Control Room API surface. Reuses the app's low-level fetch helpers (same
  *  FastAPI error unwrapping); adds the Phase 2 §8 contracts. */
 
-import { api, apiGet, apiPost, type AnalyzeProgressDoc } from "../../lib/api";
+import { api, apiDel, apiGet, apiPost, apiPut, type AnalyzeProgressDoc } from "../../lib/api";
 import type {
   DecisionsDoc,
   ExecuteResult,
@@ -20,11 +20,34 @@ import type {
   DecisionTraceSummaryLite,
   EquityCurveDoc,
   EquityIntradayDoc,
+  CorePinResult,
+  MandateDoc,
+  MandatePassStatus,
+  MandateRow,
 } from "./types";
 
 export type { AnalyzeProgressDoc };
 
 export const crApi = {
+  /* The Mandate gate: what the desk's DNA keeps on and off its watchlist */
+  mandate: (pid: string) => apiGet<MandateDoc>(`/portfolios/${encodeURIComponent(pid)}/mandate`),
+  startMandatePass: (pid: string) =>
+    apiPost<{ status: string }>(`/portfolios/${encodeURIComponent(pid)}/mandate/pass`, {}),
+  mandatePass: (pid: string) =>
+    apiGet<MandatePassStatus>(`/portfolios/${encodeURIComponent(pid)}/mandate/pass`),
+  setMandateOverride: (pid: string, ticker: string, action: "in" | "out" | "clear", note?: string) =>
+    apiPut<{ ticker: string; override: MandateRow["override"] }>(
+      `/portfolios/${encodeURIComponent(pid)}/mandate/overrides/${encodeURIComponent(ticker)}`,
+      { action, ...(note ? { note } : {}) },
+    ),
+  judgeMandateName: (pid: string, ticker: string) =>
+    apiPost<{ ticker: string; row: MandateRow }>(
+      `/portfolios/${encodeURIComponent(pid)}/mandate/judge/${encodeURIComponent(ticker)}`, {}),
+  pinCore: (pid: string, ticker: string) =>
+    apiPut<CorePinResult>(`/portfolios/${encodeURIComponent(pid)}/core/${encodeURIComponent(ticker)}`, {}),
+  unpinCore: (pid: string, ticker: string) =>
+    apiDel<CorePinResult>(`/portfolios/${encodeURIComponent(pid)}/core/${encodeURIComponent(ticker)}`),
+
   /* Existing production contracts, reused as-is */
   overview: api.getOverview,
   portfolios: api.getPortfolios,

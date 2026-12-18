@@ -552,3 +552,72 @@ export function usePlanAction(pid: string) {
     onSettled: () => qc.invalidateQueries({ queryKey: ["cr", "operator-plan", pid] }),
   });
 }
+
+/** The Mandate gate's panel document (verdict counts, rows, last pass, estimate). */
+export function useMandate(pid: string | null) {
+  return useQuery({
+    queryKey: ["cr", "mandate", pid],
+    queryFn: () => crApi.mandate(pid!),
+    enabled: !!pid,
+    staleTime: 30000,
+    meta: { silentError: true },
+  });
+}
+
+/** The full pass's progress: every 2 s while it runs, every 30 s otherwise. */
+export function useMandatePass(pid: string | null) {
+  const qc = useQueryClient();
+  return useQuery({
+    queryKey: ["cr", "mandate-pass", pid],
+    queryFn: async () => {
+      const doc = await crApi.mandatePass(pid!);
+      const before = qc.getQueryData<import("./types").MandatePassStatus>(["cr", "mandate-pass", pid]);
+      if (before?.status === "running" && doc.status !== "running") {
+        // The pass just ended: its verdicts, the board and the scan it started are new.
+        void qc.invalidateQueries({ queryKey: ["cr", "mandate", pid] });
+        void qc.invalidateQueries({ queryKey: ["cr", "watchlist", pid] });
+        void qc.invalidateQueries({ queryKey: ["cr", "scan-status", pid] });
+      }
+      return doc;
+    },
+    enabled: !!pid,
+    refetchInterval: (query) => (query.state.data?.status === "running" ? 2000 : 30000),
+    meta: { silentError: true },
+  });
+}
+
+export type MandateAction =
+  | { kind: "pass" }
+  | { kind: "override"; ticker: string; action: "in" | "out" | "clear" }
+  | { kind: "judge"; ticker: string }
+  | { kind: "pin"; ticker: string }
+  | { kind: "unpin"; ticker: string };
+
+/** Every action on the Mandate panel. A failure is thrown with the server's own
+ *  words (the `detail` text), for the panel to show inline. */
+export function useMandateActions(pid: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (a: MandateAction): Promise<unknown> => {
+      switch (a.kind) {
+        case "pass":
+          return crApi.startMandatePass(pid);
+        case "override":
+          return crApi.setMandateOverride(pid, a.ticker, a.action);
+        case "judge":
+          return crApi.judgeMandateName(pid, a.ticker);
+        case "pin":
+          return crApi.pinCore(pid, a.ticker);
+        case "unpin":
+          return crApi.unpinCore(pid, a.ticker);
+      }
+    },
+    onSettled: async () => {
+      await Promise.all(
+        [["mandate", pid], ["mandate-pass", pid], ["watchlist", pid], ["scan-status", pid]].map((key) =>
+          qc.invalidateQueries({ queryKey: ["cr", ...key] }),
+        ),
+      );
+    },
+  });
+}

@@ -71,7 +71,7 @@ const BASE = "/api";
 
 /** Shared low-level helpers, re-exported for the Control Room app area so it
  *  reuses this exact error-handling path instead of forking it. */
-export { get as apiGet, post as apiPost };
+export { get as apiGet, post as apiPost, put as apiPut, del as apiDel };
 
 /** An error from the API that keeps the HTTP status, so a screen can tell
  *  "the server said no quote exists" (404) from "the server could not be reached". */

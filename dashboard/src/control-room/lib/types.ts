@@ -524,3 +524,94 @@ export interface DnaHistoryEntry {
 export interface DnaHistoryDoc {
   entries: DnaHistoryEntry[];
 }
+
+/** The Mandate gate (GET /api/{pid}/mandate and its siblings). Mirrors
+ *  scripts/mandate_gate.py `summary`, `pass_status` and the scan-health block. */
+export type MandateVerdict = "in" | "borderline" | "out";
+export type MandateRowStatus = "waiting" | "out" | "on_board" | "eligible_below_cutoff";
+
+export interface MandateRow {
+  ticker: string;
+  name: string;
+  verdict: MandateVerdict | null;
+  reason: string;
+  basis: string | null;
+  judged_at: string | null;
+  score: number | null;
+  rank: number | null;
+  on_board: boolean;
+  pinned: boolean;
+  held: boolean;
+  override: { action: "in" | "out"; note: string; at: string | null } | null;
+  override_predates_dna: boolean;
+  named_at_creation: boolean;
+  status: MandateRowStatus;
+}
+
+export interface MandatePassStatus {
+  status: "none" | "running" | "interrupted" | "complete" | "error";
+  started_at?: string;
+  finished_at?: string;
+  done?: number;
+  total?: number;
+  error?: string | null;
+  cost_usd?: number;
+  judged?: number;
+  failed?: number;
+  skipped?: number;
+  waiting?: number;
+  stop_reason?: string | null;
+  dna_hash?: string;
+}
+
+/** The `mandate` block the scan writes into scan health. */
+export interface MandateBlock {
+  mode: "off" | "shadow" | "enforce";
+  dna_hash: string | null;
+  pool: number;
+  in: number;
+  out: number;
+  borderline: number;
+  waiting: number;
+  failed: number;
+  overrides_applied: number;
+  eligible: number;
+  core: number;
+  coverage: number;
+  requests: number;
+  cost_usd: number;
+  model: string | null;
+  status: "pass" | "blocked" | "shadow";
+  reason: string | null;
+  first_enforced: boolean;
+}
+
+export interface MandateEstimate {
+  names: number;
+  waiting_for_facts: number;
+  requests: number;
+  est_usd: number;
+  max_names: number;
+  usd_left_today: number;
+}
+
+export interface MandateDoc {
+  mode: "off" | "shadow" | "enforce";
+  dna_hash: string;
+  dna_saved_at: string | null;
+  counts: { in: number; borderline: number; out: number; waiting: number };
+  last_scan: MandateBlock | null;
+  pass: MandatePassStatus;
+  estimate: MandateEstimate | null;
+  rows: MandateRow[];
+  verdict_error?: string;
+  rows_error?: string;
+  estimate_error?: string;
+  last_scan_error?: string;
+}
+
+export interface CorePinResult {
+  ticker: string;
+  pinned: boolean;
+  still_core_via_watchlist?: boolean;
+}
