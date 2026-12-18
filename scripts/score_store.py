@@ -18,7 +18,7 @@ import os
 from collections import defaultdict
 from datetime import date, timedelta
 from pathlib import Path
-from typing import Dict, List, Tuple
+from typing import AbstractSet, Dict, List, Optional, Tuple
 
 from portfolio_lock import portfolio_lock
 
@@ -201,12 +201,21 @@ class ScoreStore:
         return deltas
 
     def get_top_by_blended(
-        self, n: int, delta_weight: float = 0.3, max_age_days: int = STALE_SCORE_DAYS
+        self,
+        n: Optional[int],
+        delta_weight: float = 0.3,
+        max_age_days: int = STALE_SCORE_DAYS,
+        allowed: Optional[AbstractSet[str]] = None,
     ) -> List[Tuple[str, float, float]]:
         """Return top-N tickers by blended rank: composite + delta_weight * delta.
 
         Only ranks tickers scored within `max_age_days` (default STALE_SCORE_DAYS)
         so stale/frozen scores can't dominate the watchlist. Pass None to disable.
+
+        `allowed` (the mandate gate's eligible set) is applied BEFORE the sort
+        and the cut, never after: filtering a top-2N list would drop in-mandate
+        names that sit far down the generic ranking. None keeps every name.
+        `n=None` returns every ranked row.
 
         Returns list of (ticker, composite, delta) sorted by blended score desc.
         """
@@ -215,12 +224,15 @@ class ScoreStore:
 
         blended = []
         for ticker, composite in latest.items():
+            if allowed is not None and ticker not in allowed:
+                continue
             delta = deltas.get(ticker, 0.0)
             blended_score = composite + delta_weight * delta
             blended.append((ticker, composite, delta, blended_score))
 
         blended.sort(key=lambda x: x[3], reverse=True)
-        return [(t, c, d) for t, c, d, _ in blended[:n]]
+        ranked = blended if n is None else blended[:n]
+        return [(t, c, d) for t, c, d, _ in ranked]
 
     def cleanup(self, keep_days: int = 30) -> int:
         """Remove entries older than keep_days. Returns number of lines removed."""

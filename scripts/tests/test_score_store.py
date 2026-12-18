@@ -1,7 +1,15 @@
 # scripts/tests/test_score_store.py
 import json
 from datetime import date, timedelta
+import pytest
+import score_store
 from score_store import ScoreStore
+
+
+@pytest.fixture(autouse=True)
+def _isolate_default_dir(tmp_path_factory, monkeypatch):
+    # ScoreStore isolation: MCR_DATA_DIR does not reach this module constant.
+    monkeypatch.setattr(score_store, "DEFAULT_DATA_DIR", tmp_path_factory.mktemp("scores_default"))
 
 
 def _make_score(ticker: str, composite: float, momentum: float = 50.0) -> dict:
@@ -126,3 +134,40 @@ def test_score_store_written_by_score_all(tmp_path):
     latest = store.get_latest_scores()
     assert "LOWSCORE" in latest
     assert latest["LOWSCORE"] == 15.0
+
+
+# --- mandate gate: allowed filter runs before the cut ----------------------
+
+def _seed_ai_frontier_shape(store):
+    # 516 fresh rows; ANT ranks 419th by blended score, as on the server 2026-12-18.
+    rows = [_make_score(f"T{i:03d}", 90 - i * 0.1) for i in range(516)]
+    rows[418]["ticker"] = "ANT"
+    store.save_scores(rows)
+
+
+def test_allowed_filters_before_the_cut(tmp_path):
+    store = ScoreStore("aifrontier", data_dir=tmp_path)
+    _seed_ai_frontier_shape(store)
+    allowed = {"ANT"} | {f"T{i:03d}" for i in range(400, 460)}
+    top = store.get_top_by_blended(n=118, allowed=allowed)  # 2 x max_tickers(59)
+    assert "ANT" in [t for t, _, _ in top]
+    assert all(t in allowed for t, _, _ in top)
+
+
+def test_filter_after_cut_would_have_lost_ant(tmp_path):
+    store = ScoreStore("aifrontier", data_dir=tmp_path)
+    _seed_ai_frontier_shape(store)
+    assert "ANT" not in [t for t, _, _ in store.get_top_by_blended(n=118)]
+
+
+def test_n_none_returns_every_fresh_row_in_rank_order(tmp_path):
+    store = ScoreStore("aifrontier", data_dir=tmp_path)
+    _seed_ai_frontier_shape(store)
+    rows = store.get_top_by_blended(n=None)
+    assert len(rows) == 516 and rows[418][0] == "ANT"
+
+
+def test_default_call_is_unchanged(tmp_path):
+    store = ScoreStore("aifrontier", data_dir=tmp_path)
+    _seed_ai_frontier_shape(store)
+    assert store.get_top_by_blended(n=5) == store.get_top_by_blended(n=5, allowed=None)
