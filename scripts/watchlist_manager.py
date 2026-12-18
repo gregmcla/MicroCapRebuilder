@@ -1183,9 +1183,52 @@ class WatchlistManager:
                 degraded_survivors=stats.get("degraded_survivors"),
                 eligible_candidates=stats.get("resolution_eligible_candidates"),
                 planned_board=stats.get("resolution_planned_board"),
+                mandate=stats.get("mandate"),
             )
         except Exception as he:
             print(f"[watchlist] preserved-run health write failed (non-fatal): {he}")
+
+    def _apply_mandate_gate(self, stats: Dict, mode: str, ranked, scanned, candidates: Dict[str, Dict],
+                            core_tickers, board_before, judge_now: bool):
+        """Step 4.5. Returns (blocked, core_tickers, candidates).
+
+        Records the gate's block in `stats["mandate"]`. In enforce a passing
+        gate narrows the candidate pool to eligible names (filter BEFORE the
+        2N cut) and swaps in the pins that survive Greg's excludes; a failing
+        one sets `degraded_mandate` and the caller preserves the board.
+        """
+        import mandate_gate
+        if ranked is None:
+            if mode != "enforce":
+                return False, core_tickers, candidates
+            kept = "no board built yet" if not board_before else "board kept"
+            stats["mandate"] = {"mode": mode, "status": "blocked", "pool": 0,
+                                "reason": f"mandate gate: scores unavailable; {kept}"}
+            stats["degraded_mandate"] = True
+            return True, core_tickers, candidates
+        extra = [t for t in candidates if t not in {r[0] for r in ranked}]
+        decision = mandate_gate.scan_step(
+            self.portfolio_id, self.config, ranked=ranked, scanned=scanned, extra=extra,
+            core=set(core_tickers), board_before=board_before, judge_now=judge_now)
+        if decision is None:
+            return False, core_tickers, candidates
+        stats["mandate"] = decision.block
+        if mode == "shadow":
+            return False, core_tickers, candidates
+        if not decision.passed:
+            stats["degraded_mandate"] = True
+            return True, core_tickers, candidates
+        from score_store import ScoreStore
+        fossils = {r[0] for r in ranked if scanned is not None and r[0] not in scanned}
+        top = ScoreStore(self.portfolio_id).get_top_by_blended(
+            n=self.max_tickers * 2, delta_weight=0.3, allowed=decision.eligible - fossils)
+        narrowed: Dict[str, Dict] = {
+            t: {"composite": c, "delta": d, "source": "SCORE_ALL"} for t, c, d in top}
+        for t, meta in candidates.items():
+            if t in decision.eligible and t not in narrowed and t not in fossils:
+                narrowed[t] = meta
+        stats["mandate_force_rebuild"] = decision.first_enforced
+        return False, set(decision.core), narrowed
 
     def _merge_discovered_candidates(self, pool: Dict[str, Dict],
                                      discovered_stocks) -> int:
@@ -1212,21 +1255,27 @@ class WatchlistManager:
                 merged += 1
         return merged
 
-    def update_watchlist(self, run_discovery: bool = True, full_universe: bool = False) -> Dict:
+    def update_watchlist(self, run_discovery: bool = True, full_universe: bool = False,
+                         mandate_judge: bool = True) -> Dict:
         """Run one update cycle, guaranteeing the write barrier is released.
 
         The barrier must never outlive the call that opened it — the API holds
         a long-lived manager, and a leaked freeze would turn every later save
         into a hard error. `finally` covers the degraded early return and any
         exception path alike.
+
+        `mandate_judge=False` lets the mandate gate rule on cached verdicts
+        without judging new names (birth, where a full pass runs separately).
         """
         try:
-            return self._run_update_cycle(run_discovery, full_universe)
+            if mandate_judge:
+                return self._run_update_cycle(run_discovery, full_universe)
+            return self._run_update_cycle(run_discovery, full_universe, mandate_judge=False)
         finally:
             self._writes_frozen = False
 
     def _run_update_cycle(self, run_discovery: bool = True,
-                          full_universe: bool = False) -> Dict:
+                          full_universe: bool = False, mandate_judge: bool = True) -> Dict:
         """
         Full watchlist update cycle — score-first daily rebuild.
 
@@ -1281,7 +1330,12 @@ class WatchlistManager:
         _determ, _determ_error = self._resolve_deterministic_gate(self.config)
         if _determ_error:
             print(f"[watchlist] {_determ_error} — arming guard")
-        _gated = stage3 or _determ
+        # The mandate gate is a third write gate: while it can still refuse the
+        # rebuild, nothing destructive may have run. `off` (the default and the
+        # absent-key behaviour) changes nothing below.
+        from mandate_gate import gate_config as _mandate_gate_config
+        _mandate_mode = _mandate_gate_config(self.config)["mode"]
+        _gated = stage3 or _determ or _mandate_mode == "enforce"
 
         # Scan Contract (Phase 1): open a start-of-scan health record so a
         # hung or killed scan is a visible status:running with a deadline,
@@ -1362,6 +1416,9 @@ class WatchlistManager:
 
         # Step 4: Read ScoreStore for delta-ranked candidates
         candidate_tickers_with_meta: Dict[str, Dict] = {}
+        # Mandate gate inputs; stay None with the gate off (and when the read fails).
+        _mandate_ranked = None
+        _mandate_scanned = None
 
         if self.portfolio_id:
             try:
@@ -1381,6 +1438,10 @@ class WatchlistManager:
                         "delta": delta,
                         "source": "SCORE_ALL",
                     }
+                if _mandate_mode != "off":
+                    # EVERY fresh row, best first: the gate must see names that
+                    # sit far below the generic top-2N cut (ANT ranks 419th).
+                    _mandate_ranked = store.get_top_by_blended(n=None, delta_weight=0.3)
                 # Fossil guard (2026-07-10): when THIS cycle's discovery ran
                 # healthy, a ticker absent from its output was excluded from
                 # the universe (e.g. by the fund filter) — its ≤7-day-old
@@ -1430,6 +1491,7 @@ class WatchlistManager:
                         print(f"  [scan-health] coverage gate skipped: {_ce}")
                 if discovered_stocks and not stats.get("discovery_error") and not _degraded_scan:
                     scanned = {s.ticker for s in discovered_stocks}
+                    _mandate_scanned = scanned
                     fossils = [t for t in candidate_tickers_with_meta
                                if t not in scanned]
                     for t in fossils:
@@ -1449,6 +1511,18 @@ class WatchlistManager:
             if merged and not (self.config.get("discovery") or {}).get(
                     "score_all_enabled", True):
                 print(f"  Specialized discovery: merged {merged} live candidate(s)")
+
+        # Step 4.5: mandate gate (third write gate). Read-only until it rules:
+        # judging appends to the desk's own verdict files and touches no board
+        # file, backup or event log. Blocked in enforce -> the board is kept.
+        if _mandate_mode != "off":
+            _blocked, core_tickers, candidate_tickers_with_meta = self._apply_mandate_gate(
+                stats, _mandate_mode, _mandate_ranked, _mandate_scanned,
+                candidate_tickers_with_meta, core_tickers, _board_before, mandate_judge)
+            if _blocked:
+                self._finish_preserved_run(
+                    stats, {"reasons": [stats["mandate"]["reason"]]}, run_discovery, full_universe)
+                return stats
 
         # Candidates actually evaluated for the watchlist this run (ScoreStore
         # pool + any live discovery). This is the meaningful "how many were in
@@ -1515,7 +1589,9 @@ class WatchlistManager:
             full_universe
             or
             _board_before is not None
-            and _board_before > self.max_tickers)
+            and _board_before > self.max_tickers
+            # The first enforced scan changes the board's make-up by design.
+            or bool(stats.get("mandate_force_rebuild")))
         _prospective_board = None
         _usable_fundamentals = None
         if _determ:
@@ -1735,6 +1811,7 @@ class WatchlistManager:
                     degraded_survivors=stats.get("degraded_survivors"),
                     eligible_candidates=stats.get("resolution_eligible_candidates"),
                     planned_board=stats.get("resolution_planned_board"),
+                    mandate=stats.get("mandate"),
                 )
                 if verdict.get("degraded"):
                     print(f"[watchlist] scan DEGRADED: {'; '.join(verdict.get('reasons') or [])}")
@@ -2217,7 +2294,7 @@ def get_watchlist_tickers(portfolio_id: str = None) -> List[str]:
 
 
 def update_watchlist(run_discovery: bool = True, portfolio_id: str = None,
-                     full_universe: bool = False) -> Dict:
+                     full_universe: bool = False, mandate_judge: bool = True) -> Dict:
     """
     Convenience function to update the watchlist.
 
@@ -2225,11 +2302,15 @@ def update_watchlist(run_discovery: bool = True, portfolio_id: str = None,
         run_discovery: Whether to run discovery scans
         portfolio_id: Portfolio ID (default: registry default)
         full_universe: bypass the 3-day rotation (day-zero / degraded recovery)
+        mandate_judge: False lets the mandate gate rule on cached verdicts only
 
     Returns:
         Update statistics
     """
     manager = WatchlistManager(portfolio_id=portfolio_id)
+    if not mandate_judge:
+        return manager.update_watchlist(run_discovery, full_universe=full_universe,
+                                        mandate_judge=False)
     return manager.update_watchlist(run_discovery, full_universe=full_universe)
 
 

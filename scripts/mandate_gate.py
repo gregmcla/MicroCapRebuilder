@@ -411,3 +411,35 @@ def decide(pid: str, config: dict, *, pool: list, core: set, board_before: Optio
     }
     return GateDecision(mode=mode, passed=passed, reason=reason, eligible=eligible, core=core_final,
                         excluded=excluded, first_enforced=first_enforced, block=block)
+
+
+# ── the scan step ─────────────────────────────────────────────────────────────
+
+def scan_step(pid: str, config: dict, *, ranked: list, scanned: Optional[set], extra: list,
+              core: set, board_before: Optional[int], judge_now: bool,
+              client=None) -> Optional[GateDecision]:
+    """Judge a few new names, then rule on the pool. None when the gate is off.
+
+    `ranked` is every fresh ScoreStore row best first, as (ticker, composite,
+    delta). The pool is those names the scan actually saw (all of them when the
+    fossil guard didn't run), then live-discovered extras, then Greg's pins.
+    Incremental judging is capped (`SCAN_*`) and skipped while a full pass runs
+    or when `judge_now` is false; nothing builds a client unless it will judge.
+    """
+    cfg = gate_config(config)
+    if cfg["mode"] == "off":
+        return None
+    pool = _norm_set([t for t, _c, _d in ranked if scanned is None or t in scanned]
+                     + list(extra) + sorted(core))
+    run: Optional[JudgeRun] = None
+    if judge_now and not mandate_store.pass_running(pid):
+        try:
+            use = client if client is not None else mandate_model.get_client()
+            run = judge(pid, (config or {}).get("strategy_dna") or "", pool, client=use, kind="scan",
+                        max_names=min(SCAN_MAX_NAMES, cfg["max_names_per_pass"]),
+                        max_usd_per_day=cfg["max_usd_per_day"], deadline_s=SCAN_DEADLINE_S,
+                        concurrency=SCAN_CONCURRENCY)
+        except Exception as exc:  # judging is best effort; the coverage rules still decide
+            log.error("mandate judging for %s failed: %s", pid, exc)
+            run = JudgeRun(errors=[f"{type(exc).__name__}: {exc}"], stop_reason="no_client")
+    return decide(pid, config, pool=pool, core=core, board_before=board_before, run=run, context="scan")
