@@ -389,6 +389,16 @@ def load_trace(portfolio_id: str, trace_id: str) -> DecisionTrace:
     return _trace_from_dict(data)
 
 
+def _known(cls, d: dict) -> dict:
+    """The keys of ``d`` that are dataclass fields of ``cls``.
+
+    A trace written by a newer build may carry fields this build does not
+    know (Talk First Phase 2 adds some). They are dropped on read, and stay on
+    disk, so a rolled-back build still loads every trace."""
+    names = {f.name for f in fields(cls)}
+    return {k: v for k, v in d.items() if k in names}
+
+
 def _step_from_dict(d: dict) -> BaseStep:
     d = dict(d)  # shallow copy so caller's data isn't mutated
     step_type = d.pop("step_type")
@@ -397,15 +407,16 @@ def _step_from_dict(d: dict) -> BaseStep:
     # trace unreadable. Degrade to the base fields and keep the record.
     cls = STEP_REGISTRY.get(step_type)
     if cls is None:
-        known = {f.name for f in fields(BaseStep)}
-        return BaseStep(**{k: v for k, v in d.items() if k in known})
-    return cls(**d)
+        return BaseStep(**_known(BaseStep, d))
+    return cls(**_known(cls, d))
 
 
 def _trace_from_dict(data: dict) -> DecisionTrace:
     steps_data = data.pop("steps", [])
     execute_data = data.pop("execute_step", None)
-    trace = DecisionTrace(**data, _start_time=0.0)
+    known = _known(DecisionTrace, data)
+    known.pop("_start_time", None)  # runtime only; never trusted from disk
+    trace = DecisionTrace(**known, _start_time=0.0)
     trace.steps = [_step_from_dict(s) for s in steps_data]
     if execute_data:
         trace.execute_step = _step_from_dict(execute_data)
