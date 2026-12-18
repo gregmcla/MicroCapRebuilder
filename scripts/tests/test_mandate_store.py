@@ -97,7 +97,7 @@ def test_compaction_keeps_five_hashes():
     dropped = ms.compact(PID)
     lines = [json.loads(l) for l in ms.verdicts_path(PID).read_text().splitlines()]
     assert {l["dna_hash"] for l in lines} == {f"h{i}" for i in range(2, 7)}
-    assert len(lines) == 10 and dropped == 16 - 10 + 0 or dropped > 0
+    assert len(lines) == 10 and dropped == 5
     assert ms.load_verdicts(PID, "h6").by_ticker["NVDA"]["verdict"] == "out"
 
 

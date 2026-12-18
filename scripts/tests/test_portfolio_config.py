@@ -289,3 +289,16 @@ def test_max_family_declares_no_sector_concentration_cap(portfolio_id):
     assert config["discovery"]["watchlist"]["max_sector_pct"] is None
     assert config["enhanced_trading"]["layer3"]["sector_limit_pct"] == 100.0
     assert config["constraint_enforcement"]["sector_limit_pct"] == "disabled"
+
+
+def test_mandate_gate_block_roundtrips_through_validate_config_document():
+    block = {"mode": "enforce", "borderline": "exclude",
+             "max_names_per_pass": 1500, "max_usd_per_day": 2.5}
+    config = migrate_config_document(_legacy(strategy_dna="Only AI companies.", mandate_gate=block))
+    saved = validate_config_document(config)
+    assert saved["mandate_gate"] == block
+
+
+def test_mandate_gate_enforce_needs_dna_in_the_config_contract():
+    with pytest.raises(ConfigContractError, match="strategy_dna"):
+        migrate_config_document(_legacy(strategy_dna="", mandate_gate={"mode": "enforce"}))

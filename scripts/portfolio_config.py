@@ -254,6 +254,11 @@ class PortfolioConfigV5(BaseModel):
         if "mission" in value:
             from mission import validate_mission_block
             validate_mission_block(value["mission"])
+        # Mandate gate (scripts/mandate_gate.py): off when absent; a present
+        # block must be well formed, and shadow/enforce need a DNA to judge by.
+        if "mandate_gate" in value:
+            from mandate_gate import validate_mandate_block
+            validate_mandate_block(value["mandate_gate"], value.get("strategy_dna"))
 
         # Market regime switch. Optional and on when absent; a present value
         # must be a real boolean, like the protective-sell switches above.
