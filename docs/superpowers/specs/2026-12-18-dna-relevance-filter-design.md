@@ -222,7 +222,7 @@ A borderline name could carry its one-line reason into the PM's card so the PM k
 - **With the gate, recall matters more than precision upstream.** The gate supplies precision, so the interview can screen at sector level instead of guessing narrow industries, and may name thematic ETFs (SMH-style), chosen only from a vetted list whose holdings the provider can actually fetch. That avoids a repeat of invented screener names. This is a change to the interview prompt and should follow the gate, not come with it. Universe size drives cost (about $2 per 1,000 names judged), so a 2,000-name ceiling stays.
 - **Companies the interview names** (`curated_tickers`) are judged like everything else. Any judged out are shown first in the panel ("named at creation, judged out"). That disagreement is a useful check on both the interview and the gate.
 - **Birth order for a gated desk:** `day_zero` scans in shadow mode (scores, fills missing facts), runs the full pass, then rebuilds the board in enforce mode without re-scanning. If the pass fails, the desk is born with an empty board and a retry, as in failure mode 7.
-- **New desks by default:** per the house rule, new behavior is opt-in at creation. Greg decided (2026-12-18): the gate is on for every new desk from birth.
+- **New desks by default:** per the house rule, new behavior is opt-in at creation. Greg decided (2026-12-18): the gate is on, enforcing, for every new desk from birth.
 
 ## Rejected alternatives
 
@@ -260,10 +260,10 @@ The rules in `.claude/skills/verifying-changes` apply: `MCR_DATA_DIR` for the `.
 
 Each step needs Greg's go; releases go out through `mcr-release`, and a git push is not a deploy.
 
-1. **Release A (the next vNN after the ETF fix):** `mandate_gate.py`, `metadata_cache.company_facts`, the `ScoreStore` filter, the scan wiring (off and shadow working, enforce present), API routes, the core-pin API, the panel in both views, and the birth ETF fix. Every desk is `off`, so nothing changes on any desk.
-2. **Shadow pass on AI Frontier, a paid call (about $1.10), separately approved.** Set AI Frontier to `shadow`, run the full pass, and Greg reads the in, out and borderline lists. He overrides what's wrong, and we count how often he had to. If more than about one in ten verdicts on the names that matter (the top 100 by score) is wrong, fix the prompt before going further.
-3. **Enforce on AI Frontier** (a config change, his OK). Watch a week of scans: cost, waiting counts, board swings, whether ANT, NVDA, MSFT, TSM and AMD are on the board and reaching the PM.
-4. **Later, each separately:** the interview's wider screens and thematic ETFs; offering it to other desks one at a time.
+1. **Release A (the next vNN after the ETF fix):** `mandate_gate.py`, `metadata_cache.company_facts`, the `ScoreStore` filter, the scan wiring (off, shadow and enforce), API routes, the core-pin API, the panel and the on/off setting in both views, the birth ETF fix, and the gate on by default for new desks.
+2. **First passes on the three narrow-theme desks, paid (about $3.20 together), separately approved,** then enforce on `aifrontier`, `agenteconomy` and `paperworkarbitrage` (config changes Greg approved 2026-12-18). The coverage rules keep each desk's current board until its pass is complete. Greg reads each desk's excluded list after the first gated scan and overrides what's wrong; if more than about one in ten verdicts among the top 100 names by score is wrong, fix the prompt.
+3. **Watch a week:** cost, waiting counts, board swings, and whether ANT, NVDA, MSFT, TSM and AMD are on AI Frontier's board and reaching the PM.
+4. **Later, each separately:** the interview's wider screens and thematic ETFs; other desks turn the gate on from Settings when Greg chooses.
 
 The server's job runner and its email observer may need to know about the new full-pass job; check `deploy/private-hosted/DEVELOPMENT.md` and the timer notes before the release.
 
@@ -273,10 +273,11 @@ The server's job runner and its email observer may need to know about the new fu
 2. **Model:** Sonnet 5.5. A Claude call is fine on desks whose PM runs on OpenAI.
 3. **New desks:** the gate is on for every new desk from birth (not after a two-week trial).
 
+4. **Existing desks:** no shadow period. The gate is **enforced** from the release on the three narrow-theme desks — `aifrontier`, `agenteconomy`, `paperworkarbitrage` (about 1,600 names, a first pass of about $3.20). Every other desk gets it as an option in Settings (both views), off until Greg turns it on. Shadow mode stays in the code as an operator tool but is not part of the rollout.
+5. **New listings / missing data:** wait. About 222 of AI Frontier's 930 scored names (189 of Durable Value's 537) got a flat 50 on quality and earnings although their cached Yahoo data is complete and fresh (TSM, AMD, LMT, PNC) — a plumbing bug, fixed separately. After that fix, count the names that genuinely lack data and decide then whether to score them on the factors they have.
+
 ## Still open
 
-- **Existing desks:** turn the gate on for every desk now, rather than AI Frontier first? Active desks' universes (server, 2026-12-18): max 3,000, asymmetric-catalyst-hunters 2,705, quiet-strength 2,191, sprint-15 1,938, agenteconomy 839, durablevalue 785, aifrontier 557, paperworkarbitrage 206 — about 12,800 names, about $25 for every desk's first pass at Sonnet 5.5, then cents a day. A 3,000-name first pass (~$6) exceeds the proposed $5/day cap, so the first pass needs its own budget.
-- **New listings:** question 4 was overtaken by a finding: about 222 of AI Frontier's 930 scored names (and 189 of Durable Value's 537) got a flat 50 on quality and earnings although their cached Yahoo data is complete and fresh (TSM, AMD, LMT, PNC). That is a plumbing bug being fixed separately. Whether to score genuinely data-missing names on the factors they have is decided after that fix, once the real count of missing-data names is known.
-- **The shadow pass(es):** paid, each needs its own yes.
+- The first passes are paid calls; each needs its own yes when Release A is live.
 
 Settled 2026-12-18: the PM tail is on for AI Frontier; the sector cap isn't trimming its tech names, so it stays.
