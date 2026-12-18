@@ -3,7 +3,7 @@
  *  and the fleet's Trade Review count. */
 
 import type { Obligation } from "../lib/types";
-import type { CrRoute } from "../router";
+import type { CrRoute, PortfolioPanel } from "../router";
 
 export interface BarModel {
   place: string;
@@ -15,14 +15,16 @@ export interface BarModel {
 }
 
 const WORKSPACE_LABEL = { positions: null, watchlist: "Watchlist", history: "History" } as const;
-const PANEL_LABEL = {
+// Talk First is desktop only: on a phone its link shows the desk, so the bar
+// names the desk's workspace rather than a panel the phone does not have.
+const PANEL_LABEL: Record<Exclude<PortfolioPanel, "talk">, string> = {
   journal: "Journal",
   intelligence: "Intelligence",
   commands: "Commands",
   manual: "Manual trade",
   settings: "Settings",
   emergency: "Emergency actions",
-} as const;
+};
 
 export function pendingAcrossFleet(obligations: Obligation[]): BarModel["pending"] {
   const batches = obligations.filter((o) => o.kind === "pending_batch");
@@ -54,7 +56,7 @@ export function barModel(
     case "review":
       return desk(route.pid, "Trade Review");
     case "desk":
-      return route.panel
+      return route.panel && route.panel !== "talk"
         ? desk(route.deskId, PANEL_LABEL[route.panel], route.panel === "settings" || route.panel === "manual")
         : desk(route.deskId, WORKSPACE_LABEL[route.workspace]);
     default:

@@ -24,6 +24,10 @@ describe("barModel", () => {
     expect(barModel(parseHash(to.operations("max")), nameOf, [])).toMatchObject({ place: "MAX", section: "Operations", actions: "desk" });
     expect(barModel(parseHash(to.operations()), nameOf, [])).toMatchObject({ place: "Fleet", section: "Operations", actions: "fleet" });
   });
+  it("names the desk's workspace for a Talk First link, which a phone shows as the desk", () => {
+    const desk = barModel(parseHash(to.desk("max")), nameOf, []);
+    expect(barModel(parseHash(to.talk("max")), nameOf, [])).toMatchObject({ place: "MAX", section: desk.section, hidden: false });
+  });
   it("steps aside for Settings and Manual trade, which keep their own review bar", () => {
     expect(barModel(parseHash(to.settings("max")), nameOf, []).hidden).toBe(true);
     expect(barModel(parseHash(to.manualTrade("max", "buy")), nameOf, []).hidden).toBe(true);
