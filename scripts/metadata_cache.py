@@ -656,3 +656,46 @@ def info_view(resolution: Resolution, ticker: str) -> dict:
     if is_real_sector(sector):
         return {"sector": sector}
     return {}
+
+
+COMPANY_SUMMARY_CHARS = 1500
+
+
+def company_facts(tickers: Iterable[str], cache: Optional[dict] = None,
+                  sector_map: Optional[Dict[str, str]] = None) -> Dict[str, dict]:
+    """Descriptive company fields from ANY cached record, ignoring the TTL.
+
+    The mandate gate judges what a company *is* (name, sector, industry, market
+    cap, business summary). A description does not go stale the way margins do,
+    and `info_view()` deliberately hides everything but sector on a stale
+    record, so the gate needs its own read. Read-only: never fetches, never
+    writes. A ticker with no record at all is absent from the result — that
+    ticker is *waiting*, not judged.
+    """
+    cache = load_info_cache() if cache is None else cache
+    out: Dict[str, dict] = {}
+    for raw in tickers:
+        ticker = str(raw).strip().upper()
+        if not ticker or ticker in out:
+            continue
+        record = cache.get(ticker)
+        if record is None:
+            continue
+        info = record_info(record)
+        sector = info.get("sector")
+        if not is_real_sector_field(sector):
+            if sector_map is None:
+                sector_map = load_sector_mapping()
+            mapped = sector_map.get(ticker)
+            sector = mapped if is_real_sector_field(mapped) else ""
+        name = info.get("longName") or info.get("shortName") or ""
+        summary = info.get("longBusinessSummary") or ""
+        cap = info.get("marketCap")
+        out[ticker] = {
+            "name": name if isinstance(name, str) else "",
+            "sector": sector,
+            "industry": info.get("industry") if isinstance(info.get("industry"), str) else "",
+            "market_cap": float(cap) if is_real_cap(cap) else None,
+            "summary": summary[:COMPANY_SUMMARY_CHARS] if isinstance(summary, str) else "",
+        }
+    return out
