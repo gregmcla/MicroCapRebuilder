@@ -25,6 +25,9 @@ from portfolio_lock import portfolio_lock
 
 class SellRequest(BaseModel):
     shares: Optional[int] = None  # None = sell all
+    # The owner's price per share, for a held name with no live quote (delisted,
+    # bought out). Accepted only when a live quote check fails; see sell_position.
+    price: Optional[float] = None
 
 
 class BuyRequest(BaseModel):
@@ -47,12 +50,47 @@ def sell_position(
     body: SellRequest = SellRequest(),
     portfolio_id: str = Depends(validate_portfolio_id),
 ):
-    """Manually sell a position (full or partial) at market price."""
+    """Manually sell a position (full or partial) at market price.
+
+    With ``price`` the owner closes a name that has no live quote (delisted or
+    bought out) at a price they enter. A live quote always wins: if one can be
+    fetched the request is refused (409), so an entered price can never override
+    the market. If the check itself errors we cannot know, so that is refused too.
+    """
+    operator_price: Optional[float] = None
+    if body.price is not None:
+        if not math.isfinite(body.price) or body.price <= 0:
+            raise HTTPException(status_code=400, detail="Price must be a number greater than zero")
+        # The ledger stores prices to the cent and checks price x shares = total,
+        # so the entered price is rounded to the cent here and used everywhere.
+        operator_price = round(float(body.price), 2)
+        if operator_price <= 0:
+            raise HTTPException(status_code=400, detail="Price must be at least $0.01")
+        from price_layer import fetch_prices_batch
+        try:
+            live, failures, _, _ = fetch_prices_batch([ticker])
+        except Exception as exc:
+            _log.warning("manual sell %s %s: live-quote check failed: %s", portfolio_id, ticker, exc)
+            raise HTTPException(
+                status_code=503,
+                detail=f"Could not check whether {ticker} has a live quote; try again.",
+            )
+        if ticker in live and ticker not in failures:
+            raise HTTPException(
+                status_code=409,
+                detail=f"A live quote is available for {ticker}; sell at market instead.",
+            )
+
     # Audit 1.16: hold the lock across the full load→mutate→save. The load and
     # save_positions were previously unlocked, so a concurrent execute between
     # them silently clobbered holdings (the 2026-06-29 lost-update class).
     with portfolio_lock(portfolio_id):
-        state = load_portfolio_state(fetch_prices=True, portfolio_id=portfolio_id)
+        # An operator-priced sell has no quote to fetch (we just confirmed there
+        # is none), so skip the second network round and leave every other
+        # holding's stored price exactly as it was.
+        state = load_portfolio_state(
+            fetch_prices=operator_price is None, portfolio_id=portfolio_id,
+        )
 
         if state.positions.empty:
             raise HTTPException(status_code=400, detail="No positions")
@@ -71,11 +109,17 @@ def sell_position(
         if sell_shares > total_shares:
             raise HTTPException(status_code=400, detail=f"Cannot sell {sell_shares} shares, only hold {total_shares}")
 
-        price = float(pos["current_price"])
+        price = operator_price if operator_price is not None else float(pos["current_price"])
         total_value = sell_shares * price
         avg_cost = float(pos["avg_cost_basis"])
         pnl = sell_shares * (price - avg_cost)
         pnl_pct = (price - avg_cost) / avg_cost * 100 if avg_cost > 0 else 0
+        if operator_price is not None:
+            # The ledger row can't carry the source (its reason stays "MANUAL" so
+            # every consumer of exit reasons keeps working), so the log is the record.
+            _log.info("operator-priced manual sell: desk=%s ticker=%s shares=%d price=%.2f "
+                      "(no live quote; price entered by the owner)",
+                      portfolio_id, ticker, sell_shares, operator_price)
 
         transaction = {
             "transaction_id": uuid.uuid4().hex[:12],  # audit 2.3: unique, not SELL_{tk}_{date}
@@ -118,6 +162,7 @@ def sell_position(
                              portfolio_id, ticker, e)
 
     label = f"Sold {sell_shares} of {total_shares} shares" if is_partial else f"Sold {sell_shares} shares"
+    suffix = " (price entered by you; no live quote)" if operator_price is not None else ""
     return {
         "transaction_id": transaction["transaction_id"],
         "ticker": ticker,
@@ -129,7 +174,8 @@ def sell_position(
         "unrealized_pnl": round(pnl, 2),
         "unrealized_pnl_pct": round(pnl_pct, 2),
         "partial": is_partial,
-        "message": f"{label} of {ticker} @ ${price:.2f} for ${total_value:,.2f}",
+        "price_source": "operator" if operator_price is not None else "market",
+        "message": f"{label} of {ticker} @ ${price:.2f} for ${total_value:,.2f}{suffix}",
     }
 
 
