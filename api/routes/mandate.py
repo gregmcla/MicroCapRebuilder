@@ -3,8 +3,13 @@ operator's overrides and one-name re-judging, and the first API for core pins.
 
 Thin routes over scripts/mandate_gate.py, which holds the logic.
 """
+import json
 import logging
+import os
 import re
+import tempfile
+from datetime import date
+from pathlib import Path
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -16,6 +21,7 @@ from hosted_runtime import tracked_thread
 import mandate_gate
 import mandate_model
 import mandate_store
+from portfolio_lock import portfolio_lock
 
 logger = logging.getLogger(__name__)
 
@@ -122,3 +128,83 @@ def post_mandate_judge(ticker: str, portfolio_id: str = Depends(validate_portfol
         raise HTTPException(status_code=502, detail=f"{t} couldn't be judged just now ({why}). Try again.")
     row = next((r for r in mandate_gate.summary(portfolio_id, config)["rows"] if r["ticker"] == t), None)
     return {"ticker": t, "row": row}
+
+
+# ── core pins: the first API for core_watchlist.jsonl ─────────────────────────
+
+def _line_ticker(raw: str) -> Optional[str]:
+    """The ticker a core-file line names (dict or bare string), else None."""
+    try:
+        row = json.loads(raw)
+    except ValueError:
+        return None
+    if isinstance(row, dict) and row.get("ticker"):
+        return str(row["ticker"]).strip().upper()
+    if isinstance(row, str):
+        return row.strip().upper()
+    return None
+
+
+def _write_core_lines(path: Path, lines: list) -> None:
+    """Replace the core file atomically. Lines are kept exactly as they were."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w") as fh:
+            fh.write("".join(line + "\n" for line in lines))
+        os.replace(tmp, path)
+    finally:
+        Path(tmp).unlink(missing_ok=True)
+
+
+def _read_core_lines(path: Path) -> list:
+    return [l for l in (path.read_text().splitlines() if path.exists() else []) if l.strip()]
+
+
+@router.put("/{portfolio_id}/core/{ticker}")
+def put_core_pin(ticker: str, portfolio_id: str = Depends(validate_portfolio_id)):
+    import data_files
+    t = _ticker(ticker)
+    path = data_files.get_core_watchlist_file(portfolio_id)
+    with portfolio_lock(portfolio_id):
+        override = mandate_store.load_overrides(portfolio_id).get(t)
+        if override and override["action"] == "out":
+            raise HTTPException(status_code=409, detail=PIN_CONTRADICTS_OUT)
+        lines = _read_core_lines(path)
+        if any(_line_ticker(l) == t for l in lines):
+            return {"ticker": t, "pinned": True}
+        lines.append(json.dumps({"ticker": t, "added": date.today().isoformat(), "source": "dashboard"}))
+        _write_core_lines(path, lines)
+    return {"ticker": t, "pinned": True}
+
+
+def _core_via_watchlist(portfolio_id: str, t: str) -> bool:
+    import data_files
+    path = data_files.get_watchlist_file(portfolio_id)
+    try:
+        lines = path.read_text().splitlines() if path.exists() else []
+    except OSError:
+        return False
+    for raw in lines:
+        try:
+            row = json.loads(raw)
+        except ValueError:
+            continue
+        if (isinstance(row, dict) and str(row.get("ticker", "")).strip().upper() == t
+                and row.get("source") == "CORE" and row.get("status", "ACTIVE") == "ACTIVE"):
+            return True
+    return False
+
+
+@router.delete("/{portfolio_id}/core/{ticker}")
+def delete_core_pin(ticker: str, portfolio_id: str = Depends(validate_portfolio_id)):
+    import data_files
+    t = _ticker(ticker)
+    path = data_files.get_core_watchlist_file(portfolio_id)
+    with portfolio_lock(portfolio_id):
+        lines = _read_core_lines(path)
+        kept = [l for l in lines if _line_ticker(l) != t]
+        if len(kept) != len(lines):
+            _write_core_lines(path, kept)
+        still = _core_via_watchlist(portfolio_id, t)
+    return {"ticker": t, "pinned": False, "still_core_via_watchlist": still}

@@ -493,10 +493,33 @@ def update_portfolio_config(
             4,
         )
     from portfolio_config import ConfigContractError, atomic_write_config
+    import mandate_gate
+    from mandate_store import dna_hash
+    gate_before = mandate_gate.gate_config(current)["mode"]
+    gate_after = mandate_gate.gate_config(updated)["mode"]
+    if gate_before == "shadow" and gate_after == "enforce":
+        # Shadow keeps the old board while enforce rebuilds it; refuse the
+        # switch until the desk has verdicts for its whole pool under this DNA.
+        # Off -> enforce is allowed: the coverage rules keep the current board
+        # until the pass the save starts has finished.
+        dna_now = dna_hash(updated.get("strategy_dna") or "")
+        if not mandate_gate.full_pass_exists(portfolio_id, dna_now):
+            raise HTTPException(status_code=400,
+                                detail="Run a full pass before switching from shadow to enforce.")
     try:
         saved = atomic_write_config(path, updated)
     except ConfigContractError as exc:
         raise HTTPException(status_code=400, detail=f"invalid config update: {exc}")
+    mandate_pass = None
+    try:
+        dna_changed = dna_hash(saved.get("strategy_dna") or "") != dna_hash(
+            current.get("strategy_dna") or "")
+        if gate_after != "off" and (gate_before == "off" or dna_changed):
+            from api.routes.mandate import start_pass
+            mandate_pass = start_pass(portfolio_id)
+    except Exception as exc:  # the save is done; a pass that did not start is reported, never undone
+        logger.error("[config] %s: mandate pass did not start: %s", portfolio_id, exc)
+        mandate_pass = None
     # Version the DNA and its derived settings. The config is already saved; a
     # history failure is reported, never allowed to undo the save.
     history_error = None
@@ -513,7 +536,7 @@ def update_portfolio_config(
     else:
         message = "Config updated. No rescan needed: takes effect at the next Analyze."
     response = {"success": True, "message": message, "rescan_queued": rescan,
-                "screener_names": _screener_names(updated)}
+                "screener_names": _screener_names(updated), "mandate_pass": mandate_pass}
     if history_error is not None:
         response["dna_history_error"] = history_error
     return response

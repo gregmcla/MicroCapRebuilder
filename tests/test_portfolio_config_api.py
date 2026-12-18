@@ -227,3 +227,102 @@ def test_dashboard_prompt_only_list_matches_the_server():
     source = (root / "dashboard/src/control-room/settings/settingsDraft.ts").read_text()
     block = re.search(r"PROMPT_ONLY_KEYS[^=]*= new Set\(\[(.*?)\]\)", source, re.S).group(1)
     assert set(re.findall(r'"([a-z_]+)"', block)) == set(routes.PROMPT_ONLY_CONFIG_KEYS)
+
+
+# ── mandate gate hook ────────────────────────────────────────────────────────
+
+def _gated_config(mode, dna="Invest only in AI companies."):
+    config = _config()
+    config["strategy_dna"] = dna
+    if mode is not None:
+        config["mandate_gate"] = {"mode": mode}
+    return config
+
+
+def _save_with(tmp_path, monkeypatch, before, changes):
+    from unittest.mock import patch
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps(before, indent=2) + "\n")
+    monkeypatch.setattr(routes, "_config_path", lambda _pid: path)
+    with patch("api.routes.mandate.start_pass", return_value="started") as starter:
+        result = routes.update_portfolio_config(
+            routes.UpdateConfigRequest(changes=changes), BackgroundTasks(), portfolio_id="desk")
+    return path, result, starter
+
+
+def test_turning_gate_on_starts_pass(tmp_path, monkeypatch):
+    _, result, starter = _save_with(tmp_path, monkeypatch, _gated_config(None),
+                                    {"mandate_gate": {"mode": "enforce"}})
+    starter.assert_called_once_with("desk")
+    assert result["mandate_pass"] == "started"
+
+
+def test_dna_edit_on_gated_desk_starts_pass(tmp_path, monkeypatch):
+    _, result, starter = _save_with(tmp_path, monkeypatch, _gated_config("enforce"),
+                                    {"strategy_dna": "A different mandate."})
+    starter.assert_called_once_with("desk")
+    assert result["mandate_pass"] == "started"
+
+
+def test_dna_rewrap_on_gated_desk_starts_no_pass(tmp_path, monkeypatch):
+    _, result, starter = _save_with(tmp_path, monkeypatch, _gated_config("enforce"),
+                                    {"strategy_dna": "Invest  only in\nAI companies."})
+    starter.assert_not_called()
+    assert result["mandate_pass"] is None
+
+
+def test_gate_off_save_starts_no_pass(tmp_path, monkeypatch):
+    _, result, starter = _save_with(tmp_path, monkeypatch, _gated_config("off"),
+                                    {"strategy_dna": "A different mandate.", "max_position_pct": 12.0})
+    starter.assert_not_called()
+    assert result["mandate_pass"] is None
+    _, result, starter = _save_with(tmp_path, monkeypatch, _gated_config(None), {"max_position_pct": 12.0})
+    starter.assert_not_called()
+
+
+def test_turning_gate_off_starts_no_pass(tmp_path, monkeypatch):
+    _, result, starter = _save_with(tmp_path, monkeypatch, _gated_config("enforce"),
+                                    {"mandate_gate": {"mode": "off"}})
+    starter.assert_not_called()
+
+
+def test_shadow_to_enforce_refused_without_pass(tmp_path, monkeypatch):
+    path = tmp_path / "config.json"
+    before = _gated_config("shadow")
+    path.write_text(json.dumps(before, indent=2) + "\n")
+    bytes_before = path.read_bytes()
+    monkeypatch.setattr(routes, "_config_path", lambda _pid: path)
+    from unittest.mock import patch
+    with patch("api.routes.mandate.start_pass") as starter, pytest.raises(HTTPException) as exc:
+        routes.update_portfolio_config(routes.UpdateConfigRequest(changes={"mandate_gate": {"mode": "enforce"}}),
+                                       BackgroundTasks(), portfolio_id="desk")
+    assert exc.value.status_code == 400
+    assert exc.value.detail == "Run a full pass before switching from shadow to enforce."
+    assert path.read_bytes() == bytes_before
+    starter.assert_not_called()
+
+
+def test_shadow_to_enforce_allowed_after_a_full_pass(tmp_path, monkeypatch):
+    from unittest.mock import patch
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps(_gated_config("shadow"), indent=2) + "\n")
+    monkeypatch.setattr(routes, "_config_path", lambda _pid: path)
+    import mandate_gate
+    with patch.object(mandate_gate, "full_pass_exists", return_value=True), \
+         patch("api.routes.mandate.start_pass", return_value="started"):
+        routes.update_portfolio_config(routes.UpdateConfigRequest(changes={"mandate_gate": {"mode": "enforce"}}),
+                                       BackgroundTasks(), portfolio_id="desk")
+    assert json.loads(path.read_text())["mandate_gate"]["mode"] == "enforce"
+
+
+def test_a_pass_that_fails_to_start_never_undoes_the_save(tmp_path, monkeypatch):
+    from unittest.mock import patch
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps(_gated_config(None), indent=2) + "\n")
+    monkeypatch.setattr(routes, "_config_path", lambda _pid: path)
+    with patch("api.routes.mandate.start_pass", side_effect=RuntimeError("no threads")):
+        result = routes.update_portfolio_config(
+            routes.UpdateConfigRequest(changes={"mandate_gate": {"mode": "enforce"}}),
+            BackgroundTasks(), portfolio_id="desk")
+    assert result["success"] is True and result["mandate_pass"] is None
+    assert json.loads(path.read_text())["mandate_gate"]["mode"] == "enforce"
