@@ -41,7 +41,7 @@ export function talkState(over: Partial<TalkState> = {}): TalkState {
   return {
     phase: "ready", startError: null, asOf: "Desk data as of Dec 18, 09:30.", usage: "$0.21 of the $3.00 limit used",
     items: [], pendingText: null, makingPlan: false, running: false, thinking: "", error: null, ceiling: null,
-    draft: null, approved: null, approving: false, approveError: null, ...over,
+    draft: null, approved: null, approving: false, approveError: null, text: "", ...over,
   };
 }
 

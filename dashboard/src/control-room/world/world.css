@@ -478,9 +478,9 @@
 .lm-plancard h3 { margin-top: 12px; }
 .lm-plancard h4 { margin: 0; font-size: 15px; font-weight: 600; }
 .lm-plancard .lm-note { margin-top: 2px; }
-.lm-planrow { display: grid; grid-template-columns: 1fr 170px auto; gap: 10px; align-items: end; }
+.lm-planrow { display: grid; grid-template-columns: 1fr 170px auto; gap: 10px; align-items: start; }
 .lm-planrow .lm-fld { margin: 8px 0; }
 .lm-planrow .lm-fld .lm-input { max-width: none; width: 100%; }
-.lm-planrow .lm-btn { margin-bottom: 8px; }
+.lm-planrow .lm-btn { margin-top: 34px; }
 .lm-plancard .lm-fld textarea.lm-input { width: 100%; }
 .lm-planerr .lm-note { margin: 4px 0 0; }

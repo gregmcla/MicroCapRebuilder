@@ -41,6 +41,8 @@ describe("transcript", () => {
 
   it("names the model that answered after a fallback", () => {
     expect(transcript([ctx, fellBack])[0]).toMatchObject({ kind: "pm", note: "Answered by Claude Opus 4.8 after a fallback." });
+    const drafts = transcript([ctx, { type: "user", kind: "make_plan" }, { ...fellBack, kind: "make_plan" }, { type: "plan_draft", draft_id: "d".repeat(32), model: "claude-opus-4-8", draft: { limits: [], goals: [], notes: "x" } }]);
+    expect(drafts.at(-1)).toMatchObject({ text: "Claude Opus 4.8 drafted the plan after a fallback." });
   });
 
   it("shows a plan request and its draft as notices, never the raw JSON", () => {

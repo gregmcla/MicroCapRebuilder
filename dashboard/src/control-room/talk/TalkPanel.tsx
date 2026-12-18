@@ -2,7 +2,7 @@
  *  PM, asks it to make a plan, edits and approves it. Nothing here trades or
  *  changes settings; an approved plan steers the next Analyze only. */
 
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, type KeyboardEvent } from "react";
 import ContextDrawer from "../shell/ContextDrawer";
 import { to } from "../router";
 import { usePortfolioCommandActions } from "../commands/usePortfolioCommandActions";
@@ -23,19 +23,24 @@ export interface TalkPanelViewProps {
 }
 
 export function TalkPanelView({ name, state: s, actions, analyzing, onApprove, onApproveAnalyze }: TalkPanelViewProps) {
-  const [text, setText] = useState("");
   const logRef = useRef<HTMLDivElement>(null);
   // Follow new messages to the bottom; the thinking text alone does not move the log.
-  const shown = s.items.length + (s.pendingText ? 1 : 0) + (s.running ? 1 : 0) + (s.draft ? 1 : 0);
+  const cardRef = useRef<HTMLDivElement>(null);
+  const shown = s.items.length + (s.pendingText ? 1 : 0) + (s.running ? 1 : 0);
   useEffect(() => {
     const el = logRef.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [shown]);
-  const canSend = s.phase === "ready" && !s.running && !s.ceiling && text.trim().length > 0;
+  // A new plan draft opens at its heading, not at its buttons.
+  const draftId = s.draft?.draft_id ?? null;
+  useEffect(() => {
+    const el = logRef.current;
+    const card = cardRef.current;
+    if (el && card && draftId) el.scrollTop += card.getBoundingClientRect().top - el.getBoundingClientRect().top - 8;
+  }, [draftId]);
+  const canSend = s.phase === "ready" && !s.running && !s.ceiling && s.text.trim().length > 0;
   const send = () => {
-    if (!canSend) return;
-    actions.send(text);
-    setText("");
+    if (canSend) actions.send();
   };
   const onKey = (ev: KeyboardEvent<HTMLTextAreaElement>) => {
     if (ev.key === "Enter" && (ev.metaKey || ev.ctrlKey)) {
@@ -55,7 +60,7 @@ export function TalkPanelView({ name, state: s, actions, analyzing, onApprove, o
 
       <div className="talk-log" ref={logRef} aria-live="polite">
         {s.phase === "failed" ? <p className="talk-notice warn">The chat could not be opened: {s.startError}</p> : null}
-        {s.phase === "ready" && !s.items.length && !s.pendingText && !s.makingPlan ? <p className="talk-empty">{EMPTY_LINE}</p> : null}
+        {s.phase === "ready" && !s.items.length && !s.pendingText && !s.makingPlan && !s.error && !s.ceiling ? <p className="talk-empty">{EMPTY_LINE}</p> : null}
         {s.items.map((it) =>
           it.kind === "you" ? (
             <div key={it.key} className="talk-you"><span className="who">You</span><p>{it.text}</p></div>
@@ -84,8 +89,10 @@ export function TalkPanelView({ name, state: s, actions, analyzing, onApprove, o
           </div>
         ) : null}
         {s.draft ? (
-          <PlanCard key={s.draft.draft_id} draft={s.draft} analyzing={analyzing} approving={s.approving} approveError={s.approveError}
+          <div ref={cardRef} className="talk-plan-anchor">
+            <PlanCard key={s.draft.draft_id} draft={s.draft} analyzing={analyzing} approving={s.approving} approveError={s.approveError}
             onApprove={(e) => onApprove(e, s.draft!.draft_id!)} onApproveAnalyze={(e) => onApproveAnalyze(e, s.draft!.draft_id!)} />
+          </div>
         ) : null}
         {s.approved ? <p className="talk-approved">{APPROVED_LINE}</p> : null}
         {s.error ? <p className="talk-notice warn" role="alert">{s.error}</p> : null}
@@ -93,8 +100,8 @@ export function TalkPanelView({ name, state: s, actions, analyzing, onApprove, o
       </div>
 
       <div className="talk-compose">
-        <textarea aria-label="Message to the PM" rows={3} value={text} maxLength={4000} placeholder="Write to the PM"
-          disabled={s.phase !== "ready" || !!s.ceiling} onChange={(ev) => setText(ev.target.value)} onKeyDown={onKey} />
+        <textarea aria-label="Message to the PM" rows={3} value={s.text} maxLength={4000} placeholder="Write to the PM"
+          disabled={s.phase !== "ready" || !!s.ceiling} onChange={(ev) => actions.setText(ev.target.value)} onKeyDown={onKey} />
         <div className="talk-acts">
           <button type="button" className="send" disabled={!canSend} onClick={send}>Send</button>
           <button type="button" className="make-plan" disabled={s.phase !== "ready" || s.running || !s.items.length} onClick={actions.makePlan}>
@@ -112,7 +119,7 @@ export default function TalkPanel({ pid, name }: { pid: string; name: string }) 
   const commands = usePortfolioCommandActions(pid, name);
   const approve = (e: EditablePlan, draftId: string) => actions.approve(planFromEditable(e), draftId);
   return (
-    <ContextDrawer eyebrow="Talk first" title={`Talk first with ${name}'s PM`} backHref={to.desk(pid)} wide className="talk-drawer">
+    <ContextDrawer eyebrow="Before the next Analyze" title={`Talk first with ${name}'s PM`} backHref={to.desk(pid)} wide className="talk-drawer">
       <TalkPanelView
         name={name}
         state={state}

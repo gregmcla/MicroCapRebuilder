@@ -5,7 +5,7 @@ import type { TalkState } from "../../talk/useTalk";
 import { ANALYZE_BUSY_LINE, NOTHING_TRADES, editablePlan, latestDraft, transcript } from "../../talk/talkModel";
 import { answered, drafted, fellBack, refused, talkState } from "../../talk/__tests__/talkFixtures";
 
-const actions = { send: vi.fn(), makePlan: vi.fn(), approve: vi.fn(), newChat: vi.fn() };
+const actions = { setText: vi.fn(), send: vi.fn(), makePlan: vi.fn(), approve: vi.fn(), newChat: vi.fn() };
 const render = (state: TalkState, analyzing = false) =>
   renderToStaticMarkup(
     <TalkWindowView name="MAX" state={state} actions={actions} analyzing={analyzing} onApprove={vi.fn()} onApproveAnalyze={vi.fn()} onClose={vi.fn()} />,

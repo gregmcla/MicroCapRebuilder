@@ -4,6 +4,10 @@
 // ?plan=missing | notused | unreadable shows the other states.
 // ?planline=active | used | withdrawn | error gives every desk a canned GET /talk/plan;
 // Withdraw and Use it again work in memory.
+// ?talk=1 fakes Talk First in memory, with no model calls: a new chat, turns that answer after
+// 3 s while the thinking fills in, a plan draft, approval (which updates the desk's plan line)
+// and an Analyze that never returns. ?talk=refusal | fallback | ceiling | busy | nokey shows
+// the other states.
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import "@fontsource-variable/geist";
@@ -76,11 +80,91 @@ const planDoc = (pid: string) =>
     : planLineParam === "used" ? { active: null, reusable: { ...cannedPlan, desk: pid, retired: { event: "consumed", at: "2026-12-18T09:41:00", trace_id: "t" } }, error: null }
     : planLineParam === "withdrawn" ? { active: null, reusable: { ...cannedPlan, desk: pid, retired: { event: "withdrawn", at: "2026-12-18T09:41:00", trace_id: null } }, error: null }
     : { active: null, reusable: null, error: "active_plan.json is not valid JSON" });
+const talkParam = new URLSearchParams(location.search).get("talk");
+type TalkRec = Record<string, unknown>;
+const talkChats: Record<string, { pid: string; records: TalkRec[]; spent: number; runningSince: number | null }> = {};
+const THINKING = "Reading the books first: the largest position is well above its stop, so nothing forces a sale. The question is whether to keep adding to shipping when two tankers already carry most of the book's risk. A limit on any single tanker would keep the next run honest without stopping it from buying.";
+const ANSWER = "Not yet. Nothing on the books forces a sale today: every position is above its stored stop.\n\nWhat I would watch on the next run:\n- **Shipping weight.** Two tankers already carry most of the book's risk. I would cap any single tanker at 20%.\n- **Cash.** There is room for one more name, and I would rather it came from outside shipping.\n\nIf that matches what you want, press Make a plan and I will write it down.";
+const DRAFT = {
+  limits: [{ text: "Keep any single tanker under 20% of the book", tickers: ["FRO", "HAFN"] }],
+  goals: [{ text: "Add one name outside shipping if the board has a clean one", tickers: [] }],
+  notes: "Nothing on the books forces a sale today.",
+};
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const hex32 = () => Array.from({ length: 32 }, () => Math.floor(Math.random() * 16).toString(16)).join("");
+const stampNow = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 19); };
+async function fakeTalk(url: URL, init?: RequestInit): Promise<Response | null> {
+  const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+  const m = url.pathname.match(/^\/api\/([^/]+)\/talk(?:\/([^/]+))?(?:\/([^/]+))?$/);
+  const post = !!init?.method && init.method !== "GET";
+  const analyze = url.pathname.match(/^\/api\/([^/]+)\/analyze$/);
+  if (analyze && post) return new Promise<Response>(() => {});
+  if (!m) return null;
+  const [, pid, a, b] = m;
+  if (a === "plan") {
+    const doc = (planDocs[pid] ??= { active: null, reusable: null, error: null });
+    if (b === "approve" && post) {
+      const sent = JSON.parse(String(init?.body ?? "{}"));
+      const chat = talkChats[sent.chat_id];
+      const plan = { ...cannedPlan, ...sent.plan, plan_id: hex32(), desk: pid, chat_id: sent.chat_id, approved_at: stampNow(), created_at: stampNow(), as_of: chat ? String(chat.records[0].as_of) : stampNow(), edited_from_draft: JSON.stringify(sent.plan) !== JSON.stringify(DRAFT) };
+      planDocs[pid] = { active: plan, reusable: null, error: null };
+      return json(plan);
+    }
+    return b ? null : json(doc);
+  }
+  if (!a && post) {
+    const id = hex32();
+    talkChats[id] = { pid, records: [{ type: "context", as_of: stampNow(), sections: ["strategy_dna", "books"], model: "claude-opus-5-5", at: stampNow() }], spent: talkParam === "ceiling" ? 2.85 : 0, runningSince: null };
+    if (talkParam === "ceiling") talkChats[id].records.push(
+      { type: "user", kind: "message", text: "Should we trim FRO before the next run?", at: stampNow() },
+      { type: "assistant", kind: "message", model: "claude-opus-5-5", fell_back: false, cost_usd: 2.85, at: stampNow(), stop_details: null, stop_reason: "end_turn", text: ANSWER, thinking_summary: THINKING },
+    );
+    return json({ chat_id: id, as_of: talkChats[id].records[0].as_of, ceiling_usd: 3, spent_usd: talkChats[id].spent });
+  }
+  const chat = a ? talkChats[a] : undefined;
+  if (!chat) return json({ detail: `no chat ${a} on ${pid}` }, 404);
+  if (!b && !post) return json({ chat_id: a, as_of: chat.records[0].as_of, sections: ["strategy_dna", "books"], records: chat.records, spent_usd: chat.spent, ceiling_usd: 3, busy: chat.runningSince !== null });
+  if (b === "progress") {
+    if (chat.runningSince === null) return json({ status: "idle" });
+    const passed = (Date.now() - chat.runningSince) / 1000;
+    return json({ status: "running", thinking: THINKING.slice(0, Math.floor(passed * 90)), started_at: stampNow() });
+  }
+  if (talkParam === "nokey") return json({ detail: "No Anthropic key is set on this server." }, 503);
+  if (talkParam === "busy") return json({ detail: "The PM is still answering the last message." }, 409);
+  if (talkParam === "ceiling" && b === "turn") return json({ detail: `This chat has cost $${chat.spent.toFixed(2)} of its $3.00 limit. The rest is kept for Make a plan; start a new chat to keep talking.`, spent_usd: chat.spent, ceiling_usd: 3 }, 409);
+  const sent = JSON.parse(String(init?.body ?? "{}"));
+  const kind = b === "plan-draft" ? "make_plan" : "message";
+  chat.records.push({ type: "user", kind, text: kind === "message" ? sent.message : "Make the plan for the next Analyze from this conversation.", at: stampNow() });
+  chat.runningSince = Date.now();
+  await sleep(3000);
+  chat.runningSince = null;
+  chat.spent += 0.21;
+  const fell = talkParam === "fallback";
+  const base = { type: "assistant", kind, model: fell ? "claude-opus-4-8" : "claude-opus-5-5", fell_back: fell, cost_usd: 0.21, at: stampNow(), stop_details: null };
+  if (talkParam === "refusal" && kind === "message") {
+    const rec = { ...base, stop_reason: "refusal", stop_details: { type: "refusal", category: "cyber", explanation: null }, text: "", thinking_summary: "" };
+    chat.records.push(rec);
+    return json(rec);
+  }
+  if (kind === "make_plan") {
+    chat.records.push({ ...base, stop_reason: "end_turn", text: JSON.stringify(DRAFT), thinking_summary: "Turning the conversation into one limit and one goal." });
+    const draft = { type: "plan_draft", draft_id: hex32(), draft: DRAFT, model: base.model, at: stampNow() };
+    chat.records.push(draft);
+    return json(draft);
+  }
+  const rec = { ...base, stop_reason: "end_turn", text: ANSWER, thinking_summary: THINKING };
+  chat.records.push(rec);
+  return json(rec);
+}
 const realFetch = window.fetch.bind(window);
 window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url, location.href);
   if (!url.pathname.startsWith("/api/")) return realFetch(input, init);
   const params = new URLSearchParams(location.search);
+  if (talkParam) {
+    const talked = await fakeTalk(url, init);
+    if (talked) return talked;
+  }
   if (init?.method && init.method !== "GET" && params.get("review") === "1") {
     const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
     const slot = snap["__review_pending_max"] as { trace_id: string; approved: { original: { proposal_id: string; ticker: string; action_type: string; shares: number; price: number } }[] };

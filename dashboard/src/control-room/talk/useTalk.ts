@@ -31,10 +31,13 @@ export interface TalkState {
   approved: OperatorPlan | null;
   approving: boolean;
   approveError: string | null;
+  /** The message box. A message that did not go through comes back here. */
+  text: string;
 }
 
 export interface TalkActions {
-  send(text: string): void;
+  setText(text: string): void;
+  send(): void;
   makePlan(): void;
   approve(plan: PlanItems, draftId: string): Promise<OperatorPlan>;
   newChat(): void;
@@ -46,6 +49,7 @@ export function useTalk(pid: string): { state: TalkState; actions: TalkActions }
   const qc = useQueryClient();
   const [chatId, setChatId] = useState<string | null>(() => storedChat(pid));
   const [approvedDraft, setApprovedDraft] = useState<string | null>(null);
+  const [text, setText] = useState("");
   const starting = useRef(false);
 
   const start = useMutation({
@@ -74,6 +78,9 @@ export function useTalk(pid: string): { state: TalkState; actions: TalkActions }
   const refresh = () => qc.invalidateQueries({ queryKey: ["cr", "talk", pid, chatId] });
   const turn = useMutation({
     mutationFn: (message: string) => crApi.talkTurn(pid, chatId!, message),
+    onMutate: () => setText(""),
+    // The message did not go through: give it back unless something new was typed.
+    onError: (_err, message) => setText((typed) => typed || message),
     onSettled: refresh,
   });
   const draft = useMutation({
@@ -100,7 +107,8 @@ export function useTalk(pid: string): { state: TalkState; actions: TalkActions }
     asOf: chat.data ? asOfLine(chat.data.as_of) : null,
     usage: chat.data ? usageLine(chat.data.spent_usd, chat.data.ceiling_usd) : null,
     items: transcript(records),
-    pendingText: turn.isPending ? turn.variables ?? null : null,
+    // Greg's message while it is answered, unless a refresh already shows it.
+    pendingText: turn.isPending && !(records.at(-1)?.type === "user" && records.at(-1)?.text === turn.variables) ? turn.variables ?? null : null,
     makingPlan: draft.isPending,
     running,
     thinking: running ? (progress.data?.status === "running" ? progress.data.thinking ?? "" : "") : "",
@@ -110,10 +118,12 @@ export function useTalk(pid: string): { state: TalkState; actions: TalkActions }
     approved: approve.data && approvedDraft && approvedDraft === latest?.draft_id ? approve.data : null,
     approving: approve.isPending,
     approveError: approve.error ? talkErrorText(approve.error) : null,
+    text,
   };
 
   const actions: TalkActions = {
-    send: (text) => {
+    setText,
+    send: () => {
       const t = text.trim();
       if (!t || running || !chatId) return;
       draft.reset();
@@ -134,6 +144,7 @@ export function useTalk(pid: string): { state: TalkState; actions: TalkActions }
       approve.reset();
       start.reset();
       setApprovedDraft(null);
+      setText("");
       setChatId(null);
     },
   };

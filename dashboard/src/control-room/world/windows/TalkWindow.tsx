@@ -95,18 +95,23 @@ export interface TalkWindowViewProps {
 }
 
 export function TalkWindowView({ name, state: s, actions, analyzing, onApprove, onApproveAnalyze, onClose }: TalkWindowViewProps) {
-  const [text, setText] = useState("");
   const logRef = useRef<HTMLDivElement>(null);
-  const shown = s.items.length + (s.pendingText ? 1 : 0) + (s.running ? 1 : 0) + (s.draft ? 1 : 0);
+  const cardRef = useRef<HTMLDivElement>(null);
+  const shown = s.items.length + (s.pendingText ? 1 : 0) + (s.running ? 1 : 0);
   useEffect(() => {
     const el = logRef.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [shown]);
-  const canSend = s.phase === "ready" && !s.running && !s.ceiling && text.trim().length > 0;
+  // A new plan draft opens at its heading, not at its buttons.
+  const draftId = s.draft?.draft_id ?? null;
+  useEffect(() => {
+    const el = logRef.current;
+    const card = cardRef.current;
+    if (el && card && draftId) el.scrollTop += card.getBoundingClientRect().top - el.getBoundingClientRect().top - 8;
+  }, [draftId]);
+  const canSend = s.phase === "ready" && !s.running && !s.ceiling && s.text.trim().length > 0;
   const send = () => {
-    if (!canSend) return;
-    actions.send(text);
-    setText("");
+    if (canSend) actions.send();
   };
   const onKey = (ev: KeyboardEvent<HTMLTextAreaElement>) => {
     if (ev.key === "Enter" && (ev.metaKey || ev.ctrlKey)) {
@@ -128,7 +133,7 @@ export function TalkWindowView({ name, state: s, actions, analyzing, onApprove, 
       <div className="psub"><p className="lm-note" style={{ margin: 0 }}>{NOTHING_TRADES}</p></div>
       <div className="pscroll lm-talklog" ref={logRef} aria-live="polite">
         {s.phase === "failed" ? <p className="lm-warn"><b>The Chat Could Not Be Opened</b> {s.startError}</p> : null}
-        {s.phase === "ready" && !s.items.length && !s.pendingText && !s.makingPlan ? <p className="lm-empty">{EMPTY_LINE_WORLD}</p> : null}
+        {s.phase === "ready" && !s.items.length && !s.pendingText && !s.makingPlan && !s.error && !s.ceiling ? <p className="lm-empty">{EMPTY_LINE_WORLD}</p> : null}
         {s.items.map((it) =>
           it.kind === "you" ? (
             <div key={it.key} className="lm-tk you"><span className="who">You</span><p>{it.text}</p></div>
@@ -157,16 +162,18 @@ export function TalkWindowView({ name, state: s, actions, analyzing, onApprove, 
           </div>
         ) : null}
         {s.draft ? (
-          <PlanCardWorld key={s.draft.draft_id} draft={s.draft} analyzing={analyzing} approving={s.approving} approveError={s.approveError}
+          <div ref={cardRef} className="lm-plan-anchor">
+            <PlanCardWorld key={s.draft.draft_id} draft={s.draft} analyzing={analyzing} approving={s.approving} approveError={s.approveError}
             onApprove={(e) => onApprove(e, s.draft!.draft_id!)} onApproveAnalyze={(e) => onApproveAnalyze(e, s.draft!.draft_id!)} />
+          </div>
         ) : null}
         {s.approved ? <p className="lm-saved"><b>Plan Approved</b> {APPROVED_LINE.replace(/^Plan approved\. /, "")}</p> : null}
         {s.error ? <p className="lm-note neg" role="alert">{s.error}</p> : null}
         {s.ceiling ? <p className="lm-note neg" role="alert">{s.ceiling}</p> : null}
       </div>
       <div className="lm-foot lm-talkfoot">
-        <textarea className="lm-input" aria-label="Message to the PM" rows={2} value={text} maxLength={4000} placeholder="Write to the PM"
-          disabled={s.phase !== "ready" || !!s.ceiling} onChange={(ev) => setText(ev.target.value)} onKeyDown={onKey} />
+        <textarea className="lm-input" aria-label="Message to the PM" rows={2} value={s.text} maxLength={4000} placeholder="Write to the PM"
+          disabled={s.phase !== "ready" || !!s.ceiling} onChange={(ev) => actions.setText(ev.target.value)} onKeyDown={onKey} />
         <div className="lm-acts">
           <button type="button" className="lm-btn pri send" disabled={!canSend} onClick={send}>Send</button>
           <button type="button" className="lm-btn make-plan" disabled={s.phase !== "ready" || s.running || !s.items.length} onClick={actions.makePlan}>Make A Plan</button>

@@ -96,8 +96,8 @@ export function transcript(records: TalkRecord[]): TranscriptItem[] {
       }
     } else if (r.type === "plan_draft") {
       const prev = records[i - 1];
-      const fb = prev?.type === "assistant" && prev.fell_back ? ` Drafted by ${modelName(r.model)} after a fallback.` : "";
-      out.push({ kind: "notice", key, tone: "plain", text: `The PM drafted a plan.${fb}` });
+      const fell = prev?.type === "assistant" && prev.fell_back;
+      out.push({ kind: "notice", key, tone: "plain", text: fell ? `${modelName(r.model)} drafted the plan after a fallback.` : "The PM drafted a plan." });
     } else if (r.type === "error") {
       out.push({ kind: "notice", key, tone: "warn", text: `That did not go through: ${r.text || "no reason came back"}` });
     }
