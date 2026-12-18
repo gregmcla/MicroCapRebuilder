@@ -262,3 +262,173 @@ def test_mandate_judge_true_judges_new_names_with_a_stub_client(isolated):
     assert stats["mandate"]["cost_usd"] > 0 and stats["mandate"]["model"] == "claude-sonnet-5-5"
     assert _board(mgr) and _board(mgr) <= set(ins)
     assert not [t for t in threading.enumerate() if t.name.startswith("mandate-judge")]
+
+
+# ── preserve, shadow, DNA edit, corrupt file ────────────────────────────────
+
+def _pool(n_in, n_out, n_waiting=0):
+    ins = [f"IN{i:03d}" for i in range(n_in)]
+    outs = [f"OUT{i:03d}" for i in range(n_out)]
+    waits = [f"NEW{i:03d}" for i in range(n_waiting)]
+    return ins, outs, waits
+
+
+def _setup(ins, outs, waits=(), dna=DNA, extra_verdicts=None):
+    _seed_scores(PID, list(outs) + list(waits) + list(ins))
+    _seed_verdicts({**{t: "out" for t in outs}, **{t: "in" for t in ins}}, dna=dna)
+
+
+def _frozen_seed(mgr):
+    _seed_board(mgr, ["LOSER", "KEEP", "OLD1", "OLD2"])
+    return _sha(mgr._watchlist_file)
+
+
+def _assert_preserved(isolated, mgr, before, stats):
+    import watchlist_manager as wm
+    assert stats.get("preserved") is True and stats.get("degraded_mandate") is True
+    assert _sha(mgr._watchlist_file) == before
+    assert "LOSER" in mgr._watchlist_file.read_text()          # the removal never ran
+    assert stats.get("poor_performers_removed", 0) == 0
+    assert not wm.BACKUP_DIR.exists() or not any(wm.BACKUP_DIR.rglob("*"))
+    assert not (isolated / "portfolios" / PID / "watchlist_events.jsonl").exists()
+
+
+def test_94pct_preserves_board_byte_identical_no_backup_no_event(isolated):
+    ins, outs, waits = _pool(40, 54, 6)                       # 94 judged of 100
+    _setup(ins, outs, waits)
+    mgr = _mgr(isolated, gate={"mode": "enforce"})
+    before = _frozen_seed(mgr)
+    stats = _run(mgr, removals=("LOSER",))
+    _assert_preserved(isolated, mgr, before, stats)
+    health = scan_health.read(PID)
+    assert health["degraded"] and "6 of 100 names have no verdict" in " ".join(health["reasons"])
+    assert health["mandate"]["status"] == "blocked"
+    assert any(row.get("mandate", {}).get("status") == "blocked" for row in _history())
+
+
+def test_96pct_builds_board_with_waiting_count_in_health(isolated):
+    ins, outs, waits = _pool(40, 56, 4)                       # 96 judged of 100
+    _setup(ins, outs, waits)
+    mgr = _mgr(isolated, gate={"mode": "enforce"})
+    _frozen_seed(mgr)
+    stats = _run(mgr, removals=("LOSER",))
+    assert not stats.get("preserved")
+    board = _board(mgr)
+    assert board == set(ins) and "LOSER" not in board and "NEW000" not in board
+    assert scan_health.read(PID)["mandate"]["waiting"] == 4
+    assert scan_health.read(PID)["mandate"]["status"] == "pass"
+
+
+def test_collapse_preserves_board(isolated):
+    ins, outs, _ = _pool(25, 75)
+    _setup(ins, outs)
+    hp = scan_health.history_path(PID)
+    hp.parent.mkdir(parents=True, exist_ok=True)
+    hist = [{"degraded": False, "mandate": {"mode": "enforce", "status": "pass",
+                                            "dna_hash": ms.dna_hash(DNA), "eligible": 100}}] * 3
+    hp.write_text("".join(json.dumps(r) + "\n" for r in hist))
+    mgr = _mgr(isolated, gate={"mode": "enforce"})
+    before = _frozen_seed(mgr)
+    stats = _run(mgr, removals=("LOSER",))
+    _assert_preserved(isolated, mgr, before, stats)
+    assert "under half this desk's usual 100" in scan_health.read(PID)["reasons"][0]
+
+
+def test_zero_eligible_preserves_board(isolated):
+    ins, outs, _ = _pool(0, 100)
+    _setup(ins, outs)
+    mgr = _mgr(isolated, gate={"mode": "enforce"})
+    before = _frozen_seed(mgr)
+    stats = _run(mgr, removals=("LOSER",))
+    _assert_preserved(isolated, mgr, before, stats)
+
+
+def test_dna_edit_preserves_with_previous_dna_reason(isolated):
+    ins, outs, _ = _pool(40, 60)
+    _setup(ins, outs, dna="The old mandate.")
+    mgr = _mgr(isolated, gate={"mode": "enforce"}, dna="A brand new mandate.")
+    before = _frozen_seed(mgr)
+    stats = _run(mgr, removals=("LOSER",))
+    _assert_preserved(isolated, mgr, before, stats)
+    assert "board built under the previous DNA; re-judging" in scan_health.read(PID)["reasons"][0]
+
+
+def test_rollback_rebuilds_from_old_verdicts_without_a_call(isolated):
+    ins, outs, _ = _pool(40, 60)
+    _setup(ins, outs, dna="Mandate A.")
+    _seed_verdicts({t: "out" for t in ins + outs}, dna="Mandate B.")
+    client, cap = fake_client()
+    mgr = _mgr(isolated, gate={"mode": "enforce"}, dna="Mandate A.")
+    stats = _run(mgr, client=client)
+    assert cap.n == 0 and not stats.get("preserved") and _board(mgr) == set(ins)
+
+
+def test_corrupt_verdict_file_preserves_and_moves_aside_no_raise(isolated):
+    ins, outs, _ = _pool(40, 60)
+    _setup(ins, outs)
+    path = ms.verdicts_path(PID)
+    path.write_text(path.read_text() + "{garbage\n")
+    mgr = _mgr(isolated, gate={"mode": "enforce"})
+    before = _frozen_seed(mgr)
+    client, cap = fake_client()
+    stats = _run(mgr, client=client, removals=("LOSER",))
+    _assert_preserved(isolated, mgr, before, stats)
+    assert not path.exists() and list(path.parent.glob("mandate_verdicts.corrupt-*"))
+    assert "verdict file unreadable (moved aside)" in scan_health.read(PID)["reasons"][0]
+    assert cap.n == 0
+
+
+def test_model_unavailable_uses_cached_verdicts(isolated):
+    ins, outs, waits = _pool(40, 57, 3)                       # 97 cached of 100
+    _setup(ins, outs, waits)
+    mgr = _mgr(isolated, gate={"mode": "enforce"})
+    stats = _run(mgr, client=None)
+    assert not stats.get("preserved") and _board(mgr) == set(ins)
+
+
+def test_shadow_board_unchanged_and_shadow_file_written(isolated):
+    ins, outs, _ = _pool(40, 60)
+    _setup(ins, outs)
+    shadow = _mgr(isolated, gate={"mode": "shadow"})
+    _seed_board(shadow, ["KEEP1", "KEEP2"])
+    _run(shadow)
+    control = _mgr(isolated, portfolio_id="control", gate=None)
+    _seed_scores("control", outs + ins)
+    _seed_board(control, ["KEEP1", "KEEP2"])
+    _run(control)
+    assert shadow._watchlist_file.read_bytes() == control._watchlist_file.read_bytes()
+    doc = json.loads(ms.shadow_path(PID).read_text())
+    assert set(doc["would_be_board"]) == set(ins) and doc["block"]["status"] == "shadow"
+    assert set(doc["would_add"]) == set(ins) and doc["would_drop"] == ["KEEP1", "KEEP2"]
+    health = scan_health.read(PID)
+    assert health["mandate"]["status"] == "shadow" and health["mandate"]["mode"] == "shadow"
+
+
+def test_judging_pool_shut_before_finish(isolated):
+    import metadata_cache as mc
+    ins, outs, _ = _pool(60, 40)
+    _seed_scores(PID, outs + ins)
+    mc.save_info_cache({t: ({"longName": t, "longBusinessSummary": "x"}, time.time()) for t in ins + outs})
+    mgr = _mgr(isolated, gate={"mode": "enforce"})
+    alive_at_finish = []
+    real_finish = scan_health.finish
+
+    def spy(*a, **k):
+        alive_at_finish.append([t.name for t in threading.enumerate() if t.name.startswith("mandate-judge")])
+        return real_finish(*a, **k)
+
+    client, cap = fake_client()
+    with patch.object(scan_health, "finish", side_effect=spy):
+        _run(mgr, client=client)
+    assert cap.n >= 1 and alive_at_finish == [[]]
+
+
+def test_scores_unavailable_blocks_enforce(isolated):
+    """A failed ScoreStore read must never read as "no gate"."""
+    mgr = _mgr(isolated, gate={"mode": "enforce"})
+    before = _frozen_seed(mgr)
+    import score_store
+    with patch.object(score_store.ScoreStore, "get_top_by_blended", side_effect=OSError("disk")):
+        stats = _run(mgr, removals=("LOSER",))
+    _assert_preserved(isolated, mgr, before, stats)
+    assert "scores unavailable" in scan_health.read(PID)["reasons"][0]

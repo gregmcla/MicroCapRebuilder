@@ -1213,13 +1213,24 @@ class WatchlistManager:
         if decision is None:
             return False, core_tickers, candidates
         stats["mandate"] = decision.block
-        if mode == "shadow":
-            return False, core_tickers, candidates
-        if not decision.passed:
+        if mode != "shadow" and not decision.passed:
             stats["degraded_mandate"] = True
             return True, core_tickers, candidates
         from score_store import ScoreStore
         fossils = {r[0] for r in ranked if scanned is not None and r[0] not in scanned}
+        if mode == "shadow":
+            # Record the would-be board; candidates and core stay exactly as
+            # they are, so the real board is built as today.
+            try:
+                top = ScoreStore(self.portfolio_id).get_top_by_blended(
+                    n=self.max_tickers, delta_weight=0.3, allowed=decision.eligible - fossils)
+                would_be = sorted(decision.core) + [t for t, _c, _d in top if t not in decision.core]
+                mandate_gate.write_shadow(self.portfolio_id, decision,
+                                          would_be[:max(self.max_tickers, len(decision.core))],
+                                          self.get_active_tickers())
+            except Exception as exc:
+                print(f"[watchlist] mandate shadow record failed (non-fatal): {exc}")
+            return False, core_tickers, candidates
         top = ScoreStore(self.portfolio_id).get_top_by_blended(
             n=self.max_tickers * 2, delta_weight=0.3, allowed=decision.eligible - fossils)
         narrowed: Dict[str, Dict] = {

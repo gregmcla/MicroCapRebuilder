@@ -443,3 +443,21 @@ def scan_step(pid: str, config: dict, *, ranked: list, scanned: Optional[set], e
             log.error("mandate judging for %s failed: %s", pid, exc)
             run = JudgeRun(errors=[f"{type(exc).__name__}: {exc}"], stop_reason="no_client")
     return decide(pid, config, pool=pool, core=core, board_before=board_before, run=run, context="scan")
+
+
+def write_shadow(pid: str, decision: GateDecision, would_be: list, board_now: list) -> None:
+    """Record what an enforcing scan would have built, without building it.
+
+    `would_be` is the pins plus the first `max_tickers` eligible names by
+    blended score. The doc is `mandate_shadow.json` beside the desk's other
+    runtime files; the board itself is not touched.
+    """
+    now_set, would_set = set(board_now), set(would_be)
+    mandate_store.write_json_atomic(mandate_store.shadow_path(pid), {
+        "at": datetime.now().isoformat(timespec="seconds"),
+        "dna_hash": decision.block.get("dna_hash"),
+        "would_be_board": list(would_be),
+        "would_drop": sorted(now_set - would_set),
+        "would_add": sorted(would_set - now_set),
+        "block": decision.block,
+    })
