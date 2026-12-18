@@ -546,6 +546,24 @@ is unchanged (structural guard at 1280px). Plan:
 After backend changes, restart the API; verify health/proxy.
 Stale logs do not prove health.
 
+Talk First, Phase 1: DNA history and rollback (2026-12-18, on main, not released;
+release boundary A). Every change to a desk's Strategy DNA or its derived settings
+(the two market-cap bounds, maximum positions, maximum position %, default stop %,
+plus the enforcement switches the contract ties to them) appends a dated version to
+`data/portfolios/{id}/dna_history.jsonl` (`scripts/dna_history.py`). `PUT /config`
+records it after a successful save with `source` `settings`, `chat` (with a 32-hex
+`chat_id`) or `rollback`; a history failure is returned as `dna_history_error` and
+never undoes the save. The first write on an existing desk seeds a `baseline`
+version from the config before the change; `portfolio_factory.birth` records
+`created` / `forked` (the legacy `POST /api/portfolios` create path does not; its
+first edit seeds a baseline). `GET /api/portfolios/{id}/dna/history` serves versions
+newest first, each with the `PUT /config` changes that restore its text and settings.
+Settings (Classic and Liquid Metal) lists the versions under the Strategy DNA, marks
+the current one, and restores another after an inline confirm; restore is disabled
+while Settings has unsaved edits. Decision traces now load when written by a newer
+build (unknown fields are ignored on read), so a later Phase 2 release can roll back.
+Plan: `docs/superpowers/plans/2026-12-18-talk-first-desk-chat.md`.
+
 ## 9. Deliberate exclusions and open edges
 
 Explicitly out of scope for the 2026-07-29 remediation:
