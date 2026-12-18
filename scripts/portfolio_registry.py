@@ -793,8 +793,18 @@ def create_portfolio(
         if "ai_refinement" in ai_config:
             config["universe"]["sources"]["ai_refinement"] = dict(ai_config["ai_refinement"])
 
+    # An empty ETF list means "no restriction" to ETFHoldingsProvider: it falls
+    # back to ALL DEFAULT_ETFS, quietly adding hundreds of broad-market names a
+    # narrow mandate never asked for (AI Frontier got 414 on its first scan).
+    # A newborn desk with nothing assembled therefore turns the source off
+    # rather than inheriting the template's enabled=true. Desks that already
+    # exist keep whatever they saved; the provider's semantics are unchanged.
+    etf_source = config["universe"]["sources"]["etf_holdings"]
+    if not etf_source.get("etfs"):
+        etf_source["enabled"] = False
+
     # Store strategy metadata
-    created_via = "ai_driven" if ai_driven else ("ai" if ai_config else "wizard")
+    created_via ="ai_driven" if ai_driven else ("ai" if ai_config else "wizard")
     config["strategy"] = {
         "name": (TRADING_STYLES[trading_style]["label"] if trading_style and trading_style in TRADING_STYLES
                  else ai_config.get("strategy_name", "Custom") if ai_config else "Default"),
