@@ -496,7 +496,11 @@ def day_zero(portfolio_id: str) -> dict:
     try:
         from watchlist_manager import update_watchlist
         import mandate_gate
-        enforcing = mandate_gate.gate_config(_load_config(portfolio_id))["mode"] == "enforce"
+        try:
+            enforcing = mandate_gate.gate_config(_load_config(portfolio_id))["mode"] == "enforce"
+        except (OSError, ValueError) as ce:  # no readable config: scan exactly as before
+            print(f"[factory] day zero reads no config for {portfolio_id}: {ce}")
+            enforcing = False
         # First look is always the FULL universe — never a rotation slice.
         if enforcing:
             stats = update_watchlist(run_discovery=True, portfolio_id=portfolio_id,
