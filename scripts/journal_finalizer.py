@@ -33,6 +33,7 @@ journal_pending/<trace_id>.json and journal.md keeps its prior content.
 Retries are strictly oldest-first; see `finalize_pending`.
 """
 import json
+import logging
 import re
 from contextvars import ContextVar
 from dataclasses import asdict
@@ -68,6 +69,29 @@ MAX_ATTEMPTS = 3
 _openai_failure_receipt: ContextVar[tuple[str, str, list[dict]] | None] = ContextVar(
     "journal_openai_failure_receipt", default=None,
 )
+
+# Why the most recent finalize() returned False. finalize() keeps its bool
+# contract for existing callers; finalize_pending reads this after a False so
+# the pending record's last_error names the real cause instead of a constant.
+# A ContextVar (like the receipt above) keeps concurrent desks from reading one
+# another's reason.
+_failure_reason: ContextVar[Optional[str]] = ContextVar(
+    "journal_failure_reason", default=None,
+)
+_REASON_MAX_CHARS = 400
+
+
+def _set_failure(reason: str) -> None:
+    """Record why this finalization failed, bounded and single-line."""
+    flat = " ".join(str(reason).split())
+    if len(flat) > _REASON_MAX_CHARS:
+        flat = flat[:_REASON_MAX_CHARS - 1] + "…"
+    _failure_reason.set(flat)
+
+
+def last_failure_reason() -> Optional[str]:
+    """The reason the most recent finalize() in this context returned False."""
+    return _failure_reason.get()
 
 
 def _portfolio_dir(portfolio_id: str) -> Path:
@@ -420,9 +444,11 @@ def _call_model(prompt: str, model: str, *, provider: str = "anthropic",
                 client = client.with_options(max_retries=0)
     except Exception as e:
         print(f"  [journal] no {provider} client for finalization: {e}")
+        _set_failure(f"no {provider} client: {type(e).__name__}: {e}")
         return None
     if client is None:
         print(f"  [journal] no {provider} client for finalization")
+        _set_failure(f"no {provider} client configured")
         return None
     try:
         if provider == "openai":
@@ -455,21 +481,37 @@ def _call_model(prompt: str, model: str, *, provider: str = "anthropic",
                 current[0], current[1], [*current[2], asdict(e.receipt)][-8:],
             ))
         print(f"  [journal] finalization call failed: {e}")
+        _set_failure(f"model call failed: {type(e).__name__}: {e}")
         return None
     except Exception as e:
         print(f"  [journal] finalization call failed: {e}")
+        _set_failure(f"model call failed: {type(e).__name__}: {e}")
         return None
-    if getattr(response, "stop_reason", None) not in {"end_turn", "completed"}:
-        print("  [journal] incomplete/refused response; journal unchanged")
+    stop_reason = getattr(response, "stop_reason", None)
+    if stop_reason not in {"end_turn", "completed"}:
+        details = getattr(response, "stop_details", None)
+        suffix = f" ({details})" if details else ""
+        if stop_reason == "refusal":
+            reason = f"refused{suffix}"
+        else:
+            reason = f"model stopped: {stop_reason}{suffix}"
+        print(f"  [journal] incomplete/refused response ({reason}); journal unchanged")
+        _set_failure(reason)
         return None
     try:
         for block in (response.content or []):
             if getattr(block, "type", None) == "text":
                 return block.text
         if response.content:
-            return getattr(response.content[0], "text", "") or None
+            text = getattr(response.content[0], "text", "") or None
+            if text is None:
+                _set_failure("model response had no text block")
+            return text
     except Exception as e:
         print(f"  [journal] could not read finalization response: {e}")
+        _set_failure(f"unreadable model response: {type(e).__name__}: {e}")
+        return None
+    _set_failure("model response had no text block")
     return None
 
 
@@ -495,6 +537,7 @@ def finalize(portfolio_id: str, *, trace_id: str, draft: str,
     already durable, so this never rolls anything back.
     """
     _openai_failure_receipt.set((portfolio_id, trace_id, []))
+    _failure_reason.set(None)
     if pj.already_committed(portfolio_id, trace_id):
         _openai_failure_receipt.set(None)
         return True
@@ -505,10 +548,12 @@ def finalize(portfolio_id: str, *, trace_id: str, draft: str,
         if str(pending.get("trace_id")) == trace_id:
             break
         if str(pending.get("trace_id")) not in allowed:
+            _set_failure(f"blocked by older pending {pending.get('trace_id')}")
             return False
 
     config = config or {}
     if not config.get("journal_enabled", True):
+        _set_failure("journal disabled")
         return False
     provider = normalize_provider(
         config.get("journal_ai_provider", config.get("ai_provider", "anthropic")),
@@ -552,9 +597,16 @@ def finalize(portfolio_id: str, *, trace_id: str, draft: str,
                 prompt, model, provider=provider, effort=effort
             )
             if raw is None:
+                if last_failure_reason() is None:
+                    _set_failure("model call returned nothing")
                 return False
             candidate = _strip_fences(raw)
-            if not candidate or len(candidate.split()) > 600:
+            if not candidate:
+                _set_failure("empty candidate")
+                return False
+            words = len(candidate.split())
+            if words > 600:
+                _set_failure(f"candidate too long: {words} words (limit 600)")
                 return False
             violations = find_unsupported_execution_claims(candidate, not_executed)
             if not violations:
@@ -579,12 +631,16 @@ def finalize(portfolio_id: str, *, trace_id: str, draft: str,
             )
             if committed:
                 _openai_failure_receipt.set(None)
+            else:
+                _set_failure("journal commit declined (empty content)")
             return committed
         except pj.JournalConflict as e:
             if cas_attempt == 2:
                 print(f"  [journal] conflict persisted, deferring: {e}")
+                _set_failure("journal conflict persisted")
                 return False
             print(f"  [journal] {e} — re-finalizing against the newer journal")
+    _set_failure("journal conflict persisted")
     return False
 
 
@@ -749,10 +805,15 @@ def finalize_pending(portfolio_id: str, consolidate_only: bool = False) -> dict:
             continue
 
         rec["attempts"] = int(rec.get("attempts") or 0) + 1
-        rec["last_error"] = "finalization failed"
+        reason = last_failure_reason() or "finalization failed (no reason recorded)"
+        rec["last_error"] = reason
         rec["last_attempt_at"] = datetime.now().isoformat(timespec="seconds")
         if rec["attempts"] >= MAX_ATTEMPTS:
             rec["degraded"] = True
+        # This line lands in the drain log (journal_pending/drain.log).
+        print(f"  [journal] {portfolio_id} {trace_id}: attempt {rec['attempts']}/"
+              f"{MAX_ATTEMPTS} failed — {reason}"
+              + (" [degraded]" if rec.get("degraded") else ""))
         write_pending(portfolio_id, {k: v for k, v in rec.items() if k != "_path"})
         return {"pending": len(records), "committed": committed,
                 "carried": len(carried), "blocked": trace_id}
@@ -818,6 +879,9 @@ def pending_health(portfolio_id: str) -> dict:
     records = list_pending(portfolio_id)
     oldest = records[0].get("created_at") if records else None
     return {
+        # A desk with the journal off can never drain what it has left; callers
+        # that count "work still to do" must not count those records.
+        "journal_enabled": bool(_read_config(portfolio_id).get("journal_enabled", True)),
         "pending": len(records),
         "degraded": sum(1 for r in records if _is_degraded(r)),
         "oldest_created_at": oldest,
@@ -844,8 +908,45 @@ def enqueue_pending(portfolio_id: str, record: dict) -> bool:
         temporary.unlink(missing_ok=True)
 
 
+DRAIN_LOG_NAME = "drain.log"
+DRAIN_LOG_MAX_BYTES = 1_000_000
+
+
+def drain_log_path(portfolio_id: str) -> Path:
+    """Per-desk log of detached drain workers, beside the pending records."""
+    return pending_dir(portfolio_id) / DRAIN_LOG_NAME
+
+
+def _open_drain_log(portfolio_id: str):
+    """Open the desk's drain log for append, rotating once past the size cap.
+
+    Returns None when the log cannot be opened; the caller then falls back to
+    discarding output rather than failing the dispatch.
+    """
+    path = drain_log_path(portfolio_id)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            if path.stat().st_size > DRAIN_LOG_MAX_BYTES:
+                path.replace(path.with_name(path.name + ".1"))
+        except FileNotFoundError:
+            pass
+        return path.open("ab")
+    except OSError as e:
+        logging.getLogger(__name__).warning(
+            "journal drain log unavailable for %s: %s", portfolio_id, e)
+        return None
+
+
 def schedule_pending(portfolio_id: str) -> None:
-    """Dispatch durable recovery off the operator path. A per-desk flock serializes it."""
+    """Dispatch durable recovery off the operator path. A per-desk flock serializes it.
+
+    The detached worker's stdout/stderr go to `journal_pending/drain.log` beside
+    the records. They used to be discarded, which hid every reason a
+    finalization failed. The log lives under the desk's data directory, so it
+    works the same under systemd (mcr-api.service) and in development, and the
+    child keeps writing after the API process moves on.
+    """
     import os
     import subprocess
     import sys
@@ -854,9 +955,17 @@ def schedule_pending(portfolio_id: str) -> None:
     env = dict(os.environ)
     # Preserve the configured data root across the process boundary.
     env["MCR_DATA_DIR"] = str(_portfolio_dir(portfolio_id).parent.parent)
-    subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "--drain", portfolio_id, str(pj.DATA_DIR)],
-                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                     stderr=subprocess.DEVNULL, start_new_session=True, env=env)
+    env["PYTHONUNBUFFERED"] = "1"  # a killed worker must not take its log with it
+    log = _open_drain_log(portfolio_id)
+    out = log if log is not None else subprocess.DEVNULL
+    try:
+        subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "--drain", portfolio_id, str(pj.DATA_DIR)],
+                         stdin=subprocess.DEVNULL, stdout=out,
+                         stderr=subprocess.STDOUT if log is not None else subprocess.DEVNULL,
+                         start_new_session=True, env=env)
+    finally:
+        if log is not None:
+            log.close()  # the child holds its own copy of the descriptor
 
 
 def _drain_worker(portfolio_id: str) -> None:
@@ -885,7 +994,14 @@ def _drain_worker_with_lease(portfolio_id: str) -> None:
 
 
 if __name__ == "__main__":
+    import os
     import sys
     if len(sys.argv) == 4 and sys.argv[1] == "--drain":
         pj.DATA_DIR = Path(sys.argv[3]).resolve()
-        _drain_worker(sys.argv[2])
+        print(f"[{datetime.now().isoformat(timespec='seconds')}] "
+              f"journal drain start {sys.argv[2]} (pid {os.getpid()})", flush=True)
+        try:
+            _drain_worker(sys.argv[2])
+        finally:
+            print(f"[{datetime.now().isoformat(timespec='seconds')}] "
+                  f"journal drain end {sys.argv[2]}", flush=True)

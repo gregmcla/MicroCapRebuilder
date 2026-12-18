@@ -25,6 +25,10 @@ import portfolio_journal as pj  # noqa: E402
 
 PID = "testdesk"
 
+# The suite-wide autouse fixture stubs schedule_pending so no detached process
+# escapes; capture the real one at import to test its dispatch contract.
+_REAL_SCHEDULE = jf.schedule_pending
+
 
 @pytest.fixture
 def desk(tmp_path, monkeypatch):
@@ -795,3 +799,208 @@ def test_enqueue_does_not_reset_attempts_or_replace_facts(desk):
     assert jf.enqueue_pending(PID, {"trace_id": "queued", "attempts": 0, "draft": "replacement"})
     record = jf.list_pending(PID)[0]
     assert record["attempts"] == 2 and record["draft"] == "original"
+
+
+# ─── Why a finalization failed is recorded, not discarded ─────────────────────
+#
+# 2026-12-18: 41 pending records, 21 degraded, every reason printed to a
+# discarded stdout. The record only ever said "finalization failed".
+
+
+def _fake_client(monkeypatch, *, response=None, error=None):
+    """Mock Anthropic client: no real API call is ever made."""
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    client = Mock()
+    client.with_options.return_value = client
+    if error is not None:
+        client.messages.create.side_effect = error
+    else:
+        client.messages.create.return_value = response
+    monkeypatch.setattr("ai_review.get_ai_client", lambda: client)
+    return client, SimpleNamespace
+
+
+def _reply(text="## Thesis\nok", stop_reason="end_turn", **extra):
+    from types import SimpleNamespace
+    return SimpleNamespace(
+        content=[SimpleNamespace(type="text", text=text)],
+        stop_reason=stop_reason, **extra)
+
+
+def _fail_once_and_read_error(desk, monkeypatch=None):
+    jf.write_pending(PID, _pending("t1", "2026-07-27T10:00:00"))
+    summary = jf.finalize_pending(PID)
+    assert summary["blocked"] == "t1"
+    rec = jf.list_pending(PID)[0]
+    assert rec["attempts"] == 1
+    return rec["last_error"]
+
+
+def test_model_exception_records_type_and_message(desk, monkeypatch):
+    _fake_client(monkeypatch, error=RuntimeError("overloaded_error 529"))
+    assert _fail_once_and_read_error(desk) == \
+        "model call failed: RuntimeError: overloaded_error 529"
+
+
+def test_timeout_is_recorded_as_such(desk, monkeypatch):
+    _fake_client(monkeypatch, error=TimeoutError("PM wall-clock deadline exceeded"))
+    err = _fail_once_and_read_error(desk)
+    assert err.startswith("model call failed: TimeoutError:")
+
+
+def test_max_tokens_stop_is_recorded(desk, monkeypatch):
+    _fake_client(monkeypatch, response=_reply(stop_reason="max_tokens"))
+    assert _fail_once_and_read_error(desk) == "model stopped: max_tokens"
+
+
+def test_stop_details_are_included_when_present(desk, monkeypatch):
+    _fake_client(monkeypatch, response=_reply(
+        stop_reason="max_tokens", stop_details={"note": "thinking used budget"}))
+    err = _fail_once_and_read_error(desk)
+    assert err.startswith("model stopped: max_tokens")
+    assert "thinking used budget" in err
+
+
+def test_refusal_is_recorded(desk, monkeypatch):
+    _fake_client(monkeypatch, response=_reply(stop_reason="refusal"))
+    assert _fail_once_and_read_error(desk) == "refused"
+
+
+def test_no_client_is_recorded(desk, monkeypatch):
+    monkeypatch.setattr("ai_review.get_ai_client", lambda: None)
+    assert _fail_once_and_read_error(desk) == "no anthropic client configured"
+
+
+def test_candidate_too_long_records_word_count(desk, monkeypatch):
+    _mock_model(monkeypatch, " ".join(["word"] * 650))
+    assert _fail_once_and_read_error(desk) == \
+        "candidate too long: 650 words (limit 600)"
+
+
+def test_empty_candidate_is_recorded(desk, monkeypatch):
+    _mock_model(monkeypatch, "```\n```")
+    assert _fail_once_and_read_error(desk) == "empty candidate"
+
+
+def test_journal_disabled_is_recorded(desk, monkeypatch):
+    (desk / "config.json").write_text(json.dumps({"journal_enabled": False}))
+    _mock_model(monkeypatch, "## Thesis\nx")
+    assert _fail_once_and_read_error(desk) == "journal disabled"
+
+
+def test_persistent_conflict_is_recorded(desk, monkeypatch):
+    monkeypatch.setattr(pj, "commit_journal",
+                        lambda *a, **k: (_ for _ in ()).throw(pj.JournalConflict("x")))
+    _mock_model(monkeypatch, "## Thesis\nx")
+    assert _fail_once_and_read_error(desk) == "journal conflict persisted"
+
+
+def test_blocked_by_older_pending_is_recorded(desk, monkeypatch):
+    jf.write_pending(PID, _pending("t1", "2026-07-27T10:00:00"))
+    jf.write_pending(PID, _pending("t2", "2026-07-27T11:00:00"))
+    _mock_model(monkeypatch, "## Thesis\nx")
+    rec = jf.build_reconciliation([], [])
+    assert jf.finalize(PID, trace_id="t2", draft="d", reconciliation=rec,
+                       outcome=pj.OUTCOME_INTENTIONAL_HOLD, ledger={}) is False
+    assert jf.last_failure_reason() == "blocked by older pending t1"
+
+
+def test_reason_is_replaced_on_each_attempt_and_degrades_with_it(desk, monkeypatch):
+    _fake_client(monkeypatch, response=_reply(stop_reason="max_tokens"))
+    jf.write_pending(PID, _pending("t1", "2026-07-27T10:00:00"))
+    for _ in range(jf.MAX_ATTEMPTS):
+        jf.finalize_pending(PID)
+    rec = jf.list_pending(PID)[0]
+    assert rec["degraded"] is True and rec["attempts"] == jf.MAX_ATTEMPTS
+    assert rec["last_error"] == "model stopped: max_tokens"
+    assert jf.pending_health(PID)["degraded"] == 1
+
+
+def test_success_clears_the_reason(desk, monkeypatch):
+    _mock_model(monkeypatch, "## Thesis\nfine")
+    rec = jf.build_reconciliation([], [])
+    assert jf.finalize(PID, trace_id="ok1", draft="d", reconciliation=rec,
+                       outcome=pj.OUTCOME_INTENTIONAL_HOLD, ledger={})
+    assert jf.last_failure_reason() is None
+
+
+def test_failure_reason_is_logged_for_the_drain_log(desk, monkeypatch, capsys):
+    _fake_client(monkeypatch, response=_reply(stop_reason="max_tokens"))
+    _fail_once_and_read_error(desk)
+    out = capsys.readouterr().out
+    assert "t1" in out and "model stopped: max_tokens" in out
+
+
+# ─── The detached drain worker's output is kept ───────────────────────────────
+
+
+def _capture_popen(monkeypatch):
+    import subprocess
+    seen = {}
+
+    class _Fake:
+        def __init__(self, argv, **kw):
+            seen["argv"], seen["kw"] = argv, kw
+            seen["stdout_name"] = getattr(kw.get("stdout"), "name", None)
+            seen["stdout_closed_at_spawn"] = getattr(kw.get("stdout"), "closed", None)
+    monkeypatch.setattr(subprocess, "Popen", _Fake)
+    return seen
+
+
+def test_drain_does_not_discard_worker_output(desk, monkeypatch):
+    import subprocess
+    jf.write_pending(PID, _pending("t1", "2026-07-27T10:00:00"))
+    seen = _capture_popen(monkeypatch)
+    _REAL_SCHEDULE(PID)
+    kw = seen["kw"]
+    assert kw["stdout"] is not subprocess.DEVNULL
+    assert kw["stderr"] is not subprocess.DEVNULL
+    assert kw["stderr"] == subprocess.STDOUT          # one interleaved log
+    assert kw["start_new_session"] is True
+    assert Path(seen["stdout_name"]) == jf.drain_log_path(PID)
+    assert jf.drain_log_path(PID).parent == jf.pending_dir(PID)
+    assert kw["env"]["PYTHONUNBUFFERED"] == "1"
+
+
+def test_drain_log_does_not_count_as_a_pending_record(desk, monkeypatch):
+    jf.write_pending(PID, _pending("t1", "2026-07-27T10:00:00"))
+    _capture_popen(monkeypatch)
+    _REAL_SCHEDULE(PID)
+    assert jf.drain_log_path(PID).exists()
+    assert [r["trace_id"] for r in jf.list_pending(PID)] == ["t1"]
+
+
+def test_drain_log_rotates_past_the_cap(desk, monkeypatch):
+    jf.write_pending(PID, _pending("t1", "2026-07-27T10:00:00"))
+    monkeypatch.setattr(jf, "DRAIN_LOG_MAX_BYTES", 10)
+    jf.drain_log_path(PID).write_text("x" * 50)
+    _capture_popen(monkeypatch)
+    _REAL_SCHEDULE(PID)
+    rotated = jf.drain_log_path(PID).with_name("drain.log.1")
+    assert rotated.read_text() == "x" * 50
+    assert jf.drain_log_path(PID).stat().st_size == 0
+
+
+def test_unwritable_drain_log_falls_back_without_failing_dispatch(desk, monkeypatch):
+    import subprocess
+    jf.write_pending(PID, _pending("t1", "2026-07-27T10:00:00"))
+    monkeypatch.setattr(jf, "_open_drain_log", lambda pid: None)
+    seen = _capture_popen(monkeypatch)
+    _REAL_SCHEDULE(PID)                      # must not raise
+    assert seen["kw"]["stdout"] is subprocess.DEVNULL
+
+
+def test_journal_off_desk_is_not_dispatched(desk, monkeypatch):
+    (desk / "config.json").write_text(json.dumps({"journal_enabled": False}))
+    jf.write_pending(PID, _pending("t1", "2026-07-27T10:00:00"))
+    seen = _capture_popen(monkeypatch)
+    _REAL_SCHEDULE(PID)
+    assert "argv" not in seen
+
+
+def test_pending_health_reports_whether_the_journal_is_enabled(desk):
+    jf.write_pending(PID, _pending("t1", "2026-07-27T10:00:00"))
+    assert jf.pending_health(PID)["journal_enabled"] is True
+    (desk / "config.json").write_text(json.dumps({"journal_enabled": False}))
+    assert jf.pending_health(PID)["journal_enabled"] is False

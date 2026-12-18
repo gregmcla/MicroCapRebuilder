@@ -116,6 +116,7 @@ def operator_health():
             }
 
     journal_rows = []
+    journal_off_rows = []
     journal_error = None
     try:
         from journal_finalizer import pending_health
@@ -125,12 +126,19 @@ def operator_health():
             pid = getattr(meta, "portfolio_id", None) or getattr(meta, "id", None) or str(meta)
             health = pending_health(pid)
             if health.get("pending"):
-                journal_rows.append({
+                row = {
                     "portfolio_id": pid,
                     "pending": int(health.get("pending") or 0),
                     "degraded": int(health.get("degraded") or 0),
                     "oldest_created_at": health.get("oldest_created_at"),
-                })
+                }
+                # A desk with the journal turned off never drains what it has
+                # left. Report it apart so the card counts only records that
+                # can still be processed. Nothing is deleted or archived.
+                if health.get("journal_enabled", True):
+                    journal_rows.append(row)
+                else:
+                    journal_off_rows.append(row)
     except Exception as exc:
         logging.warning("Journal finalization health unavailable: %s", exc)
         journal_error = str(exc)
@@ -170,6 +178,7 @@ def operator_health():
             "pending": pending,
             "degraded": degraded,
             "desks": journal_rows,
+            "journal_off": journal_off_rows,
             "error": journal_error,
         },
         "needs_attention": (
