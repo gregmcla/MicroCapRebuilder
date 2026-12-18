@@ -543,6 +543,13 @@ PROMPT_ONLY_CONFIG_KEYS = frozenset({
     "social_heat_prompt",
     "audience_facts_prompt",
     "ai_effort",
+    # Which model writes the plan and the journal. Read only by the PM call, the
+    # journal finalizer and display code; a model change used to start a full
+    # watchlist rescan for nothing (2026-12-18).
+    "ai_model",
+    "ai_provider",
+    "journal_ai_model",
+    "journal_ai_provider",
 })
 
 

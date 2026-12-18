@@ -308,8 +308,9 @@ describe("PM brief switches", () => {
     expect(savesWithRescan({ universe: { filters: { min_price: 1 } } })).toBe(true);
     expect(savesWithRescan({})).toBe(false);
     expect([...PROMPT_ONLY_KEYS].sort()).toEqual([
-      "ai_effort", "audience_facts_prompt", "candidate_tail_prompt", "candidate_tail_size",
-      "price_facts_prompt", "social_heat_prompt",
+      "ai_effort", "ai_model", "ai_provider", "audience_facts_prompt", "candidate_tail_prompt",
+      "candidate_tail_size", "journal_ai_model", "journal_ai_provider", "price_facts_prompt",
+      "social_heat_prompt",
     ]);
   });
 });

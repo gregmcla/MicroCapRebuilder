@@ -148,6 +148,7 @@ def test_api_recomputes_a_derived_loss_limit_when_its_input_changes(
     {"candidate_tail_prompt": True, "candidate_tail_size": 150},
     {"social_heat_prompt": False, "audience_facts_prompt": True},
     {"ai_effort": "xhigh"},
+    {"ai_model": "claude-fable-5-2", "ai_provider": "anthropic"},
 ])
 def test_prompt_only_change_saves_without_queueing_a_rescan(tmp_path, monkeypatch, changes):
     path = tmp_path / "config.json"
@@ -198,13 +199,21 @@ def test_scan_discovery_and_watchlist_code_read_no_prompt_only_key():
     )
     assert readers == [
         "api/routes/portfolios.py",     # this allowlist
+        "api/routes/state.py",          # shows which model the desk uses
+        "api/routes/system.py",         # reads the model tag on a recorded decision
         "scripts/ai_allocator.py",      # the PM brief and call
+        "scripts/ai_review.py",         # the reviewed action records its model
         "scripts/audience_facts.py",    # docstring naming its switch
+        "scripts/evaluation_ledger.py", # proposal_origin value "ai_model", not the config key
+        "scripts/evaluation_runtime.py",  # same proposal_origin value
+        "scripts/journal_finalizer.py", # the journal's model
         "scripts/llm_provider.py",      # effort normalisation label for the PM call
         "scripts/pm_contract.py",       # comment on the input ceilings
+        "scripts/pm_models.py",         # the model catalog
         "scripts/portfolio_config.py",  # config validation
+        "scripts/portfolio_factory.py", # desk birth writes the chosen model
         "scripts/schema.py",            # DEFAULT_AI_EFFORT comment
-        "scripts/unified_analysis.py",  # comment: trajectories reach the PM via the switch
+        "scripts/unified_analysis.py",  # records which model made each decision
     ]
     for scan_module in ("watchlist_manager.py", "stock_discovery.py", "screener_provider.py",
                         "candidate_gates.py", "market_store.py", "scan_health.py"):

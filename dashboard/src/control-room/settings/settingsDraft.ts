@@ -147,6 +147,10 @@ export const PROMPT_ONLY_KEYS: ReadonlySet<string> = new Set([
   "social_heat_prompt",
   "audience_facts_prompt",
   "ai_effort",
+  "ai_model",
+  "ai_provider",
+  "journal_ai_model",
+  "journal_ai_provider",
 ]);
 
 // Whether saving this PUT body starts a watchlist rescan. No body, no rescan.
