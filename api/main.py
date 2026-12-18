@@ -33,6 +33,7 @@ from api.routes import digest as digest_routes
 from api.routes import decisions as decisions_routes
 from api.routes import lineage as lineage_routes
 from api.routes import dna as dna_routes
+from api.routes import mandate as mandate_routes
 from api.routes import bench as bench_routes
 from api.routes import mission as mission_routes
 from api.routes import talk as talk_routes
@@ -72,6 +73,7 @@ app.include_router(digest_routes.router)
 app.include_router(decisions_routes.router)
 app.include_router(lineage_routes.router)
 app.include_router(dna_routes.router)
+app.include_router(mandate_routes.router)
 app.include_router(bench_routes.router)
 app.include_router(mission_routes.router)
 app.include_router(talk_routes.router)

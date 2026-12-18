@@ -303,6 +303,21 @@ def _norm_set(items) -> list:
     return out
 
 
+def counted_rows(pool: list, by_ticker: dict, facts: dict, now: Optional[datetime] = None) -> dict:
+    """The stored verdicts that still count for `pool`: current or aged against
+    today's facts. A name with no facts record keeps its verdict (it can't be
+    checked); one whose facts changed is waiting to be judged again."""
+    out: dict = {}
+    for t in pool:
+        row = by_ticker.get(t)
+        if not row:
+            continue
+        if t in facts and verdict_status(row, mandate_store.facts_hash(facts[t]), now) not in ("current", "aged"):
+            continue
+        out[t] = row
+    return out
+
+
 def decide(pid: str, config: dict, *, pool: list, core: set, board_before: Optional[int],
            history: Optional[list] = None, run: Optional[JudgeRun] = None,
            context: Literal["scan", "rebuild"] = "scan",
@@ -327,14 +342,7 @@ def decide(pid: str, config: dict, *, pool: list, core: set, board_before: Optio
     facts = company_facts(pool) if facts is None else facts
     now = datetime.now()
 
-    counted: dict = {}
-    for t in pool:
-        row = loaded.by_ticker.get(t)
-        if not row:
-            continue
-        if t in facts and verdict_status(row, mandate_store.facts_hash(facts[t]), now) not in ("current", "aged"):
-            continue
-        counted[t] = row
+    counted = counted_rows(pool, loaded.by_ticker, facts, now)
     judged = {t for t in pool if t in counted or t in overrides}
 
     eligible_pool, excluded = set(), set()
@@ -681,3 +689,130 @@ def cli_status(pid: str, out=print) -> int:
         + (f" ({status['done']} of {status['total']})" if status.get("status") == "running" else "") + ".")
     out(f"Spent today: ${mandate_store.spent_today_usd(pid):.2f} of ${cfg['max_usd_per_day']:.2f}.")
     return 0
+
+
+# ── panel summary ─────────────────────────────────────────────────────────────
+
+def _held_tickers(pid: str) -> set:
+    """Tickers the desk holds right now, through the state loader (no prices fetched)."""
+    from portfolio_state import load_portfolio_state
+    state = load_portfolio_state(fetch_prices=False, portfolio_id=pid)
+    if state.positions is None or state.positions.empty:
+        return set()
+    return {str(t).strip().upper() for t in state.positions["ticker"]}
+
+
+def _board_tickers(pid: str) -> set:
+    import data_files
+    path = data_files.get_watchlist_file(pid)
+    out = set()
+    if not path.exists():
+        return out
+    for raw in path.read_text().splitlines():
+        try:
+            row = json.loads(raw)
+        except ValueError:
+            continue
+        if isinstance(row, dict) and row.get("ticker") and row.get("status", "ACTIVE") == "ACTIVE":
+            out.add(str(row["ticker"]).strip().upper())
+    return out
+
+
+def _predates(at: Optional[str], saved: Optional[str]) -> bool:
+    try:
+        return bool(at and saved and datetime.fromisoformat(at) < datetime.fromisoformat(saved))
+    except ValueError:
+        return False
+
+
+def summary(pid: str, config: dict) -> dict:
+    """Everything the Mandate panel shows. Never raises: a section that fails is
+    replaced by an `error` string, so a bad file can't 500 the desk."""
+    cfg = gate_config(config)
+    dna = (config or {}).get("strategy_dna") or ""
+    dna_h = mandate_store.dna_hash(dna)
+    saved_at = (config or {}).get("strategy_dna_changed_at") or (config or {}).get("created_at")
+    # Load the verdicts FIRST: an unreadable file is moved aside by whoever
+    # reads it first, and the panel must still be told it happened.
+    first_error = mandate_store.load_verdicts(pid, dna_h).error
+    out: dict = {"mode": cfg["mode"], "dna_hash": dna_h, "dna_saved_at": saved_at,
+                 "counts": {"in": 0, "borderline": 0, "out": 0, "waiting": 0},
+                 "last_scan": None, "pass": {"status": "none"}, "estimate": None, "rows": []}
+    try:
+        out["last_scan"] = (scan_health.read(pid) or {}).get("mandate")
+    except Exception as exc:
+        out["last_scan_error"] = str(exc)
+    try:
+        out["pass"] = pass_status(pid)
+    except Exception as exc:
+        out["pass"] = {"status": "none", "error": str(exc)}
+    try:
+        out["estimate"] = estimate_pass(pid, config)
+    except Exception as exc:
+        out["estimate_error"] = str(exc)
+    try:
+        out["rows"], out["counts"], verdict_error = _summary_rows(pid, config, cfg, dna_h, saved_at)
+        if verdict_error or first_error:
+            out["verdict_error"] = verdict_error or first_error
+    except Exception as exc:
+        log.error("mandate summary rows for %s failed: %s", pid, exc)
+        out["rows_error"] = f"{type(exc).__name__}: {exc}"
+        if first_error:
+            out["verdict_error"] = first_error
+    return out
+
+
+def _summary_rows(pid: str, config: dict, cfg: dict, dna_h: str, saved_at):
+    from score_store import ScoreStore
+    ranked = ScoreStore(pid).get_top_by_blended(n=None, delta_weight=0.3)
+    rank_of = {t: (i + 1, c) for i, (t, c, _d) in enumerate(ranked)}
+    pool = pass_pool(pid, config)
+    facts = company_facts(pool)
+    loaded = mandate_store.load_verdicts(pid, dna_h)
+    counted = counted_rows(pool, loaded.by_ticker, facts)
+    overrides = mandate_store.load_overrides(pid)
+    pins = set(_norm_set(_core_tickers(pid)))
+    seeds = set(_norm_set(_creation_seeds(pid)))
+    board = _board_tickers(pid)
+    try:
+        held = _held_tickers(pid)
+    except Exception as exc:
+        log.warning("held positions unreadable for %s: %s", pid, exc)
+        held = set()
+    counts = {"in": 0, "borderline": 0, "out": 0, "waiting": 0}
+    rows = []
+    for t in pool:
+        v = counted.get(t)
+        ov = overrides.get(t)
+        action = (ov or {}).get("action")
+        if action in ("in", "out"):
+            effective = action
+        elif v:
+            effective = v["verdict"]
+        else:
+            effective = None
+        counts[effective or "waiting"] += 1
+        if effective is None:
+            ok = None
+        elif t in pins and action != "out":
+            ok = True
+        else:
+            ok = effective == "in" or (effective == "borderline" and cfg["borderline"] == "include")
+        if ok is None:
+            status = "waiting"
+        elif not ok:
+            status = "out"
+        elif t in board:
+            status = "on_board"
+        else:
+            status = "eligible_below_cutoff"
+        rank, score = rank_of.get(t, (None, None))
+        rows.append({
+            "ticker": t, "name": (facts.get(t) or {}).get("name", ""),
+            "verdict": v["verdict"] if v else None, "reason": v["reason"] if v else "",
+            "basis": v["basis"] if v else None, "judged_at": v["judged_at"] if v else None,
+            "score": score, "rank": rank, "on_board": t in board, "pinned": t in pins, "held": t in held,
+            "override": ({"action": ov["action"], "note": ov.get("note", ""), "at": ov.get("at")} if ov else None),
+            "override_predates_dna": bool(ov) and _predates(ov.get("at"), saved_at),
+            "named_at_creation": t in seeds, "status": status})
+    return rows, counts, loaded.error

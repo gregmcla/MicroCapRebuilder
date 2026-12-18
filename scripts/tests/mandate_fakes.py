@@ -93,3 +93,16 @@ def companies(*tickers, summary="A company that makes things."):
     """Company dicts in the shape `call_batch` takes."""
     return [{"ticker": t, "name": f"{t} Inc", "sector": "Technology", "industry": "Software",
              "market_cap_usd": 1e9, "summary": summary} for t in tickers]
+
+
+def mandate_config(dna="Invest only in AI companies.", **gate):
+    """A valid V5 desk config with the mandate gate on (enforce unless `mode` is given)."""
+    from portfolio_config import migrate_config_document
+    legacy = {"starting_capital": 1_000_000.0, "ai_driven": True, "default_stop_loss_pct": 8.0,
+              "risk_per_trade_pct": 10.0, "max_position_pct": 15.0, "max_positions": 10,
+              "enforce_max_positions": True, "strategy_dna": dna,
+              "mandate_gate": {"mode": "enforce", **gate},
+              "enhanced_trading": {"layer3": {"enable_composition": True, "sector_limit_pct": 40.0,
+                                              "correlation_threshold": 0.7, "max_correlated_positions": 3,
+                                              "top3_limit_pct": 45.0, "correlation_lookback_days": 60}}}
+    return migrate_config_document(legacy)
