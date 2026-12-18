@@ -564,6 +564,44 @@ while Settings has unsaved edits. Decision traces now load when written by a new
 build (unknown fields are ignored on read), so a later Phase 2 release can roll back.
 Plan: `docs/superpowers/plans/2026-12-18-talk-first-desk-chat.md`.
 
+Talk First, Phases 2–4: run plans and the desk chat (2026-12-18, on main, not
+released; release boundary C, shipped once with Phase 1). A desk can hold one
+approved run plan in `data/portfolios/{id}/talk/active_plan.json`
+(`scripts/talk_plan.py`): up to 12 limits (followed strictly) and 12 goals
+(attempted), each `{text, tickers}` (at most 10 tickers, 400 characters), plus notes.
+Every event goes to `talk/plan_history.jsonl`. The desk's next Analyze reads the plan
+just before the AI step, adds an OPERATOR PLAN block (with a book baseline for each
+named ticker) to the PM brief and a `plan_response` field to the schema, and records the
+plan and the PM's answer on the decision trace. It retires the plan after the trace is
+saved, compare-and-swap, so a plan approved mid-run survives. **With no plan, the
+prompt, schema and behaviour are byte-for-byte unchanged** (golden-prompt and
+integration tests). An unreadable plan runs the Analyze unsteered and says so. Plans
+never touch config, books, stops, sizing, the risk layer, validation, the constraint
+engine or approval. Trade Review (both views and the phone) shows the plan, the PM's
+response, system departures, and rows that touch a limited name. The desk page shows
+"A plan is waiting…" with Withdraw, or "Use it again" after it is used or withdrawn.
+Routes: `GET /api/{id}/talk/plan`, `POST …/plan/approve|withdraw|reactivate`.
+By hand: `./mcr plan show <id>`, `./mcr plan set <id> --file plan.json` with
+`{"limits":[{"text":"…","tickers":["FRO"]}],"goals":[…],"notes":"…"}` (needs at
+least one item; replaces any waiting plan), `./mcr plan withdraw <id>`, and
+`./mcr plan reactivate <id>`.
+The chat (`scripts/talk_chat.py`, `talk_context.py`, `talk_transport.py`) runs on
+`claude-opus-5-5` with server-side fallbacks (beta `server-side-fallback-2026-07-01`). It
+works from a frozen context: DNA, mission, books (last saved prices, stored stops),
+recent trades, vetoes, observations, the last three Analyze calls, the journal, market
+and candidates, as of one stamp shown to the operator. Chats are stored in `talk/{chat_id}.jsonl`, one turn at a time (a flock;
+a second turn gets 409). Each chat has a $3.00 spend limit, priced per attempt, and an
+ordinary turn is refused unless the room for one Make a plan is left. "Make a plan"
+asks for a structured draft; the operator edits it and approves it, optionally with
+"Approve and Analyze". Routes: `POST /api/{id}/talk`, `GET …/talk/{chat}` and
+`…/progress`, and `POST …/turn` and `…/plan-draft`. The UI is a "Talk first" drawer in
+Classic and a "Talk First" window in Liquid Metal (`#/portfolio/{id}/talk`). It has no
+phone entry: the phone shows the desk. A missing Anthropic key gives a 503 with words.
+The preview harness fakes every state with `?talk=1|refusal|fallback|ceiling|busy|nokey`.
+Not yet run against the real model (paid checks pending): a steered Analyze from
+`mcr plan set`, a two-turn cache/fallback call, and a real chat → steered Analyze
+after release.
+
 Manual Sell with no live quote (2026-12-18, on main, not released). `POST /api/{pid}/sell/{ticker}`
 accepts an optional `price` for a held name that has been delisted or bought out. It is refused
 (400) unless finite and at least $0.01, refused (409) when `fetch_prices_batch` can price the
