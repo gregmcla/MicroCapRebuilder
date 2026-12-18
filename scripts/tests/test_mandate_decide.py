@@ -78,7 +78,8 @@ def test_collapse_under_half_median_blocks():
     d = _decide(v, history=hist)
     assert not d.passed
     assert d.reason == "mandate gate: only 30 names eligible, under half this desk's usual 80; board kept"
-    assert _decide(v, history=hist[:1] + [{"mode": "enforce", "status": "pass", "eligible": 40}]).passed
+    assert _decide(v, history=hist[:1] + [{"mode": "enforce", "status": "pass",
+                                             "dna_hash": ms.dna_hash(DNA), "eligible": 40}]).passed
 
 
 def test_collapse_ignores_shadow_and_blocked_rows():
@@ -251,3 +252,37 @@ def test_default_history_reads_scan_health(tmp_path):
                        mandate={"mode": "enforce", "status": "pass", "dna_hash": ms.dna_hash(DNA), "eligible": 40})
     d = mg.decide(PID, CFG, pool=list(v), core=set(), board_before=60)
     assert not d.first_enforced
+
+
+EXCLUDE = {**CFG, "mandate_gate": {"mode": "enforce", "borderline": "exclude"}}
+
+
+def test_dropping_borderline_is_not_a_collapse():
+    """AI Frontier 2026-12-18: 239 eligible fell to 92 on the setting alone, and
+    the blocked scan could never lower its own baseline."""
+    v = _mix(30, 20, 60)
+    _seed(v)
+    h = ms.dna_hash(DNA)
+    old = [{"mode": "enforce", "status": "pass", "dna_hash": h, "eligible": 90}]   # no borderline_policy key
+    d = _decide(v, history=old, config=EXCLUDE)
+    assert d.passed and d.first_enforced and d.block["borderline_policy"] == "exclude"
+    # Under the new setting its own history still catches a real collapse.
+    same = [{**old[0], "borderline_policy": "exclude"}]
+    assert not _decide(v, history=same, config=EXCLUDE).passed
+
+
+def test_narrower_dna_is_not_a_collapse():
+    v = _mix(30, 70)
+    _seed(v)
+    assert _decide(v, history=[{"mode": "enforce", "status": "pass", "dna_hash": "older", "eligible": 400}]).passed
+
+
+def test_fit_is_in_verdicts_in_overrides_and_pins():
+    v = _mix(30, 10, 25)
+    _seed(v)
+    b = sorted(t for t in v if t[0] == "B")
+    ms.append_override(PID, b[0], "in")
+    d = _decide(v, core={b[1]})
+    assert d.fit == {t for t in v if t[0] == "I"} | {b[0], b[1]}
+    rows = [(b[2], 90), (b[0], 80), (b[3], 70)]
+    assert d.fit_first(rows) == [rows[1], rows[0], rows[2]]

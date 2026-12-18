@@ -291,6 +291,16 @@ class GateDecision:
     excluded: set          # judged names that may not be added
     first_enforced: bool
     block: dict            # the scan-health `mandate` block
+    fit: set = field(default_factory=set)  # eligible names judged in (or pinned / overridden in)
+
+    def fit_first(self, rows: list, ticker=lambda r: r[0]) -> list:
+        """`rows` with clear fits ahead of borderline names, order otherwise kept.
+
+        Borderline names fill the slots the fits leave. Ranked together on the
+        generic composite, they took 50 of AI Frontier's 75 slots while Meta,
+        Micron and KLA sat below the cut (2026-12-18).
+        """
+        return sorted(rows, key=lambda r: ticker(r) not in self.fit)
 
 
 def _norm_set(items) -> list:
@@ -345,7 +355,7 @@ def decide(pid: str, config: dict, *, pool: list, core: set, board_before: Optio
     counted = counted_rows(pool, loaded.by_ticker, facts, now)
     judged = {t for t in pool if t in counted or t in overrides}
 
-    eligible_pool, excluded = set(), set()
+    eligible_pool, excluded, fit = set(), set(), set()
     for t in pool:
         if t not in judged:
             continue
@@ -358,10 +368,13 @@ def decide(pid: str, config: dict, *, pool: list, core: set, board_before: Optio
             v = counted[t]["verdict"]
             ok = v == "in" or (v == "borderline" and cfg["borderline"] == "include")
         (eligible_pool if ok else excluded).add(t)
+        if ok and (ov == "in" or counted[t]["verdict"] == "in"):
+            fit.add(t)
     core_out = {t for t in core_all if (overrides.get(t) or {}).get("action") == "out"}
     core_final = core_all - core_out
     excluded = (excluded - core_final) | core_out
     eligible = (eligible_pool | core_final) - core_out
+    fit = (fit | core_final) - core_out
     non_core = eligible - core_final
 
     failed = (run.failed & pool_set) if run else set()
@@ -370,8 +383,14 @@ def decide(pid: str, config: dict, *, pool: list, core: set, board_before: Optio
 
     if history is None:
         history = scan_health.mandate_history(pid, None)
-    enforced = [b for b in history if b.get("mode") == "enforce" and b.get("status") == "pass"]
-    first_enforced = not any(b.get("dna_hash") == dna_h for b in enforced)
+    # Only scans under the same DNA and borderline setting are comparable. A
+    # blocked scan never joins this history, so comparing across an edit that
+    # legitimately halves the eligible count would keep the old board forever.
+    # Blocks written before `borderline_policy` existed all ran on "include".
+    enforced = [b for b in history if b.get("mode") == "enforce" and b.get("status") == "pass"
+                and b.get("dna_hash") == dna_h
+                and b.get("borderline_policy", "include") == cfg["borderline"]]
+    first_enforced = not enforced
 
     kept = "no board built yet" if not board_before else "board kept"
     minimum = min(MIN_ELIGIBLE, scan_health.minimum_healthy_board(config))
@@ -409,7 +428,7 @@ def decide(pid: str, config: dict, *, pool: list, core: set, board_before: Optio
     status = "shadow" if shadow else ("pass" if reason is None else "blocked")
     verdict_counts = {k: sum(1 for r in counted.values() if r["verdict"] == k) for k in mandate_store.VERDICTS}
     block = {
-        "mode": mode, "dna_hash": dna_h, "pool": len(pool),
+        "mode": mode, "dna_hash": dna_h, "borderline_policy": cfg["borderline"], "pool": len(pool),
         "in": verdict_counts["in"], "out": verdict_counts["out"], "borderline": verdict_counts["borderline"],
         "waiting": len(waiting), "failed": len(failed),
         "overrides_applied": sum(1 for t in pool if t in overrides),
@@ -420,7 +439,7 @@ def decide(pid: str, config: dict, *, pool: list, core: set, board_before: Optio
         "status": status, "reason": reason, "first_enforced": first_enforced,
     }
     return GateDecision(mode=mode, passed=passed, reason=reason, eligible=eligible, core=core_final,
-                        excluded=excluded, first_enforced=first_enforced, block=block)
+                        excluded=excluded, first_enforced=first_enforced, block=block, fit=fit)
 
 
 # ── the scan step ─────────────────────────────────────────────────────────────
@@ -458,8 +477,8 @@ def scan_step(pid: str, config: dict, *, ranked: list, scanned: Optional[set], e
 def write_shadow(pid: str, decision: GateDecision, would_be: list, board_now: list) -> None:
     """Record what an enforcing scan would have built, without building it.
 
-    `would_be` is the pins plus the first `max_tickers` eligible names by
-    blended score. The doc is `mandate_shadow.json` beside the desk's other
+    `would_be` is the pins plus the first `max_tickers` eligible names, clear
+    fits first and then by blended score. The doc is `mandate_shadow.json` beside the desk's other
     runtime files; the board itself is not touched.
     """
     now_set, would_set = set(board_now), set(would_be)

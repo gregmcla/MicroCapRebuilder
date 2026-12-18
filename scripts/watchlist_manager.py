@@ -180,6 +180,10 @@ class WatchlistManager:
     #: Cycle-scoped, never persisted — explicitly NOT a blacklist or cooldown.
     _last_poor_performer_removals: Set[str] = frozenset()
 
+    #: Names the mandate gate judged a clear fit this cycle; None when no
+    #: enforcing gate ran. Trimming drops borderline names before these.
+    _mandate_fit: Optional[Set[str]] = None
+
     def __init__(self, portfolio_id: str = None):
         self.portfolio_id = portfolio_id
         self.config = load_config_from_files(portfolio_id) if portfolio_id else load_config()
@@ -1222,8 +1226,8 @@ class WatchlistManager:
             # Record the would-be board; candidates and core stay exactly as
             # they are, so the real board is built as today.
             try:
-                top = ScoreStore(self.portfolio_id).get_top_by_blended(
-                    n=self.max_tickers, delta_weight=0.3, allowed=decision.eligible - fossils)
+                top = decision.fit_first(ScoreStore(self.portfolio_id).get_top_by_blended(
+                    n=None, delta_weight=0.3, allowed=decision.eligible - fossils))[:self.max_tickers]
                 would_be = sorted(decision.core) + [t for t, _c, _d in top if t not in decision.core]
                 mandate_gate.write_shadow(self.portfolio_id, decision,
                                           would_be[:max(self.max_tickers, len(decision.core))],
@@ -1231,15 +1235,23 @@ class WatchlistManager:
             except Exception as exc:
                 print(f"[watchlist] mandate shadow record failed (non-fatal): {exc}")
             return False, core_tickers, candidates
-        top = ScoreStore(self.portfolio_id).get_top_by_blended(
-            n=self.max_tickers * 2, delta_weight=0.3, allowed=decision.eligible - fossils)
+        # Clear fits rank ahead of borderline names, and before the 2N cut.
+        top = decision.fit_first(ScoreStore(self.portfolio_id).get_top_by_blended(
+            n=None, delta_weight=0.3, allowed=decision.eligible - fossils))[:self.max_tickers * 2]
         narrowed: Dict[str, Dict] = {
             t: {"composite": c, "delta": d, "source": "SCORE_ALL"} for t, c, d in top}
         for t, meta in candidates.items():
             if t in decision.eligible and t not in narrowed and t not in fossils:
                 narrowed[t] = meta
+        # Live-discovered extras were appended last; a fit among them still goes first.
+        narrowed = dict(decision.fit_first(list(narrowed.items())))
+        self._mandate_fit = decision.fit
         stats["mandate_force_rebuild"] = decision.first_enforced
         return False, set(decision.core), narrowed
+
+    def _is_borderline(self, ticker: str) -> bool:
+        """True when this cycle's enforcing gate let `ticker` in as borderline only."""
+        return self._mandate_fit is not None and ticker not in self._mandate_fit
 
     def _merge_discovered_candidates(self, pool: Dict[str, Dict],
                                      discovered_stocks) -> int:
@@ -1347,6 +1359,7 @@ class WatchlistManager:
         from mandate_gate import gate_config as _mandate_gate_config
         _mandate_mode = _mandate_gate_config(self.config)["mode"]
         _gated = stage3 or _determ or _mandate_mode == "enforce"
+        self._mandate_fit = None
 
         # Scan Contract (Phase 1): open a start-of-scan health record so a
         # hung or killed scan is a visible status:running with a deadline,
@@ -2051,7 +2064,7 @@ class WatchlistManager:
         for sector, sector_entries in by_sector.items():
             if len(sector_entries) > max_per_sector:
                 # Sort by discovery score (keep highest)
-                sector_entries.sort(key=lambda x: x.discovery_score, reverse=True)
+                sector_entries.sort(key=lambda x: (self._is_borderline(x.ticker), -x.discovery_score))
 
                 # Remove lowest scoring (but not core)
                 for entry in sector_entries[max_per_sector:]:
@@ -2132,7 +2145,7 @@ class WatchlistManager:
             core_here = [e for e in sector_entries if e.ticker in core_tickers]
             non_core = [e for e in sector_entries if e.ticker not in core_tickers]
             available = max(0, max_per_sector - len(core_here))
-            non_core.sort(key=lambda e: (-e.discovery_score, e.ticker))
+            non_core.sort(key=lambda e: (self._is_borderline(e.ticker), -e.discovery_score, e.ticker))
             for entry in non_core[available:]:
                 to_remove.add(entry.ticker)
                 removed_by_sector[sector] = removed_by_sector.get(sector, 0) + 1
@@ -2269,7 +2282,7 @@ class WatchlistManager:
                 e for e in entries
                 if e.status == "ACTIVE" and _sector_matches(e.sector, [sector])
             ]
-            sector_entries.sort(key=lambda x: x.discovery_score, reverse=True)
+            sector_entries.sort(key=lambda x: (self._is_borderline(x.ticker), -x.discovery_score))
             for entry in sector_entries[limit:]:
                 if entry.ticker not in core_tickers:
                     to_remove.add(entry.ticker)

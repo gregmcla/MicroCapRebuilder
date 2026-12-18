@@ -430,3 +430,50 @@ def test_scores_unavailable_blocks_enforce(isolated):
         stats = _run(mgr, removals=("LOSER",))
     _assert_preserved(isolated, mgr, before, stats)
     assert "scores unavailable" in scan_health.read(PID)["reasons"][0]
+
+
+# ── clear fits before borderline ────────────────────────────────────────────
+
+def _seed_mixed(n_border, n_in):
+    """Borderline names outscore every clear fit, as IBM outscored Micron."""
+    borders = [f"BRD{i:03d}" for i in range(n_border)]
+    ins = [f"IN{i:03d}" for i in range(n_in)]
+    _seed_scores(PID, borders + ins)
+    _seed_verdicts({**{t: "borderline" for t in borders}, **{t: "in" for t in ins}})
+    return borders, ins
+
+
+def test_fits_take_slots_first_and_borderline_fills_the_rest(isolated):
+    borders, ins = _seed_mixed(120, 30)          # 120 borderline > the 2N cut of 100
+    mgr = _mgr(isolated, gate={"mode": "enforce"})
+    _run(mgr)
+    assert _board(mgr) == set(ins) | set(borders[:20])
+
+
+@pytest.mark.parametrize("stage3", [False, True])
+def test_sector_cap_drops_borderline_before_fits(isolated, monkeypatch, stage3):
+    import watchlist_manager as wm
+    mgr = _mgr(isolated, gate={"mode": "enforce"}, max_tickers=40)
+    mgr.discovery_config["max_sector_pct"] = 25.0
+    monkeypatch.setattr(wm, "stage3_enabled", lambda cfg: stage3)
+    _seed_board(mgr, [f"BRD{i}" for i in range(20)] + [f"IN{i}" for i in range(20)])
+    entries = mgr._load_watchlist()
+    for e in entries:
+        e.discovery_score = 90.0 if e.ticker.startswith("BRD") else 50.0
+    mgr._save_watchlist(entries)
+    mgr._mandate_fit = {f"IN{i}" for i in range(20)}
+    mgr.balance_sectors()
+    board = _board(mgr)
+    assert len(board) == 10 and all(t.startswith("IN") for t in board)
+
+
+def test_sector_cap_without_a_gate_still_keeps_the_best_scores(isolated):
+    mgr = _mgr(isolated, gate=None, max_tickers=40)
+    mgr.discovery_config["max_sector_pct"] = 25.0
+    _seed_board(mgr, [f"T{i:02d}" for i in range(40)])
+    entries = mgr._load_watchlist()
+    for i, e in enumerate(entries):
+        e.discovery_score = float(i)
+    mgr._save_watchlist(entries)
+    mgr.balance_sectors()
+    assert _board(mgr) == {f"T{i:02d}" for i in range(30, 40)}

@@ -152,7 +152,8 @@ This is the part that matters most in this codebase. The rules:
 2. **Coverage rules the board, not the clock.** After judging, the gate counts the pool: judged, waiting, failed. It passes only if:
    - at least 95% of the pool has a verdict for the current DNA hash;
    - at least 20 names are eligible (or the desk's minimum healthy board, if lower);
-   - the eligible count hasn't collapsed below half of this desk's median over its last five healthy gated scans (catches a prompt or model fault that suddenly says "out" to everything).
+   - the eligible count hasn't collapsed below half of this desk's median over its last five healthy gated scans (catches a prompt or model fault that suddenly says "out" to everything). Only scans under the same DNA and the same borderline setting count: a blocked scan never joins the history, so comparing across an edit that legitimately halves the count would keep the old board forever (AI Frontier, 2026-12-18).
+   - clear fits take board slots first and borderline names fill what's left; the sector cap drops borderline names first too (Greg, 2026-12-18).
 
    A failure on any of these preserves the previous board exactly as the existing gates do: no board rewrite, no removal events, no backup minted. Scan health records the run as degraded, with a plain reason such as "mandate gate: 212 of 557 names have no verdict (model unavailable); board kept".
 3. **Under 5% waiting, the board is built** from judged names, and the waiting few are simply not eligible yet. A brand-new listing waits a day at most. This is the one place a partly judged run writes a board, and the health record says how many names were waiting.

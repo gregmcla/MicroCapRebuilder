@@ -612,7 +612,7 @@ response carries `price_source` (`operator` or `market`). Buy still needs a live
 Sell in Classic and Liquid Metal (and the phone, which uses Classic) shows a price field
 prefilled with the position's last price when the quote request returns 404.
 
-Mandate gate (2026-12-18, on main, built and tested, not released). A per-desk gate that judges
+Mandate gate (2026-12-18, live since v70; enforcing on aifrontier, agenteconomy and paperworkarbitrage). Clear fits take board slots first and borderline names fill the rest, also under the sector cap; the collapse check compares only scans under the same DNA and borderline setting (v71). A per-desk gate that judges
 every company in the desk's scored pool once against its Strategy DNA (in, out or borderline, with a
 one-line reason; `claude-sonnet-5-5`, structured output, batches of 40) and builds the watchlist only
 from eligible names plus Greg's pins. It is the third write gate in `watchlist_manager._run_update_cycle`
