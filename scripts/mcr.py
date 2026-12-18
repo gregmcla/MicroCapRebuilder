@@ -17,6 +17,8 @@ the shared path (scripts/analysis_service.py + execute_approved_actions).
     mcr config ignored [--desk ID]            settings nothing reads
     mcr config prune --desk ID | --all [--apply]   remove them (dry run unless --apply)
     mcr plan show|set|withdraw|reactivate ID [--file plan.json]   Talk First run plan
+    mcr mandate judge DESK [--yes]            mandate gate full pass: estimate, then (--yes) paid run
+    mcr mandate status DESK                   verdict counts, last pass, today's spend
 
 Authorization model: `mcr approve` is the same human gate as approving in the
 dashboard (explicit confirmation of AI proposals). `mcr trade` needs no
@@ -1099,6 +1101,15 @@ def cmd_factors(args) -> int:
     return 0
 
 
+# ── mandate gate ──────────────────────────────────────────────────────────────
+
+def cmd_mandate(args) -> int:
+    import mandate_gate
+    if args.mandate_cmd == "judge":
+        return mandate_gate.cli_judge(args.desk, yes=args.yes)
+    return mandate_gate.cli_status(args.desk)
+
+
 # ── parser ────────────────────────────────────────────────────────────────────
 
 
@@ -1235,6 +1246,16 @@ def build_parser() -> argparse.ArgumentParser:
     ln.add_argument("--apply", action="store_true",
                     help="rewrite the ledger (locked, backed up, atomic, verified); needs --desk")
     ln.set_defaults(fn=cmd_ledger)
+
+    md = sub.add_parser("mandate", help="mandate gate: judge a desk's companies against its DNA")
+    mdsub = md.add_subparsers(dest="mandate_cmd", required=True)
+    mj = mdsub.add_parser("judge", help="full pass: show the estimate; --yes starts it (paid)")
+    mj.add_argument("desk")
+    mj.add_argument("--yes", action="store_true", help="run the pass and spend the money")
+    mj.set_defaults(fn=cmd_mandate)
+    ms_ = mdsub.add_parser("status", help="verdict counts, last pass, today's spend")
+    ms_.add_argument("desk")
+    ms_.set_defaults(fn=cmd_mandate)
 
     c = sub.add_parser("create", help="hire a PM: mandate → interview → atomic birth")
     c.add_argument("id", help="portfolio id (kebab-case)")

@@ -11,6 +11,8 @@ verdict. This module holds the logic; routes and the scan are thin callers.
 
 Sections: config -> judge -> decide -> scan step -> full pass -> summary.
 """
+import fcntl
+import json
 import logging
 import math
 import statistics
@@ -461,3 +463,221 @@ def write_shadow(pid: str, decision: GateDecision, would_be: list, board_now: li
         "would_add": sorted(would_set - now_set),
         "block": decision.block,
     })
+
+
+# ── full pass ─────────────────────────────────────────────────────────────────
+
+PASS_DEADLINE_S = 1800
+NO_KEY_MESSAGE = "No Anthropic key is set on this server."
+
+
+class PassRunning(RuntimeError):
+    """A full pass already holds this desk's pass lock."""
+
+
+def _core_tickers(pid: str) -> list:
+    """Pinned tickers from core_watchlist.jsonl (dict or bare-string lines)."""
+    import data_files
+    path = data_files.get_core_watchlist_file(pid)
+    out = []
+    try:
+        lines = path.read_text().splitlines() if path.exists() else []
+    except OSError as exc:
+        log.error("core watchlist for %s unreadable: %s", pid, exc)
+        return []
+    for raw in lines:
+        try:
+            row = json.loads(raw)
+        except ValueError:
+            continue
+        if isinstance(row, dict) and row.get("ticker"):
+            out.append(row["ticker"])
+        elif isinstance(row, str):
+            out.append(row)
+    return out
+
+
+def _creation_seeds(pid: str) -> list:
+    """Companies the creation interview named (curated_universe.json), as day_zero reads them."""
+    import data_files
+    path = data_files.get_core_watchlist_file(pid).parent / "curated_universe.json"
+    try:
+        doc = json.loads(path.read_text()) if path.exists() else {}
+    except (OSError, ValueError):
+        return []
+    out = []
+    for section in (doc.values() if isinstance(doc, dict) else []):
+        if isinstance(section, dict):
+            for tier in ("tier_1_core", "tier_2_extended"):
+                out.extend(section.get(tier) or [])
+    return [str(t) for t in out]
+
+
+def pass_pool(pid: str, config: Optional[dict] = None) -> list:
+    """Every name a full pass judges, best rank first: fresh scored names, then
+    pins, then the companies named at creation.
+
+    Builder's call: universe names that never scored are not judged. They
+    cannot rank, so judging them would cost money with no effect on the board.
+    """
+    from score_store import ScoreStore
+    ranked = [t for t, _c, _d in ScoreStore(pid).get_top_by_blended(n=None, delta_weight=0.3)]
+    return _norm_set(ranked + _core_tickers(pid) + _creation_seeds(pid))
+
+
+def estimate_pass(pid: str, config: dict) -> dict:
+    """What a full pass would send and cost right now. Reads only."""
+    cfg = gate_config(config)
+    dna = (config or {}).get("strategy_dna") or ""
+    pool = pass_pool(pid, config)
+    facts = company_facts(pool)
+    waiting = [t for t in pool if t not in facts]
+    loaded = mandate_store.load_verdicts(pid, mandate_store.dna_hash(dna))
+    now = datetime.now()
+    todo = [t for t in pool if t in facts and verdict_status(
+        loaded.by_ticker.get(t), mandate_store.facts_hash(facts[t]), now) != "current"]
+    todo = todo[:cfg["max_names_per_pass"]]
+    size = mandate_model.BATCH_SIZE
+    batches = [todo[i:i + size] for i in range(0, len(todo), size)]
+    est = round(sum(mandate_model.estimate_request_usd(len(b)) for b in batches), 2)
+    return {"names": len(todo), "waiting_for_facts": len(waiting), "requests": len(batches),
+            "est_usd": est, "max_names": cfg["max_names_per_pass"],
+            "usd_left_today": round(max(0.0, cfg["max_usd_per_day"] - mandate_store.spent_today_usd(pid)), 2)}
+
+
+def pass_status(pid: str) -> dict:
+    """The last pass's status doc. `running` is believed only while the pass
+    lock is held; otherwise the process died mid-pass and it reads `interrupted`."""
+    doc = mandate_store.read_json(mandate_store.pass_status_path(pid))
+    if doc is None:
+        return {"status": "none"}
+    if doc.get("status") == "running" and not mandate_store.pass_running(pid):
+        doc = {**doc, "status": "interrupted"}
+    return doc
+
+
+def full_pass_exists(pid: str, dna_hash_value: str) -> bool:
+    """True when at least 95% of the pass pool has a verdict under this DNA hash."""
+    pool = pass_pool(pid)
+    if not pool:
+        return False
+    have = mandate_store.load_verdicts(pid, dna_hash_value).by_ticker
+    return sum(1 for t in pool if t in have) / len(pool) >= COVERAGE_MIN
+
+
+def run_full_pass(pid: str, *, client=None, on_progress: Optional[Callable[[int, int], None]] = None,
+                  config: Optional[dict] = None) -> dict:
+    """Judge the whole pass pool. Holds the pass lock for the entire run.
+
+    Raises `PassRunning` if another pass holds it. Writes `mandate_pass.json`
+    as it goes. Returns the final status doc; a failure is a status of
+    `error`, never an exception.
+    """
+    if config is None:
+        import data_files
+        config = data_files.load_config(pid)
+    cfg = gate_config(config)
+    dna = (config or {}).get("strategy_dna") or ""
+    lock_path = mandate_store.pass_lock_path(pid)
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with lock_path.open("a") as lock:
+        try:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise PassRunning(f"a full pass is already running for {pid}") from None
+        try:
+            return _run_pass_locked(pid, config, cfg, dna, client, on_progress)
+        finally:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+
+
+def _run_pass_locked(pid, config, cfg, dna, client, on_progress) -> dict:
+    path = mandate_store.pass_status_path(pid)
+    dna_h = mandate_store.dna_hash(dna)
+    doc = {"status": "running", "started_at": datetime.now().isoformat(timespec="seconds"),
+           "done": 0, "total": 0, "dna_hash": dna_h}
+    try:
+        if not dna.strip():
+            raise ValueError("This desk has no strategy DNA to judge by.")
+        doc["total"] = estimate_pass(pid, config)["names"]
+        mandate_store.write_json_atomic(path, doc)
+
+        def progress(done: int, total: int) -> None:
+            doc.update(done=done, total=total)
+            mandate_store.write_json_atomic(path, doc)
+            if on_progress is not None:
+                on_progress(done, total)
+
+        use = client if client is not None else mandate_model.get_client()
+        run = judge(pid, dna, pass_pool(pid, config), client=use, kind="pass",
+                    max_names=cfg["max_names_per_pass"], max_usd_per_day=cfg["max_usd_per_day"],
+                    deadline_s=PASS_DEADLINE_S, concurrency=PASS_CONCURRENCY, on_progress=progress)
+        error = None
+        if run.stop_reason == "no_client":
+            error = NO_KEY_MESSAGE
+        elif run.store_error:
+            error = run.store_error
+        elif run.sent and not run.judged:
+            error = run.errors[0] if run.errors else "no batch could be judged"
+        doc.update(status="error" if error else "complete", error=error,
+                   finished_at=datetime.now().isoformat(timespec="seconds"),
+                   cost_usd=run.cost_usd, judged=run.judged, failed=len(run.failed),
+                   skipped=len(run.skipped), waiting=len(run.waiting), stop_reason=run.stop_reason)
+    except Exception as exc:  # a pass never raises; the panel reads the status doc
+        log.error("mandate pass for %s failed: %s", pid, exc)
+        doc.update(status="error", error=str(exc) or type(exc).__name__,
+                   finished_at=datetime.now().isoformat(timespec="seconds"))
+    try:
+        mandate_store.write_json_atomic(path, doc)
+    except OSError as exc:
+        log.error("mandate pass status for %s not written: %s", pid, exc)
+    return doc
+
+
+# ── command line ──────────────────────────────────────────────────────────────
+
+def cli_judge(pid: str, yes: bool, out=print) -> int:
+    """`mcr mandate judge <desk> [--yes]`: print the estimate; with --yes, run the pass."""
+    import data_files
+    config = data_files.load_config(pid)
+    if not (config.get("strategy_dna") or "").strip():
+        out(f"{pid} has no strategy DNA to judge by.")
+        return 1
+    est = estimate_pass(pid, config)
+    wait = f" ({est['waiting_for_facts']} waiting for company data)" if est["waiting_for_facts"] else ""
+    out(f"{pid}: {est['names']} companies to judge in {est['requests']} requests, "
+        f"about ${est['est_usd']:.2f}{wait}. Left in today's budget: ${est['usd_left_today']:.2f}.")
+    if not yes:
+        out("Add --yes to start (paid).")
+        return 0
+    try:
+        doc = run_full_pass(pid, config=config)
+    except PassRunning as exc:
+        out(str(exc))
+        return 1
+    if doc.get("status") == "error":
+        out(f"The full pass failed: {doc.get('error')}")
+        return 1
+    out(f"Judged {doc.get('judged', 0)} companies, ${doc.get('cost_usd', 0.0):.2f} spent"
+        + (f"; {doc['failed']} couldn't be judged" if doc.get("failed") else "")
+        + (f"; {doc['skipped']} left for later ({doc['stop_reason']})" if doc.get("skipped") else "") + ".")
+    out(f"Next scan rebuilds the board; or run: mcr fetch --portfolio {pid} --scan")
+    return 0
+
+
+def cli_status(pid: str, out=print) -> int:
+    """`mcr mandate status <desk>`: the gate's mode, verdict counts and the last pass."""
+    import data_files
+    config = data_files.load_config(pid)
+    cfg = gate_config(config)
+    dna_h = mandate_store.dna_hash(config.get("strategy_dna") or "")
+    loaded = mandate_store.load_verdicts(pid, dna_h)
+    counts = {k: sum(1 for r in loaded.by_ticker.values() if r["verdict"] == k) for k in mandate_store.VERDICTS}
+    status = pass_status(pid)
+    out(f"{pid}: mandate gate {cfg['mode']}; {counts['in']} in, {counts['borderline']} borderline, "
+        f"{counts['out']} out judged under the current DNA.")
+    out(f"Last full pass: {status.get('status')}"
+        + (f", ${status['cost_usd']:.2f}" if isinstance(status.get("cost_usd"), (int, float)) else "")
+        + (f" ({status['done']} of {status['total']})" if status.get("status") == "running" else "") + ".")
+    out(f"Spent today: ${mandate_store.spent_today_usd(pid):.2f} of ${cfg['max_usd_per_day']:.2f}.")
+    return 0
