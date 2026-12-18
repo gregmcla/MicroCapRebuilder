@@ -20,7 +20,7 @@
 - Plans never override stops, sizing, the risk layer, validation, the constraint engine or approval.
 - Chat model: `claude-opus-5-5`, `output_config.effort: "high"`, adaptive thinking with `display: "summarized"`, whatever the desk's PM model is. The run itself keeps the desk's own model.
 - Server-side fallbacks: beta header `server-side-fallback-2026-07-01`, body field `fallbacks: "default"`, sent through `client.beta.messages.stream(..., betas=[...], extra_body={"fallbacks": "default"})` on the pinned SDK (verified in Task 3.1).
-- Token ceiling: `TALK_INPUT_CEILING = 150_000` cumulative input tokens per chat (uncached + cache-write + cache-read, every attempt in `usage.iterations`), checked server-side before each model call.
+- Spend ceiling: `TALK_COST_CEILING_USD = 3.00` per chat, checked server-side before each model call. Cost of a call = uncached input x $4/M + cache writes x $5/M (1.25x) + cache reads x $0.20/M + output (thinking included) x $20/M, summed over every attempt in `usage.iterations`; prices live in one table keyed by the model that served the attempt, so a fallback is priced as its own model. (Replaces a 150K cumulative-input-token ceiling, which counted cache reads and stopped a chat after 3-5 messages.)
 - Real model calls cost money. Unit tests mock the client (`httpx.MockTransport` or a fake client). Any step that calls a real model is marked **needs Greg's OK** and is not run without it.
 - Every UI task covers Classic (`dashboard/src/control-room/...` outside `world/`) and Liquid Metal (`world/`). The phone must not break; it may show that a plan exists. No phone chat.
 - Greg's design rules: no coloured accent edges on cards; no status dots beside names or status lines; no fat or split pills; no tracked ALL-CAPS tags. Follow each view's existing casing (Classic sentence case, Liquid Metal title case in headings and summaries). Read every displayed word in every state before calling a UI task done.
@@ -33,7 +33,7 @@
 1. **A plan is approved while an Analyze that read the old plan is still running.** Expected: the run retires only the plan it read (compare-and-swap on `plan_id`); the new plan stays active for the next run. Test: `test_retire_is_compare_and_swap` (Task 2.1) and `test_new_plan_approved_mid_run_survives` (Task 2.5).
 2. **`talk/active_plan.json` is corrupt or unreadable.** Expected: the run proceeds unsteered, logs an error, and Trade Review says first that the plan could not be read; it never silently runs as if no plan existed. Test: `test_unreadable_plan_runs_unsteered_and_says_so` (Task 2.5).
 3. **The plan names a ticker that was neither held nor on the last candidate board at chat time (or was sold since).** Expected: the baseline says so in words; the block still renders; nothing crashes. Test: `test_baseline_marks_unknown_ticker` (Task 2.1), `test_block_prints_baseline_for_days_old_plan` (Task 2.2).
-4. **The chat reaches its token ceiling just as Greg wants a plan.** Expected: ordinary turns stop early enough that "Make a plan" can still run once; the message says how many tokens were used. Test: `test_turn_refused_when_plan_room_would_be_lost` (Task 3.3).
+4. **The chat reaches its spend ceiling just as Greg wants a plan.** Expected: ordinary turns stop early enough that "Make a plan" can still run once; the message says how much the chat has cost so far. Test: `test_turn_refused_when_plan_room_would_be_lost` (Task 3.3).
 5. **A server-side fallback serves a turn (a `fallback` block, a different `model`), or the turn is refused.** Expected: the transcript shows which model answered or that the PM declined, and the next turn's history is echoed by the fallback rules so the API does not reject it. Test: `test_echo_drops_thinking_before_last_fallback`, `test_refusal_recorded_plainly` (Task 3.1, 3.3).
 
 ---
@@ -605,14 +605,14 @@ def test_facts_merge_books_over_candidates(): ...
 - Test: `scripts/tests/test_talk_chat.py`
 
 **Interfaces:**
-- `TALK_INPUT_CEILING = 150_000`. Exceptions: `ChatNotFound`, `TalkBusy`, `CeilingReached(used: int, ceiling: int)`, `NoClient`, `PlanDraftInvalid`.
+- `TALK_COST_CEILING_USD = 3.00`. Exceptions: `ChatNotFound`, `TalkBusy`, `CeilingReached(spent_usd: float, ceiling_usd: float)`, `NoClient`, `PlanDraftInvalid`.
 - Store: `chat_path(pid, chat_id) -> Path` (`talk/{chat_id}.jsonl`, append-only), `progress_path(pid, chat_id) -> Path` (`talk/{chat_id}.progress.json`, atomic writes, `{"status": "running" | "idle", "thinking": str, "started_at"}`), per-chat non-blocking `fcntl` lock `talk/{chat_id}.lock` (held → `TalkBusy`).
-- Records: `{"type": "context", "as_of", "system_text", "facts", "model", "at"}` (first line; the context is frozen for the chat, which keeps the cache prefix stable and history append-only); `{"type": "user", "kind": "message" | "make_plan" | "draft_dna", "text", "at"}`; `{"type": "assistant", "content": [raw blocks], "text", "thinking_summary", "stop_reason", "stop_details", "model", "fell_back", "usage", "input_billed", "at"}`; `{"type": "plan_draft", "draft_id", "draft", "model", "at"}`.
-- `start_chat(pid, *, now=None, load_state=None) -> dict` → `{"chat_id", "as_of", "ceiling", "used": 0}`; refuses a desk not in rotation.
-- `read_chat(pid, chat_id) -> dict` → `{"chat_id", "as_of", "records": [...without system_text], "used", "ceiling", "busy": bool}`.
+- Records: `{"type": "context", "as_of", "system_text", "facts", "model", "at"}` (first line; the context is frozen for the chat, which keeps the cache prefix stable and history append-only); `{"type": "user", "kind": "message" | "make_plan" | "draft_dna", "text", "at"}`; `{"type": "assistant", "content": [raw blocks], "text", "thinking_summary", "stop_reason", "stop_details", "model", "fell_back", "usage", "cost_usd", "at"}`; `{"type": "plan_draft", "draft_id", "draft", "model", "at"}`.
+- `start_chat(pid, *, now=None, load_state=None) -> dict` → `{"chat_id", "as_of", "ceiling_usd", "spent_usd": 0.0}`; refuses a desk not in rotation.
+- `read_chat(pid, chat_id) -> dict` → `{"chat_id", "as_of", "records": [...without system_text], "spent_usd", "ceiling_usd", "busy": bool}`.
 - `build_messages(records: list[dict], next_user_text: str) -> list[dict]`: user records as text, assistant records as `talk_transport.echo_content(content)`, then the new user turn with `cache_control` on its last block. A refused assistant turn is echoed as its (possibly empty) content; a record with no content is skipped together with its user message so roles still alternate.
-- `used_input_tokens(records) -> int` = sum of `input_billed`.
-- `admit(used: int, counted: int, *, kind: str) -> None`: for `kind == "make_plan"` require `used + counted <= TALK_INPUT_CEILING`; for other turns require `used + 2 * counted <= TALK_INPUT_CEILING` so one plan call always fits. **Builder's call** for Review Focus 4.
+- (spend is `spent_usd(records)`, above.)
+- `call_cost_usd(usage, model) -> float` and `spent_usd(records) -> float` (sum over assistant records, stored per record as `cost_usd`). `estimate_turn_usd(counted_input, cached_prefix)` = a conservative estimate of the next call: uncached input for the new tokens, cache read for the prefix, plus 8,000 output tokens. `admit(spent: float, estimate: float, *, kind: str) -> None`: for `kind == "make_plan"` require `spent + estimate <= TALK_COST_CEILING_USD`; for other turns require `spent + 2 * estimate <= TALK_COST_CEILING_USD` so one plan call always fits. **Builder's call** for Review Focus 4.
 - `send_turn(pid, chat_id, text, *, client=None) -> dict`: lock; `count_input_tokens`; `admit`; append the user record; stream with `on_thinking` writing the progress file at most every 0.5 s; append the assistant record; return it. `stop_reason == "refusal"` is recorded, not raised; the record keeps `stop_details`.
 - `draft_plan(pid, chat_id, *, client=None) -> dict`: the same, with user text "Make the plan for the next Analyze from this conversation. Limits are things the run must or must not do; goals are things to attempt. Name tickers where an item is about specific stocks." and `output_format = {"type": "json_schema", "schema": provider_schema(PLAN_DRAFT_SCHEMA)}`, where `PLAN_DRAFT_SCHEMA = obj({"limits": {"type": "array", "items": obj({"text": string(400), "tickers": {"type": "array", "items": string(10)}})}, "goals": <same>, "notes": string(2000)})`; parse the text block, `talk_plan.validate_items`, append a `plan_draft` record, return it. Invalid → `PlanDraftInvalid` with the reason.
 - Client: `ai_review.get_ai_client()`; `None` → `NoClient`.
@@ -636,7 +636,7 @@ def test_no_client_is_explicit(): ...
 - [ ] **Step 2: Run, expect failure:** `.venv/bin/python -m pytest scripts/tests/test_talk_chat.py -v`.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run, expect pass.**
-- [ ] **Step 5: Commit**: "Add Talk First chats with a token ceiling and plan drafts".
+- [ ] **Step 5: Commit**: "Add Talk First chats with a spend ceiling and plan drafts".
 
 ### Task 3.4: Chat endpoints
 
@@ -648,7 +648,7 @@ def test_no_client_is_explicit(): ...
 - `POST ""` → `start_chat`; 409 if not in rotation.
 - `GET "/{chat_id}"` → `read_chat`; `chat_id` pattern `^[0-9a-f]{32}$`.
 - `GET "/{chat_id}/progress"` → the progress file or `{"status": "idle"}`.
-- `POST "/{chat_id}/turn"` body `{"message": str}` (1–4000 chars) → the assistant record. Synchronous, like `POST /analyze`; the UI polls progress meanwhile. `TalkBusy` → 409, `CeilingReached` → 409 with `{"detail", "used", "ceiling"}`, `NoClient` → 503 "No Anthropic key is set on this server.", `ChatNotFound` → 404.
+- `POST "/{chat_id}/turn"` body `{"message": str}` (1–4000 chars) → the assistant record. Synchronous, like `POST /analyze`; the UI polls progress meanwhile. `TalkBusy` → 409, `CeilingReached` → 409 with `{"detail", "spent_usd", "ceiling_usd"}`, `NoClient` → 503 "No Anthropic key is set on this server.", `ChatNotFound` → 404.
 - `POST "/{chat_id}/plan-draft"` → the `plan_draft` record; `PlanDraftInvalid` → 422 with the reason.
 
 - [ ] **Step 1: Failing tests** with `TestClient` and a monkeypatched `talk_chat` client: status codes above; route order (`GET /plan` is not taken as a chat id); approving a draft carries the chat's baseline.

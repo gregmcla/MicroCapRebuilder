@@ -74,7 +74,7 @@ Talk First gives him a conversation with that desk's PM before the run. The PM c
   - **Caching:** put the context in the system prompt with prompt caching, so later turns re-read it cheaply. Caching is new to this codebase.
 - **The call:** Messages API, adaptive thinking, `output_config.effort: "high"`. The API has no streaming endpoint today: the live Analyze view polls a progress file. The first version may poll the same way, showing the thinking summary as it arrives. Server-sent streaming is optional new infrastructure.
 - **Refusals:** check `stop_reason` for `refusal` and show it plainly. Server-side fallbacks (`fallbacks: "default"`, beta `server-side-fallback-2026-07-01`) are wanted. The repo pins `anthropic==0.78.0`, so the builder must confirm the pinned SDK can send them, through `betas` and extra body fields, before relying on it.
-- **Token ceiling:** about 150K cumulative input tokens per chat, enforced server-side before each turn.
+- **Spend ceiling:** $3.00 per chat, worked out from each response's `usage` at Opus 5.5 prices and enforced server-side before each turn. (Changed 2026-12-18 from a 150K-input-token ceiling: counting cache reads, that stopped a chat after 3-5 messages, well short of the 6-10 the cost estimate assumes.)
 - **Storage:** chats are saved per desk, for example `data/portfolios/{id}/talk/{chat_id}.jsonl`, append-only.
 - **Ending the chat:** a "Make a plan" button, or the PM offering one, produces the plan card.
 
@@ -127,7 +127,7 @@ Talk First gives him a conversation with that desk's PM before the run. The PM c
 
 ## Cost
 
-These are my estimates, not measured. A 6–10 message chat costs about $0.50–$1.50, and a long one $2–3. Opus 5.5 costs $4 per million tokens in and $20 out, and cache reads $0.20. The run costs what an Analyze costs today. Add a per-chat token ceiling, reported in the UI, so a runaway chat stops with a clear message.
+These are my estimates, not measured. A 6–10 message chat costs about $0.50–$1.50, and a long one $2–3. Opus 5.5 costs $4 per million tokens in and $20 out, and cache reads $0.20. The run costs what an Analyze costs today. A $3.00 per-chat spend ceiling, shown in the UI, stops a runaway chat with a clear message.
 
 ## Left to the builder
 
@@ -138,7 +138,7 @@ These are my estimates, not measured. A 6–10 message chat costs about $0.50–
   - no tracked ALL-CAPS tags.
 - **Exact prompt wording** for the chat system prompt and the OPERATOR PLAN block, within the rules above.
 - **Whether the chat uses read-only tools** to fetch deeper history on demand, or only the preassembled context. Start with preassembled context; add tools only if conversations clearly need them.
-- **The token ceiling value,** starting around 150K cumulative input tokens per chat.
+- **Tuning the spend ceiling** after real chats, starting at $3.00.
 
 ## Builder's calls (settled by me, 2026-12-18; Greg can overrule)
 
