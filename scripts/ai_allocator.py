@@ -73,6 +73,14 @@ class AllocationResult:
     journal_draft: Optional[str] = None
     claim_set: list = field(default_factory=list)    # list[dict]
     journal_contract: Optional[str] = None
+    # Talk First. All empty/False when the run was given no operator plan.
+    # plan_consumed: the PM call finished and its output parsed, and the run
+    # did not end in mechanical fallback, so the plan has done its one run.
+    operator_plan_id: Optional[str] = None
+    plan_consumed: bool = False
+    plan_response: Optional[dict] = None
+    plan_response_problem: Optional[str] = None
+    plan_system_departures: list = field(default_factory=list)
 
 
 def _stamp_proposal_ids(allocation_data: dict) -> None:
@@ -155,6 +163,7 @@ def run_ai_allocation(
     market_view: Optional[MarketView] = None,
     mission_view: Optional[dict] = None,
     price_trajectories: Optional[dict] = None,
+    operator_plan: Optional[dict] = None,
 ) -> list:
     """
     Run full AI allocation for an AI-driven portfolio.
@@ -173,6 +182,8 @@ def run_ai_allocation(
         info_cache: yfinance .info dict per ticker (fundamentals)
         price_trajectories: {ticker: StockScore.price_facts} for candidates and
             holdings; read only when the desk's price_facts_prompt is on
+        operator_plan: the desk's active Talk First plan (talk_plan), or None.
+            None leaves the brief, the schema and every check exactly as before.
     """
     provider = normalize_provider(state.config.get("ai_provider", "anthropic"))
     client = get_openai_client() if provider == "openai" else get_ai_client()
@@ -231,6 +242,27 @@ def run_ai_allocation(
     journal_draft: Optional[str] = None
     claim_set: list = []
 
+    # Talk First: the operator's plan for this run, as an OPERATOR PLAN block.
+    # A plan that cannot be rendered is not used (it stays active) rather than
+    # costing the run its PM.
+    _plan_id: Optional[str] = (operator_plan or {}).get("plan_id") if operator_plan else None
+    _plan_block: Optional[str] = None
+    _plan_block_error: Optional[str] = None
+    if operator_plan:
+        try:
+            import talk_plan as _talk_plan
+            _plan_block = _talk_plan.operator_plan_block(operator_plan, mode=mode)
+        except Exception as _plan_exc:
+            logging.error("analyze %s: operator plan %s could not be put into the brief, "
+                          "so this run is not steered: %s", state.portfolio_id, _plan_id, _plan_exc)
+            _plan_block_error = f"The plan could not be put into the brief: {_plan_exc}"
+            operator_plan = None
+    _plan_given = bool(operator_plan)
+    _pm_output_parsed = False
+    _plan_response: Optional[dict] = None
+    _plan_response_problem: Optional[str] = _plan_block_error
+    _plan_system_departures: list = []
+
     if client is None:
         ai_mode = "mechanical_fallback"
         print("  [AI Allocator] No AI client available — falling back to Layer 1 mechanical sells")
@@ -269,6 +301,8 @@ def run_ai_allocation(
             ai_mode=ai_mode,
             journal_draft=None,
             claim_set=[],
+            operator_plan_id=_plan_id,
+            plan_response_problem=_plan_block_error,
         )
 
     available_cash = state.cash
@@ -358,6 +392,7 @@ def run_ai_allocation(
             mission_block=_mission_block,
             price_key=_price_key_line,
             candidate_tail_size=_tail_size,
+            operator_plan_block=_plan_block,
         )
     except Exception as e:
         ai_mode = "mechanical_fallback"
@@ -400,6 +435,8 @@ def run_ai_allocation(
             ai_mode=ai_mode,
             journal_draft=None,
             claim_set=[],
+            operator_plan_id=_plan_id,
+            plan_response_problem=_plan_block_error,
         )
 
     if trace is not None:
@@ -536,7 +573,7 @@ def run_ai_allocation(
                 client, prompt=prompt, model=model, effort=effort,
                 on_thinking=_emit_thinking, on_output=_emit_out,
                 on_attempt=_record_attempt, recovery_allowed=_recovery_allowed,
-                sections=_prompt_sections,
+                sections=_prompt_sections, plan_given=_plan_given,
             )
         # Adaptive thinking may prepend thinking block(s) — grab the text block,
         # not content[0] (which would be a ThinkingBlock when it reasoned).
@@ -600,7 +637,8 @@ def run_ai_allocation(
         _parse_cleanup: list[str] = []
         if provider == "anthropic":
             from pm_contract import parse_plan
-            allocation_data = parse_plan(response_text, cleanup_applied=_parse_cleanup)
+            allocation_data = parse_plan(response_text, cleanup_applied=_parse_cleanup,
+                                         plan_given=_plan_given)
             for _cleanup in _parse_cleanup:
                 logging.warning(
                     "PM non-authoritative narrative omitted; action plan retained: %s",
@@ -608,6 +646,22 @@ def run_ai_allocation(
                 )
         else:
             allocation_data = _parse_json(response_text)
+        if _plan_given:
+            # The plan response is prose about the plan, never a trade: take it
+            # out of the proposal data and check it against the plan's items.
+            import talk_plan as _talk_plan
+            _raw_response = allocation_data.pop("plan_response", None)
+            _dropped = next((c.split(": ", 1)[1] for c in _parse_cleanup
+                             if c.startswith("dropped_plan_response: ")), None)
+            if _raw_response is None and _dropped and _dropped != "missing":
+                _plan_response_problem = f"The plan response did not match its format ({_dropped})."
+            else:
+                _plan_response, _plan_response_problem = _talk_plan.parse_plan_response(
+                    _raw_response, operator_plan)
+            if _plan_response_problem:
+                logging.warning("analyze %s: plan %s response not used; trades kept: %s",
+                                state.portfolio_id, _plan_id, _plan_response_problem)
+        _pm_output_parsed = True
         # Keep the persisted handoff backwards-compatible: draft is a bounded
         # serialization of decision notes, never a proposed replacement journal.
         if "decision_notes" in allocation_data and state.config.get("journal_enabled", True):
@@ -743,6 +797,13 @@ def run_ai_allocation(
                         _item["_validation_status"] = f"constraint engine: {_reason}"
                         break
         reviewed.extend(ai_actions)
+        if _plan_given:
+            # Safety checks run after the PM answered, so it cannot report a
+            # trade they removed: a drop on a name the plan mentions is listed
+            # as a departure by the system itself.
+            import talk_plan as _talk_plan
+            _plan_system_departures = _talk_plan.system_departures(
+                operator_plan, _rejected_proposals(allocation_data, ai_actions))
 
         if trace is not None:
             try:
@@ -872,6 +933,11 @@ def run_ai_allocation(
         journal_draft=journal_draft,
         claim_set=claim_set,
         journal_contract="pm-plan-v1" if journal_draft and "decision_notes" in allocation_data else None,
+        operator_plan_id=_plan_id,
+        plan_consumed=bool(_plan_given and _pm_output_parsed and ai_mode != "mechanical_fallback"),
+        plan_response=_plan_response if _plan_given else None,
+        plan_response_problem=_plan_response_problem,
+        plan_system_departures=_plan_system_departures,
     )
 
 
@@ -1596,6 +1662,7 @@ def _build_allocation_prompt(
     mission_block: Optional[str] = None,
     price_key: Optional[str] = None,
     candidate_tail_size: int = 0,
+    operator_plan_block: Optional[str] = None,
 ) -> "tuple[str, list[str]]":
     """Build the full allocation prompt for Claude.
 
@@ -2388,11 +2455,20 @@ def _build_allocation_prompt(
             "and human approval. Never invent evidence or force an ineligible trade.\n"
         )
 
+    # Talk First: the operator's plan and the plan_response it asks for. All
+    # three are empty strings without a plan, so the brief is unchanged.
+    _operator_plan_text = f"\n{operator_plan_block}" if operator_plan_block else ""
+    if operator_plan_block:
+        from talk_plan import PLAN_RESPONSE_EXAMPLE, PLAN_RESPONSE_REQUIRED
+        _plan_response_example, _plan_response_required = PLAN_RESPONSE_EXAMPLE, PLAN_RESPONSE_REQUIRED
+    else:
+        _plan_response_example = _plan_response_required = ""
+
     prompt = f"""You are the portfolio manager for this trading portfolio. You PROPOSE stock selection and position sizing. Deterministic validation, human approval, and execution retain authority; your output cannot authorize a trade.
 
 YOUR MANDATE — STRATEGY DNA:
 {strategy_dna or "Generate alpha through disciplined stock selection. Buy high-quality companies with strong momentum. Preserve capital. Manage risk tightly."}
-{_asymmetric_portfolio_directive}{mission_block or ""}
+{_asymmetric_portfolio_directive}{mission_block or ""}{_operator_plan_text}
 {_strategy_change_block}{_incubation_block}{_no_record_block}{_journal_block}
 
 PORTFOLIO STATE:
@@ -2471,9 +2547,9 @@ Respond ONLY with valid JSON in this exact format (no markdown, no extra text):
     }}
   ],
   "portfolio_thesis": "Your overall allocation rationale and market view",
-  "decision_notes": []
+  "decision_notes": []{_plan_response_example}
 }}
-
+{_plan_response_required}
 "allocation_plan" = new buys. "sells" = all sells you want to execute — flagged positions you agree should be sold plus any others. You propose; validation and the human retain approval authority. If no buys or sells, return empty arrays.
 Note: buy validation uses current cash + proceeds from your sells[], so you can plan sells and buys together.
 {_journal_instructions}"""
@@ -2508,6 +2584,7 @@ Note: buy validation uses current cash + proceeds from your sells[], so you can 
             ("price_facts", price_key),
             ("candidate_tail", "tail" if _tail_shown else ""),
             ("mission", mission_block),
+            ("operator_plan", operator_plan_block),
         ) if text and str(text).strip()
     ]
 
@@ -2524,6 +2601,8 @@ Note: buy validation uses current cash + proceeds from your sells[], so you can 
             "_macro": str(macro_block),
             "_candidates_text": candidates_block,
         })
+        if operator_plan_block:
+            section_sink["operator_plan"] = operator_plan_block
     return prompt, blocks_included
 
 
