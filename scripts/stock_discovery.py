@@ -1456,6 +1456,31 @@ class StockDiscovery:
         finally:
             executor.shutdown(wait=False)
 
+    def _hydrate_fresh_from_disk(self, tickers: List[str]) -> int:
+        """Fill `self._info_cache` from FRESH disk records only. Returns the count.
+
+        The legacy prewarm's 500-name cap exists to bound `.info` network calls;
+        reading a record already in memory costs nothing and must not be capped.
+        Stale or absent records are left alone for the capped fetch below to
+        handle exactly as before (a stale record's fundamentals are never
+        served), and nothing is written: this is a pure read of the cache the
+        nightly ingest keeps current.
+        """
+        self._load_disk_info_cache()
+        hydrated = 0
+        for ticker in tickers:
+            if ticker in self._info_cache:
+                continue
+            record = self._disk_info_cache.get(ticker)
+            if not record:
+                continue
+            info = metadata_cache.record_info(record)
+            if info and metadata_cache.is_fresh(metadata_cache.record_ts(record),
+                                                ttl=self._INFO_DISK_CACHE_TTL):
+                self._info_cache[ticker] = info
+                hydrated += 1
+        return hydrated
+
     def _prewarm_info_cache(self, tickers: List[str], max_workers: int = 8) -> None:
         """Fetch stock info for tickers in parallel, with per-ticker timeout."""
         import random as _random
@@ -1490,8 +1515,16 @@ class StockDiscovery:
                   f"— 0 .info fetches; refresh is ingest_daily's job")
             return
         else:
-            # Legacy (flag off): cap the ticker LIST first, then check the
-            # in-memory cache. Preserved byte-for-byte.
+            # Legacy (flag off): the network refresh is still capped, but the
+            # cap bounds FETCHES, not what the scorer is allowed to see.
+            # Every ticker with a FRESH record on disk is hydrated first (no
+            # network, no write), so the 500-name shuffle below only ever
+            # decides which STALE/absent names get a live `.info` call. Before
+            # this, a fresh-cached name past the cap reached `_score_one` with
+            # `info=None` and scored quality == earnings == 50 (the neutral
+            # placeholder), and bypassed the market-cap / sector pre-screen —
+            # randomly, a different ~third of the board every day.
+            self._hydrate_fresh_from_disk(tickers)
             # Cap to avoid drowning in .info calls — shuffle first so we don't bias toward
             # alphabetically early tickers (A-B) when the universe is sorted A-Z
             shuffled = list(tickers)

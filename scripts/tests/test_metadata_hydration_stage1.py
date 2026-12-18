@@ -106,17 +106,23 @@ def _run_prewarm(disc, tickers):
     return fetched
 
 
-def test_flag_off_drops_cached_tickers_beyond_the_cap(isolated):
-    """Documents the pre-Stage-1 behaviour the flag gates: 600 tickers, ALL
-    already cached on disk, cap 500 -> ~100 never get resolved at all."""
+def test_flag_off_cap_bounds_fetches_not_cached_resolution(isolated):
+    """600 tickers, ALL fresh on disk, cap 500: flag-off must still resolve all
+    600 (a fresh record costs nothing to read) and issue no fetches.
+
+    This used to assert the opposite -- "flag-off must stay list-capped at 500"
+    -- which pinned a bug: the ~100 names past the cap reached the scorer with
+    `info=None` and scored quality == earnings == 50 (2026-12-18, a third of the
+    board on every desk without the flag). The cap now bounds NETWORK FETCHES
+    only; see test_legacy_prewarm_cap.py.
+    """
     tickers = [f"T{i:04d}" for i in range(600)]
     mc.save_info_cache(_seed_cache(n_fresh=600))
     disc = _disc(config={})  # flag off
 
-    _run_prewarm(disc, tickers)
-    assert len(disc._info_cache) == 500, (
-        "flag-off behaviour changed; it must stay list-capped at 500")
-    assert len([t for t in tickers if t not in disc._info_cache]) == 100
+    fetched = _run_prewarm(disc, tickers)
+    assert len(disc._info_cache) == 600, "a fresh cached ticker past the cap was dropped"
+    assert fetched == [], "fresh records must not be refetched"
 
 
 def test_flag_on_hydrates_every_cached_ticker_regardless_of_cap(isolated):
