@@ -8,6 +8,8 @@
 // 3 s while the thinking fills in, a plan draft, approval (which updates the desk's plan line)
 // and an Analyze that never returns. ?talk=refusal | fallback | ceiling | busy | nokey shows
 // the other states.
+// ?mandate=full | off | offrows | running | interrupted | failed | preserved | names | empty | shadow
+// fakes the Mandate gate in memory (see mandate-fixture.ts); no model is called.
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import "@fontsource-variable/geist";
@@ -17,6 +19,7 @@ import "@fontsource/monaspace-neon/600.css";
 import "../src/index.css";
 import ControlRoomApp from "../src/control-room";
 import snapshot from "./home-snapshot.local.json";
+import { mandateFixture } from "./mandate-fixture";
 
 const snap = snapshot as Record<string, unknown>;
 if (new URLSearchParams(location.search).get("review") === "1") {
@@ -156,6 +159,8 @@ async function fakeTalk(url: URL, init?: RequestInit): Promise<Response | null> 
   chat.records.push(rec);
   return json(rec);
 }
+const mandateParam = new URLSearchParams(location.search).get("mandate");
+const mandate = mandateParam ? mandateFixture(snap, mandateParam === "1" ? "full" : mandateParam) : null;
 const realFetch = window.fetch.bind(window);
 window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url, location.href);
@@ -164,6 +169,10 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   if (talkParam) {
     const talked = await fakeTalk(url, init);
     if (talked) return talked;
+  }
+  if (mandate) {
+    const answered = await mandate.handle(url, init);
+    if (answered) return answered;
   }
   if (init?.method && init.method !== "GET" && params.get("review") === "1") {
     const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });

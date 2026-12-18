@@ -51,7 +51,12 @@ export function stateLines(doc: MandateDoc): string[] {
   const scan = doc.last_scan;
   if (doc.mode !== "off" && scan?.status === "blocked" && scan.reason) {
     const reason = scan.reason.replace(/^mandate gate:\s*/i, "").replace(/\.+$/, "");
-    lines.push(`Board kept at the last scan: ${reason}.`);
+    // The gate ends its reason with what it did to the board; the sentence already says it.
+    if (/;\s*no board built yet$/i.test(reason)) {
+      lines.push(`No board has been built yet: ${reason.replace(/;\s*no board built yet$/i, "")}.`);
+    } else {
+      lines.push(`Board kept at the last scan: ${reason.replace(/;\s*board kept$/i, "")}.`);
+    }
   }
   if (doc.mode !== "off" && scan && scan.failed > 0) {
     lines.push(`${scan.failed} couldn't be judged at the last scan and will be tried again.`);
@@ -86,6 +91,12 @@ export function overrideRows(doc: MandateDoc): MandateRow[] {
         Number(b.override_predates_dna) - Number(a.override_predates_dna) ||
         a.ticker.localeCompare(b.ticker),
     );
+}
+
+/** The reason column: the verdict's reason, or the override when only an override put it here. */
+export function reasonText(row: MandateRow): string {
+  if (row.reason) return row.reason;
+  return row.override ? `Counted as ${row.override.action} by your override.` : "";
 }
 
 export function heldFlag(row: MandateRow): string | null {

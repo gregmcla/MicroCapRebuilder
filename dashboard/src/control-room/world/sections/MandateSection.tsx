@@ -14,6 +14,7 @@ import {
   overrideNote,
   overrideRows,
   passConfirmText,
+  reasonText,
   rowActions,
   stateLines,
   summaryLine,
@@ -87,12 +88,12 @@ function RowTable({ c, list, rows, empty }: { c: MandateController; list: Mandat
                 <tr key={row.ticker}>
                   <td style={{ fontWeight: 600 }}>
                     {row.ticker}
-                    {flag ? <span className="lm-mand-held">{flag}</span> : null}
+                    {flag ? <>{" "}<span className="lm-mand-held">{flag}</span></> : null}
                   </td>
                   <td className="lm-mand-name">{row.name}</td>
                   {overrides ? null : <td className="r">{row.score == null ? "" : row.score.toFixed(1)}</td>}
                   {overrides ? null : <td className="r">{row.rank ?? ""}</td>}
-                  <td className="lm-mand-reason">{overrides ? overrideNote(row) : row.reason}</td>
+                  <td className="lm-mand-reason">{overrides ? overrideNote(row) : reasonText(row)}</td>
                   <td><Actions c={c} list={list} row={row} /></td>
                 </tr>
               );

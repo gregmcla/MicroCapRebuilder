@@ -179,7 +179,7 @@
   .cr-root :is(.watchlist-head, .history-head) p { font-size: 13px; }
   .cr-root .watchlist-status { min-width: 0; margin-left: 0; }
   .cr-root .mandate-table-wrap { overflow-x: auto; }
-  .cr-root .mandate-table { min-width: 560px; }
+  .cr-root .mandate-table { min-width: 880px; }
   .cr-root .mandate-search, .cr-root .mandate-search input { width: 100%; }
   .cr-root .mandate-pass-btn { margin-left: 0; }
   .cr-root .mandate-actions button { min-height: 44px; }

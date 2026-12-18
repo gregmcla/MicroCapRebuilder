@@ -310,12 +310,13 @@
 .lm-mand-confirm { margin: 10px 0; padding: 12px 14px; max-width: 640px; border-radius: 11px; background: rgba(255, 255, 255, 0.04); }
 .lm-mand-confirm p { margin: 0 0 10px; font-size: 15px; line-height: 1.45; }
 .lm-mand-confirm > div { display: flex; flex-wrap: wrap; gap: 8px; }
-.lm-mand-wrap { max-height: 420px; overflow: auto; }
+.lm-mand-wrap { overflow-x: auto; }
 .lm-mand-wrap .lm-tb { font-size: 14.5px; }
-.lm-mand-wrap .lm-tb th { position: sticky; top: 0; background: #050506; z-index: 1; white-space: nowrap; }
+.lm-mand-wrap .lm-tb th { white-space: nowrap; }
+.lm-mand-wrap .lm-tb td:first-child { white-space: nowrap; }
 .lm-mand-name { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink2); }
 .lm-mand-reason { min-width: 220px; max-width: 520px; color: #cfd3da; }
-.lm-mand-held { margin-left: 8px; color: var(--amber); font-size: 13.5px; font-weight: 500; }
+.lm-mand-held { margin-left: 8px; white-space: nowrap; color: var(--amber); font-size: 13.5px; font-weight: 500; }
 .lm-mand-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .lm-mand-more { margin-top: 10px; }
 

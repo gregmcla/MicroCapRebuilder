@@ -8,6 +8,7 @@ import {
   isBareOff,
   overrideRows,
   passConfirmText,
+  reasonText,
   searchAnswer,
   shortDate,
   stateLines,
@@ -71,11 +72,18 @@ describe("state lines", () => {
   it("says the board was kept, without the gate prefix", () => {
     const last_scan = {
       status: "blocked", failed: 0,
-      reason: "mandate gate: only 3 names eligible (need 20); board kept as is",
+      reason: "mandate gate: only 3 names eligible (need 20); board kept",
     } as MandateDoc["last_scan"];
     expect(stateLines(doc({ last_scan }))).toEqual([
-      "Board kept at the last scan: only 3 names eligible (need 20); board kept as is.",
+      "Board kept at the last scan: only 3 names eligible (need 20).",
     ]);
+  });
+  it("does not say a board was kept when there was none to keep", () => {
+    const last_scan = {
+      status: "blocked", failed: 0,
+      reason: "mandate gate: only 3 names eligible (need 20); no board built yet",
+    } as MandateDoc["last_scan"];
+    expect(stateLines(doc({ last_scan }))).toEqual(["No board has been built yet: only 3 names eligible (need 20)."]);
   });
   it("says how many names couldn't be judged", () => {
     const last_scan = { status: "pass", failed: 4, reason: null } as MandateDoc["last_scan"];
@@ -127,6 +135,16 @@ describe("row lists", () => {
     expect(heldFlag(row({ held: true, status: "out" }))).toBe("held, judged out");
     expect(heldFlag(row({ held: true, status: "on_board" }))).toBeNull();
     expect(heldFlag(row({ held: false, status: "out" }))).toBeNull();
+  });
+});
+
+describe("reason text", () => {
+  it("shows the verdict's reason, else the override that put the name there", () => {
+    expect(reasonText(row({ reason: "A bank." }))).toBe("A bank.");
+    expect(reasonText(row({ reason: "", override: { action: "out", note: "", at: null } }))).toBe(
+      "Counted as out by your override.",
+    );
+    expect(reasonText(row({ reason: "" }))).toBe("");
   });
 });
 

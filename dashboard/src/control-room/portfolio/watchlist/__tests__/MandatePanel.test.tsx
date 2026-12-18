@@ -88,9 +88,9 @@ describe("Classic Mandate panel", () => {
   });
 
   it("preserved board and failed names", () => {
-    const last_scan = { status: "blocked", failed: 3, reason: "mandate gate: only 3 names eligible (need 20); board kept as is" } as MandateDoc["last_scan"];
+    const last_scan = { status: "blocked", failed: 3, reason: "mandate gate: only 3 names eligible (need 20); board kept" } as MandateDoc["last_scan"];
     const html = render({ doc: doc({ last_scan }) });
-    expect(html).toContain("Board kept at the last scan: only 3 names eligible (need 20); board kept as is.");
+    expect(html).toContain("Board kept at the last scan: only 3 names eligible (need 20).");
     expect(html).toContain("3 couldn&#x27;t be judged at the last scan and will be tried again.");
   });
 
