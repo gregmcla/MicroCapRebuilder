@@ -95,6 +95,11 @@ class AiAllocatorPromptStep(BaseStep):
     prompt_text: str          # inline (~30KB)
     candidate_count: int
     held_count: int
+    # Talk First (2026-12): where the market and candidate blocks sit in
+    # prompt_text ({"regime": [start, end], "macro": [...], "candidates": [...]},
+    # non-empty blocks only), and each presented candidate's decision price.
+    section_spans: Optional[dict] = None
+    presented_prices: Optional[dict] = None
 
 
 @dataclass(kw_only=True)

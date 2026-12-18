@@ -260,6 +260,8 @@ def call_plan(client, *, prompt, model, effort, on_thinking, on_output,
         limits.update(section_limits)
     manifest = {}
     for name, section in (sections or {}).items():
+        if name.startswith("_"):
+            continue  # recorded for the trace, not an admission section
         target, limit = limits[name]
         section_count = bounded_call(lambda _, text=section: client.messages.count_tokens(
             model=model, messages=[{"role": "user", "content": text or "(empty)"}], timeout=30), 35).input_tokens

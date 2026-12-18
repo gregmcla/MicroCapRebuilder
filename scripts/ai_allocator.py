@@ -430,6 +430,11 @@ def run_ai_allocation(
             prompt_text=prompt,
             candidate_count=len(_presented),
             held_count=len(held_tickers),
+            section_spans=section_spans(prompt, _prompt_sections),
+            presented_prices={
+                str(c.get("ticker")): c.get("current_price")
+                for c in _presented if c.get("ticker")
+            },
         ))
 
     model = str(state.config.get("ai_model") or CLAUDE_MODEL).strip()
@@ -1433,94 +1438,15 @@ def _lesson_regime_filter(state, regime_on: bool, trend_view: bool,
     return state.regime.value if state.regime else "UNKNOWN"
 
 
-def _build_allocation_prompt(
-    state,
-    layer1_sells: list,
-    scored_candidates: list,
-    sector_map: dict,
-    regime: MarketRegime,
-    strategy_dna: str,
-    available_cash: float,
-    info_cache: Optional[dict] = None,
-    full_watchlist: bool = False,
-    regime_analysis: Optional[RegimeAnalysis] = None,
-    market_view: Optional[MarketView] = None,
-    prompt_extras: Optional[dict] = None,
-    portfolio_id: str = None,
-    mode: str = "full",
-    effective_stop_map: Optional[dict] = None,
-    effective_stop_types: Optional[dict] = None,
-    preservation=None,
-    held_evidence_map: Optional[dict] = None,
-    section_sink: Optional[dict] = None,
-    social_heat_key: Optional[str] = None,
-    audience_key: Optional[str] = None,
-    mission_block: Optional[str] = None,
-    price_key: Optional[str] = None,
-    candidate_tail_size: int = 0,
-) -> "tuple[str, list[str]]":
-    """Build the full allocation prompt for Claude.
+def render_positions_block(state, *, sector_map: dict, effective_stop_map: Optional[dict] = None,
+                           effective_stop_types: Optional[dict] = None,
+                           held_evidence_map: Optional[dict] = None,
+                           portfolio_id: Optional[str] = None) -> str:
+    """The brief's CURRENT POSITIONS block, from the books in ``state``.
 
-    Returns (prompt, blocks_included) — the manifest of optional blocks that
-    actually made it into the prompt, built from the same variables that
-    assemble the text so it can never drift from the real headers.
-    """
-
-    memory_enabled = bool(state.config.get("memory_enabled", True))
-    journal_enabled = bool(state.config.get("journal_enabled", True))
-    # Clear Memory's history option: None on a desk that never used it.
-    _history_hidden_before = None
-    if memory_enabled and portfolio_id:
-        from memory_clear import history_hidden_before
-        _history_hidden_before = history_hidden_before(portfolio_id)
-
-    def _visible_reentry(c: dict):
-        """A past exit is memory: none with the Memory switch off, none from
-        before a Clear Memory that hid history (the mechanical guard still applies)."""
-        rc = c.get("reentry_context") if memory_enabled else None
-        if rc and _history_hidden_before and str(rc.get("exit_date") or "") < _history_hidden_before:
-            return None
-        return rc
-
-    if mode == "buys_only":
-        mode_directive = (
-            "\n⚠️ CASH DEPLOYMENT MODE: This run focuses only on new buys. "
-            "Treat current positions as fixed — do not propose any sells. "
-            "Available cash is current cash only (no sell proceeds to assume). "
-            "Return empty `sells: []`.\n"
-        )
-    elif mode == "sells_only":
-        mode_directive = (
-            "\n⚠️ RISK REVIEW MODE: This run focuses only on existing positions. "
-            "Do not propose any new buys. Return empty `allocation_plan: []`. "
-            "Focus on broken theses, oversized positions, deteriorating factors, "
-            "and Layer 1 flagged positions.\n"
-        )
-    else:
-        mode_directive = ""
-
-    # Capital-preservation directive (audit 4.1). When active, this is ENFORCED
-    # by _validate_allocation — buys are dropped/downsized regardless of what
-    # Claude returns — so the prompt tells the truth about the constraint.
-    preservation_directive = ""
-    if preservation is not None and getattr(preservation, "active", False):
-        _halt = getattr(preservation, "halt_new_buys", False)
-        _mult = getattr(preservation, "position_size_multiplier", 1.0)
-        _trigs = getattr(preservation, "triggers", None) or []
-        _trig_txt = ("; ".join(str(t) for t in _trigs)) if _trigs else "drawdown/loss thresholds"
-        if _halt:
-            preservation_directive = (
-                f"\n🛑 CAPITAL PRESERVATION ACTIVE ({_trig_txt}). NEW BUYS ARE HALTED and will be "
-                f"REJECTED by validation. Return an empty allocation_plan[]. You may still SELL "
-                f"to reduce risk.\n"
-            )
-        else:
-            preservation_directive = (
-                f"\n⚠️ CAPITAL PRESERVATION ACTIVE ({_trig_txt}). New positions are sized at "
-                f"{_mult:.0%} of normal — validation enforces this. Size conservatively.\n"
-            )
-
-    # Current positions block
+    Moved out of ``_build_allocation_prompt`` unchanged (Talk First, Task 2.3)
+    so the chat words the books exactly as the brief does. With no
+    ``effective_stop_map`` every stop is the stored fixed stop."""
     if not state.positions.empty:
         positions_lines = []
         for _, pos in state.positions.iterrows():
@@ -1614,6 +1540,13 @@ def _build_allocation_prompt(
     else:
         positions_block = "CURRENT POSITIONS: None (new portfolio — start fresh)"
 
+    return positions_block
+
+
+def render_sector_block(state, sector_map: dict) -> "tuple[str, dict]":
+    """``(sector_block, sector_weight_map)``: the CURRENT SECTOR ALLOCATION block
+    and sector -> (count, weight %) for the candidates' OVERLAP notes. Moved out
+    of ``_build_allocation_prompt`` unchanged."""
     # Sector allocation
     sector_totals: dict = {}
     sector_counts: dict = {}
@@ -1635,6 +1568,104 @@ def _build_allocation_prompt(
         for sec, val in sorted(sector_totals.items(), key=lambda x: x[1], reverse=True):
             sector_lines.append(f"  {sec}: {val / state.total_equity * 100:.1f}% ({sector_counts.get(sec, 0)} positions)")
         sector_block = "CURRENT SECTOR ALLOCATION:\n" + "\n".join(sector_lines) + "\n"
+    return sector_block, sector_weight_map
+
+
+def _build_allocation_prompt(
+    state,
+    layer1_sells: list,
+    scored_candidates: list,
+    sector_map: dict,
+    regime: MarketRegime,
+    strategy_dna: str,
+    available_cash: float,
+    info_cache: Optional[dict] = None,
+    full_watchlist: bool = False,
+    regime_analysis: Optional[RegimeAnalysis] = None,
+    market_view: Optional[MarketView] = None,
+    prompt_extras: Optional[dict] = None,
+    portfolio_id: str = None,
+    mode: str = "full",
+    effective_stop_map: Optional[dict] = None,
+    effective_stop_types: Optional[dict] = None,
+    preservation=None,
+    held_evidence_map: Optional[dict] = None,
+    section_sink: Optional[dict] = None,
+    social_heat_key: Optional[str] = None,
+    audience_key: Optional[str] = None,
+    mission_block: Optional[str] = None,
+    price_key: Optional[str] = None,
+    candidate_tail_size: int = 0,
+) -> "tuple[str, list[str]]":
+    """Build the full allocation prompt for Claude.
+
+    Returns (prompt, blocks_included) — the manifest of optional blocks that
+    actually made it into the prompt, built from the same variables that
+    assemble the text so it can never drift from the real headers.
+    """
+
+    memory_enabled = bool(state.config.get("memory_enabled", True))
+    journal_enabled = bool(state.config.get("journal_enabled", True))
+    # Clear Memory's history option: None on a desk that never used it.
+    _history_hidden_before = None
+    if memory_enabled and portfolio_id:
+        from memory_clear import history_hidden_before
+        _history_hidden_before = history_hidden_before(portfolio_id)
+
+    def _visible_reentry(c: dict):
+        """A past exit is memory: none with the Memory switch off, none from
+        before a Clear Memory that hid history (the mechanical guard still applies)."""
+        rc = c.get("reentry_context") if memory_enabled else None
+        if rc and _history_hidden_before and str(rc.get("exit_date") or "") < _history_hidden_before:
+            return None
+        return rc
+
+    if mode == "buys_only":
+        mode_directive = (
+            "\n⚠️ CASH DEPLOYMENT MODE: This run focuses only on new buys. "
+            "Treat current positions as fixed — do not propose any sells. "
+            "Available cash is current cash only (no sell proceeds to assume). "
+            "Return empty `sells: []`.\n"
+        )
+    elif mode == "sells_only":
+        mode_directive = (
+            "\n⚠️ RISK REVIEW MODE: This run focuses only on existing positions. "
+            "Do not propose any new buys. Return empty `allocation_plan: []`. "
+            "Focus on broken theses, oversized positions, deteriorating factors, "
+            "and Layer 1 flagged positions.\n"
+        )
+    else:
+        mode_directive = ""
+
+    # Capital-preservation directive (audit 4.1). When active, this is ENFORCED
+    # by _validate_allocation — buys are dropped/downsized regardless of what
+    # Claude returns — so the prompt tells the truth about the constraint.
+    preservation_directive = ""
+    if preservation is not None and getattr(preservation, "active", False):
+        _halt = getattr(preservation, "halt_new_buys", False)
+        _mult = getattr(preservation, "position_size_multiplier", 1.0)
+        _trigs = getattr(preservation, "triggers", None) or []
+        _trig_txt = ("; ".join(str(t) for t in _trigs)) if _trigs else "drawdown/loss thresholds"
+        if _halt:
+            preservation_directive = (
+                f"\n🛑 CAPITAL PRESERVATION ACTIVE ({_trig_txt}). NEW BUYS ARE HALTED and will be "
+                f"REJECTED by validation. Return an empty allocation_plan[]. You may still SELL "
+                f"to reduce risk.\n"
+            )
+        else:
+            preservation_directive = (
+                f"\n⚠️ CAPITAL PRESERVATION ACTIVE ({_trig_txt}). New positions are sized at "
+                f"{_mult:.0%} of normal — validation enforces this. Size conservatively.\n"
+            )
+
+    # Current positions block
+    positions_block = render_positions_block(
+        state, sector_map=sector_map, effective_stop_map=effective_stop_map,
+        effective_stop_types=effective_stop_types, held_evidence_map=held_evidence_map,
+        portfolio_id=portfolio_id)
+
+    # Sector allocation
+    sector_block, sector_weight_map = render_sector_block(state, sector_map)
 
     # At-risk positions flagged by risk analysis (Claude decides whether to sell)
     if layer1_sells:
@@ -2486,8 +2517,36 @@ Note: buy validation uses current cash + proceeds from your sells[], so you can 
             "candidates": candidates_block,
             "market": str(regime_block) + str(macro_block),
             "memory": _journal_block + _perf_block + _factor_block + _efficacy_block + _veto_block + _trade_history_block + _clustered_history_block + _observations_block + recently_sold_block,
+            # Underscore keys are not admission sections (call_plan skips
+            # them): the texts whose spans the decision trace records, so a
+            # Talk First chat can quote the last brief's market and candidates.
+            "_regime": str(regime_block),
+            "_macro": str(macro_block),
+            "_candidates_text": candidates_block,
         })
     return prompt, blocks_included
+
+
+def section_spans(prompt: str, sink: dict) -> dict:
+    """Character offsets of the market and candidate blocks in ``prompt``.
+
+    ``{"regime": [start, end], "macro": [...], "candidates": [...]}``, from the
+    underscore texts ``_build_allocation_prompt`` puts in its section sink, in
+    the order they appear in the brief; a block that is empty or not found is
+    left out."""
+    spans: dict = {}
+    cursor = 0
+    for name, key in (("regime", "_regime"), ("macro", "_macro"),
+                      ("candidates", "_candidates_text")):
+        text = (sink or {}).get(key) or ""
+        if not text.strip():
+            continue
+        start = prompt.find(text, cursor)
+        if start < 0:
+            continue
+        spans[name] = [start, start + len(text)]
+        cursor = start + len(text)
+    return spans
 
 
 # ─── Validation ───────────────────────────────────────────────────────────────
