@@ -222,7 +222,7 @@ A borderline name could carry its one-line reason into the PM's card so the PM k
 - **With the gate, recall matters more than precision upstream.** The gate supplies precision, so the interview can screen at sector level instead of guessing narrow industries, and may name thematic ETFs (SMH-style), chosen only from a vetted list whose holdings the provider can actually fetch. That avoids a repeat of invented screener names. This is a change to the interview prompt and should follow the gate, not come with it. Universe size drives cost (about $2 per 1,000 names judged), so a 2,000-name ceiling stays.
 - **Companies the interview names** (`curated_tickers`) are judged like everything else. Any judged out are shown first in the panel ("named at creation, judged out"). That disagreement is a useful check on both the interview and the gate.
 - **Birth order for a gated desk:** `day_zero` scans in shadow mode (scores, fills missing facts), runs the full pass, then rebuilds the board in enforce mode without re-scanning. If the pass fails, the desk is born with an empty board and a retry, as in failure mode 7.
-- **New desks by default:** per the house rule, new behavior is opt-in at creation. I'd make the gate the default for new desks only after AI Frontier has run on it for about two weeks. Question 3.
+- **New desks by default:** per the house rule, new behavior is opt-in at creation. Greg decided (2026-12-18): the gate is on for every new desk from birth.
 
 ## Rejected alternatives
 
@@ -263,16 +263,20 @@ Each step needs Greg's go; releases go out through `mcr-release`, and a git push
 1. **Release A (the next vNN after the ETF fix):** `mandate_gate.py`, `metadata_cache.company_facts`, the `ScoreStore` filter, the scan wiring (off and shadow working, enforce present), API routes, the core-pin API, the panel in both views, and the birth ETF fix. Every desk is `off`, so nothing changes on any desk.
 2. **Shadow pass on AI Frontier, a paid call (about $1.10), separately approved.** Set AI Frontier to `shadow`, run the full pass, and Greg reads the in, out and borderline lists. He overrides what's wrong, and we count how often he had to. If more than about one in ten verdicts on the names that matter (the top 100 by score) is wrong, fix the prompt before going further.
 3. **Enforce on AI Frontier** (a config change, his OK). Watch a week of scans: cost, waiting counts, board swings, whether ANT, NVDA, MSFT, TSM and AMD are on the board and reaching the PM.
-4. **Later, each separately:** the gate as the default for new desks; the interview's wider screens and thematic ETFs; offering it to other desks one at a time.
+4. **Later, each separately:** the interview's wider screens and thematic ETFs; offering it to other desks one at a time.
 
 The server's job runner and its email observer may need to know about the new full-pass job; check `deploy/private-hosted/DEVELOPMENT.md` and the timer notes before the release.
 
-## Questions only Greg can answer
+## Greg's decisions (2026-12-18)
 
-1. **Borderline names:** eligible and marked (my view), or kept off the board?
-2. **Model:** Sonnet 5.5, about $1 per 550 names (my view), or Haiku 5.5, about 5 cents but less reliable? And is a Claude call acceptable on desks whose PM runs on OpenAI?
-3. **New desks:** gate on by default once AI Frontier has run on it for two weeks?
-4. **New listings:** keep the neutral-50 scoring for missing fundamentals (my view for now), or look at scoring them on the factors they do have, which is a scoring change with its own checks?
-5. **The shadow pass:** OK to spend about $1.10 judging AI Frontier's pool once Release A is live?
+1. **Borderline names:** eligible, and marked as borderline.
+2. **Model:** Sonnet 5.5. A Claude call is fine on desks whose PM runs on OpenAI.
+3. **New desks:** the gate is on for every new desk from birth (not after a two-week trial).
+
+## Still open
+
+- **Existing desks:** turn the gate on for every desk now, rather than AI Frontier first? Active desks' universes (server, 2026-12-18): max 3,000, asymmetric-catalyst-hunters 2,705, quiet-strength 2,191, sprint-15 1,938, agenteconomy 839, durablevalue 785, aifrontier 557, paperworkarbitrage 206 — about 12,800 names, about $25 for every desk's first pass at Sonnet 5.5, then cents a day. A 3,000-name first pass (~$6) exceeds the proposed $5/day cap, so the first pass needs its own budget.
+- **New listings:** question 4 was overtaken by a finding: about 222 of AI Frontier's 930 scored names (and 189 of Durable Value's 537) got a flat 50 on quality and earnings although their cached Yahoo data is complete and fresh (TSM, AMD, LMT, PNC). That is a plumbing bug being fixed separately. Whether to score genuinely data-missing names on the factors they have is decided after that fix, once the real count of missing-data names is known.
+- **The shadow pass(es):** paid, each needs its own yes.
 
 Settled 2026-12-18: the PM tail is on for AI Frontier; the sector cap isn't trimming its tech names, so it stays.
