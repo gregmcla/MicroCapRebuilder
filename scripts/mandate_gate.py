@@ -13,6 +13,7 @@ Sections: config -> judge -> decide -> scan step -> full pass -> summary.
 """
 import logging
 import math
+import statistics
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -21,6 +22,7 @@ from typing import Callable, Literal, Optional
 
 import mandate_model
 import mandate_store
+import scan_health
 from metadata_cache import company_facts
 
 log = logging.getLogger(__name__)
@@ -267,3 +269,145 @@ def judge(pid: str, dna: str, tickers: list, *, client, kind: Literal["scan", "p
     unsent = {t for b in batches[pos:] for t in b}
     run.skipped |= unsent
     return run
+
+
+# ── deciding ──────────────────────────────────────────────────────────────────
+
+COVERAGE_MIN = 0.95
+MIN_ELIGIBLE = 20
+COLLAPSE_FACTOR = 0.5
+COLLAPSE_WINDOW = 5
+
+
+@dataclass
+class GateDecision:
+    mode: str
+    passed: bool
+    reason: Optional[str]
+    eligible: set          # tickers allowed on the board (includes core)
+    core: set              # Greg's pins, minus any he also excluded
+    excluded: set          # judged names that may not be added
+    first_enforced: bool
+    block: dict            # the scan-health `mandate` block
+
+
+def _norm_set(items) -> list:
+    seen, out = set(), []
+    for raw in items or []:
+        t = str(raw).strip().upper()
+        if t and t not in seen:
+            seen.add(t)
+            out.append(t)
+    return out
+
+
+def decide(pid: str, config: dict, *, pool: list, core: set, board_before: Optional[int],
+           history: Optional[list] = None, run: Optional[JudgeRun] = None,
+           context: Literal["scan", "rebuild"] = "scan",
+           facts: Optional[dict] = None) -> GateDecision:
+    """Rule on the pool: who is eligible, and whether the board may be rebuilt.
+
+    Pure of side effects except reading the verdict file, which moves a corrupt
+    one aside. `history` is a list of earlier scan-health `mandate` blocks
+    (None reads them from scan history). `context` only labels the caller
+    (scan or the birth rebuild); the rules are the same.
+    """
+    cfg = gate_config(config)
+    mode = cfg["mode"]
+    dna = (config or {}).get("strategy_dna") or ""
+    dna_h = mandate_store.dna_hash(dna)
+    pool = _norm_set(pool)
+    pool_set = set(pool)
+    core_all = set(_norm_set(core))
+    loaded = mandate_store.load_verdicts(pid, dna_h)
+    store_error = loaded.error or (run.store_error if run else None)
+    overrides = mandate_store.load_overrides(pid)
+    facts = company_facts(pool) if facts is None else facts
+    now = datetime.now()
+
+    counted: dict = {}
+    for t in pool:
+        row = loaded.by_ticker.get(t)
+        if not row:
+            continue
+        if t in facts and verdict_status(row, mandate_store.facts_hash(facts[t]), now) not in ("current", "aged"):
+            continue
+        counted[t] = row
+    judged = {t for t in pool if t in counted or t in overrides}
+
+    eligible_pool, excluded = set(), set()
+    for t in pool:
+        if t not in judged:
+            continue
+        ov = (overrides.get(t) or {}).get("action")
+        if ov == "in":
+            ok = True
+        elif ov == "out":
+            ok = False
+        else:
+            v = counted[t]["verdict"]
+            ok = v == "in" or (v == "borderline" and cfg["borderline"] == "include")
+        (eligible_pool if ok else excluded).add(t)
+    core_out = {t for t in core_all if (overrides.get(t) or {}).get("action") == "out"}
+    core_final = core_all - core_out
+    excluded = (excluded - core_final) | core_out
+    eligible = (eligible_pool | core_final) - core_out
+    non_core = eligible - core_final
+
+    failed = (run.failed & pool_set) if run else set()
+    waiting = pool_set - judged - failed
+    coverage = (len(judged) / len(pool)) if pool else 0.0
+
+    if history is None:
+        history = scan_health.mandate_history(pid, None)
+    enforced = [b for b in history if b.get("mode") == "enforce" and b.get("status") == "pass"]
+    first_enforced = not any(b.get("dna_hash") == dna_h for b in enforced)
+
+    kept = "no board built yet" if not board_before else "board kept"
+    minimum = min(MIN_ELIGIBLE, scan_health.minimum_healthy_board(config))
+    medians = [b.get("eligible") for b in enforced[-COLLAPSE_WINDOW:] if isinstance(b.get("eligible"), (int, float))]
+    reason: Optional[str] = None
+    if store_error:
+        reason = f"mandate gate: verdict file unreadable (moved aside); {kept}"
+    elif not loaded.by_ticker and mandate_store.any_verdicts_for_other_hash(pid, dna_h):
+        reason = (f"mandate gate: board built under the previous DNA; re-judging "
+                  f"({len(judged)} of {len(pool)} judged); {kept}")
+    elif not pool:
+        reason = f"mandate gate: no names to judge; {kept}"
+    elif coverage < COVERAGE_MIN:
+        if run is not None and run.stop_reason == "no_client":
+            cause = "model unavailable"
+        elif mandate_store.pass_running(pid):
+            cause = "a full pass is running"
+        elif run is not None and run.stop_reason == "usd_cap":
+            cause = "daily budget reached"
+        elif failed:
+            cause = f"{len(failed)} failed"
+        else:
+            cause = "waiting for the next pass"
+        reason = f"mandate gate: {len(pool) - len(judged)} of {len(pool)} names have no verdict ({cause}); {kept}"
+    elif len(non_core) < minimum:
+        reason = f"mandate gate: only {len(non_core)} names eligible (need {minimum}); {kept}"
+    elif medians and len(non_core) < COLLAPSE_FACTOR * statistics.median(medians):
+        med = statistics.median(medians)
+        med_txt = f"{med:.0f}" if float(med).is_integer() else f"{med:g}"
+        reason = (f"mandate gate: only {len(non_core)} names eligible, under half this desk's "
+                  f"usual {med_txt}; {kept}")
+
+    shadow = mode == "shadow"
+    passed = shadow or reason is None
+    status = "shadow" if shadow else ("pass" if reason is None else "blocked")
+    verdict_counts = {k: sum(1 for r in counted.values() if r["verdict"] == k) for k in mandate_store.VERDICTS}
+    block = {
+        "mode": mode, "dna_hash": dna_h, "pool": len(pool),
+        "in": verdict_counts["in"], "out": verdict_counts["out"], "borderline": verdict_counts["borderline"],
+        "waiting": len(waiting), "failed": len(failed),
+        "overrides_applied": sum(1 for t in pool if t in overrides),
+        "eligible": len(non_core), "core": len(core_final), "coverage": round(coverage, 4),
+        "requests": run.requests if run else 0,
+        "input_tokens": run.input_tokens if run else 0, "output_tokens": run.output_tokens if run else 0,
+        "cost_usd": run.cost_usd if run else 0.0, "model": run.model if run else None,
+        "status": status, "reason": reason, "first_enforced": first_enforced,
+    }
+    return GateDecision(mode=mode, passed=passed, reason=reason, eligible=eligible, core=core_final,
+                        excluded=excluded, first_enforced=first_enforced, block=block)
