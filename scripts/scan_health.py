@@ -47,6 +47,9 @@ STATUS_RUNNING = "running"
 STATUS_HEALTHY = "healthy"
 STATUS_DEGRADED = "degraded"
 _SERVER_WORKER_PREFIX = "AnyIO worker thread"
+# The mandate gate's full-pass thread and its judging workers (scripts/mandate_gate.py).
+# A pass started from the API can overlap an in-API scan; both end on their own.
+_MANDATE_THREAD_PREFIX = "mandate-"
 STATUS_ABORTED = "aborted"
 
 DEFAULTS = {
@@ -167,8 +170,11 @@ def _scan_thread_count() -> int:
     and after every restart. Those workers are not download threads, so counting
     them flagged healthy scans as a leak (MAX2, 2026-11-06: 3 to 13 on an API
     that had just restarted). Anything else that outlives a scan still counts.
+    The mandate gate's threads (`mandate-pass-*`, `mandate-judge*`) are left out
+    too: a full pass can overlap a scan inside the API process.
     """
-    return sum(1 for t in threading.enumerate() if not t.name.startswith(_SERVER_WORKER_PREFIX))
+    return sum(1 for t in threading.enumerate()
+               if not t.name.startswith((_SERVER_WORKER_PREFIX, _MANDATE_THREAD_PREFIX)))
 
 
 def begin(portfolio_id: str, universe_intended: int, board_before: Optional[int],
@@ -419,6 +425,10 @@ def _append_history(portfolio_id: str, health: dict) -> None:
         # therefore skips nulls rather than counting them.
         "metadata_classified_pct": health.get("metadata_classified_pct"),
     }
+    # Only a desk with the mandate gate on carries this key, so every other
+    # desk's history rows stay byte-identical to what they were.
+    if health.get("mandate") is not None:
+        row["mandate"] = health["mandate"]
     hp = history_path(portfolio_id)
     hp.parent.mkdir(parents=True, exist_ok=True)
     try:
@@ -527,3 +537,35 @@ def _parse(s) -> Optional[datetime]:
         return datetime.fromisoformat(str(s))
     except ValueError:
         return None
+
+
+def mandate_history(portfolio_id: str, n: Optional[int] = 5) -> list:
+    """The `mandate` blocks of the last `n` NON-degraded history rows that have
+    one, oldest first. `n=None` returns all. Never raises.
+
+    Same healthy-only rule as `trailing_medians`: a run the gate itself blocked
+    is degraded, so it can't lower the baseline for the collapse check.
+    """
+    hp = history_path(portfolio_id)
+    if not hp.exists():
+        return []
+    out = []
+    try:
+        for line in hp.read_text().splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                r = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(r, dict) or r.get("degraded"):
+                continue
+            block = r.get("mandate")
+            if isinstance(block, dict):
+                out.append(block)
+    except OSError:
+        return []
+    if n is None:
+        return out
+    return out[-max(1, int(n)):]

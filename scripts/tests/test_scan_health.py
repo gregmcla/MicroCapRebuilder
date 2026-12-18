@@ -363,3 +363,76 @@ def test_a_new_scan_starts_without_the_last_scans_names(tmp_path, monkeypatch):
     sh.record_screener_names("desk", {"translated": [], "unmatched": [{"kind": "sector", "given": "X"}]})
     sh.begin("desk", universe_intended=10, board_before=5)
     assert "screener_names" not in sh.read("desk")
+
+
+# ── mandate gate block ─────────────────────────────────────────────────────────
+
+_BASE_ROW_KEYS = {
+    "finished_at", "status", "universe", "bars_covered", "scored", "survivors", "candidates",
+    "board_after", "elapsed_seconds", "degraded", "warnings", "degraded_survivors",
+    "eligible_candidates", "planned_board", "metadata_classified_pct"}
+
+
+def _finish_row(pid, **kw):
+    sh.begin(pid, universe_intended=3000, board_before=400, config={})
+    sh.finish(pid, bars_covered=1600, scored=1600, survivors=1600, candidates=1500,
+              board_after=400, config={}, **kw)
+
+
+def _history_rows(pid):
+    return [json.loads(l) for l in sh.history_path(pid).read_text().splitlines() if l.strip()]
+
+
+def test_history_row_has_no_mandate_key_when_absent(tmp_path, monkeypatch):
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    _finish_row("d")
+    assert set(_history_rows("d")[0]) == _BASE_ROW_KEYS
+    assert "mandate" not in sh.read("d")
+
+
+def test_history_row_keeps_mandate_block(tmp_path, monkeypatch):
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    block = {"mode": "enforce", "status": "pass", "eligible": 77, "dna_hash": "abc"}
+    _finish_row("d", mandate=block)
+    assert _history_rows("d")[0]["mandate"] == block
+    assert sh.read("d")["mandate"] == block
+
+
+def test_mandate_history_skips_degraded_and_missing(tmp_path, monkeypatch):
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    _finish_row("d")                                              # no block
+    _finish_row("d", mandate={"status": "pass", "eligible": 50})  # kept
+    sh.begin("d", universe_intended=3000, board_before=400, config={})
+    sh.finish("d", bars_covered=100, scored=100, survivors=100, candidates=100, board_after=400,
+              config={}, mandate={"status": "pass", "eligible": 9})   # degraded run: skipped
+    _finish_row("d", mandate={"status": "pass", "eligible": 60})
+    assert [b["eligible"] for b in sh.mandate_history("d")] == [50, 60]
+    assert [b["eligible"] for b in sh.mandate_history("d", n=1)] == [60]
+    assert sh.mandate_history("never-scanned") == []
+
+
+def test_mandate_history_survives_a_garbled_history_file(tmp_path, monkeypatch):
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    _finish_row("d", mandate={"status": "pass", "eligible": 50})
+    with sh.history_path("d").open("a") as fh:
+        fh.write("{garbled\n[1]\n")
+    assert len(sh.mandate_history("d")) == 1
+
+
+def test_mandate_threads_not_counted_as_leak(tmp_path, monkeypatch):
+    import threading
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    sh.begin("d", universe_intended=3000, board_before=400, config={})
+    stop = threading.Event()
+    threads = [threading.Thread(target=stop.wait, name=n, daemon=True)
+               for n in ("mandate-pass-d", "mandate-judge_0", "mandate-judge_1")]
+    for t in threads:
+        t.start()
+    try:
+        sh.finish("d", bars_covered=1600, scored=1600, survivors=1600, candidates=1500,
+                  board_after=400, config={})
+        assert sh.read("d")["thread_delta"] == 0
+    finally:
+        stop.set()
+        for t in threads:
+            t.join(2)
