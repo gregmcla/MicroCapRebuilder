@@ -5,7 +5,6 @@ import httpx
 import pytest
 
 import mandate_model as mm
-import talk_transport as tt
 from .mandate_fakes import companies, fake_client
 
 DNA = "Invest only in AI companies."

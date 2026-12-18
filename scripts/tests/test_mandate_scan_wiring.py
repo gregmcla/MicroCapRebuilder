@@ -93,7 +93,6 @@ def _sha(path):
 def _run(mgr, *, client=None, removals=(), discovered=None, **kw):
     """Drive the real cycle with discovery, metadata and Yahoo stubbed out."""
     import stock_discovery
-    import watchlist_manager as wm
     import metadata_cache
 
     def fake_discover(portfolio_id=None, full_universe=False, return_reconciliation=False):
@@ -128,7 +127,6 @@ def _history(pid=PID):
 def test_flag_off_board_and_calls_are_unchanged(isolated):
     """Pinned BEFORE any wiring: no mandate_gate key, then mode off, scan identically."""
     import score_store
-    import watchlist_manager as wm
     calls, boards, healths = [], [], []
 
     class _Store:
