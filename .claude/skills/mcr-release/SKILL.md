@@ -153,6 +153,13 @@ The second command must show the waiter gone and the deploy unit `inactive`.
 
 ## After a deploy
 
+- Run the cleanup for the release that just went live, once every success check and
+  `vNN-live.sh` pass. It deletes that deploy's `restore/` copy (about 900 MB; it only
+  proves the backup restores, and rollback never reads it) and unmounts its harness
+  workspace, which holds RAM. Greg approved this as a standing step on 2026-12-18.
+  It refuses any version but the live, successful one. From v72 on:
+  `ssh -F <config> mcrvps 'sudo /opt/mcr/current/.venv/bin/python -B /opt/mcr/current/deploy/private-hosted/release_cleanup.py vNN --apply'`
+  Report the free space it prints. The deploy needs more than 15 GiB free to start.
 - Add an entry to the migration memory: time, tag, main SHA, what changed, harness
   count, health, materials path, which `vNN-gen.py` is the next template, the next
   release number, and the rollback command. Update MEMORY.md's "on vNN, next vNN+1".
@@ -177,6 +184,7 @@ portfolio state back.
 | After a failed deploy: server fenced, disarmed, health failing | the rollback's health start also failed | stop all mcr timers, `mcr-api` and `mcr-book-backup.socket`; `reset-failed`; move `/etc/mcr/operator-fenced` into the deploy dir; `systemctl restart mcr-startup`; then `mcr-health`; `systemctl start mcr-email.timer`. Needs Greg's OK |
 | Email alert still latched after recovery | the latch id changes with every alert | read `/var/lib/mcr-email/failure.json`, then run `deploy/private-hosted/canonical_email_monitor.py acknowledge --event-id <id>`, only once health is green. It pings hc-ping.com, so it needs Greg's OK; give it `ReadWritePaths` for `/etc/mcr/retention/retention.lock`, as `mcr-health` has |
 | `startup refuses` / deploy fails on a desk | an active desk without `transactions.csv` | create its header-only books (birth now does this) |
+| Preflight fails `disk_free_gib` | leftover `restore/` copies in `/var/lib/mcr-deploy-v*` from releases that skipped the cleanup | list them with sizes and ask Greg before deleting; never prune backups to make room |
 | Harness retry: cannot remove `/var/lib/mcr-vNN-linux` | its work tmpfs is still mounted | `umount /var/lib/mcr-vNN-linux/work` first |
 | Retrying any failed deploy | leftover `/opt/mcr/releases/vNN-<sha>` and the `-r1` names | rename the folder to `-unused-rN`; switch `rN` in `deploy-vNN.py`, the preflight and `vNN-deploy.sh` |
 | A superseded build (rebuilt before launch) | old server inputs exist; upload refuses with `EXISTS` | rename the old server folders with `.superseded-<sha12>`; never delete them |
@@ -187,4 +195,5 @@ portfolio state back.
 - Launch mid-tick or "just this once" without the waiter.
 - `git pull` or edit inside `/opt/mcr/releases`, copy Mac `data/` to the server, or
   change desk configs as part of a code release.
-- Delete backups, release folders or failed artifacts. Move them aside instead.
+- Delete backups, release folders or failed artifacts. Move them aside instead. The one
+  exception is what `release_cleanup.py` removes (above).
