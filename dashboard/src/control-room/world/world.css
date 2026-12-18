@@ -302,6 +302,23 @@
 .lm-dnah-confirm > b { display: block; font-size: 15px; font-weight: 600; }
 .lm-dnah-text { margin: 6px 0 4px; max-height: 240px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14.5px; line-height: 1.5; color: #d6dae0; }
 .lm-dnah-more { margin-top: 10px; }
+/* Mandate section on the Watchlist tab: plain sentences and tables, no accent edges or dots. */
+.lm-mand h3 { margin-top: 26px; }
+.lm-mand-tools { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 18px; margin: 14px 0 6px; }
+.lm-mand-search { margin: 0; }
+.lm-mand-search .lm-input { width: 280px; max-width: 100%; }
+.lm-mand-confirm { margin: 10px 0; padding: 12px 14px; max-width: 640px; border-radius: 11px; background: rgba(255, 255, 255, 0.04); }
+.lm-mand-confirm p { margin: 0 0 10px; font-size: 15px; line-height: 1.45; }
+.lm-mand-confirm > div { display: flex; flex-wrap: wrap; gap: 8px; }
+.lm-mand-wrap { max-height: 420px; overflow: auto; }
+.lm-mand-wrap .lm-tb { font-size: 14.5px; }
+.lm-mand-wrap .lm-tb th { position: sticky; top: 0; background: #050506; z-index: 1; white-space: nowrap; }
+.lm-mand-name { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink2); }
+.lm-mand-reason { min-width: 220px; max-width: 520px; color: #cfd3da; }
+.lm-mand-held { margin-left: 8px; color: var(--amber); font-size: 13.5px; font-weight: 500; }
+.lm-mand-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.lm-mand-more { margin-top: 10px; }
+
 .lm-saved { font-size: 14.5px; line-height: 1.42; margin: 0 0 12px; color: var(--ink2); }
 .lm-saved b { color: var(--up); font-weight: 600; display: block; }
 .lm-btn.dq { color: var(--dn); }
