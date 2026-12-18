@@ -1166,6 +1166,19 @@ def _format_typed_evidence(candidate: dict) -> tuple[str, str]:
     return (rendered if values else "{}", ";".join(provenance_parts) or "none")
 
 
+def _no_data_note(candidate: dict) -> str:
+    """Mark a blank fundamentals category; empty for names with real data.
+
+    The derived score for a category with no data is a neutral 50 placeholder.
+    Absent key (older rows, caches, fixtures) means real data: no mark.
+    """
+    blank = [str(n) for n in (candidate.get("no_data_factors") or [])]
+    if not blank:
+        return ""
+    return (f"NO DATA: {' and '.join(blank)} (the 50 shown is blank, "
+            f"not a rating)")
+
+
 def _typed_evidence_schema(scored_candidates: list, held_evidence_map: dict | None) -> str:
     """Render the field type/semantic legend once for the whole prompt."""
     schema: dict[str, tuple[str, tuple[str, ...], str]] = {}
@@ -1793,12 +1806,15 @@ def _build_allocation_prompt(
             sector = sector_map.get(ticker, c.get("sector", "Unknown"))
             data_comp = c.get("data_completeness", 6)
             _typed_values, _typed_provenance = _format_typed_evidence(c)
+            _nd = _no_data_note(c)
+            _nd_compact = f"| {_nd} " if _nd else ""
 
             cand_lines.append(
                 f"\n  {ticker} | decision_price ${price:.2f} "
                 f"({c.get('decision_price_source', 'scan_bar')}, "
                 f"as_of={c.get('decision_price_as_of') or 'last regular bar'}) "
-                f"| factor_coverage={data_comp}/6 | typed_facts={_typed_values} "
+                f"| factor_coverage={data_comp}/6 "
+                f"{_nd_compact}| typed_facts={_typed_values} "
                 f"| fact_provenance={_typed_provenance}{_overlap_str(sector)}"
             )
 
@@ -1834,6 +1850,9 @@ def _build_allocation_prompt(
             cand_lines.append(
                 f"    factor_coverage={data_comp}/6 (coverage, not accuracy or confidence)"
             )
+            _nd = _no_data_note(c)
+            if _nd:
+                cand_lines.append(f"    {_nd}")
             cand_lines.append(
                 f"    decision_price: source={c.get('decision_price_source', 'scan_bar')} "
                 f"as_of={c.get('decision_price_as_of') or 'last regular bar'}"

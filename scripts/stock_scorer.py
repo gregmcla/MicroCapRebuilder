@@ -77,6 +77,10 @@ class StockScore:
     trailing_pe: Optional[float] = None
     company_description: str = ""
     data_completeness: int = 0  # 0-6: how many factors had real data (not default 50)
+    # Whole-category fundamentals blanks: False means the neutral 50 above is a
+    # placeholder, not a rating. Default True so older rows read as real data.
+    earnings_real: bool = True
+    quality_real: bool = True
     # Measured price trajectory for the PM brief's opt-in price facts:
     # return_5d/20d/60d, rsi_14, atr_pct and the last bar's session date.
     # Only values computed from real bars; neutral fallbacks are left out.
@@ -867,6 +871,8 @@ class StockScorer:
             trailing_pe=info_dict.get("trailingPE"),
             company_description=(info_dict.get("longBusinessSummary") or "")[:200],
             data_completeness=data_completeness,
+            earnings_real=bool(eg_real),
+            quality_real=bool(q_real),
             price_facts=self._price_facts(df, mom_metadata, rsi_value),
         )
 

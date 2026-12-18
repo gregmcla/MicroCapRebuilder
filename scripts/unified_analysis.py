@@ -135,6 +135,13 @@ def _evidence_scalar(value):
     return number if math.isfinite(number) else None
 
 
+def _blank_fundamental_factors(score) -> list[str]:
+    """Factor-score names whose whole category had no data (50 is a placeholder)."""
+    return [name for name, real in (
+        ("earnings_growth_score", getattr(score, "earnings_real", True)),
+        ("quality_score", getattr(score, "quality_real", True))) if not real]
+
+
 def _candidate_evidence_facts(score, *, info: dict, as_of: str | None,
                               age_days: float | None,
                               built_at: datetime) -> list[dict]:
@@ -643,6 +650,12 @@ def _run_ai_driven_analysis(
                         ),
                         "reentry_context": None,
                     }
+                    # Fundamentals blank (whole category, not one missing stat):
+                    # the 50 in these scores is a placeholder. Carried so the
+                    # PM prompt can say so; absent when real, like old rows.
+                    _blank = _blank_fundamental_factors(s)
+                    if _blank:
+                        candidate["no_data_factors"] = _blank
                     if rg_enabled:
                         try:
                             candidate["reentry_context"] = get_reentry_context(
