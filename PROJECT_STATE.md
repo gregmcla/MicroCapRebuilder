@@ -612,6 +612,37 @@ response carries `price_source` (`operator` or `market`). Buy still needs a live
 Sell in Classic and Liquid Metal (and the phone, which uses Classic) shows a price field
 prefilled with the position's last price when the quote request returns 404.
 
+Mandate gate (2026-12-18, on main, built and tested, not released). A per-desk gate that judges
+every company in the desk's scored pool once against its Strategy DNA (in, out or borderline, with a
+one-line reason; `claude-sonnet-5-5`, structured output, batches of 40) and builds the watchlist only
+from eligible names plus Greg's pins. It is the third write gate in `watchlist_manager._run_update_cycle`
+(Step 4.5, after the fossil guard and live-discovery merge). It is off by default for every existing desk
+(`mandate_gate.mode` missing or `"off"` runs the scan byte-for-byte as before; a regression test pins that)
+and `"enforce"` for every desk born after the release (`portfolio_factory.birth`, forks included; `day_zero`
+scans, runs the full pass, then builds the board from the verdicts). `"shadow"` writes what the gate would
+do to `.mandate_shadow.json` and changes nothing. Files: `scripts/mandate_gate.py` (judging, deciding,
+full pass, CLI, panel summary), `mandate_model.py` (the one model call), `mandate_store.py` (per-desk
+append-only `mandate_verdicts.jsonl` keyed by DNA hash and ticker, `mandate_overrides.jsonl`,
+`mandate_spend.jsonl`, `mandate_pass.json`, flock locks), `api/routes/mandate.py` (summary, full pass,
+overrides, judge-one, core pins), and the Mandate panel on the Watchlist in both views (Classic
+`MandatePanel`, Liquid Metal `MandateSection`) with a Settings switch. Rules that decide a scan: the gate
+keeps the previous board (and says why in scan health's `mandate` block) when fewer than 95% of the pool
+has a verdict, fewer than min(20, healthy board) non-core names are eligible, the count collapses below
+half the recent median, the verdict file is unreadable, or the board was built under an older DNA. Editing
+the DNA starts a new full pass (the API route starts it; `mcr mandate judge DESK [--yes]` does it from the
+shell, estimate first). Costs: about $2 per 1,000 names for a full pass, a daily cap of $5 per desk
+(`max_usd_per_day`), judge-on-scan limited to 80 names and 45 s. The pass runs inside the API process as a
+`mandate-pass-<desk>` thread, so no new systemd unit or job timer is needed, and the email observer's
+disabled scan/update/ingest/catch-up timers are untouched. The gate is on the server's API key path: no key
+means passes and judge-one fail in words ("No Anthropic key is set on this server.") and bill nothing.
+Operator steps after release (each needs Greg's go; the first passes are paid, about $3.20 together):
+set `mandate_gate.mode` to `"enforce"` on `aifrontier`, `agenteconomy` and `paperworkarbitrage` (saving the
+Settings switch starts the pass at once; or edit the config, then `mcr mandate judge <desk>` and `--yes`);
+read each desk's Excluded list after its first gated scan and override what is wrong (if more than about 1
+in 10 of the top 100 verdicts is wrong, fix the prompt and bump `PROMPT_VERSION`); watch cost, waiting
+counts, board swings and whether ANT, NVDA, MSFT, TSM and AMD reach AI Frontier's board for a week. The
+preview harness fakes the panel with `?mandate=full|off|offrows|running|interrupted|failed|preserved|names|empty|shadow`.
+
 ## 9. Deliberate exclusions and open edges
 
 Explicitly out of scope for the 2026-07-29 remediation:
