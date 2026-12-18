@@ -100,7 +100,7 @@ export default function SettingsPane({ pid, name, universe }: { pid: string; nam
       setProposal(null);
       setProposalFor(null);
       await Promise.all(
-        [["config", pid], ["state", pid], ["overview"], ["intelligence-brief", pid], ["dna-profile", pid], ["watchlist", pid], ["scan-status", pid], ["fleet-health"], ["dna-alignment", pid]].map((k) =>
+        [["config", pid], ["state", pid], ["overview"], ["intelligence-brief", pid], ["dna-profile", pid], ["watchlist", pid], ["scan-status", pid], ["fleet-health"], ["dna-alignment", pid], ["mandate", pid], ["mandate-pass", pid]].map((k) =>
           qc.invalidateQueries({ queryKey: ["cr", ...k] }),
         ),
       );

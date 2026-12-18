@@ -54,7 +54,7 @@ def test_pin_refused_with_out_override(_desk):
     with pytest.raises(HTTPException) as exc:
         routes.put_core_pin("ANT", portfolio_id=PID)
     assert exc.value.status_code == 409
-    assert exc.value.detail == "Remove the pin first: a pin and an out override contradict each other."
+    assert exc.value.detail == "Clear your out override first: a pin and an out override contradict each other."
     assert not _core(_desk).exists()
     ms.append_override(PID, "ANT", "in")
     routes.put_core_pin("ANT", portfolio_id=PID)

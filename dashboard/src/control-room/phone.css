@@ -178,6 +178,11 @@
   .cr-root :is(.watchlist-head, .history-head) { flex-direction: column; align-items: stretch; gap: 14px; }
   .cr-root :is(.watchlist-head, .history-head) p { font-size: 13px; }
   .cr-root .watchlist-status { min-width: 0; margin-left: 0; }
+  .cr-root .mandate-table-wrap { overflow-x: auto; }
+  .cr-root .mandate-table { min-width: 560px; }
+  .cr-root .mandate-search, .cr-root .mandate-search input { width: 100%; }
+  .cr-root .mandate-pass-btn { margin-left: 0; }
+  .cr-root .mandate-actions button { min-height: 44px; }
   .cr-root .watchlist-status b { font-size: 11.5px; }
   .cr-root .watchlist-status span:last-child { font-size: 11px; }
   .cr-root :is(.watchlist-source-error, .history-source-error) { flex-wrap: wrap; font-size: 12px; }

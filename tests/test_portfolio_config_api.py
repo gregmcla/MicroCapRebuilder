@@ -255,6 +255,7 @@ def test_turning_gate_on_starts_pass(tmp_path, monkeypatch):
                                     {"mandate_gate": {"mode": "enforce"}})
     starter.assert_called_once_with("desk")
     assert result["mandate_pass"] == "started"
+    assert result["message"].endswith("A full pass of the mandate gate is judging companies in the background.")
 
 
 def test_dna_edit_on_gated_desk_starts_pass(tmp_path, monkeypatch):

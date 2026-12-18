@@ -291,6 +291,8 @@ export const api = {
       success: boolean;
       message: string;
       rescan_queued?: boolean;
+      /** Whether this save started (or found running) a full mandate-gate pass. */
+      mandate_pass?: "started" | "running" | null;
       screener_names?: import("./types").ScreenerNames | null;
       /** Set when the config saved but its DNA history line was not written. */
       dna_history_error?: string;

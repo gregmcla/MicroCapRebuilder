@@ -1,5 +1,6 @@
 /** The Mandate gate's words and orderings, shared by both views (Classic panel,
  *  Liquid Metal section). Pure: every sentence the operator reads is built here. */
+import type { MandateAction } from "../../lib/hooks";
 import type { MandateDoc, MandateEstimate, MandateRow } from "../../lib/types";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -125,4 +126,53 @@ export function passConfirmText(estimate: MandateEstimate): string {
 /** True while the panel has nothing but the gate-off line to show. */
 export function isBareOff(doc: MandateDoc): boolean {
   return doc.mode === "off" && doc.rows.length === 0;
+}
+
+/** How many rows of a long list show before "Show all". */
+export const ROWS_AT_FIRST = 100;
+
+export type MandateList = "excluded" | "borderline" | "overrides";
+
+export interface RowAction {
+  label: string;
+  action: MandateAction;
+}
+
+/** The buttons on a row of each list; the same words and calls in both views. */
+export function rowActions(list: MandateList, row: MandateRow): RowAction[] {
+  const t = row.ticker;
+  if (list === "excluded") {
+    return [
+      { label: "Count as in", action: { kind: "override", ticker: t, action: "in" } },
+      { label: "Always on board", action: { kind: "pin", ticker: t } },
+      { label: "Judge again", action: { kind: "judge", ticker: t } },
+    ];
+  }
+  if (list === "borderline") {
+    return [
+      { label: "Count as out", action: { kind: "override", ticker: t, action: "out" } },
+      { label: "Always on board", action: { kind: "pin", ticker: t } },
+    ];
+  }
+  const out: RowAction[] = [];
+  if (row.override) out.push({ label: "Clear my override", action: { kind: "override", ticker: t, action: "clear" } });
+  if (row.pinned) out.push({ label: "Remove pin", action: { kind: "unpin", ticker: t } });
+  return out;
+}
+
+/** What an override row says about itself: "Counted as in", "Pinned", plus the earlier-DNA note. */
+export function overrideNote(row: MandateRow): string {
+  const parts: string[] = [];
+  if (row.override) parts.push(`Counted as ${row.override.action}`);
+  if (row.pinned) parts.push("Always on board");
+  if (row.override_predates_dna) parts.push("set under an earlier DNA");
+  return parts.join(", ");
+}
+
+export const EMPTY_EXCLUDED = "No company has been judged out yet.";
+export const EMPTY_BORDERLINE = "No borderline companies.";
+export const EMPTY_OVERRIDES = "You have no overrides or pins.";
+
+export function pinnedStillCoreText(ticker: string): string {
+  return `${ticker}'s pin is removed, but the watchlist still lists it as a core name.`;
 }

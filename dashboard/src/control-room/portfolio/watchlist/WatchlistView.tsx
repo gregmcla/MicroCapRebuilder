@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { useDeskState, useScanStatus, useWatchlist } from "../../lib/hooks";
 import { to } from "../../router";
+import MandatePanel from "./MandatePanel";
 import {
   freshnessAge,
   sortWatchlist,
@@ -104,6 +105,8 @@ export default function WatchlistView({ pid }: { pid: string }) {
         <div><span>Discovered</span><b>{result?.discovered ?? "Not in last status"}</b></div>
         <div><span>Active after scan</span><b>{result?.total_active ?? watchlist.data?.total ?? "—"}</b></div>
       </div>
+
+      <MandatePanel pid={pid} />
 
       <div className="watchlist-controls">
         <span>{candidates.length} verified rows</span>

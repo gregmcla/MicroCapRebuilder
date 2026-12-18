@@ -30,6 +30,7 @@ router = APIRouter(prefix="/api/portfolios", tags=["mandate"])
 _TICKER = re.compile(r"^[A-Z0-9][A-Z0-9.\-]{0,11}$")
 GATE_OFF = "Turn the mandate gate on first."
 PIN_CONTRADICTS_OUT = "Remove the pin first: a pin and an out override contradict each other."
+OUT_CONTRADICTS_PIN = "Clear your out override first: a pin and an out override contradict each other."
 
 
 def _config(pid: str) -> dict:
@@ -169,7 +170,7 @@ def put_core_pin(ticker: str, portfolio_id: str = Depends(validate_portfolio_id)
     with portfolio_lock(portfolio_id):
         override = mandate_store.load_overrides(portfolio_id).get(t)
         if override and override["action"] == "out":
-            raise HTTPException(status_code=409, detail=PIN_CONTRADICTS_OUT)
+            raise HTTPException(status_code=409, detail=OUT_CONTRADICTS_PIN)
         lines = _read_core_lines(path)
         if any(_line_ticker(l) == t for l in lines):
             return {"ticker": t, "pinned": True}

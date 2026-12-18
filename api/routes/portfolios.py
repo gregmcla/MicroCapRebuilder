@@ -535,6 +535,10 @@ def update_portfolio_config(
         message = "Config updated. Rescanning watchlist in background."
     else:
         message = "Config updated. No rescan needed: takes effect at the next Analyze."
+    if mandate_pass == "started":
+        message += " A full pass of the mandate gate is judging companies in the background."
+    elif mandate_pass == "running":
+        message += " A full pass of the mandate gate is already running."
     response = {"success": True, "message": message, "rescan_queued": rescan,
                 "screener_names": _screener_names(updated), "mandate_pass": mandate_pass}
     if history_error is not None:

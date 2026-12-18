@@ -314,3 +314,34 @@ describe("PM brief switches", () => {
     ]);
   });
 });
+
+describe("Mandate gate switch", () => {
+  const field = GROUPS.flatMap((g) => g.fields).find((f) => f.path === "mandate_gate.mode") as FieldDef;
+
+  it("sits in the mandate group after the Strategy DNA", () => {
+    const group = GROUPS.find((g) => g.id === "mandate")!;
+    expect(group.fields.map((f) => f.path)).toEqual(["strategy_dna", "mandate_gate.mode"]);
+    expect(field.label).toBe("Mandate gate");
+    expect(field.kind).toBe("switch");
+  });
+
+  it("reads only enforce as on; shadow, off and a missing block are off", () => {
+    expect(switchValue({ mandate_gate: { mode: "enforce" } }, field)).toBe(true);
+    expect(switchValue({ mandate_gate: { mode: "shadow" } }, field)).toBe(false);
+    expect(switchValue({ mandate_gate: { mode: "off" } }, field)).toBe(false);
+    expect(switchValue({}, field)).toBe(false);
+  });
+
+  it("turning it on writes enforce, and off writes off, with a rescan", () => {
+    const on = settingsChanges({ mandate_gate: { mode: "off" } }, { "mandate_gate.mode": "true" }, [field]);
+    expect(changesToSave(on)).toEqual({ mandate_gate: { mode: "enforce" } });
+    const off = settingsChanges({ mandate_gate: { mode: "enforce" } }, { "mandate_gate.mode": "false" }, [field]);
+    expect(changesToSave(off)).toEqual({ mandate_gate: { mode: "off" } });
+    expect(savesWithRescan(changesToSave(on))).toBe(true);
+  });
+
+  it("explains cost and the daily cap in the detail", () => {
+    expect(field.detail).toContain("about $2 per 1,000");
+    expect(field.detail).toContain("up to $5 a day");
+  });
+});

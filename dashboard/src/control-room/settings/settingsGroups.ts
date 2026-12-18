@@ -21,6 +21,17 @@ export const GROUPS: GroupDef[] = [
         detail: "Used by the PM on the next Analyze run.",
         kind: "textarea",
       },
+      {
+        path: "mandate_gate.mode",
+        label: "Mandate gate",
+        detail:
+          "On: only companies judged inside this desk's DNA (in or borderline) can join the watchlist; your pins and overrides still apply. " +
+          "Turning it on judges every scored company once (about $2 per 1,000) and lets each scan judge new names automatically, up to $5 a day. " +
+          "Off: the watchlist is built by score alone.",
+        kind: "switch",
+        onValue: "enforce",
+        writes: (after) => ({ "mandate_gate.mode": after ? "enforce" : "off" }),
+      },
     ],
   },
   {

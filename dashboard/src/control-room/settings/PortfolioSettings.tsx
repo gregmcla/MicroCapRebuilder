@@ -144,6 +144,8 @@ export default function PortfolioSettings({
         queryClient.invalidateQueries({ queryKey: ["cr", "scan-status", pid] }),
         queryClient.invalidateQueries({ queryKey: ["cr", "fleet-health"] }),
         queryClient.invalidateQueries({ queryKey: ["cr", "dna-alignment", pid] }),
+        queryClient.invalidateQueries({ queryKey: ["cr", "mandate", pid] }),
+        queryClient.invalidateQueries({ queryKey: ["cr", "mandate-pass", pid] }),
       ]);
     },
   });
