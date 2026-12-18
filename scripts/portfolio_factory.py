@@ -371,6 +371,11 @@ def birth(
         # keep their configured behavior (opt-in at creation, per house rule).
         config.setdefault("universe", {}).setdefault("tiers", {}).setdefault(
             "extended", {})["scan_frequency"] = "daily"
+        # New desks judge their candidates against the DNA from birth (Greg,
+        # 2026-12-18): the mandate gate enforces. A fork gets its own block
+        # and none of its parent's verdicts (desks stay separate).
+        from mandate_gate import DEFAULTS as _MANDATE_DEFAULTS
+        config["mandate_gate"] = dict(_MANDATE_DEFAULTS, mode="enforce")
         config["birth"] = {
             "mandate_original": interview.get("mandate_original") or mandate,
             "reasoning": _reasoning_digest(interview),
@@ -478,13 +483,44 @@ def day_zero(portfolio_id: str) -> dict:
     """First scan only: a live watchlist exists before dollar #1 moves. No
     Analyze runs — a new desk has no PM run, journal note or pending proposal
     until the operator starts one. Failures are reported, never fatal — the
-    portfolio is already validly born."""
+    portfolio is already validly born.
+
+    A desk whose mandate gate enforces scans first (scores everything and
+    fills missing company facts), then runs the full judging pass, then
+    rebuilds the board from the verdicts without scanning again. If the pass
+    fails the desk is still born with an empty board; the Mandate panel's
+    "Run a full pass" is the retry. An empty board is honest; a board of
+    unjudged names is not.
+    """
     out = {"scan": None}
     try:
         from watchlist_manager import update_watchlist
+        import mandate_gate
+        enforcing = mandate_gate.gate_config(_load_config(portfolio_id))["mode"] == "enforce"
         # First look is always the FULL universe — never a rotation slice.
-        stats = update_watchlist(run_discovery=True, portfolio_id=portfolio_id,
-                                 full_universe=True) or {}
+        if enforcing:
+            stats = update_watchlist(run_discovery=True, portfolio_id=portfolio_id,
+                                     full_universe=True, mandate_judge=False) or {}
+        else:
+            stats = update_watchlist(run_discovery=True, portfolio_id=portfolio_id,
+                                     full_universe=True) or {}
+        if enforcing:
+            pass_doc = mandate_gate.run_full_pass(portfolio_id)
+            built = None
+            if pass_doc.get("status") == "complete":
+                built = update_watchlist(run_discovery=False, portfolio_id=portfolio_id,
+                                         mandate_judge=False) or {}
+                try:
+                    import scan_health
+                    scan_health.finish(portfolio_id, config=_load_config(portfolio_id),
+                                       board_after=built.get("total_active"), force_rebuild=True,
+                                       mandate=built.get("mandate"))
+                except Exception as he:
+                    print(f"[factory] day-zero health write failed for {portfolio_id} (non-fatal): {he}")
+            out["mandate"] = {"pass": pass_doc,
+                              "board": (built or stats).get("total_active")}
+            if built is not None:
+                stats = {**stats, "total_active": built.get("total_active")}
         _seed_path = portfolios_dir() / portfolio_id / "curated_universe.json"
         _seeds: set[str] = set()
         if _seed_path.exists():
