@@ -14,6 +14,7 @@ import DeskChart from "./DeskChart";
 import DnaBlock from "./DnaBlock";
 import DeskActions from "./DeskActions";
 import MissionStrip from "./MissionStrip";
+import PlanStrip from "./PlanStrip";
 import { glassPointer } from "../lib/glassPointer";
 import type { CSSProperties } from "react";
 
@@ -216,6 +217,7 @@ export default function FocusTile({
         <Statusline status={status} />
       </div>
       <MissionStrip pid={id} config={state.config as Record<string, unknown> | undefined} />
+      <PlanStrip pid={id} />
       <div className="focusgrid">
         <div className="position-book">
           <header className="position-book-head">

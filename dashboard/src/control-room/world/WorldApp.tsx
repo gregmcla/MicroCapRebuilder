@@ -23,6 +23,7 @@ import { setWorldOn } from "./worldSwitch";
 import Toasts from "../chrome/Toasts";
 import BookTab from "./sections/BookTab";
 import { MissionLine } from "./sections/MissionPanel";
+import PlanLineWorld from "./PlanLineWorld";
 import HealthTab from "./sections/HealthTab";
 import JournalTab from "./sections/JournalTab";
 import PmTab from "./sections/PmTab";
@@ -189,6 +190,7 @@ function DeskActionsRow({ pid, name, onJob }: { pid: string; name: string; onJob
           <button type="button" className="lm-btn" onClick={() => a.launchAnalysis("sells_only")}>Sells Only</button>
         </div>
       ) : null}
+      <PlanLineWorld pid={pid} />
     </>
   );
 }

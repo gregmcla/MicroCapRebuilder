@@ -6,7 +6,8 @@ import { useState } from "react";
 import type { PortfolioState, PortfolioSummary, Position } from "../../lib/types";
 import { lastSession, sessionLabel, sessionMove } from "../fleet/homeModel";
 import { pct, sgn, usd } from "../lib/format";
-import { useDeskState, useJournal, useObligations, useOverview } from "../lib/hooks";
+import { useDeskState, useJournal, useObligations, useOperatorPlan, useOverview } from "../lib/hooks";
+import { PHONE_PLAN_LINE } from "../talk/planStatus";
 import { heldDays } from "../portfolio/position-inspector/derive";
 import { sparkPath } from "../lib/sparkmath";
 import type { Obligation } from "../lib/types";
@@ -74,6 +75,7 @@ export function PhoneDeskView({
   obligations,
   journal,
   marketOpen,
+  planWaiting = false,
 }: {
   pid: string;
   summary: PortfolioSummary | undefined;
@@ -81,6 +83,8 @@ export function PhoneDeskView({
   obligations: Obligation[];
   journal: string | null;
   marketOpen: boolean;
+  /** Talk First: a plan is waiting for this desk's next Analyze. */
+  planWaiting?: boolean;
 }) {
   const [table, setTable] = useState(false);
   const name = summary?.name ?? pid;
@@ -105,7 +109,7 @@ export function PhoneDeskView({
         </p>
       ) : null}
 
-      {running || review ? (
+      {running || review || planWaiting ? (
         <div className="phone-needs">
           {running ? (
             <a className="phone-need" href={to.observatory(pid, "running")}>
@@ -122,6 +126,11 @@ export function PhoneDeskView({
               </span>
               <i>Trade Review ›</i>
             </a>
+          ) : null}
+          {planWaiting ? (
+            <div className="phone-need">
+              <span>{PHONE_PLAN_LINE}</span>
+            </div>
           ) : null}
         </div>
       ) : null}
@@ -199,6 +208,7 @@ export default function PhoneDesk({ pid }: { pid: string }) {
   const { data: state } = useDeskState(pid);
   const { data: obligations } = useObligations();
   const { data: journal } = useJournal(pid);
+  const { data: plan } = useOperatorPlan(pid);
   return (
     <div className="phone-page">
       <PhoneTop />
@@ -209,6 +219,7 @@ export default function PhoneDesk({ pid }: { pid: string }) {
         obligations={obligations?.items ?? []}
         journal={typeof journal?.content === "string" ? journal.content : null}
         marketOpen={overview?.session_status === "regular_hours"}
+        planWaiting={!!plan?.active}
       />
     </div>
   );

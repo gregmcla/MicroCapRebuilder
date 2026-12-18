@@ -507,3 +507,24 @@ export function useMissionRestart(pid: string) {
     },
   });
 }
+
+/** Talk First: the desk's run plan, polled with the desk state. */
+export function useOperatorPlan(pid: string | null) {
+  return useQuery({
+    queryKey: ["cr", "operator-plan", pid],
+    queryFn: () => crApi.operatorPlan(pid!),
+    enabled: !!pid,
+    refetchInterval: 30000,
+    meta: { silentError: true },
+  });
+}
+
+/** Withdraw the active plan, or use the last one again. */
+export function usePlanAction(pid: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ action, planId }: { action: "withdraw" | "reuse"; planId: string }): Promise<unknown> =>
+      action === "withdraw" ? crApi.withdrawPlan(pid, planId) : crApi.reactivatePlan(pid, planId),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["cr", "operator-plan", pid] }),
+  });
+}

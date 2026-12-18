@@ -2,6 +2,8 @@
 // ?review=1 adds a waiting MAX batch built from MAX's real Oct 24 proposals.
 // ?plan=1 (with ?review=1) adds a canned Talk First plan and PM response to that batch;
 // ?plan=missing | notused | unreadable shows the other states.
+// ?planline=active | used | withdrawn | error gives every desk a canned GET /talk/plan;
+// Withdraw and Use it again work in memory.
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import "@fontsource-variable/geist";
@@ -59,6 +61,21 @@ if (planParam && snap["/max/analyze/pending"]) {
         limit_flags: [...flags(slot), { kind: "pm_reported_not_followed", limit: 2, limit_text: plan.limits[1].text, why: response.limits[1].why }],
         unanswered: { limits: [], goals: [] } };
 }
+const planLineParam = new URLSearchParams(location.search).get("planline");
+const cannedPlan = {
+  plan_id: "7e2d0c1b9a8f4e6d5c4b3a2918076f5e", desk: "max", chat_id: "0f9e8d7c6b5a49382716051f2e3d4c5b",
+  model: "claude-opus-5-5", created_at: "2026-12-17T15:52:00", approved_at: "2026-12-17T15:58:00", as_of: "2026-12-17T15:40:00",
+  limits: [{ text: "Keep any single tanker under 20% of the book", tickers: ["FRO", "HAFN"] }, { text: "Don't add to SHOP", tickers: ["SHOP"] }],
+  goals: [{ text: "Add one insurance name if the board has a clean one", tickers: [] }],
+  notes: "Oil is doing the work; don't chase it.", baseline: {}, edited_from_draft: false, reactivated_from: null,
+};
+const planDocs: Record<string, { active: unknown; reusable: unknown; error: string | null }> = {};
+const planDoc = (pid: string) =>
+  (planDocs[pid] ??=
+    planLineParam === "active" ? { active: { ...cannedPlan, desk: pid }, reusable: null, error: null }
+    : planLineParam === "used" ? { active: null, reusable: { ...cannedPlan, desk: pid, retired: { event: "consumed", at: "2026-12-18T09:41:00", trace_id: "t" } }, error: null }
+    : planLineParam === "withdrawn" ? { active: null, reusable: { ...cannedPlan, desk: pid, retired: { event: "withdrawn", at: "2026-12-18T09:41:00", trace_id: null } }, error: null }
+    : { active: null, reusable: null, error: "active_plan.json is not valid JSON" });
 const realFetch = window.fetch.bind(window);
 window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url, location.href);
@@ -100,6 +117,23 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
         default: return json({ executed: fills.length, transactions: fills, execution_summary: summary([]) });
       }
     }
+  }
+  const talkPlan = planLineParam ? url.pathname.match(/^\/api\/([^/]+)\/talk\/plan(\/withdraw|\/reactivate)?$/) : null;
+  if (talkPlan) {
+    const doc = planDoc(talkPlan[1]);
+    const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
+    if (talkPlan[2] === "/withdraw") {
+      const a = doc.active as typeof cannedPlan;
+      planDocs[talkPlan[1]] = { active: null, reusable: { ...a, retired: { event: "withdrawn", at: new Date().toISOString().slice(0, 19), trace_id: null } }, error: null };
+      return ok({ withdrawn: true, plan_id: a.plan_id });
+    }
+    if (talkPlan[2] === "/reactivate") {
+      const r = doc.reusable as typeof cannedPlan;
+      const next = { ...r, retired: undefined, plan_id: "9" + r.plan_id.slice(1), reactivated_from: r.plan_id };
+      planDocs[talkPlan[1]] = { active: next, reusable: null, error: null };
+      return ok(next);
+    }
+    return ok(doc);
   }
   if (init?.method && init.method !== "GET") return new Response('{"detail":"preview is read-only"}', { status: 405 });
   const key = url.pathname.slice(4) + url.search;

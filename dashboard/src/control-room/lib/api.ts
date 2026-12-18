@@ -119,6 +119,17 @@ export const crApi = {
   clearMemory: (pid: string, choice: import("../settings/clearMemoryPlan").ClearMemoryChoice) =>
     apiPost<import("../settings/clearMemoryPlan").ClearMemoryResult>(
       `/portfolios/${pid}/memory/clear`, choice),
+  /** Talk First: the desk's active plan, or the last one that can be used again. */
+  operatorPlan: (pid: string) =>
+    apiGet<import("./types").OperatorPlanDoc>(`/${encodeURIComponent(pid)}/talk/plan`),
+  approvePlan: (pid: string, plan: { limits: import("./types").PlanItem[]; goals: import("./types").PlanItem[]; notes: string }, chatId?: string, draftId?: string) =>
+    apiPost<import("./types").OperatorPlan>(`/${encodeURIComponent(pid)}/talk/plan/approve`, {
+      plan, chat_id: chatId ?? null, draft_id: draftId ?? null,
+    }),
+  withdrawPlan: (pid: string, planId: string) =>
+    apiPost<{ withdrawn: boolean; plan_id: string }>(`/${encodeURIComponent(pid)}/talk/plan/withdraw`, { plan_id: planId }),
+  reactivatePlan: (pid: string, planId: string) =>
+    apiPost<import("./types").OperatorPlan>(`/${encodeURIComponent(pid)}/talk/plan/reactivate`, { plan_id: planId }),
   mission: (pid: string) => apiGet<import("./mission").MissionView>(`/${pid}/mission`),
   restartMission: (pid: string) =>
     apiPost<import("./mission").MissionView>(`/${pid}/mission/restart`, {}),

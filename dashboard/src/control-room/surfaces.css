@@ -520,3 +520,14 @@
 .cr-root .review-session > summary { cursor: pointer; width: fit-content; color: var(--ink-2); }
 .cr-root .review-session > summary:focus-visible { outline: 2px solid var(--signal-dim); outline-offset: 2px; }
 .cr-root .review-session > p { margin: 6px 0 0; line-height: 1.5; max-width: 62ch; }
+
+/* Talk First: the desk's run plan line (Classic desk). Plain text, no edges or dots. */
+.cr-root .plan-strip { margin: 8px 0 2px; font-size: 13px; color: var(--ink-2); }
+.cr-root .plan-strip-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.cr-root .plan-strip-head button { background: none; border: 1px solid var(--line); border-radius: 8px; color: var(--ink-2); font: 500 12.5px var(--sans); padding: 3px 10px; cursor: pointer; }
+.cr-root .plan-strip-head button:hover:not(:disabled) { color: var(--ink); }
+.cr-root .plan-strip-error { margin: 4px 0 0; color: var(--red); font-size: 12.5px; }
+.cr-root .plan-strip-plan summary { cursor: pointer; color: var(--ink-3); font-size: 12.5px; margin-top: 4px; }
+.cr-root .plan-quote p { margin: 4px 0; display: grid; gap: 2px; }
+.cr-root .plan-quote p b { font-weight: 600; font-size: 12px; color: var(--ink-3); }
+.cr-root .plan-quote-stamp { color: var(--ink-3); font-size: 12px; }
