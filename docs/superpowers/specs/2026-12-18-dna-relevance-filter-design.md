@@ -282,3 +282,7 @@ The server's job runner and its email observer may need to know about the new fu
 - The first passes are paid calls; each needs its own yes when Release A is live.
 
 Settled 2026-12-18: the PM tail is on for AI Frontier; the sector cap isn't trimming its tech names, so it stays.
+
+## Amendment, 2026-12-18: the PM sees the ruling
+
+On an enforcing desk every candidate in the PM brief (detailed rows and the compact tail) carries `mandate_verdict` and `mandate_reason` as citable typed facts, with one `MANDATE KEY` line (`ai_allocator._apply_mandate_facts`, fed by `mandate_gate.pm_verdicts`). Before this the PM saw only a 140-character Yahoo description, and Fable 5.2 skipped GOOGL, MSFT, AMZN and META on AI Frontier for lack of evidence the gate already had. Pins and "in" overrides read as in. Holdings are never shown a verdict, because the gate never sells. Off or shadow desks get a byte-identical brief.

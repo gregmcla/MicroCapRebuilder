@@ -362,6 +362,10 @@ def run_ai_allocation(
         state.config, scored_candidates, _held_evidence,
         trajectories=price_trajectories, now=_evidence_at,
     )
+    # And the mandate gate's ruling on each candidate, on enforcing desks.
+    scored_candidates, _mandate_key_line = _apply_mandate_facts(
+        state.config, scored_candidates, portfolio_id=state.portfolio_id, now=_evidence_at,
+    )
     # What the PM is actually shown: the menu record, the trace and the
     # progress stream all count this, not the whole scored board.
     _presented = _presented_candidates(scored_candidates, full_watchlist, _tail_size)
@@ -391,6 +395,7 @@ def run_ai_allocation(
             audience_key=_audience_key_line,
             mission_block=_mission_block,
             price_key=_price_key_line,
+            mandate_key=_mandate_key_line,
             candidate_tail_size=_tail_size,
             operator_plan_block=_plan_block,
         )
@@ -1477,11 +1482,77 @@ def _apply_price_facts(config: dict, scored_candidates: list, held_evidence: dic
     return candidates, held, PRICE_KEY_LINE
 
 
+# The mandate gate's ruling on each candidate, on desks whose gate is enforcing.
+# Yahoo's description is cut to 140 characters, which on AI Frontier read "offers
+# various products and platforms in the United States, Europe..." for Alphabet:
+# the PM skipped GOOGL, MSFT, AMZN and META for want of evidence the gate already
+# had (2026-12-18).
+MANDATE_FACT_FIELDS = ("mandate_verdict", "mandate_reason")
+MANDATE_FACTS_SOURCE = "mandate_gate"
+MANDATE_KEY_LINE = (
+    "MANDATE KEY: mandate_verdict = this desk's own check of the company against "
+    "YOUR MANDATE (in = clear fit, borderline = partial fit, out = does not fit). "
+    "mandate_reason = why, from what the company does. Cite mandate_reason as "
+    "evidence of mandate fit. Neither says anything about price, timing or "
+    "whether the stock is a good buy. A missing field means not yet checked."
+)
+
+
+def _apply_mandate_facts(config: dict, scored_candidates: list, *, portfolio_id: str,
+                         now: datetime, read=None):
+    """Add the mandate gate's verdict and reason to every candidate that has one.
+
+    Off unless the desk's gate is on ``enforce``. Off returns the very same
+    object, so the prompt is byte-identical. Candidates only: the gate never
+    sells, so holdings are not shown a verdict that could argue for one.
+    Candidate dicts are copied, never mutated. A read failure is logged and the
+    brief goes out without these facts.
+
+    Returns ``(candidates, key_line_or_None)``.
+    """
+    if read is None:
+        from mandate_gate import pm_verdicts as read
+    try:
+        verdicts = read(portfolio_id, config, [c.get("ticker") for c in scored_candidates])
+    except Exception as exc:
+        logging.error("mandate facts for %s unavailable, brief built without them: %s",
+                      portfolio_id, exc)
+        return scored_candidates, None
+    if not verdicts:
+        return scored_candidates, None
+
+    def facts_for(ticker) -> list[dict]:
+        row = verdicts.get(str(ticker or "").strip().upper())
+        if not row:
+            return []
+        as_of = now
+        if row.get("judged_at"):
+            try:
+                as_of = min(datetime.fromisoformat(str(row["judged_at"])).astimezone(), now)
+            except ValueError as exc:
+                logging.warning("mandate facts: unreadable judged_at for %s: %s", ticker, exc)
+        age = round((now - as_of).total_seconds() / 86400, 2)
+        # Always CURRENT: each scan re-judges a company whose facts changed.
+        return [evidence_fact_to_dict(EvidenceFact(
+            field=field_name, value=value, kind=EvidenceKind.RAW_VALUE,
+            semantics=frozenset({EvidenceSemantic.BUSINESS_IDENTITY}),
+            source=MANDATE_FACTS_SOURCE, as_of=as_of, age_days=age,
+            status=EvidenceStatus.CURRENT,
+        )) for field_name, value in zip(MANDATE_FACT_FIELDS, (row["verdict"], row["reason"]))]
+
+    return [
+        {**c, "evidence_facts": [*(c.get("evidence_facts") or []), *facts_for(c.get("ticker"))]}
+        for c in scored_candidates
+    ], MANDATE_KEY_LINE
+
+
 # The tail line shows the facts PMs cite most often (decision traces, 226
 # buys): revenue_growth, earnings_growth and forward_pe, after the composite
-# score and market cap. Price facts follow when price_facts_prompt is on.
+# score and market cap. Price facts follow when price_facts_prompt is on, and
+# the mandate gate's ruling when the desk's gate is enforcing.
 TAIL_FACT_FIELDS = ("composite_score", "market_cap_m", "revenue_growth",
-                    "earnings_growth", "forward_pe", *PRICE_FACT_FIELDS)
+                    "earnings_growth", "forward_pe", *PRICE_FACT_FIELDS,
+                    *MANDATE_FACT_FIELDS)
 
 
 def _tail_line(candidate: dict, sector: str) -> str:
@@ -1674,6 +1745,7 @@ def _build_allocation_prompt(
     audience_key: Optional[str] = None,
     mission_block: Optional[str] = None,
     price_key: Optional[str] = None,
+    mandate_key: Optional[str] = None,
     candidate_tail_size: int = 0,
     operator_plan_block: Optional[str] = None,
 ) -> "tuple[str, list[str]]":
@@ -1925,6 +1997,9 @@ def _build_allocation_prompt(
     # Same for the price-trajectory facts (returns, RSI, ATR%).
     if price_key:
         header += f"\n{price_key}"
+    # Same for the mandate gate's facts (verdict and reason).
+    if mandate_key:
+        header += f"\n{mandate_key}"
 
     _cg_note = (prompt_extras or {}).get("candidate_gate_note")
     if _cg_note:
@@ -2601,6 +2676,7 @@ Note: buy validation uses current cash + proceeds from your sells[], so you can 
             ("social_heat", social_heat_key),
             ("audience", audience_key),
             ("price_facts", price_key),
+            ("mandate_facts", mandate_key),
             ("candidate_tail", "tail" if _tail_shown else ""),
             ("mission", mission_block),
             ("operator_plan", operator_plan_block),

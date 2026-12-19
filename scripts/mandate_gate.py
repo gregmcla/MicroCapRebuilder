@@ -442,6 +442,38 @@ def decide(pid: str, config: dict, *, pool: list, core: set, board_before: Optio
                         excluded=excluded, first_enforced=first_enforced, block=block, fit=fit)
 
 
+OWNER_PICK_REASON = "Placed on this desk by its owner."
+
+
+def pm_verdicts(pid: str, config: dict, tickers: list) -> dict:
+    """What the PM is told about fit: {ticker: {verdict, reason, judged_at}}.
+
+    Empty unless this desk's gate is on `enforce`: shadow verdicts steer
+    nothing. The owner's word wins over the model's: a pin or an "in" override
+    reads as in, and a name the owner excluded carries nothing (it is on its
+    way off the board). Names without a verdict are simply absent.
+    """
+    cfg = gate_config(config)
+    if cfg["mode"] != "enforce":
+        return {}
+    dna_h = mandate_store.dna_hash((config or {}).get("strategy_dna") or "")
+    rows = mandate_store.load_verdicts(pid, dna_h).by_ticker
+    overrides = mandate_store.load_overrides(pid)
+    pins = set(_norm_set(_core_tickers(pid)))
+    out: dict = {}
+    for t in _norm_set(tickers):
+        row = rows.get(t)
+        action = (overrides.get(t) or {}).get("action")
+        if action == "out":
+            continue
+        if (action == "in" or t in pins) and (not row or row["verdict"] != "in"):
+            out[t] = {"verdict": "in", "reason": OWNER_PICK_REASON,
+                      "judged_at": (overrides.get(t) or {}).get("at") if action == "in" else None}
+        elif row:
+            out[t] = {"verdict": row["verdict"], "reason": row["reason"], "judged_at": row["judged_at"]}
+    return out
+
+
 # ── the scan step ─────────────────────────────────────────────────────────────
 
 def scan_step(pid: str, config: dict, *, ranked: list, scanned: Optional[set], extra: list,
