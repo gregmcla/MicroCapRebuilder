@@ -147,6 +147,7 @@ def test_api_recomputes_a_derived_loss_limit_when_its_input_changes(
     {"price_facts_prompt": True},
     {"candidate_tail_prompt": True, "candidate_tail_size": 150},
     {"social_heat_prompt": False, "audience_facts_prompt": True},
+    {"factor_efficacy_prompt": True},
     {"ai_effort": "xhigh"},
     {"ai_model": "claude-fable-5-2", "ai_provider": "anthropic"},
 ])

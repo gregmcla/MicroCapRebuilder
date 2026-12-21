@@ -43,7 +43,25 @@ with log.open("a") as f:
 '''
 
 KNOBS = ("MCR_INGEST_TIMEOUT_SECONDS", "MCR_INGEST_JOB_BUDGET_SECONDS",
-         "MCR_INGEST_SKIP_GRADING", "MCR_INGEST_RUN_GRADING", "MCR_GRADING_TERM_GRACE_SECONDS")
+         "MCR_INGEST_SKIP_GRADING", "MCR_INGEST_RUN_GRADING", "MCR_GRADING_TERM_GRACE_SECONDS",
+         "MCR_EFFICACY_TIMEOUT_SECONDS", "MCR_EFFICACY_MIN_SECONDS", "MCR_INGEST_SKIP_EFFICACY")
+
+
+# Stand-in for scripts/factor_efficacy.py: records its argv, then behaves as told.
+EFFICACY_STUB = r'''
+import os, signal, sys, time
+from pathlib import Path
+root = Path(__file__).resolve().parents[1]
+with (root / "efficacy_calls.txt").open("a") as f:
+    f.write(" ".join(sys.argv[1:]) + "\n")
+def term(*_):
+    with (root / "efficacy_calls.txt").open("a") as f:
+        f.write("efficacy-terminated\n")
+    raise SystemExit(143)
+signal.signal(signal.SIGTERM, term)
+time.sleep(float(os.environ.get("STUB_EFFICACY_SECONDS", "0")))
+sys.exit(int(os.environ.get("STUB_EFFICACY_RC", "0")))
+'''
 
 
 @pytest.fixture
@@ -57,6 +75,7 @@ def repo(tmp_path):
     (tmp_path / ".venv" / "bin" / "activate").write_text("")
     (tmp_path / "scripts").mkdir()
     (tmp_path / "scripts" / "ingest_daily.py").write_text(STUB)
+    (tmp_path / "scripts" / "factor_efficacy.py").write_text(EFFICACY_STUB)
     return tmp_path
 
 
@@ -118,6 +137,59 @@ def test_fundamentals_mode_never_grades(repo):
     rc, log, calls = run(repo, "--fundamentals-only")
     assert rc == 0, log
     assert calls == ["--fundamentals-only"]
+
+
+def efficacy_calls(repo):
+    path = repo / "efficacy_calls.txt"
+    return path.read_text().splitlines() if path.exists() else []
+
+
+def test_efficacy_refresh_runs_after_the_ingest_with_a_deadline_argument(repo):
+    rc, log, _ = run(repo)
+    assert rc == 0, log
+    [call] = efficacy_calls(repo)
+    assert re.fullmatch(r"--refresh-all --deadline \d+", call), call
+    assert log.index("VERDICT") < log.index("FACTOR EFFICACY REFRESH START")
+    assert "FACTOR EFFICACY REFRESH COMPLETE" in log
+
+
+def test_a_failing_efficacy_refresh_never_changes_the_ingest_exit_code(repo):
+    rc, log, _ = run(repo, STUB_EFFICACY_RC="3")
+    assert rc == 0, log
+    assert "FACTOR EFFICACY REFRESH INCOMPLETE (rc=3)" in log
+
+
+def test_a_hung_efficacy_refresh_is_killed_at_its_own_deadline(repo):
+    rc, log, _ = run(repo, MCR_EFFICACY_TIMEOUT_SECONDS="3", MCR_EFFICACY_MIN_SECONDS="1",
+                     MCR_GRADING_TERM_GRACE_SECONDS="2", STUB_EFFICACY_SECONDS="60")
+    assert rc == 0, log
+    assert efficacy_calls(repo)[-1] == "efficacy-terminated"
+    assert "FACTOR EFFICACY REFRESH TIMEOUT after 3s" in log
+    assert "FACTOR EFFICACY REFRESH INCOMPLETE" in log
+
+
+def test_efficacy_refresh_never_outlives_the_job_budget(repo):
+    rc, log, _ = run(repo, MCR_INGEST_JOB_BUDGET_SECONDS="2", MCR_EFFICACY_TIMEOUT_SECONDS="1500",
+                     MCR_EFFICACY_MIN_SECONDS="60")
+    assert rc == 0, log
+    assert efficacy_calls(repo) == []
+    assert "FACTOR EFFICACY REFRESH SKIPPED: under 60s of job budget left" in log
+
+
+def test_no_efficacy_refresh_after_a_failed_ingest_or_when_switched_off(repo):
+    rc, log, _ = run(repo, MCR_INGEST_TIMEOUT_SECONDS="1", STUB_INGEST_SECONDS="30")
+    assert rc == 124, log
+    assert efficacy_calls(repo) == []
+    assert "FACTOR EFFICACY REFRESH SKIPPED: the ingest did not complete" in log
+    rc, log, _ = run(repo, MCR_INGEST_SKIP_EFFICACY="1")
+    assert rc == 0, log
+    assert efficacy_calls(repo) == []
+
+
+def test_fundamentals_mode_never_refreshes_efficacy(repo):
+    rc, log, _ = run(repo, "--fundamentals-only")
+    assert rc == 0, log
+    assert efficacy_calls(repo) == []
 
 
 def _default(body, name):

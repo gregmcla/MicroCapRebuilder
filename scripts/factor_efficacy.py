@@ -43,6 +43,9 @@ on that factor underperformed low scorers over the trailing window.
 import json
 import logging
 import os
+import signal
+import threading
+import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Set
@@ -364,7 +367,10 @@ def merge_forward(prior: Optional[dict], fresh: dict) -> dict:
         carried = dict(prior)
         carried["stale"] = True
         carried["stale_reason"] = "recompute produced no usable observations; serving prior verdicts"
-        carried["generated_at"] = fresh.get("generated_at", carried.get("generated_at"))
+        # `generated_at` stays the time the verdicts were MEASURED. Stamping the
+        # failed attempt's time there made a stale report read as fresh in the
+        # Learning view, which matters now that recompute runs every night.
+        carried["last_attempt_at"] = fresh.get("generated_at")
         return carried
     merged = dict(fresh)
     factors = dict(fresh.get("factors") or {})
@@ -443,5 +449,123 @@ def format_efficacy_block(report: Optional[dict]) -> str:
         "These are the recent regime, not permanent truths — a factor can come back.\n"
     )
     if report.get("stale"):
-        footer += "    NOTE: the latest recompute found no usable data; these are the previous verdicts.\n"
+        measured = str(report.get("generated_at") or "")[:10]
+        footer += (
+            "    NOTE: the latest recompute found no usable data; these are the previous verdicts"
+            + (f", measured {measured}" if measured else "")
+            + ".\n"
+        )
     return header + "\n".join(lines) + footer
+
+
+# ── nightly refresh ───────────────────────────────────────────────────────────
+
+DEFAULT_PER_DESK_SECONDS = 300
+
+
+class _DeskTimeout(Exception):
+    """One desk's recompute outlived its own time bound."""
+
+
+def _compute_with_bound(compute, portfolio_id: str, seconds: Optional[float]):
+    """Run `compute(portfolio_id)`, abandoning it after `seconds` (main thread,
+    POSIX). The report is written atomically only at the very end of a compute,
+    so abandoning one mid-way leaves the prior report exactly as it was."""
+    usable = (seconds and seconds > 0 and hasattr(signal, "setitimer")
+              and threading.current_thread() is threading.main_thread())
+    if not usable:
+        return compute(portfolio_id)
+
+    def _expired(signum, frame):
+        raise _DeskTimeout(f"exceeded {int(seconds)}s")
+
+    previous = signal.signal(signal.SIGALRM, _expired)
+    signal.setitimer(signal.ITIMER_REAL, seconds)
+    try:
+        return compute(portfolio_id)
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous)
+
+
+def refresh_all(portfolio_ids: Optional[Sequence[str]] = None, *,
+                deadline_seconds: Optional[float] = None,
+                per_desk_seconds: Optional[float] = DEFAULT_PER_DESK_SECONDS,
+                compute=None, clock=time.monotonic) -> dict:
+    """Recompute every active desk's report; one desk's failure never stops the rest.
+
+    Telemetry, never a trading authority: it does not raise, and it can only
+    replace a desk's report through `compute_efficacy`, whose merge-forward
+    keeps the prior verdicts (marked stale) when a run measures nothing.
+
+    `deadline_seconds` bounds the whole pass: no desk is started once it has
+    passed. `per_desk_seconds` bounds each desk, so a hung fetch costs one desk,
+    not the rest.
+
+    Returns {"refreshed", "stale", "no_scores", "failed", "not_reached"}.
+    """
+    compute = compute or compute_efficacy
+    if portfolio_ids is None:
+        from portfolio_registry import list_portfolios
+        portfolio_ids = [p.id for p in list_portfolios(active_only=True)]
+    ids = list(portfolio_ids)
+    result: dict = {"refreshed": [], "stale": [], "no_scores": [], "failed": {}, "not_reached": []}
+    started = clock()
+    for index, pid in enumerate(ids):
+        if deadline_seconds is not None and clock() - started >= deadline_seconds:
+            result["not_reached"] = ids[index:]
+            break
+        try:
+            # A desk that has never been scored has nothing to measure. Writing
+            # an empty report for it would only turn a 404 into a blank page.
+            if not _read_scores(pid, DEFAULT_LOOKBACK_DAYS):
+                result["no_scores"].append(pid)
+                continue
+            report = _compute_with_bound(compute, pid, per_desk_seconds)
+        except BaseException as e:  # noqa: BLE001 - SystemExit/Ctrl-C re-raised below
+            if isinstance(e, (KeyboardInterrupt, SystemExit)):
+                raise
+            logging.warning("factor_efficacy: refresh failed for %s: %s", pid, e)
+            result["failed"][pid] = f"{type(e).__name__}: {e}"
+            continue
+        if isinstance(report, dict) and report.get("stale"):
+            result["stale"].append(pid)
+        else:
+            result["refreshed"].append(pid)
+    return result
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    """`python3 scripts/factor_efficacy.py --refresh-all [--deadline S]`.
+
+    Always exits 0 once it has run: the nightly job must not fail because a
+    measurement did. The per-desk outcome is printed for the job log.
+    """
+    import argparse
+    parser = argparse.ArgumentParser(description="Recompute factor efficacy for every active desk.")
+    parser.add_argument("--refresh-all", action="store_true", required=True)
+    parser.add_argument("--deadline", type=float, default=None,
+                        help="seconds after which no further desk is started")
+    parser.add_argument("--per-desk", type=float, default=DEFAULT_PER_DESK_SECONDS,
+                        help="seconds one desk may take before it is abandoned")
+    args = parser.parse_args(argv)
+    try:
+        out = refresh_all(deadline_seconds=args.deadline, per_desk_seconds=args.per_desk)
+    except Exception as e:  # noqa: BLE001 - registry unreadable etc.; never fail the caller
+        print(f"FACTOR EFFICACY REFRESH: could not run: {type(e).__name__}: {e}")
+        return 0
+    print("FACTOR EFFICACY REFRESH: "
+          f"{len(out['refreshed'])} refreshed, {len(out['stale'])} kept prior (no usable data), "
+          f"{len(out['no_scores'])} no scores yet, {len(out['failed'])} failed, "
+          f"{len(out['not_reached'])} not reached before the deadline")
+    for pid in out["stale"]:
+        print(f"  kept prior verdicts: {pid}")
+    for pid, why in out["failed"].items():
+        print(f"  failed: {pid}: {why}")
+    for pid in out["not_reached"]:
+        print(f"  not reached: {pid}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

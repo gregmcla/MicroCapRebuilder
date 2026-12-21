@@ -438,7 +438,8 @@ from types import SimpleNamespace
 import pandas as pd
 
 # Helper to call _build_allocation_prompt with minimum viable args
-def _minimal_prompt(mode: str = "full", portfolio_id: str = "_test_prompt") -> str:
+def _minimal_prompt(mode: str = "full", portfolio_id: str = "_test_prompt",
+                    config_extra: dict | None = None) -> str:
     from unittest.mock import patch
     from ai_allocator import _build_allocation_prompt
     from market_regime import MarketRegime
@@ -453,7 +454,7 @@ def _minimal_prompt(mode: str = "full", portfolio_id: str = "_test_prompt") -> s
         total_equity=100_000.0,
         num_positions=0,
         regime=MarketRegime.SIDEWAYS,
-        config={"max_positions": 10, "default_stop_loss_pct": 8.0},
+        config={"max_positions": 10, "default_stop_loss_pct": 8.0, **(config_extra or {})},
         portfolio_id=portfolio_id,
         regime_analysis=None,
     )
@@ -483,13 +484,22 @@ def test_build_prompt_full_mode_omits_directive():
 
 
 @pytest.mark.parametrize(
-    ("portfolio_id", "expected"),
-    [("max", False), ("max2", True)],
+    ("portfolio_id", "config_extra", "expected"),
+    [
+        # Switch on + Memory on (the default): everyone but MAX sees the block.
+        ("max2", {"factor_efficacy_prompt": True}, True),
+        ("max", {"factor_efficacy_prompt": True}, False),
+        # Off by default: an absent key or an explicit false shows nothing.
+        ("max2", {}, False),
+        ("max2", {"factor_efficacy_prompt": False}, False),
+        # Memory off wins over the switch.
+        ("max2", {"factor_efficacy_prompt": True, "memory_enabled": False}, False),
+    ],
 )
-def test_factor_efficacy_prompt_is_disabled_only_for_max(
-    portfolio_id, expected, tmp_path, monkeypatch
+def test_factor_efficacy_prompt_needs_the_switch_and_memory_and_skips_max(
+    portfolio_id, config_extra, expected, tmp_path, monkeypatch
 ):
-    """The confirmed MAX ablation must not change factor context fleet-wide."""
+    """The block is opt-in per desk; the confirmed MAX ablation still excludes MAX."""
     from unittest.mock import patch
 
     monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
@@ -508,7 +518,7 @@ def test_factor_efficacy_prompt_is_disabled_only_for_max(
         },
     }
     with patch("factor_efficacy.load_efficacy", return_value=report) as load:
-        prompt = _minimal_prompt(portfolio_id=portfolio_id)
+        prompt = _minimal_prompt(portfolio_id=portfolio_id, config_extra=config_extra)
 
     assert ("FACTOR EFFICACY" in prompt) is expected
     assert load.called is expected

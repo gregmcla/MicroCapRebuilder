@@ -215,4 +215,55 @@ if [ "$FULL_INGEST" -eq 1 ]; then
     fi
 fi
 
+
+# ── Factor efficacy refresh (own block; telemetry, never changes RC) ──────────
+# Recomputes every active desk's factor_efficacy.json from the bars just ingested,
+# so the Learning view, the PM's optional FACTOR EFFICACY block and MAX's candidate
+# gates read this week's measurement, not a stale one. scripts/factor_efficacy.py
+# --refresh-all isolates each desk (own failure, own time bound), keeps a desk's
+# prior report when a run measures nothing, and exits 0 regardless.
+# Own hard deadline: MCR_EFFICACY_TIMEOUT_SECONDS (default 1500 s), never past the
+# job budget. MCR_INGEST_SKIP_EFFICACY=1 turns it off.
+if [ "$FULL_INGEST" -eq 1 ]; then
+    if [ "$RC" -ne 0 ]; then
+        log "FACTOR EFFICACY REFRESH SKIPPED: the ingest did not complete"
+    elif [ "${MCR_INGEST_SKIP_EFFICACY:-0}" = "1" ]; then
+        log "FACTOR EFFICACY REFRESH SKIPPED (MCR_INGEST_SKIP_EFFICACY=1)"
+    else
+        EFFICACY_SECONDS="${MCR_EFFICACY_TIMEOUT_SECONDS:-1500}"
+        case "$EFFICACY_SECONDS" in
+            ''|*[!0-9]*|0) EFFICACY_SECONDS=1500 ;;
+        esac
+        EFFICACY_REMAINING=$(( JOB_BUDGET_SECONDS - ($(date +%s) - JOB_START) ))
+        if [ "$EFFICACY_SECONDS" -gt "$EFFICACY_REMAINING" ]; then
+            EFFICACY_SECONDS="$EFFICACY_REMAINING"
+        fi
+        EFFICACY_MIN_SECONDS="${MCR_EFFICACY_MIN_SECONDS:-60}"
+        case "$EFFICACY_MIN_SECONDS" in
+            ''|*[!0-9]*) EFFICACY_MIN_SECONDS=60 ;;
+        esac
+        if [ "$EFFICACY_SECONDS" -lt "$EFFICACY_MIN_SECONDS" ]; then
+            log "FACTOR EFFICACY REFRESH SKIPPED: under ${EFFICACY_MIN_SECONDS}s of job budget left"
+        else
+            EFFICACY_TIMEOUT_FLAG="/tmp/mcr_ingest_efficacy_timeout.$$"
+            log "=== FACTOR EFFICACY REFRESH START (deadline ${EFFICACY_SECONDS}s) ==="
+            set +e
+            # No new desk is started in the last fifth of the budget; the hard
+            # deadline then only has to catch a hung fetch.
+            run_with_deadline "$EFFICACY_SECONDS" "$GRADING_TERM_GRACE_SECONDS" "$EFFICACY_TIMEOUT_FLAG" \
+                "FACTOR EFFICACY REFRESH" \
+                python3 scripts/factor_efficacy.py --refresh-all \
+                --deadline $(( EFFICACY_SECONDS * 4 / 5 ))
+            EFFICACY_RC=$JOB_RC
+            set -e
+            if [ -f "$EFFICACY_TIMEOUT_FLAG" ] || [ "$EFFICACY_RC" -ne 0 ]; then
+                log "FACTOR EFFICACY REFRESH INCOMPLETE (rc=$EFFICACY_RC): telemetry only; ingest rc stays $RC"
+            else
+                log "=== FACTOR EFFICACY REFRESH COMPLETE ==="
+            fi
+            rm -f "$EFFICACY_TIMEOUT_FLAG"
+        fi
+    fi
+fi
+
 exit $RC

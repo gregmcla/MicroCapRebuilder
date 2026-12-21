@@ -242,7 +242,8 @@ class PortfolioConfigV5(BaseModel):
             raise ValueError("audience_facts_prompt must be true or false")
         # Price-trajectory facts and the compact candidate tail in the PM brief
         # (ai_allocator). Same contract: optional, off when absent.
-        for key in ("price_facts_prompt", "candidate_tail_prompt"):
+        # Measured factor efficacy in the PM brief. Same contract.
+        for key in ("price_facts_prompt", "candidate_tail_prompt", "factor_efficacy_prompt"):
             if key in value and not isinstance(value[key], bool):
                 raise ValueError(f"{key} must be true or false")
         if "candidate_tail_size" in value:

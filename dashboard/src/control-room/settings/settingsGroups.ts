@@ -188,6 +188,17 @@ export const GROUPS: GroupDef[] = [
         kind: "switch",
         onValue: true,
       },
+      {
+        path: "factor_efficacy_prompt",
+        label: "Factor track record",
+        detail:
+          "On: the PM is shown which scoring factors (momentum, quality and the rest) have lately gone with better " +
+          "returns than the S&P 500 and which have not, measured over the last 45 days and refreshed every night. " +
+          "MAX never shows it. Off: the PM sees the scores only, not how well they have been working.",
+        kind: "switch",
+        onValue: true,
+        onlyWhenOn: { path: "memory_enabled", note: "Only used when Memory is on" },
+      },
     ],
   },
   {

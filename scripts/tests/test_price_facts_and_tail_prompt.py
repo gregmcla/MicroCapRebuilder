@@ -475,6 +475,10 @@ def test_config_switches_validate_and_survive_prune():
         migrate_config_document({**base, "price_facts_prompt": "true"})
     with pytest.raises(ConfigContractError, match="candidate_tail_prompt must be true or false"):
         migrate_config_document({**base, "candidate_tail_prompt": 1})
+    assert "factor_efficacy_prompt" not in migrate_config_document(base)
+    assert migrate_config_document({**base, "factor_efficacy_prompt": True})["factor_efficacy_prompt"] is True
+    with pytest.raises(ConfigContractError, match="factor_efficacy_prompt must be true or false"):
+        migrate_config_document({**base, "factor_efficacy_prompt": "true"})
     for bad in (0, 251, 12.5, True, "150"):
         with pytest.raises(ConfigContractError, match="candidate_tail_size must be"):
             migrate_config_document({**base, "candidate_tail_size": bad})

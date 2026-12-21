@@ -569,6 +569,7 @@ PROMPT_ONLY_CONFIG_KEYS = frozenset({
     "candidate_tail_size",
     "social_heat_prompt",
     "audience_facts_prompt",
+    "factor_efficacy_prompt",
     "ai_effort",
     # Which model writes the plan and the journal. Read only by the PM call, the
     # journal finalizer and display code; a model change used to start a full

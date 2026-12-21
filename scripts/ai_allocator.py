@@ -1279,6 +1279,8 @@ def _held_position_evidence(state, *, evaluated_at: datetime) -> dict[str, list[
 
 
 SOCIAL_HEAT_SWITCH = "social_heat_prompt"
+# Per-desk switch for the FACTOR EFFICACY block in the PM prompt. Off when absent.
+FACTOR_EFFICACY_SWITCH = "factor_efficacy_prompt"
 SOCIAL_HEAT_FIELD = "social_heat"
 SOCIAL_HEAT_SOURCE = "apewisdom"
 
@@ -2281,7 +2283,13 @@ def _build_allocation_prompt(
     # context reduced its two-session selection quality. Keep factor efficacy
     # available to measurement and gate consumers; only omit its allocator
     # prompt block for MAX, which is the single component the test isolated.
+    #
+    # Shown only when the desk's own ``factor_efficacy_prompt`` switch is on
+    # (off when absent, on no desk by default) AND Memory is on. The nightly
+    # refresh keeps the report current, so what the switch controls is whether
+    # the PM sees it, not whether it exists.
     if (memory_enabled and portfolio_id
+            and bool(state.config.get(FACTOR_EFFICACY_SWITCH, False))
             and str(portfolio_id).strip().lower() != "max"):
         try:
             from factor_efficacy import format_efficacy_block, load_efficacy
