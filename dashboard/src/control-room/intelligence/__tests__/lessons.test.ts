@@ -54,6 +54,11 @@ describe("merging same-wording lessons", () => {
     expect(mergeLessons([lesson({ id: "a", claim: "" }), lesson({ id: "b", claim: " " })])).toHaveLength(2);
   });
 
+  it("never merges an earlier-DNA record with a current one", () => {
+    const rows = mergeLessons([lesson({ id: "old", status: "approved", earlier_dna: true }), lesson({ id: "cur", earlier_dna: false })]);
+    expect(rows.map((r) => r.id)).toEqual(["old", "cur"]);
+  });
+
   it("says when several copies are approved and counts rows that reach the PM", () => {
     const rows = mergeLessons([
       lesson({ id: "a", status: "approved" }), lesson({ id: "b", status: "approved" }),

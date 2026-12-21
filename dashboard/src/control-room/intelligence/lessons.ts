@@ -30,7 +30,7 @@ export const STATUS_LABEL: Record<LessonStatus, string> = {
 
 // The wording the operator reads is the lesson's identity for display: two records of the
 // same desk with the same text (ignoring case, spacing and end punctuation) and the same
-// regime are one lesson to look at. Anything looser than this is NOT merged.
+// regime (and DNA generation) are one lesson to look at. Anything looser than this is NOT merged.
 export function normalizeClaim(claim: string): string {
   return claim.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").replace(/^[\s.!?;:,]+|[\s.!?;:,]+$/g, "");
 }
@@ -51,7 +51,9 @@ export interface LessonRow extends Lesson {
 export function mergeLessons(lessons: Lesson[]): LessonRow[] {
   const rows = new Map<string, LessonRow>();
   for (const lesson of lessons) {
-    const key = `${lesson.regime ?? ""}|${normalizeClaim(lesson.claim)}`;
+    // Earlier-DNA records never merge with current ones: their approval lapses, so Approve on
+    // a merged row must not land on the stale copy.
+    const key = `${lesson.earlier_dna ? "old" : "cur"}|${lesson.regime ?? ""}|${normalizeClaim(lesson.claim)}`;
     const row = rows.get(key);
     if (!row) {
       // A record with no wording cannot be called a duplicate of anything.
