@@ -48,6 +48,9 @@ Per-ticker try/except isolation: one ticker's fetch/parse failure is logged
 and skipped, never aborts the run. `fetch` is injectable (default
 `price_layer.daily_bars`) so tests never touch the network.
 
+A default run also stores `benchmark_symbols()` (SPY and every active desk's benchmark),
+bars only: what-if grading needs them and no desk's own universe contains an index.
+
 Callers MUST scope `tickers` to currently-active names (see market_store's
 `holes()` docstring — the store has no delisting concept and will show
 ever-growing holes for anything no longer active). `fleet_universe()` is the
@@ -72,7 +75,7 @@ import pandas as pd
 import market_store as ms
 import metadata_cache
 from corporate_actions import ERROR_MATERIALITY_THRESHOLD, detect_adjustment
-from data_files import get_positions_file
+from data_files import get_positions_file, load_config
 from portfolio_registry import list_portfolios
 from universe_provider import get_todays_scan_universe
 from price_layer import company_info, daily_bars
@@ -244,6 +247,43 @@ def fleet_universe() -> list:
         except Exception as e:
             logger.warning("ingest_daily: scan universe fetch failed for %s (%s)", meta.id, e)
         names.update(_held_tickers(meta.id))
+    return sorted(names)
+
+
+#: Benchmarks every night regardless of what any desk's own universe holds.
+#: What-if grading compares each outcome with the desk's benchmark, and the
+#: grader's fallback when a cohort names none is SPY. SPY and QQQ bars in the
+#: server's store stopped on 2026-10-23 and ^GSPC never had any, because only
+#: scan universes and held names were ingested: nothing put an index there.
+_ALWAYS_INGESTED_BENCHMARKS = ("SPY",)
+_BENCHMARK_CONFIG_KEYS = ("benchmark_symbol", "fallback_benchmark")
+
+
+def benchmark_symbols() -> list:
+    """Sorted benchmark tickers the bar store must always hold: SPY, plus each
+    ACTIVE desk's `benchmark_symbol` and `fallback_benchmark`.
+
+    Kept apart from `fleet_universe()` on purpose: these are index levels, not
+    stocks, so they get bars only -- no `.info` fundamentals refresh. Fail-soft:
+    a desk whose config cannot be read contributes nothing, and SPY is always
+    returned, so an unreadable config can never shrink the ingest.
+    """
+    names = set(_ALWAYS_INGESTED_BENCHMARKS)
+    try:
+        portfolios = list_portfolios(active_only=True)
+    except Exception as e:
+        logger.warning("ingest_daily: could not list portfolios for benchmarks (%s)", e)
+        portfolios = []
+    for meta in portfolios:
+        try:
+            config = load_config(meta.id)
+        except Exception as e:
+            logger.warning("ingest_daily: could not read config for %s benchmarks (%s)", meta.id, e)
+            continue
+        for key in _BENCHMARK_CONFIG_KEYS:
+            symbol = str(config.get(key) or "").strip().upper()
+            if symbol:
+                names.add(symbol)
     return sorted(names)
 
 
@@ -627,8 +667,9 @@ def ingest(tickers: list = None, now_date=None, fetch=None, fetch_info=None,
 
     Args:
         tickers: tickers to ingest this run. Defaults to `fleet_universe()`
-            — callers passing an explicit list MUST scope it to currently
-            active names (see module docstring).
+            plus `benchmark_symbols()` (bars only) — callers passing an
+            explicit list MUST scope it to currently active names (see
+            module docstring).
         now_date: "today" for this run (holes/staleness bookkeeping).
             Defaults to `datetime.date.today()`.
         fetch: injectable download function, `fetch(ticker, **kwargs) ->
@@ -652,8 +693,10 @@ def ingest(tickers: list = None, now_date=None, fetch=None, fetch_info=None,
         fetch = _default_fetch(now_at)
     if now_date is None:
         now_date = dt.date.today()
+    benchmarks = []
     if tickers is None:
         tickers = fleet_universe()
+        benchmarks = benchmark_symbols()
     tickers = sorted({str(t).strip().upper() for t in tickers if str(t).strip()})
 
     # Amortized fundamentals refresh (Phase 3.5) — independent of the bars
@@ -666,6 +709,9 @@ def ingest(tickers: list = None, now_date=None, fetch=None, fetch_info=None,
         logger.warning("ingest_daily: fundamentals_slice failed this run (%s)", e)
         fundamentals_refreshed = 0
 
+    # Benchmarks join after the fundamentals slice: they are indices, not
+    # companies, and have no `.info` to refresh.
+    tickers = sorted(set(tickers) | set(benchmarks))
     requested = len(tickers)
     covered = 0
     healed = 0

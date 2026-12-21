@@ -210,8 +210,28 @@ def outcome_supersession_payload(
     rejected instead of silently superseding established evidence.
     """
 
-    same = [prior for prior in prior_outcomes if prior.outcome_id == outcome.outcome_id]
-    revisions = [outcome_revision_id(prior) for prior in same]
+    return outcome_supersession_from_revisions(
+        outcome,
+        [
+            (outcome_revision_id(prior), prior.status)
+            for prior in prior_outcomes
+            if prior.outcome_id == outcome.outcome_id
+        ],
+    )
+
+
+def outcome_supersession_from_revisions(
+    outcome: CounterfactualOutcome,
+    prior_revisions: Sequence[tuple[str, str]] = (),
+) -> dict[str, Any]:
+    """`outcome_supersession_payload` over ``(revision_id, status)`` pairs.
+
+    The pairs are the earlier observed states of this one logical outcome, in
+    ledger order. A caller holding hundreds of thousands of prior outcomes keeps
+    these two strings instead of the whole outcome record.
+    """
+
+    revisions = [revision_id for revision_id, _ in prior_revisions]
     current_revision = outcome_revision_id(outcome)
     if current_revision in revisions:
         previous_index = revisions.index(current_revision)
@@ -224,8 +244,7 @@ def outcome_supersession_payload(
             "terminal": outcome.status == OutcomeStatus.GRADED.value,
             "idempotent": True,
         }
-    graded = [prior for prior in same if prior.status == OutcomeStatus.GRADED.value]
-    if graded:
+    if any(status == OutcomeStatus.GRADED.value for _, status in prior_revisions):
         raise ValueError("a graded counterfactual outcome is terminal and cannot be replaced")
     return {
         "logical_outcome_id": outcome.outcome_id,
@@ -616,5 +635,6 @@ __all__ = [
     "normalize_bars",
     "outcome_identity",
     "outcome_revision_id",
+    "outcome_supersession_from_revisions",
     "outcome_supersession_payload",
 ]

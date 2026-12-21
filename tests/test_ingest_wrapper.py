@@ -99,8 +99,16 @@ def test_timed_out_ingest_never_reports_an_older_record(repo):
     assert not any("--grade-only" in c for c in calls)
 
 
-def test_grading_is_off_by_default(repo):
+def test_grading_runs_by_default(repo):
     rc, log, calls = run(repo)
+    assert rc == 0, log
+    assert calls == ["--skip-grading", "--grade-only", "grade-finished"]
+    assert "EVALUATION GRADING COMPLETE" in log
+    assert 'VERDICT: {"ts": "this-run"' in log
+
+
+def test_grading_can_be_turned_off(repo):
+    rc, log, calls = run(repo, MCR_INGEST_RUN_GRADING="0")
     assert rc == 0, log
     assert calls == ["--skip-grading"]
     assert "EVALUATION GRADING OFF" in log

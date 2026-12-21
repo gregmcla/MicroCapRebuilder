@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import fcntl
 import hashlib
+import io
 import json
 import logging
 import math
@@ -28,7 +29,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import date, datetime, timezone
 from enum import Enum
 from pathlib import Path
-from typing import Any, Iterable, Mapping, Sequence
+from typing import Any, Iterable, Iterator, Mapping, Sequence
 
 
 SCHEMA_VERSION = 1
@@ -132,7 +133,7 @@ class EventDraft:
     event_id: str | None = None
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class LedgerEvent:
     schema_version: int
     sequence: int
@@ -524,13 +525,41 @@ def _draft_core(draft: EventDraft) -> dict[str, Any]:
     }
 
 
+# Equal short strings (payload keys, statuses, symbols, event types, ids shared by
+# a trace) are held once across the whole ledger instead of once per event: the
+# JSON decoder shares keys only within one line, and a ledger of hundreds of
+# thousands of outcome events spent over a quarter of its parsed size on copies.
+_SHARED_STRING_MAX = 64
+_SHARED_ENVELOPE_FIELDS = ("portfolio_id", "trace_id", "proposal_id", "event_type", "source")
+
+
+def _share_strings(raw: Any) -> Any:
+    if not isinstance(raw, dict):
+        return raw
+    for key in _SHARED_ENVELOPE_FIELDS:
+        value = raw.get(key)
+        if isinstance(value, str) and len(value) <= _SHARED_STRING_MAX:
+            raw[key] = sys.intern(value)
+    payload = raw.get("payload")
+    if isinstance(payload, dict):
+        raw["payload"] = {
+            sys.intern(key): (
+                sys.intern(value)
+                if isinstance(value, str) and len(value) <= _SHARED_STRING_MAX
+                else value
+            )
+            for key, value in payload.items()
+        }
+    return raw
+
+
 def _parse_lines(lines: Iterable[str]) -> list[LedgerEvent]:
     events: list[LedgerEvent] = []
     for line_no, line in enumerate(lines, 1):
         if not line.strip():
             continue
         try:
-            raw = json.loads(line)
+            raw = _share_strings(json.loads(line))
             events.append(LedgerEvent.from_dict(raw))
         except (json.JSONDecodeError, TypeError) as exc:
             raise LedgerError(f"invalid ledger line {line_no}: {exc}") from exc
@@ -1128,33 +1157,56 @@ def verify_events(
 _VERIFIED_PREFIX: dict[str, tuple[int, str, int]] = {}
 
 
-def _ledger_lines(data: bytes) -> list[str]:
-    return data.decode("utf-8").split("\n")
+def _ledger_lines(data: bytes) -> Iterator[str]:
+    """Yield the ledger's lines (without their newline) one at a time.
+
+    Splits on b"\\n" exactly as ``data.decode().split("\\n")`` did, but decodes a
+    line at a time, so a ledger of hundreds of MB is not also held as a second
+    full-size decoded string and a third full-size list of lines while it is
+    being parsed.
+    """
+    for raw in io.BytesIO(data):
+        line = raw.decode("utf-8")
+        yield line[:-1] if line.endswith("\n") else line
+
+
+def _hash_range(digest, parts: Sequence[bytes], start: int, stop: int) -> None:
+    """Feed bytes ``start:stop`` of the concatenation of ``parts`` to ``digest``."""
+    offset = 0
+    for part in parts:
+        lo = max(start - offset, 0)
+        hi = min(stop - offset, len(part))
+        if lo < hi:
+            digest.update(memoryview(part)[lo:hi])
+        offset += len(part)
 
 
 def _verify_file(
-    target: Path, data: bytes, events: Sequence[LedgerEvent]
+    target: Path, data: bytes, events: Sequence[LedgerEvent], appended: bytes = b""
 ) -> LedgerVerification:
+    """Verify ``data + appended`` without concatenating them: a ledger of
+    hundreds of MB would otherwise be copied whole just to be hashed."""
     key = str(target.resolve())
+    parts = (data, appended) if appended else (data,)
+    total = len(data) + len(appended)
     trusted = 0
     digest = hashlib.sha256()
     memo = _VERIFIED_PREFIX.get(key)
     if memo is not None:
         length, prefix_sha, count = memo
-        if length <= len(data) and count <= len(events):
-            digest.update(memoryview(data)[:length])
+        if length <= total and count <= len(events):
+            _hash_range(digest, parts, 0, length)
             if digest.hexdigest() == prefix_sha:
                 trusted = count
-                digest.update(memoryview(data)[length:])
-            else:
-                digest = hashlib.sha256(data)
+                _hash_range(digest, parts, length, total)
     if not trusted:
-        digest = hashlib.sha256(data)
+        digest = hashlib.sha256()
+        _hash_range(digest, parts, 0, total)
     result = verify_events(events, verified_prefix=trusted)
     # Only whole lines can be a trusted prefix: a later append must not be
     # able to extend the last verified line.
-    if result.ok and (not data or data.endswith(b"\n")):
-        _VERIFIED_PREFIX[key] = (len(data), digest.hexdigest(), len(events))
+    if result.ok and (not total or (appended or data).endswith(b"\n")):
+        _VERIFIED_PREFIX[key] = (total, digest.hexdigest(), len(events))
     else:
         _VERIFIED_PREFIX.pop(key, None)
     return result
@@ -1311,7 +1363,7 @@ def append_events(
             appended = separator + "".join(
                 _canonical_json(asdict(event)) + "\n" for event in new_events
             ).encode("utf-8")
-            combined_verification = _verify_file(target, data + appended, combined)
+            combined_verification = _verify_file(target, data, combined, appended)
             if not combined_verification.ok:
                 verification = _verify_file(target, data, existing)
                 if not verification.ok:
