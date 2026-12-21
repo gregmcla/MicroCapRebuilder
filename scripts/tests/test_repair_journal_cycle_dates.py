@@ -183,3 +183,27 @@ def test_apply_takes_the_journal_writers_lock(root, monkeypatch, capsys):
 def test_lock_is_released_after_apply(root):
     rj.main(["--data-dir", str(root), "--apply"])
     assert not (root / "portfolios" / DESK / ".journal.lock").exists()
+
+
+def test_factory_note_quoting_an_old_execution_record_is_left_alone(tmp_path, monkeypatch):
+    """A DNA/settings note copies the desk's LAST execution record into its text.
+
+    Its trace is that last trade (Aug 31), not the note's own cycle: a note written
+    on Nov 19 must keep its date, and journal.md (the note) must not be touched.
+    """
+    monkeypatch.setattr(pj, "DATA_DIR", tmp_path)
+    desk = "unloved-microcap-cash-cows"
+    trade = "unloved-microcap-cash-cows_20260831_112442_0e77"
+    d = tmp_path / "portfolios" / desk
+    d.mkdir(parents=True)
+    note = _entry_text(trade, "2026-08-31T11:29")
+    hist = [{"ts": "2026-11-19T12:02:29", "source": "factory", "content": note}]
+    (d / "journal_history.jsonl").write_text(json.dumps(hist[0]) + "\n")
+    (d / "journal.md").write_text(note)
+    before = {p.name: p.read_bytes() for p in d.iterdir()}
+
+    plan = rj.plan_desk(d)
+    assert plan.history_changes == []
+    assert plan.journal_change is None
+    assert rj.main(["--data-dir", str(tmp_path), "--apply"]) == 0
+    assert {p.name: p.read_bytes() for p in d.iterdir()} == before

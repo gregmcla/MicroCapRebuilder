@@ -152,6 +152,18 @@ def plan_desk(desk_dir: Path) -> DeskPlan:
                 new_lines.append(line)
                 continue
             content = str(entry.get("content") or "")
+            # Only an entry that records its OWN cycle (`trace_id`, written by the
+            # PM's journal commit) is re-dated. Factory notes (DNA and settings
+            # edits) carry a copy of the desk's last EXECUTION RECORD in their
+            # text; that trace is the last trade, not the note's cycle, so a note
+            # written in November must not be re-dated to an August trade.
+            if not entry.get("trace_id"):
+                new_lines.append(line)
+                if (ts := pj._parse_naive(entry.get("ts"))) is not None:
+                    if last_ts is not None and ts < last_ts:
+                        plan.out_of_order += 1
+                    last_ts = ts
+                continue
             trace = _trace_of(content, entry)
             cycle = pj.cycle_time_from_trace_id(trace)
             ts = pj._parse_naive(entry.get("ts"))
@@ -185,8 +197,9 @@ def plan_desk(desk_dir: Path) -> DeskPlan:
         trace = _trace_of(text)
         cycle = pj.cycle_time_from_trace_id(trace)
         rtime = _record_time(text)
+        own_cycles = {c[0] for c in plan.history_changes}
         if (cycle is not None and rtime is not None and " · written " not in text
-                and cycle.date() != rtime.date()):
+                and trace in own_cycles and cycle.date() != rtime.date()):
             book, book_at, inc = _archived_book(desk_dir, trace)
             new_text, basis, changed = repair_content(text, cycle, book, book_at, inc)
             if changed:
