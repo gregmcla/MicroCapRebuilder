@@ -441,6 +441,86 @@ def test_fleet_universe_unions_scan_and_held_never_drops_owned_name(tmp_path, mo
     assert ing.fleet_universe() == ["AAA", "BBB", "CCC", "ZZZ"]
 
 
+def _fake_desks(monkeypatch, tmp_path, configs):
+    """Active desks `configs` = {desk_id: config dict, or None for an unreadable one}."""
+    class FakeMeta:
+        def __init__(self, pid):
+            self.id = pid
+
+    monkeypatch.setattr(ing, "list_portfolios",
+                        lambda active_only=True: [FakeMeta(pid) for pid in configs])
+
+    def fake_load_config(pid):
+        if configs[pid] is None:
+            raise FileNotFoundError(pid)
+        return configs[pid]
+
+    monkeypatch.setattr(ing, "load_config", fake_load_config)
+    monkeypatch.setattr(ing, "get_positions_file", lambda pid: tmp_path / f"{pid}_positions.csv")
+
+
+def test_benchmark_symbols_are_spy_plus_every_active_desks_benchmarks(tmp_path, monkeypatch):
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    _fake_desks(monkeypatch, tmp_path, {
+        "max": {"benchmark_symbol": "^gspc", "fallback_benchmark": "SPY"},
+        "small": {"benchmark_symbol": "^RUT"},
+        "mid": {"benchmark_symbol": " ^MID "},
+        "blank": {"benchmark_symbol": None},
+    })
+    assert ing.benchmark_symbols() == ["SPY", "^GSPC", "^MID", "^RUT"]
+
+
+def test_benchmark_symbols_survive_an_unreadable_config_or_registry(tmp_path, monkeypatch, caplog):
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    _fake_desks(monkeypatch, tmp_path, {"good": {"benchmark_symbol": "^RUT"}, "bad": None})
+    caplog.set_level("WARNING")
+    assert ing.benchmark_symbols() == ["SPY", "^RUT"]
+    assert "could not read config for bad" in caplog.text
+
+    def boom(active_only=True):
+        raise OSError("registry unreadable")
+
+    monkeypatch.setattr(ing, "list_portfolios", boom)
+    assert ing.benchmark_symbols() == ["SPY"]
+
+
+def test_default_ingest_always_stores_benchmarks_but_not_their_fundamentals(tmp_path, monkeypatch):
+    """What-if grading needs each desk's benchmark in the store every night, even
+    though no desk's scan universe or holdings contain an index (the cause of the
+    MISSING_BENCHMARK_BARS outcomes); an index has no `.info` to refresh."""
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    _fake_desks(monkeypatch, tmp_path, {"max": {"benchmark_symbol": "^GSPC"}})
+    monkeypatch.setattr(ing, "get_todays_scan_universe", lambda pid: ["AAA"])
+    sliced = []
+
+    def fake_slice(universe, **kwargs):
+        sliced.append(list(universe))
+        return 0
+
+    monkeypatch.setattr(ing, "fundamentals_slice", fake_slice)
+    fetched = []
+
+    def fetch(ticker, **kwargs):
+        fetched.append(ticker)
+        return _yf_frame(10)
+
+    log = ing.ingest(now_date=dt.date(2026, 6, 15), fetch=fetch)
+    assert sliced == [["AAA"]]
+    assert sorted(fetched) == ["AAA", "SPY", "^GSPC"]
+    assert log["requested"] == 3 and log["covered"] == 3
+    assert len(ms.read_bars(tickers=["^GSPC"])) == 10
+    assert len(ms.read_bars(tickers=["SPY"])) == 10
+
+
+def test_explicit_ticker_list_is_not_widened_with_benchmarks(tmp_path, monkeypatch):
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    _fake_desks(monkeypatch, tmp_path, {"max": {"benchmark_symbol": "^GSPC"}})
+    fetched = []
+    log = ing.ingest(tickers=["AAA"], now_date=dt.date(2026, 6, 15),
+                     fetch=lambda t, **k: (fetched.append(t), _yf_frame(10))[1])
+    assert fetched == ["AAA"] and log["requested"] == 1
+
+
 # ─── Task 5: amortized fundamentals refresh ─────────────────────────────────
 
 def test_fundamentals_refreshes_oldest_slice(tmp_path, monkeypatch):

@@ -145,11 +145,14 @@ record_count() {
 RECORDS_BEFORE=$(record_count)
 
 # The full ingest appends its record and leaves grading to the step below.
-# What-if grading is off unless MCR_INGEST_RUN_GRADING=1: every result it has
-# written is empty, and it took about 77 minutes and 3.5 GB a night, which got it
-# killed for memory on 2026-11-05. The raw records it would grade are still written,
-# and it is idempotent, so turning it back on later picks those up.
-# Catch-up also sets MCR_INGEST_SKIP_GRADING=1, which wins over the setting above.
+# What-if grading runs by default again. It was switched off on 2026-11-05 (v44):
+# every outcome it wrote was MISSING_BENCHMARK_BARS because no index bars were
+# stored, and it took about 77 minutes and 3.5 GB, which got it killed for memory.
+# Both causes are fixed: the nightly ingest now always stores each desk's benchmark
+# and SPY, and grading reads each ledger once and appends in batches. It is
+# idempotent, so a skipped night is picked up by the next one.
+# MCR_INGEST_RUN_GRADING=0 turns it off. Catch-up also sets MCR_INGEST_SKIP_GRADING=1,
+# which wins over everything. Either way the ingest record is already durable.
 INGEST_ARGS=("$@")
 FULL_INGEST=0
 if [ "${1:-}" != "--fundamentals-only" ]; then
@@ -192,8 +195,8 @@ if [ "$FULL_INGEST" -eq 1 ]; then
         log "EVALUATION GRADING SKIPPED: the ingest did not complete"
     elif [ "${MCR_INGEST_SKIP_GRADING:-0}" = "1" ]; then
         log "EVALUATION GRADING SKIPPED (MCR_INGEST_SKIP_GRADING=1)"
-    elif [ "${MCR_INGEST_RUN_GRADING:-0}" != "1" ]; then
-        log "EVALUATION GRADING OFF (set MCR_INGEST_RUN_GRADING=1 to run it)"
+    elif [ "${MCR_INGEST_RUN_GRADING:-1}" = "0" ]; then
+        log "EVALUATION GRADING OFF (MCR_INGEST_RUN_GRADING=0)"
     else
         REMAINING=$(( JOB_BUDGET_SECONDS - ($(date +%s) - JOB_START) ))
         if [ "$REMAINING" -le 0 ]; then

@@ -15,6 +15,7 @@ execute retried later).  Reusing an ID for different facts remains an error.
 
 from __future__ import annotations
 
+import gc
 import hashlib
 import logging
 import math
@@ -118,7 +119,15 @@ def record_event(draft: EventDraft) -> bool:
         return False
 
 
-def record_events(drafts: Iterable[EventDraft]) -> int:
+def record_events(drafts: Iterable[EventDraft], *, trusted_ledger: bool = False) -> int:
+    """Append a batch of stable-ID events, one ledger transaction per desk.
+
+    ``trusted_ledger`` is for a caller that has just verified the whole ledger
+    and built its drafts from it (post-ingest grading): it skips the pre-read
+    that finds already-recorded IDs. The append itself stays idempotent and
+    fail-closed: an existing ID with identical facts is reused, and one with
+    different facts raises and is logged, exactly as without the flag.
+    """
     batch = list(drafts)
     if not batch:
         return 0
@@ -133,9 +142,10 @@ def record_events(drafts: Iterable[EventDraft]) -> int:
                     "live evaluation events require stable event_id and explicit occurred_at"
                 )
             path = ledger_path(portfolio_id)
-            existing_by_id = {
-                event.event_id: event for event in read_events(path, verify=True)
-            }
+            existing_by_id = (
+                {} if trusted_ledger else
+                {event.event_id: event for event in read_events(path, verify=True)}
+            )
             pending = []
             for draft in group:
                 existing = existing_by_id.get(str(draft.event_id))
@@ -952,6 +962,250 @@ def _data_dir() -> Path:
     )
 
 
+#: Counterfactual outcomes appended to a desk's ledger per batch. Every append
+#: re-reads the whole ledger, so a batch is as large as memory comfortably allows
+#: (about 25,000 outcome records is well under 100 MB of drafts).
+_GRADING_FLUSH_EVENTS = 25_000
+#: Bars held in memory for one desk's grading. Past this the per-symbol cache is
+#: dropped and refilled from the store as the next cases need it.
+_GRADING_BAR_CACHE_MAX = 750_000
+#: Cohort-member fields a grading case reads. Nothing else is kept per member,
+#: as a tuple rather than a dict (a full board is over a thousand members per
+#: cycle); a field the ledger never recorded stays absent so a case reads the
+#: same defaults it always did.
+_MEMBER_FIELDS = ("member_id", "symbol", "weight", "proposal_id", "action_type", "asset_kind")
+_ABSENT = object()
+
+
+def _member_dicts(rows) -> list[dict]:
+    return [
+        {key: value for key, value in zip(_MEMBER_FIELDS, row) if value is not _ABSENT}
+        for row in rows
+    ]
+
+
+def _outcome_from_event_payload(event, outcome_class, outcome_fields):
+    """Rebuild a prior CounterfactualOutcome from its ledger event."""
+    raw_outcome = dict(event.payload)
+    raw_outcome.setdefault(
+        "outcome_id",
+        raw_outcome.get("logical_outcome_id") or raw_outcome.get("case_id"),
+    )
+    raw_outcome.setdefault("action_type", "BUY")
+    raw_outcome.setdefault(
+        "direction",
+        -1 if str(raw_outcome["action_type"]).upper() in {"SELL", "TRIM"} else 1,
+    )
+    try:
+        return outcome_class(**{key: raw_outcome[key] for key in outcome_fields})
+    except (KeyError, TypeError, ValueError):
+        # A malformed historical revision makes this desk's grade fail loudly
+        # rather than contaminating another desk.
+        raise ValueError(f"counterfactual event {event.event_id} cannot be reconstructed")
+
+
+class _BarCache:
+    """Adjusted, normalized bars per symbol for one desk's grading pass.
+
+    Reads each symbol from the local store once (not once per cohort snapshot,
+    which re-read and re-converted the same boards hundreds of times) and keeps
+    only sessions on or after the first decision date, the only ones a grade
+    can use. Local store only: no quote, analysis or yfinance path.
+    """
+
+    def __init__(self, market_store, adjusted_bar_from_raw, normalize_bars, start):
+        self._market_store = market_store
+        self._adjusted_bar_from_raw = adjusted_bar_from_raw
+        self._normalize_bars = normalize_bars
+        self._start = start
+        self._bars: dict[str, tuple] = {}
+        self._count = 0
+
+    def get(self, symbols: Iterable[str]) -> dict[str, tuple]:
+        wanted = {str(symbol).upper() for symbol in symbols}
+        missing = sorted(wanted - self._bars.keys())
+        if missing:
+            if self._count > _GRADING_BAR_CACHE_MAX:
+                self._bars.clear()
+                self._count = 0
+                missing = sorted(wanted)
+            raw = self._market_store.read_bars(
+                tickers=missing,
+                start=self._start,
+                columns=["ticker", "date", "open", "close", "adj_close", "source"],
+            )
+            grouped: dict[str, list] = {symbol: [] for symbol in missing}
+            if not raw.empty:
+                convert = self._adjusted_bar_from_raw
+                for ticker, day, open_, close, adj_close, source in zip(
+                    raw["ticker"].tolist(), raw["date"].tolist(),
+                    raw["open"].tolist(), raw["close"].tolist(),
+                    raw["adj_close"].tolist(), raw["source"].tolist(),
+                ):
+                    grouped.setdefault(str(ticker).upper(), []).append(convert(
+                        session_date=day,
+                        raw_open=open_,
+                        raw_close=close,
+                        adjusted_close=adj_close,
+                        source=str(source or "market_store"),
+                    ))
+            del raw
+            for symbol, bars in grouped.items():
+                normalized = self._normalize_bars(bars)
+                self._bars[symbol] = normalized
+                self._count += len(normalized)
+        return {symbol: self._bars[symbol] for symbol in wanted}
+
+
+def _grade_desk(path, summary, horizons, *, market_store, grader) -> None:
+    """Grade one desk's ledger and append what is new. Raises on a desk failure."""
+    events = read_events(path, verify=True)
+    if not events:
+        return
+    portfolio_id = path.parents[1].name
+    outcome_fields = set(grader.CounterfactualOutcome.__dataclass_fields__)
+    # Everything grading needs from the verified ledger is copied into small
+    # structures here, and the parsed events are released before any write: a
+    # write re-reads and re-parses the whole ledger, and holding both copies at
+    # once is what pushed the November grading pass to 3.6 GB.
+    prior_revisions: dict[str, list[tuple[str, str]]] = {}
+    snapshots: list[tuple[str, str, str, list[tuple]]] = []
+    benchmark_by_trace: dict[str, str] = {}
+    for event in events:
+        if event.event_type == EventType.COUNTERFACTUAL_OUTCOME.value:
+            prior = _outcome_from_event_payload(
+                event, grader.CounterfactualOutcome, outcome_fields
+            )
+            prior_revisions.setdefault(prior.outcome_id, []).append(
+                (grader.outcome_revision_id(prior), prior.status)
+            )
+            continue
+        if event.event_type != EventType.COHORT_SNAPSHOT.value:
+            continue
+        payload = event.payload
+        stage = payload.get("snapshot_stage")
+        cohort = str(payload.get("cohort") or "")
+        if not (
+            stage == "decision"
+            or (cohort == Cohort.FILLED.value and stage == "execution")
+        ):
+            continue
+        members = list(payload.get("members") or [])
+        if cohort == Cohort.BENCHMARK.value:
+            if members:
+                benchmark_by_trace[event.trace_id] = str(
+                    members[0].get("symbol") or "SPY"
+                ).upper()
+            continue
+        # Benchmark is the comparison calendar, not a candidate. Cash is
+        # book-state context, not an idea selected by the funnel.
+        if cohort == Cohort.CASH.value or not members:
+            continue
+        snapshots.append((
+            event.trace_id,
+            cohort,
+            str(payload["decision_session_date"]),
+            [
+                tuple(member.get(key, _ABSENT) for key in _MEMBER_FIELDS)
+                for member in members
+            ],
+        ))
+    del events
+    graded_ids = {
+        outcome_id
+        for outcome_id, revisions in prior_revisions.items()
+        if any(status == grader.OutcomeStatus.GRADED.value for _, status in revisions)
+    }
+    if not snapshots:
+        return
+
+    bars = _BarCache(
+        market_store, grader.adjusted_bar_from_raw, grader.normalize_bars,
+        start=min(decision_date for _, _, decision_date, _ in snapshots),
+    )
+    pending: list[EventDraft] = []
+
+    def flush() -> None:
+        if not pending:
+            return
+        summary["outcome_attempts"] += len(pending)
+        # One batch, one foundation lock/parse/fsync transaction. The ledger
+        # was verified above and append_events re-verifies under its own lock,
+        # so the batch skips record_events' own full pre-read. ``outcomes``
+        # deliberately counts durable/reused facts, not merely grading
+        # attempts that may have failed to append.
+        written = record_events(pending, trusted_ledger=True)
+        summary["outcomes"] += written
+        if written != len(pending):
+            # record_events has already logged the cause loudly; the unwritten
+            # outcomes are retried by the next grading pass.
+            summary["errors"] += 1
+        pending.clear()
+
+    for trace_id, cohort, decision_date, member_rows in snapshots:
+        members = _member_dicts(member_rows)
+        benchmark = benchmark_by_trace.get(trace_id, "SPY")
+        cases_by_horizon = []
+        for horizon in horizons:
+            cases = grader.cases_from_cohort_payload(
+                portfolio_id=portfolio_id,
+                trace_id=trace_id,
+                cohort=cohort,
+                decision_session_date=decision_date,
+                members=members,
+                horizon_sessions=int(horizon),
+                benchmark_symbol=benchmark,
+            )
+            summary["cohorts"] += 1
+            # A graded outcome is terminal: it is never re-derived, so a
+            # later restatement of an adjusted close cannot contradict it.
+            cases = tuple(
+                case for case in cases
+                if grader.outcome_identity(case) not in graded_ids
+            )
+            if cases:
+                cases_by_horizon.append(cases)
+        if not cases_by_horizon:
+            continue
+        symbols = sorted({
+            str(member.get("symbol") or "").upper()
+            for member in members
+            if str(member.get("symbol") or "").upper() != "CASH"
+        } | {benchmark})
+        bars_by_symbol = bars.get(symbols)
+        benchmark_bars = {benchmark: bars_by_symbol.get(benchmark, ())}
+        attempt_session = max(
+            (bar.session_date for bar in benchmark_bars[benchmark]),
+            default=decision_date,
+        )
+        for cases in cases_by_horizon:
+            for outcome in grader.grade_cases(cases, bars_by_symbol, benchmark_bars):
+                revisions = prior_revisions.setdefault(outcome.outcome_id, [])
+                supersession = grader.outcome_supersession_from_revisions(
+                    outcome, revisions
+                )
+                if supersession["idempotent"]:
+                    continue
+                payload = {**asdict(outcome), **supersession}
+                payload["attempt_session"] = attempt_session
+                pending.append(EventDraft(
+                    portfolio_id=portfolio_id,
+                    trace_id=outcome.trace_id,
+                    proposal_id=outcome.proposal_id,
+                    event_type=EventType.COUNTERFACTUAL_OUTCOME,
+                    # Stable for a given local-bar attempt. Retries of the
+                    # same ingest therefore reuse the same fact.
+                    occurred_at=f"{attempt_session}T23:59:59+00:00",
+                    source="post_ingest_local_grader",
+                    event_id=str(supersession["revision_id"]),
+                    payload=payload,
+                ))
+                revisions.append((supersession["revision_id"], outcome.status))
+                if len(pending) >= _GRADING_FLUSH_EVENTS:
+                    flush()
+    flush()
+
+
 def grade_after_ingest(horizons: Sequence[int] = DEFAULT_HORIZONS) -> dict:
     """Grade ledger cohorts from the local bar store only.
 
@@ -961,6 +1215,10 @@ def grade_after_ingest(horizons: Sequence[int] = DEFAULT_HORIZONS) -> dict:
     BUY is graded as long exposure; SELL/TRIM use the grader's explicit
     avoided-long-exposure direction. No analysis, quote, or execution path is
     imported here.
+
+    Memory is bounded per desk: one verified read, the facts grading needs
+    copied out and the parsed ledger released, bars read once per symbol, and
+    outcomes appended in batches rather than held for the whole desk.
     """
     summary = {
         "cohorts": 0,
@@ -970,13 +1228,7 @@ def grade_after_ingest(horizons: Sequence[int] = DEFAULT_HORIZONS) -> dict:
     }
     try:
         import market_store
-        from counterfactual_grader import (
-            CounterfactualOutcome,
-            adjusted_bar_from_raw,
-            cases_from_cohort_payload,
-            grade_cases,
-            outcome_supersession_payload,
-        )
+        import counterfactual_grader as grader
         ledger_paths = sorted(
             (_data_dir() / "portfolios").glob("*/evaluation/ledger.jsonl")
         )
@@ -990,132 +1242,9 @@ def grade_after_ingest(horizons: Sequence[int] = DEFAULT_HORIZONS) -> dict:
 
     for path in ledger_paths:
         try:
-            events = read_events(path, verify=True)
-            if not events:
-                continue
-            portfolio_id = path.parents[1].name
-            prior_outcomes: dict[str, list[CounterfactualOutcome]] = {}
-            outcome_fields = set(CounterfactualOutcome.__dataclass_fields__)
-            for event in events:
-                if event.event_type != EventType.COUNTERFACTUAL_OUTCOME.value:
-                    continue
-                raw_outcome = dict(event.payload)
-                raw_outcome.setdefault(
-                    "outcome_id",
-                    raw_outcome.get("logical_outcome_id") or raw_outcome.get("case_id"),
-                )
-                raw_outcome.setdefault("action_type", "BUY")
-                raw_outcome.setdefault(
-                    "direction",
-                    -1 if str(raw_outcome["action_type"]).upper() in {"SELL", "TRIM"}
-                    else 1,
-                )
-                try:
-                    prior = CounterfactualOutcome(**{
-                        key: raw_outcome[key]
-                        for key in outcome_fields
-                    })
-                except (KeyError, TypeError, ValueError):
-                    # A malformed historical revision makes this desk's grade
-                    # fail loudly below rather than contaminating another desk.
-                    raise ValueError(
-                        f"counterfactual event {event.event_id} cannot be reconstructed"
-                    )
-                prior_outcomes.setdefault(prior.outcome_id, []).append(prior)
-            snapshots = [
-                event for event in events
-                if event.event_type == EventType.COHORT_SNAPSHOT.value
-                and (
-                    event.payload.get("snapshot_stage") == "decision"
-                    or (
-                        event.payload.get("cohort") == Cohort.FILLED.value
-                        and event.payload.get("snapshot_stage") == "execution"
-                    )
-                )
-            ]
-            benchmark_by_trace = {}
-            for event in snapshots:
-                if event.payload.get("cohort") == Cohort.BENCHMARK.value:
-                    members = event.payload.get("members") or []
-                    if members:
-                        benchmark_by_trace[event.trace_id] = str(
-                            members[0].get("symbol") or "SPY"
-                        ).upper()
-
-            outcome_drafts: list[EventDraft] = []
-            for snapshot in snapshots:
-                cohort = str(snapshot.payload.get("cohort") or "")
-                # Benchmark is the comparison calendar, not a candidate. Cash
-                # is book-state context, not an idea selected by the funnel.
-                if cohort in {Cohort.BENCHMARK.value, Cohort.CASH.value}:
-                    continue
-                members = list(snapshot.payload.get("members") or [])
-                if not members:
-                    continue
-                benchmark = benchmark_by_trace.get(snapshot.trace_id, "SPY")
-                decision_date = str(snapshot.payload["decision_session_date"])
-                symbols = sorted({
-                    str(member.get("symbol") or "").upper()
-                    for member in members
-                    if str(member.get("symbol") or "").upper() != "CASH"
-                } | {benchmark})
-                raw = market_store.read_bars(tickers=symbols)
-                bars_by_symbol: dict[str, list] = {symbol: [] for symbol in symbols}
-                for _, row in raw.iterrows():
-                    symbol = str(row.get("ticker") or "").upper()
-                    bars_by_symbol.setdefault(symbol, []).append(adjusted_bar_from_raw(
-                        session_date=row["date"],
-                        raw_open=row["open"],
-                        raw_close=row["close"],
-                        adjusted_close=row["adj_close"],
-                        source=str(row.get("source") or "market_store"),
-                    ))
-                benchmark_bars = {benchmark: bars_by_symbol.get(benchmark, [])}
-                attempt_session = max(
-                    (bar.session_date for bar in benchmark_bars[benchmark]),
-                    default=decision_date,
-                )
-                for horizon in horizons:
-                    cases = cases_from_cohort_payload(
-                        portfolio_id=portfolio_id,
-                        trace_id=snapshot.trace_id,
-                        cohort=cohort,
-                        decision_session_date=decision_date,
-                        members=members,
-                        horizon_sessions=int(horizon),
-                        benchmark_symbol=benchmark,
-                    )
-                    outcomes = grade_cases(cases, bars_by_symbol, benchmark_bars)
-                    for outcome in outcomes:
-                        prior_revisions = prior_outcomes.setdefault(
-                            outcome.outcome_id, []
-                        )
-                        supersession = outcome_supersession_payload(
-                            outcome, prior_revisions
-                        )
-                        if supersession["idempotent"]:
-                            continue
-                        payload = {**asdict(outcome), **supersession}
-                        payload["attempt_session"] = attempt_session
-                        outcome_drafts.append(EventDraft(
-                            portfolio_id=portfolio_id,
-                            trace_id=outcome.trace_id,
-                            proposal_id=outcome.proposal_id,
-                            event_type=EventType.COUNTERFACTUAL_OUTCOME,
-                            # Stable for a given local-bar attempt. Retries of
-                            # the same ingest therefore reuse the same fact.
-                            occurred_at=f"{attempt_session}T23:59:59+00:00",
-                            source="post_ingest_local_grader",
-                            event_id=str(supersession["revision_id"]),
-                            payload=payload,
-                        ))
-                        prior_revisions.append(outcome)
-                    summary["cohorts"] += 1
-            summary["outcome_attempts"] += len(outcome_drafts)
-            # One portfolio batch, one foundation lock/parse/fsync transaction.
-            # ``outcomes`` deliberately counts durable/reused facts, not merely
-            # grading attempts that may have failed to append.
-            summary["outcomes"] += record_events(outcome_drafts)
+            _grade_desk(
+                path, summary, horizons, market_store=market_store, grader=grader
+            )
         except Exception:
             summary["errors"] += 1
             logger.exception(
@@ -1123,6 +1252,7 @@ def grade_after_ingest(horizons: Sequence[int] = DEFAULT_HORIZONS) -> dict:
                 "portfolio=%s; other desks and ingest continue",
                 path.parents[1].name,
             )
+        gc.collect()
     return summary
 
 

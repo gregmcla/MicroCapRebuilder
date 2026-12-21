@@ -369,9 +369,21 @@ The ledger preserves rejected and malformed proposals, fallback origin, exact
 cohorts, and terminal disposition. Readers and writers use shared/exclusive locks;
 batch writes are atomic; retries reuse stable IDs only for the same facts.
 
-What-if grading is off by default as of v44, 2026-11-05 (`MCR_INGEST_RUN_GRADING=1` turns it on). All 222,861 outcomes written were `MISSING_BENCHMARK_BARS` with no return, and at about
-77 minutes and 3.5 GB a night it was OOM-killed on 2026-11-05 at 18:38 ET. Cycles and cohorts are still recorded. Its description
-below applies when it is on.
+What-if grading was off from v44 (2026-11-05) to this change, and is on by default again in
+`cron/ingest.sh` (`MCR_INGEST_RUN_GRADING=0` turns it off; catch-up's `MCR_INGEST_SKIP_GRADING=1`
+still wins). It was off because all 222,861 outcomes written were `MISSING_BENCHMARK_BARS` with no
+return, and at about 77 minutes and 3.5 GB a night it was OOM-killed on 2026-11-05 at 18:38 ET.
+Both causes are fixed. The nightly ingest now always stores SPY and every active desk's
+`benchmark_symbol` and `fallback_benchmark` (`ingest_daily.benchmark_symbols()`; bars only, no
+`.info`), because nothing in a scan universe or a book ingests an index: `^GSPC` never had a bar, and
+SPY and QQQ stopped on 2026-10-23 (cause not traced). `scripts/backfill_benchmarks.py` seeds their history (dry run by
+default, `--apply` to write). Grading reads each desk's ledger once, copies out what it needs and
+frees the parsed events, reads each symbol's bars once, and appends outcomes in 25,000-event
+batches; the ledger reader shares equal short strings across events. A graded outcome is never
+re-derived (terminal); an earlier missing outcome is superseded by an appended revision with a new
+event ID, and the earlier line is never touched. Outcomes are evidence only: nothing in grading
+approves, promotes or changes a lesson, and no production code path calls
+`transition_observation`.
 
 Post-ingest grading uses the local market store. BUY is positive direction;
 SELL/TRIM is avoided-long-exposure direction. It grades the board and decision
