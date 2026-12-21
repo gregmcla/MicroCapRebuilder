@@ -63,7 +63,7 @@ describe("flagged proposal rows", () => {
 });
 
 describe("warned proposal rows", () => {
-  const warning = "The PM’s reason mentions a stop breach, but the risk layer did not flag one. The price now is $12.50, 8.7% above the $11.50 stop.";
+  const warning = "The PM says the stop was hit, but the risk layer did not flag a breach. The price now is $12.50, 8.7% above the $11.50 stop.";
   const sell = {
     original: { proposal_id: "p-w", ticker: "WARN", action_type: "SELL", shares: 100, price: 12.5, stop_loss: null, take_profit: null },
     decision: "APPROVE", ai_reasoning: "Stop breached.", confidence: 0.8, warnings: [warning],

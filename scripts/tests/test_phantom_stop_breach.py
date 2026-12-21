@@ -235,7 +235,7 @@ def test_phantom_stop_breach_sell_is_kept_with_a_warning(pos):
     (warning,) = sells[0]["warnings"]
     pct = (pos["current_price"] - pos["stop_loss"]) / pos["stop_loss"] * 100
     assert warning == (
-        "The PM’s reason mentions a stop breach, but the risk layer did not flag one. "
+        "The PM says the stop was hit, but the risk layer did not flag a breach. "
         f"The price now is ${pos['current_price']:,.2f}, {pct:.1f}% above the "
         f"${pos['stop_loss']:,.2f} stop."
     )
@@ -403,7 +403,7 @@ def test_breach_claim_on_stopless_position_is_warned_as_unverifiable():
     )[1]
     assert len(sells) == 1
     assert sells[0]["warnings"] == [
-        "The PM’s reason mentions a stop breach, but the risk layer did not flag one. "
+        "The PM says the stop was hit, but the risk layer did not flag a breach. "
         "There is no stop or price on file to check it against."
     ]
 

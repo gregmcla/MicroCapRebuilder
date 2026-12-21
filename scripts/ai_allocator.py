@@ -2771,8 +2771,8 @@ def _validate_ai_sells(
             # now<=stop → genuine (no warning); now>stop → doubted;
             # no data → unverifiable (still warned, audit E9 — no fail-open).
             if not (stop_px > 0 and now_px > 0 and now_px <= stop_px):
-                lead = ("The PM’s reason mentions a stop breach, but the risk "
-                        "layer did not flag one.")
+                lead = ("The PM says the stop was hit, but the risk layer did "
+                        "not flag a breach.")
                 if stop_px > 0 and now_px > 0:
                     sell_warnings.append(
                         f"{lead} The price now is ${now_px:,.2f}, "

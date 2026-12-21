@@ -208,6 +208,6 @@ describe("isWarned", () => {
     const plain = ra("a", "SELL", "AAA");
     expect(isWarned(plain)).toBe(false);
     expect(isWarned({ ...plain, warnings: [] })).toBe(false);
-    expect(isWarned({ ...plain, warnings: ["The PM’s reason mentions a stop breach, but the risk layer did not flag one."] })).toBe(true);
+    expect(isWarned({ ...plain, warnings: ["The PM says the stop was hit, but the risk layer did not flag a breach."] })).toBe(true);
   });
 });
