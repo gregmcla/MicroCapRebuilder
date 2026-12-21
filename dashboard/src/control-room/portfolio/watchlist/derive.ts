@@ -19,6 +19,27 @@ export function sortWatchlist(
     return (b.blended ?? b.score) - (a.blended ?? a.score);
   });
 }
+/** Milliseconds between two instants that fall on market days (Monday to Friday, Eastern time).
+ *  A weekend is not time in which a scan was due, so it does not age a watchlist. Holidays are not modelled. */
+export function marketDayMs(fromMs: number, toMs: number): number {
+  if (!(toMs > fromMs)) return 0;
+  // A month or more is past any freshness threshold whatever the weekdays.
+  if (toMs - fromMs > 30 * 864e5) return toMs - fromMs;
+  const HOUR = 36e5;
+  const weekdayEt = (ms: number) =>
+    new Date(ms).toLocaleDateString("en-US", { timeZone: "America/New_York", weekday: "short" });
+  let total = 0;
+  let cursor = fromMs;
+  while (cursor < toMs) {
+    // Eastern midnight always falls on a whole UTC hour, so a segment inside one hour never spans two days.
+    const end = Math.min((Math.floor(cursor / HOUR) + 1) * HOUR, toMs);
+    const day = weekdayEt(cursor);
+    if (day !== "Sat" && day !== "Sun") total += end - cursor;
+    cursor = end;
+  }
+  return total;
+}
+
 export function watchlistFreshness(
   lastScanned: string | null | undefined,
   now = Date.now(),
@@ -28,7 +49,19 @@ export function watchlistFreshness(
   const timestamp = new Date(lastScanned).getTime();
   if (!Number.isFinite(timestamp)) return { state: "invalid", ageMs: null };
   const ageMs = Math.max(0, now - timestamp);
-  return { state: ageMs > staleAfterMs ? "stale" : "current", ageMs };
+  // Stale means more than a day of market time has passed, so Friday's scan is not stale on Monday morning.
+  return { state: marketDayMs(timestamp, now) > staleAfterMs ? "stale" : "current", ageMs };
+}
+
+/** The score a watchlist row ranks by, and its name. `score` is the raw factor composite from the
+ *  scan; `blended` is that plus 0.3 of its change since the last scan, and is what orders the board. */
+export function displayScore(candidate: { score: number; blended?: number | null }): {
+  value: number;
+  label: "Blended score" | "Raw score";
+} {
+  return candidate.blended != null
+    ? { value: candidate.blended, label: "Blended score" }
+    : { value: candidate.score, label: "Raw score" };
 }
 
 export function freshnessAge(ageMs: number | null): string {

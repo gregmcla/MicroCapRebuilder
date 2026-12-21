@@ -36,6 +36,21 @@ describe("stopDistance / isHot", () => {
     const p = pos({ current_price: 100, stop_loss: 90, effective_stop: 95 });
     expect(stopDistance(p)).toBeCloseTo(5);
   });
+  it("is a percent of the current price, not of the stop (ASML read 9.1% in one view and 10.0% in another)", () => {
+    const p = pos({ current_price: 110, stop_loss: 90, effective_stop: 100 });
+    expect(stopDistance(p)).toBeCloseTo(9.09, 2);
+  });
+  it("every view reads the same number: Book, position page and the server's precomputed field", async () => {
+    const { operativeStop: inspectorStop } = await import("../../portfolio/position-inspector/derive");
+    const { operativeStop: bookStop } = await import("../../world/model");
+    const p = pos({ current_price: 110, stop_loss: 90, effective_stop: 100 });
+    expect(inspectorStop(p).distancePct).toBeCloseTo(stopDistance(p)!, 6);
+    expect(bookStop(p)).toBe(100);
+    // A blank operative stop falls back to the fixed stop in every view.
+    const fixedOnly = pos({ current_price: 110, stop_loss: 99, effective_stop: null });
+    expect(bookStop(fixedOnly)).toBe(99);
+    expect(inspectorStop(fixedOnly).distancePct).toBeCloseTo(stopDistance(fixedOnly)!, 6);
+  });
   it("null when no stop armed", () => {
     expect(stopDistance(pos({ stop_loss: 0, effective_stop: null }))).toBeNull();
   });

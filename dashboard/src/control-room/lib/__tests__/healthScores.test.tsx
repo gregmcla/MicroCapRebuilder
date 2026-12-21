@@ -8,7 +8,7 @@ import type { IntelligenceBriefData } from "../../../lib/types";
 import SnapshotView from "../../intelligence/SnapshotView";
 import { RiskSection } from "../../portfolio/position-inspector/PositionInspector";
 import HealthTab from "../../world/sections/HealthTab";
-import { componentUnavailable, pivotLabel, riskLevelLabel } from "../healthScores";
+import { actionableRecommendations, componentUnavailable, pivotLabel, riskLevelLabel } from "../healthScores";
 
 const done = (data: unknown) => ({ data, isLoading: false, isError: false, error: null, refetch: () => {} });
 let override: Record<string, unknown> = {};
@@ -179,5 +179,31 @@ describe("position inspector risk line with a null overall score", () => {
     const t = text(render({ ...brief().risk, overall_score: 61.5, risk_level: "MODERATE", narrative: "Fine." }));
     expect(t).toContain("62");
     expect(t).toContain("Moderate");
+  });
+});
+
+describe("all-clear sentences are not warnings or actions", () => {
+  const ALL_CLEAR = "Maintain current strategy - all components healthy";
+
+  it("drops the sources' all-clear lines and repeats, and keeps real actions", () => {
+    expect(
+      actionableRecommendations(
+        ["Portfolio risk is well-managed - maintain current strategy", "Trim ABC"],
+        [ALL_CLEAR, "No component with data is below its warning score", "No risk actions flagged by the components that have data", "Trim ABC"],
+      ),
+    ).toEqual(["Trim ABC"]);
+    expect(actionableRecommendations(undefined, null)).toEqual([]);
+  });
+
+  it("keeps the all-clear out of the new view's Needs attention list and the classic actions list", () => {
+    const b = brief();
+    b.risk = { ...b.risk, recommended_actions: [] } as never;
+    b.health = { ...b.health, recommendations: [ALL_CLEAR] } as never;
+    override = { useIntelligenceBrief: done(b) };
+    expect(text(html(<HealthTab pid="max" />))).not.toContain("all components healthy");
+    expect(text(html(<HealthTab pid="max" />))).toContain("Nothing needs attention on this desk.");
+    const classic = text(html(<SnapshotView pid="max" />));
+    expect(classic).not.toContain("all components healthy");
+    expect(classic).toContain("The sources recommend no actions.");
   });
 });

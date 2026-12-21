@@ -4,6 +4,7 @@ import type {
   DecisionTraceSummary,
   FactorSummaryEntry,
 } from "../../lib/types";
+import { decisionCounts } from "../lib/decisionCounts";
 import type { DecisionTraceSummaryLite, FactorEfficacyDoc } from "../lib/types";
 
 export type RecordKind = "all" | "trades" | "decisions";
@@ -27,6 +28,25 @@ const FACTOR_ALIASES: Record<string, string> = {
 
 function canonicalFactor(value: string): string {
   return FACTOR_ALIASES[value] ?? value;
+}
+
+/** Lineage status in plain words. A trim that leaves shares is still held. */
+export function lineageStatusLabel(status: string | null | undefined): string {
+  switch (status) {
+    case "held":
+      return "held";
+    case "partly_sold":
+      return "partly sold, still held";
+    case "closed":
+      return "closed";
+    case "unknown":
+      return "unknown";
+    case null:
+    case undefined:
+      return "status unavailable";
+    default:
+      return status.replace(/_/g, " ");
+  }
 }
 
 export function labelize(value: string): string {
@@ -147,9 +167,13 @@ export function filterTraces(
       return false;
     }
     if (!withinWindow(traceTimestamp(trace), window, nowMs)) return false;
-    if (outcome === "approved" && !(trace.approved ?? trace.final_summary?.approved ?? 0)) return false;
-    if (outcome === "modified" && !(trace.modified ?? trace.final_summary?.modified ?? 0)) return false;
-    if (outcome === "vetoed" && !(trace.vetoed ?? trace.final_summary?.vetoed ?? 0)) return false;
+    // Accepted means executable: approved as asked plus trimmed (counted apart since 2026-12-20).
+    if (outcome === "approved") {
+      const counts = decisionCounts(trace);
+      if (!(counts.approved + (counts.modified ?? 0))) return false;
+    }
+    if (outcome === "modified" && !decisionCounts(trace).modified) return false;
+    if (outcome === "vetoed" && !decisionCounts(trace).vetoed) return false;
     if (outcome === "gain" || outcome === "loss") return false;
     return true;
   });

@@ -2,6 +2,7 @@
  *  FastAPI error unwrapping); adds the Phase 2 §8 contracts. */
 
 import { api, apiDel, apiGet, apiPost, apiPut, type AnalyzeProgressDoc } from "../../lib/api";
+import type { Snapshot } from "../../lib/types";
 import type {
   DecisionsDoc,
   ExecuteResult,
@@ -20,6 +21,7 @@ import type {
   DecisionTraceSummaryLite,
   EquityCurveDoc,
   EquityIntradayDoc,
+  SnapshotHistoryDoc,
   CorePinResult,
   MandateDoc,
   MandatePassStatus,
@@ -55,6 +57,20 @@ export const crApi = {
   state: api.getState,
   /** Every recorded session, oldest first (/state carries only the last 30). */
   equityCurve: (pid: string) => apiGet<EquityCurveDoc>(`/${encodeURIComponent(pid)}/equity-curve`),
+  /** Every recorded session as whole snapshot rows, oldest first, for the History and Record ranges. */
+  snapshotHistory: async (pid: string): Promise<Snapshot[]> => {
+    const doc = await apiGet<SnapshotHistoryDoc>(`/${encodeURIComponent(pid)}/equity-curve?full=true`);
+    return doc.points.map((p) => ({
+      date: p.date,
+      cash: p.cash ?? 0,
+      positions_value: p.positions_value ?? 0,
+      total_equity: p.total_equity,
+      day_pnl: p.day_pnl ?? 0,
+      day_pnl_pct: p.day_pnl_pct ?? 0,
+      benchmark_value: p.benchmark_value,
+      regular_session_pnl: p.regular_session_pnl,
+    }));
+  },
   equityIntraday: (pid: string) =>
     apiGet<EquityIntradayDoc>(`/${encodeURIComponent(pid)}/equity-intraday`),
   indices: () => apiGet<import("../../lib/types").MarketIndices>("/market/indices"),

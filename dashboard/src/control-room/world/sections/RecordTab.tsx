@@ -4,7 +4,10 @@ import { useMemo, useRef, useState, type MouseEvent as RMouseEvent } from "react
 import type { ClosedTrade, Snapshot, Transaction } from "../../../lib/types";
 import { crApi } from "../../lib/api";
 import { pct, usd } from "../../lib/format";
-import { useDecisionTrace, useDecisionsRecent, useDeskState, useJournal, usePerformance, useTradeReviews } from "../../lib/hooks";
+import { useDecisionTrace, useDecisionsRecent, useDeskState, useJournal, usePerformance, useSnapshotHistory, useTradeReviews } from "../../lib/hooks";
+import { sliceByRange } from "../../lib/range";
+import { vsBenchmarkLabel } from "../../lib/vsBenchmark";
+import { decisionCounts, decisionCountsText, summaryEntries } from "../../lib/decisionCounts";
 import { journalHtml } from "../../lib/journalHtml";
 import { traceTimestamp } from "../../intelligence/derive";
 import { to } from "../../router";
@@ -23,7 +26,6 @@ const KINDS: [Kind, string][] = [
   ["sys", "System"],
   ["warn", "Warnings"],
 ];
-const RANGE_DAYS: Record<Rng, number> = { "1M": 22, "3M": 64, "6M": 127, "1Y": 252, ALL: 1e6 };
 const STEP_NAMES: Record<string, string> = {
   regime_detection: "Regime Reading",
   market_view: "Trend And Risk Weather",
@@ -129,8 +131,8 @@ function TraceDetail({ pid, id }: { pid: string; id: string }) {
   return (
     <div className="lm-recb">
       <div className="lm-stats">
-        {Object.entries(t.data.final_summary ?? {}).map(([k, v]) => (
-          <Stat key={k} value={String(v)} label={titleWords(k)} />
+        {summaryEntries(t.data.final_summary).map(([label, value]) => (
+          <Stat key={label} value={value} label={label} />
         ))}
       </div>
       <h3>Steps</h3>
@@ -179,6 +181,7 @@ function ClosedDetail({ t }: { t: ClosedTrade }) {
 
 export default function RecordTab({ pid, hue, initialTrace, initialTicker }: { pid: string; hue: string; initialTrace?: string | null; initialTicker?: string | null }) {
   const stateQ = useDeskState(pid);
+  const history = useSnapshotHistory(pid);
   const perf = usePerformance(pid);
   const reviews = useTradeReviews(pid);
   const decisions = useDecisionsRecent(pid);
@@ -194,26 +197,26 @@ export default function RecordTab({ pid, hue, initialTrace, initialTicker }: { p
   const [show, setShow] = useState(60);
 
   const state = stateQ.data;
-  const all = useMemo(() => [...(state?.snapshots ?? [])].sort((a, b) => a.date.localeCompare(b.date)), [state?.snapshots]);
-  const points = useMemo(() => all.slice(-RANGE_DAYS[rng]), [all, rng]);
+  // /state keeps only the last 30 sessions, which made 3M, 6M and All the same chart; the range reads the whole history.
+  const rows = history.data ?? state?.snapshots;
+  const all = useMemo(() => [...(rows ?? [])].sort((a, b) => a.date.localeCompare(b.date)), [rows]);
+  const points = useMemo(() => sliceByRange(all, rng), [all, rng]);
   const peak = all.length ? Math.max(...all.map((s) => s.total_equity)) : null;
   const m = perf.data?.metrics;
 
   const evs = useMemo<Ev[]>(() => {
     const E: Ev[] = [];
     (decisions.data ?? []).forEach((d) => {
-      const a = d.approved ?? d.final_summary?.approved ?? 0;
-      const mod = d.modified ?? d.final_summary?.modified ?? 0;
-      const v = d.vetoed ?? d.final_summary?.vetoed ?? 0;
+      const { approved: a, modified: mod, vetoed: v } = decisionCounts(d);
       E.push({
         id: `t:${d.trace_id}`,
         ty: "dec",
         ts: stampOf(traceTimestamp(d)),
         head: "PM Decision",
-        text: `${titleWords(d.mode ?? "")} run, ${a} approved, ${mod} modified, ${v} vetoed.`,
-        sub: `${a} Approved, ${v} Vetoed`,
+        text: `${titleWords(d.mode ?? "")} run, ${decisionCountsText({ approved: a, modified: mod, vetoed: v })}.`,
+        sub: v == null ? `${a} approved` : `${a} approved, ${v} rejected`,
         ticks: d.tickers ?? [],
-        counts: { a, m: mod, v },
+        counts: { a, m: mod ?? 0, v: v ?? 0 },
         traceId: d.trace_id,
       });
     });
@@ -308,7 +311,7 @@ export default function RecordTab({ pid, hue, initialTrace, initialTicker }: { p
         {start != null ? <Stat value={usd(start)} label="Starting Capital" /> : null}
         {peak != null ? <Stat value={usd(peak)} label="Peak Equity" /> : null}
         <Stat value={m?.total_return_pct == null ? "—" : pct(m.total_return_pct)} label="Total Return" tone={m?.total_return_pct == null ? undefined : m.total_return_pct >= 0 ? "pos" : "neg"} />
-        <Stat value={m?.alpha_pct == null ? "—" : pct(m.alpha_pct)} label="Alpha" tone={m?.alpha_pct == null ? undefined : m.alpha_pct >= 0 ? "pos" : "neg"} />
+        <Stat value={m?.alpha_pct == null ? "—" : pct(m.alpha_pct)} label={vsBenchmarkLabel(m, "title")} tone={m?.alpha_pct == null ? undefined : m.alpha_pct >= 0 ? "pos" : "neg"} />
         <Stat value={m?.sharpe_ratio == null ? "—" : m.sharpe_ratio.toFixed(2)} label="Sharpe" />
         <Stat value={m?.max_drawdown_pct == null ? "—" : pct(m.max_drawdown_pct)} label="Max Drawdown" />
         <Stat value={m?.benchmark_return_pct == null ? "—" : pct(m.benchmark_return_pct)} label="Benchmark" />
@@ -320,7 +323,7 @@ export default function RecordTab({ pid, hue, initialTrace, initialTicker }: { p
           </button>
         ))}
       </div>
-      <EquityCurve points={points} hue={hue} day={day} onDay={setDay} decisionDays={decisionDays} loading={stateQ.isLoading} />
+      <EquityCurve points={points} hue={hue} day={day} onDay={setDay} decisionDays={decisionDays} loading={stateQ.isLoading || history.isLoading} />
       {perf.isError ? (
         <SourceError title="Analytics Unavailable, Desk History Stays Live" error={perf.error} onRetry={() => perf.refetch()} />
       ) : perf.data?.attribution?.narrative ? (
@@ -352,8 +355,8 @@ export default function RecordTab({ pid, hue, initialTrace, initialTicker }: { p
           <option value="gain">Gain</option>
           <option value="loss">Loss</option>
           <option value="a">Approved</option>
-          <option value="m">Modified</option>
-          <option value="v">Vetoed</option>
+          <option value="m">Trimmed</option>
+          <option value="v">Rejected</option>
         </select>
         <select className="lm-input" aria-label="Filter by date" value={dateWin} onChange={(e) => setDateWin(e.target.value as "all" | "30" | "90")}>
           <option value="all">All Dates</option>

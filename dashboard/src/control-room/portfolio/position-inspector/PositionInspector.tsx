@@ -23,6 +23,7 @@ import {
   useTickerInfo,
 } from "../../lib/hooks";
 import { to, type PortfolioWorkspace } from "../../router";
+import { lineageStatusLabel } from "../../intelligence/derive";
 import ContextDrawer from "../../shell/ContextDrawer";
 import {
   bookDateMs,
@@ -398,7 +399,7 @@ export function RiskSection({
             />
             <Fact label="Stop type" value={stop?.type ?? "Unavailable"} />
             <Fact
-              label="Distance"
+              label="Distance to stop"
               value={stop?.distancePct == null ? "Unavailable" : `−${Math.abs(stop.distancePct).toFixed(1)}%`}
               tone={stop?.distancePct != null && stop.distancePct < 6.5 ? "neg" : undefined}
             />
@@ -516,7 +517,7 @@ function TransactionRow({ transaction }: { transaction: Transaction }) {
   );
 }
 
-function RecordSection({
+export function RecordSection({
   transactions,
   decisionsQuery,
   lineageQuery,
@@ -538,7 +539,7 @@ function RecordSection({
       <div className="record-summary-line">
         <b>{transactions.length}</b>
         <span>loaded transactions for {ticker}</span>
-        <a href={to.intelligence(pid, "learning")}>Open full lineage →</a>
+        <a href={to.intelligence(pid, "learning", { ticker })}>Open full lineage →</a>
       </div>
       {transactions.length ? (
         <div className="inspector-transactions">
@@ -584,7 +585,7 @@ function RecordSection({
               value={usd(lineageQuery.data.total_pnl, { sign: true })}
               tone={sgn(lineageQuery.data.total_pnl)}
             />
-            <Fact label="Status" value={lineageQuery.data.current_status} />
+            <Fact label="Status" value={lineageStatusLabel(lineageQuery.data.current_status)} />
           </div>
         ) : (
           <EmptyEvidence>No lineage summary is available for {ticker}.</EmptyEvidence>

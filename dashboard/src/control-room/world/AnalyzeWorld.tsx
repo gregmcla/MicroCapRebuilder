@@ -323,7 +323,7 @@ export default function AnalyzeWorld({
               <>
                 <h3>Candidates</h3>
                 <table className="lm-tb">
-                  <thead><tr><th>Ticker</th><th>Sector</th>{hasMoves ? <th className="r">5 Day</th> : null}<th className="r">Score</th></tr></thead>
+                  <thead><tr><th>Ticker</th><th>Sector</th>{hasMoves ? <th className="r">5 Day</th> : null}<th className="r">Raw score</th></tr></thead>
                   <tbody>
                     {allCandidates.map((c) => (
                       <tr key={c.ticker} className={focus === c.ticker ? "on" : undefined} tabIndex={0} onClick={() => { location.hash = to.position(pid, c.ticker, "watchlist"); }} onKeyDown={(e) => { if (e.key === "Enter") location.hash = to.position(pid, c.ticker, "watchlist"); }}>

@@ -5,11 +5,13 @@ import { setWorldOn } from "./worldSwitch";
 import { useIntegrity } from "../chrome/useIntegrity";
 import { crApi } from "../lib/api";
 import { pct, usd } from "../lib/format";
+import { sliceByRange } from "../lib/range";
 import { useFleetHealth, useMarketView, useObligations, useOperatorHealth, useSystemEvents, useSystemLogs } from "../lib/hooks";
 import type { Obligation } from "../lib/types";
 import {
   eventRows,
   filterOperations,
+  jobLabel,
   marketViewHealth,
   pipelineRows,
   scopedMarketViews,
@@ -163,10 +165,10 @@ function SystemTab({ obligations, desks }: { obligations: Obligation[]; desks: S
           {(logs.data?.days ?? []).slice(0, 7).map((q) => (
             <tr key={q.date}>
               <td>{shortD(q.date)}</td>
-              <td>{titleCase(q.pipeline.scan?.status ?? "")}</td>
-              <td>{titleCase(q.pipeline.execute?.status ?? "")}</td>
-              <td>{titleCase(q.pipeline.update_midday?.status ?? "")}</td>
-              <td>{titleCase(q.pipeline.update_close?.status ?? "")}</td>
+              <td title={q.pipeline.scan?.reason}>{jobLabel(q.pipeline.scan)}</td>
+              <td title={q.pipeline.execute?.reason}>{jobLabel(q.pipeline.execute)}</td>
+              <td title={q.pipeline.update_midday?.reason}>{jobLabel(q.pipeline.update_midday)}</td>
+              <td title={q.pipeline.update_close?.reason}>{jobLabel(q.pipeline.update_close)}</td>
             </tr>
           ))}
         </tbody>
@@ -243,12 +245,14 @@ function RecordTab({ desks }: { desks: SceneDesk[] }) {
 function RaceTab({ desks }: { desks: SceneDesk[] }) {
   const [range, setRange] = useState<"1M" | "3M" | "6M" | "All">("3M");
   const curves = useQueries({ queries: desks.map((d) => ({ queryKey: ["cr", "equity-curve", d.id], queryFn: () => crApi.equityCurve(d.id), staleTime: 300_000 })) });
-  const n = range === "1M" ? 22 : range === "3M" ? 64 : range === "6M" ? 127 : 100000;
+  // Ranges count calendar time back from the latest session of any desk. Counting rows let a desk that
+  // stopped snapshotting in August pull a 1M axis back to Aug 31.
+  const latest = curves.reduce((a, c) => (c.data?.points ?? []).reduce((b, p) => (p.date > b ? p.date : b), a), "");
   const lines = desks
     .map((d, i) => {
-      const pts = curves[i]?.data?.points ?? [];
+      const pts = sliceByRange(curves[i]?.data?.points ?? [], range === "All" ? "ALL" : range, latest || undefined);
       const s0 = pts[0]?.total_equity ?? 1;
-      return { d, pts: pts.slice(-n).map((p) => [p.date, (p.total_equity / s0 - 1) * 100] as const) };
+      return { d, pts: pts.map((p) => [p.date, (p.total_equity / s0 - 1) * 100] as const) };
     })
     .filter((l) => l.pts.length > 1);
   const dates = [...new Set(lines.flatMap((l) => l.pts.map((q) => q[0])))].sort();

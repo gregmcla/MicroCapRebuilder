@@ -6,6 +6,7 @@ import { usePmModels, usePortfolioConfig } from "../lib/hooks";
 import { to } from "../router";
 import {
   changesToSave,
+  inactiveNote,
   readPath,
   savesWithRescan,
   settingsChanges,
@@ -366,8 +367,9 @@ export default function PortfolioSettings({
                       const on = draft[field.path] != null
                         ? draft[field.path] === "true"
                         : switchValue(config.data ?? {}, field);
+                      const idle = inactiveNote(config.data, draft, field);
                       return (
-                        <div key={field.path} className="settings-switch">
+                        <div key={field.path} className={"settings-switch" + (idle ? " inactive" : "")}>
                           <span>{field.label}</span>
                           <div className="settings-switch-row">
                             <button
@@ -382,6 +384,7 @@ export default function PortfolioSettings({
                             />
                             <b className={on ? "on" : ""}>{on ? "On" : "Off"}</b>
                           </div>
+                          {idle ? <small className="settings-inactive-note">{idle}</small> : null}
                           <small>{field.detail}</small>
                           <code>{(field.paths ?? [field.path]).join(" + ")}</code>
                         </div>

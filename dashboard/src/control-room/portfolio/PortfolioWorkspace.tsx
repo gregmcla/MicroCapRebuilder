@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import DeskFocusView from "../desk/DeskFocusView";
 import DockQueue from "../dock/DockQueue";
-import { useDeskState, useOverview } from "../lib/hooks";
+import { useAllPortfolios, useDeskState, useOverview } from "../lib/hooks";
 import {
   to,
   type CrRoute,
@@ -27,7 +27,9 @@ export default function PortfolioWorkspace({ route }: { route: DeskRoute }) {
   const { data: overview } = useOverview();
   const { data: deskState } = useDeskState(route.deskId);
   const deskMeta = overview?.portfolios?.find((portfolio) => portfolio.id === route.deskId);
-  const name = deskMeta?.name ?? route.deskId;
+  const { data: registry } = useAllPortfolios();
+  // A paused desk is not in the overview; its name comes from the whole registry.
+  const name = deskMeta?.name ?? registry?.portfolios.find((portfolio) => portfolio.id === route.deskId)?.name ?? route.deskId;
   const baseHref = to.workspace(route.deskId, route.workspace);
   const intelligenceSection = route.intelligenceSection ?? "snapshot";
   const phone = useIsPhone();

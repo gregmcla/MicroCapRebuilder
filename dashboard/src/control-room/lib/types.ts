@@ -321,6 +321,7 @@ export interface PendingSlot {
     modified: number;
     vetoed: number;
     can_execute: boolean;
+    counts_recorded?: boolean;
   };
   regime?: string;
   timestamp?: string;
@@ -421,6 +422,8 @@ export interface DecisionTraceSummaryLite {
   approved?: number;
   modified?: number;
   vetoed?: number;
+  /** False for cycles recorded before modified and vetoed were counted for real (they always read 0). */
+  counts_recorded?: boolean;
   tickers?: string[];
   proposal_ids?: string[];
   final_summary?: {
@@ -493,6 +496,20 @@ export interface JournalDoc {
 /* ---------- GET /api/{id}/equity-curve: every recorded session ---------- */
 export interface EquityCurveDoc {
   points: Array<{ date: string; total_equity: number; day_pnl: number | null }>;
+}
+
+/** GET /api/{id}/equity-curve?full=true: whole snapshot rows for every recorded session. */
+export interface SnapshotHistoryDoc {
+  points: Array<{
+    date: string;
+    total_equity: number;
+    day_pnl: number | null;
+    cash: number | null;
+    positions_value: number | null;
+    day_pnl_pct: number | null;
+    benchmark_value: number | null;
+    regular_session_pnl: number | null;
+  }>;
 }
 
 /** GET /api/{pid}/equity-intraday: the latest session in 5-minute steps,

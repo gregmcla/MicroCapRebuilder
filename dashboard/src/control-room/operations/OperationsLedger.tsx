@@ -15,6 +15,7 @@ import ContextDrawer from "../shell/ContextDrawer";
 import {
   eventRows,
   filterOperations,
+  jobLabel,
   marketViewHeadline,
   marketViewHealth,
   pipelineRows,
@@ -215,13 +216,13 @@ export default function OperationsLedger({ pid }: { pid: string | null }) {
 
             {!pid ? (
               <article className="intel-panel ops-pipeline">
-                <header><span className="microlabel">Pipeline status</span><span>LAST 7 DAYS</span></header>
+                <header><span className="microlabel">Pipeline status</span><span>Last 7 days</span></header>
                 {logs.isLoading ? <div className="intel-inline-loading">Reading the pipeline log…</div> : null}
                 {(logs.data?.days ?? []).slice(0, 7).map((day) => (
                   <div key={day.date}>
                     <span>{day.date}</span>
                     {Object.entries(day.pipeline).map(([key, job]) => (
-                      <b key={key} className={job.status}>{key.replace("_", " ")} · {job.status === "missing" ? "—" : `${job.ok}/${job.ok + job.failed}`}</b>
+                      <b key={key} className={job.status} title={job.reason}>{key.replace("_", " ")} · {jobLabel(job)}</b>
                     ))}
                     <small>{day.watchdog_restarts} restarts</small>
                   </div>

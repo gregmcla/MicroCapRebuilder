@@ -40,7 +40,8 @@ export function ringOrder<T extends { id: string }>(desks: readonly T[]): T[] {
 
 const titleCase = (s: string) => s.toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCase());
 
-export const operativeStop = (p: Position): number | null => p.effective_stop ?? p.stop_loss ?? null;
+/** The stop that fires: effective_stop, else the fixed stop (same rule as derive.ts stopDistance). */
+export const operativeStop = (p: Position): number | null => p.effective_stop || p.stop_loss || null;
 
 export function scenePosition(p: Position & { sector?: string | null }): ScenePosition {
   return {

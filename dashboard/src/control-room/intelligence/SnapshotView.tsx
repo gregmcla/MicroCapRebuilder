@@ -1,6 +1,8 @@
 import { pct, sgn } from "../lib/format";
 import { useIntelligenceBrief } from "../lib/hooks";
+import { vsBenchmarkLabel } from "../lib/vsBenchmark";
 import {
+  actionableRecommendations,
   componentUnavailable,
   finiteScore,
   healthGradeLabel,
@@ -28,6 +30,7 @@ export default function SnapshotView({ pid }: { pid: string }) {
   const riskScore = finiteScore(risk?.overall_score);
   const healthWhy = healthUnavailable(health);
   const riskWhy = riskUnavailable(risk);
+  const actions = actionableRecommendations(risk?.recommended_actions, health?.recommendations);
   const metrics = brief?.metrics;
   const sectors = Object.entries(brief?.sector_breakdown ?? {})
     .filter(([name, item]) => name !== "nan" && Number.isFinite(item.pct))
@@ -75,7 +78,7 @@ export default function SnapshotView({ pid }: { pid: string }) {
           <small>{metrics?.benchmark_return_pct == null ? "Benchmark unavailable" : `${pct(metrics.benchmark_return_pct)} benchmark`}</small>
         </div>
         <div>
-          <span className="microlabel">Alpha</span>
+          <span className="microlabel">{vsBenchmarkLabel(metrics)}</span>
           <strong className={metrics?.alpha_pct == null ? "" : sgn(metrics.alpha_pct)}>
             {metrics?.alpha_pct == null ? "—" : pct(metrics.alpha_pct)}
           </strong>
@@ -130,7 +133,7 @@ export default function SnapshotView({ pid }: { pid: string }) {
           <div className="posture-facts">
             <div><span>Deployed</span><b>{pct(brief.deployed_pct, { sign: false })}</b></div>
             <div><span>Cash</span><b>{pct(brief.cash_pct, { sign: false })}</b></div>
-            <div><span>Top 3</span><b>{pct(brief.top3_concentration_pct, { sign: false })}</b></div>
+            <div><span>Top 3 of desk</span><b>{pct(brief.top3_concentration_pct, { sign: false })}</b></div>
             <div><span>Positions</span><b>{brief.num_positions}</b></div>
             <div><span>Drawdown</span><b className={metrics?.current_drawdown_pct == null ? undefined : "bad"}>{metrics?.current_drawdown_pct == null ? "—" : pct(metrics.current_drawdown_pct)}</b></div>
             <div><span>Volatility</span><b>{metrics?.volatility_annual == null ? "—" : pct(metrics.volatility_annual, { sign: false })}</b></div>
@@ -175,7 +178,7 @@ export default function SnapshotView({ pid }: { pid: string }) {
         </article>
 
         <article className="intel-panel sector-panel">
-          <header><span className="microlabel">Sector allocation</span><span>{sectors.length} CLASSIFIED</span></header>
+          <header><span className="microlabel">Sector allocation, of invested</span><span>{sectors.length} CLASSIFIED</span></header>
           <div className="sector-bars">
             {sectors.map(([name, item]) => (
               <div key={name}>
@@ -204,11 +207,11 @@ export default function SnapshotView({ pid }: { pid: string }) {
         </article>
         <article className="intel-panel">
           <header><span className="microlabel">Recommended actions</span><span>SOURCE-PRODUCED</span></header>
-          <ol className="recommendation-list">
-            {[...(risk?.recommended_actions ?? []), ...(health?.recommendations ?? [])]
-              .filter((item, index, all) => all.indexOf(item) === index)
-              .map((item) => <li key={item}>{item}</li>)}
-          </ol>
+          {actions.length ? (
+            <ol className="recommendation-list">{actions.map((item) => <li key={item}>{item}</li>)}</ol>
+          ) : (
+            <p className="intel-empty">The sources recommend no actions.</p>
+          )}
         </article>
       </section>
     </div>

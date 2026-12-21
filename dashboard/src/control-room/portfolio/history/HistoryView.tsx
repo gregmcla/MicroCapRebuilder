@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
 import type { Snapshot } from "../../../lib/types";
 import { pct, sgn, usd } from "../../lib/format";
-import { useDeskState, usePerformance, useTradeReviews } from "../../lib/hooks";
+import { useDeskState, usePerformance, useSnapshotHistory, useTradeReviews } from "../../lib/hooks";
+import { vsBenchmarkLabel } from "../../lib/vsBenchmark";
 import { to } from "../../router";
 import {
   filterSnapshots,
@@ -67,13 +68,13 @@ export default function HistoryView({ pid }: { pid: string }) {
   const stateQuery = useDeskState(pid);
   const performance = usePerformance(pid);
   const reviews = useTradeReviews(pid);
+  const history = useSnapshotHistory(pid);
   const [range, setRange] = useState<HistoryRange>("3M");
   const state = stateQuery.data;
-  const snapshots = useMemo(
-    () => filterSnapshots(state?.snapshots ?? [], range),
-    [range, state?.snapshots],
-  );
-  const facts = snapshotFacts(state?.snapshots ?? [], state?.starting_capital);
+  // /state keeps only the last 30 sessions; the ranges, peak and drawdown read the whole history.
+  const book = history.data ?? state?.snapshots;
+  const snapshots = useMemo(() => filterSnapshots(book ?? [], range), [range, book]);
+  const facts = snapshotFacts(book ?? [], state?.starting_capital);
   const trades = useMemo(
     () => sortClosedTrades(reviews.data?.trades ?? []),
     [reviews.data?.trades],
@@ -121,9 +122,9 @@ export default function HistoryView({ pid }: { pid: string }) {
           <div><span>Max drawdown</span><b className="neg">{facts.maxDrawdownPct == null ? noBook : pct(facts.maxDrawdownPct)}</b></div>
           <div><span>Sharpe</span><b>{metrics?.sharpe_ratio == null ? noMetric : metrics.sharpe_ratio.toFixed(2)}</b></div>
           <div><span>Benchmark return</span><b>{metrics?.benchmark_return_pct == null ? noMetric : pct(metrics.benchmark_return_pct)}</b></div>
-          <div><span>Alpha</span><b className={metrics?.alpha_pct == null ? "" : sgn(metrics.alpha_pct)}>{metrics?.alpha_pct == null ? noMetric : pct(metrics.alpha_pct)}</b></div>
+          <div><span>{vsBenchmarkLabel(metrics)}</span><b className={metrics?.alpha_pct == null ? "" : sgn(metrics.alpha_pct)}>{metrics?.alpha_pct == null ? noMetric : pct(metrics.alpha_pct)}</b></div>
         </div>
-        <HistoryCurve snapshots={snapshots} range={range} loading={stateQuery.isLoading} />
+        <HistoryCurve snapshots={snapshots} range={range} loading={stateQuery.isLoading || history.isLoading} />
         {performance.isError ? (
           <div className="history-source-error partial">
             <b>Analytics source unavailable; snapshot history remains live</b>
@@ -185,14 +186,14 @@ export default function HistoryView({ pid }: { pid: string }) {
       <section className="history-snapshots">
         <div className="history-section-title">
           <span className="microlabel">Raw snapshots</span>
-          <span>{state ? `${state.snapshots.length} book records` : "—"}</span>
+          <span>{state ? `${snapshots.length} book records in ${range === "ALL" ? "all history" : `the last ${range}`}` : "—"}</span>
         </div>
         {stateQuery.isLoading ? (
           <div className="history-loading">Reading book snapshots…</div>
-        ) : state?.snapshots.length ? (
+        ) : snapshots.length ? (
           <div className="history-snapshot-table">
             <div className="head"><span>Date</span><span>Equity</span><span>Cash</span><span>Positions</span><span>Day P&L</span><span>Day %</span></div>
-            {[...state.snapshots].reverse().map((snapshot) => (
+            {[...snapshots].reverse().map((snapshot) => (
               <div key={snapshot.date}>
                 <span>{snapshot.date}</span>
                 <span>{usd(snapshot.total_equity)}</span>

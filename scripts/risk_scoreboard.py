@@ -239,7 +239,8 @@ class RiskScoreboardCalculator:
     # ─── components ───
 
     def _calc_concentration(self, positions_df: pd.DataFrame) -> RiskComponent:
-        """Calculate concentration risk (largest position %)."""
+        """Calculate concentration risk (largest position as a % of money invested,
+        cash excluded: the Book shows the same position as a % of the whole desk)."""
         if positions_df.empty or "market_value" not in positions_df.columns:
             # No open positions is a fact (nothing to be concentrated in), not a gap.
             return RiskComponent(
@@ -268,13 +269,13 @@ class RiskScoreboardCalculator:
         # Status
         if max_pct >= self.THRESHOLDS["concentration"]["danger"]:
             status = "DANGER"
-            narrative = f"High concentration: {largest_ticker} is {max_pct:.1f}% of portfolio"
+            narrative = f"High concentration: {largest_ticker} is {max_pct:.1f}% of invested"
         elif max_pct >= self.THRESHOLDS["concentration"]["warning"]:
             status = "WARNING"
-            narrative = f"Elevated concentration: {largest_ticker} is {max_pct:.1f}% of portfolio"
+            narrative = f"Elevated concentration: {largest_ticker} is {max_pct:.1f}% of invested"
         else:
             status = "OK"
-            narrative = f"Concentration OK: largest position is {max_pct:.1f}%"
+            narrative = f"Concentration OK: largest position is {max_pct:.1f}% of invested"
 
         return RiskComponent(
             name="Concentration",

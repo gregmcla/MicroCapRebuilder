@@ -11,6 +11,7 @@ import { useBulkOperations } from "../fleet/management/useBulkOperations";
 import { crApi } from "../lib/api";
 import { cycleSoundMode, getSoundMode, play, previewSoundMode, SOUND_MODE_DESCRIPTION, SOUND_MODE_LABEL, subscribeSoundMode } from "../../lib/sounds";
 import { pct, usd } from "../lib/format";
+import { deskNotice } from "../lib/deskAvailability";
 import { useAllPortfolios, useDigest, useIndices, useObligations, useOverview, useStatusVector, useWatchlist } from "../lib/hooks";
 import { to, type AnalysisMode, type CrRoute } from "../router";
 import { createWorldScene, sectorCss, type QuickJob, type SceneLens, type SceneTab, type SceneView, type WorldScene } from "./engine/scene";
@@ -277,6 +278,10 @@ export default function WorldApp({ route }: { route: CrRoute }) {
   const watch = useWatchlist(settled.view === "desk" ? settled.deskId : routeDesk);
   const bulk = useBulkOperations();
   const allPortfolios = useAllPortfolios();
+  // A paused desk is not in the overview, so name it from the whole registry before falling back to its id.
+  const routeDeskName = routeDesk
+    ? desks.find((d) => d.id === routeDesk)?.name ?? allPortfolios.data?.portfolios.find((p) => p.id === routeDesk)?.name ?? routeDesk
+    : "";
   const openFleet = useCallback((t: FleetTab, parent: string | null = null) => {
     setFleetTab(t);
     setForkParent(parent);
@@ -556,18 +561,18 @@ export default function WorldApp({ route }: { route: CrRoute }) {
             <span style={{ opacity: 0.5 }}>/</span>
             {routePos ? (
               <>
-                <a href={to.workspace(routeDesk, routeDeskRoute?.workspace ?? "positions")}>{desks.find((d) => d.id === routeDesk)?.name ?? routeDesk}</a>
+                <a href={to.workspace(routeDesk, routeDeskRoute?.workspace ?? "positions")}>{routeDeskName}</a>
                 <span style={{ opacity: 0.5 }}>/</span>
                 <b>{routePos}</b>
               </>
             ) : routeReview || routeRun ? (
               <>
-                <a href={to.desk(routeDesk)}>{desks.find((d) => d.id === routeDesk)?.name ?? routeDesk}</a>
+                <a href={to.desk(routeDesk)}>{routeDeskName}</a>
                 <span style={{ opacity: 0.5 }}>/</span>
                 <b>{routeRun ? "Analyze" : "Trade Review"}</b>
               </>
             ) : (
-              <b>{desks.find((d) => d.id === routeDesk)?.name ?? routeDesk}</b>
+              <b>{routeDeskName}</b>
             )}
           </nav>
         ) : null}
@@ -636,11 +641,11 @@ export default function WorldApp({ route }: { route: CrRoute }) {
         </button>
       </header>
 
-      {routeDesk && overview && !desks.some((d) => d.id === routeDesk) ? (
+      {routeDesk && overview && !desks.some((d) => d.id === routeDesk) && !allPortfolios.isLoading ? (
         <div className="lm-gone" role="status">
-          <h2>This Desk Isn’t In Rotation</h2>
-          <p className="lm-lead">{routeDesk} is paused or no longer exists, so there’s no book to show. You can resume it from Fleet.</p>
-          <a className="lm-btn" href={to.fleet} style={{ textDecoration: "none" }}>Back To Home</a>
+          <h2>{deskNotice(routeDesk, allPortfolios.data?.portfolios).title}</h2>
+          <p className="lm-lead">{deskNotice(routeDesk, allPortfolios.data?.portfolios).lead}</p>
+          <a className="lm-btn" href={to.fleet} style={{ textDecoration: "none" }}>Back to home</a>
         </div>
       ) : null}
       {showFleet && overview ? (

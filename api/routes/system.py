@@ -8,7 +8,7 @@ from typing import Optional
 
 from fastapi import APIRouter
 
-from log_parser import build_day_summary
+from log_parser import build_day_summary, unknown_job
 
 router = APIRouter(prefix="/api/system")
 
@@ -17,16 +17,16 @@ PORTFOLIOS_DIR = Path(__file__).parent.parent.parent / "data" / "portfolios"
 PIPELINE_STATUS_DIR = Path(__file__).parent.parent.parent / "data" / "pipeline_status"
 DATA_DIR = Path(__file__).parent.parent.parent / "data"
 
-_MISSING_JOB = {"status": "missing", "ok": 0, "failed": 0, "ran_at": None}
-
 def _empty_day(date_str: str) -> dict:
+    """A day whose job logs could not be read at all (folder gone or the parse broke): unknown, not failed."""
+    unknown = unknown_job("The job log folder could not be read.")
     return {
         "date": date_str,
         "pipeline": {
-            "scan": dict(_MISSING_JOB),
-            "execute": {**_MISSING_JOB, "trades": 0},
-            "update_midday": dict(_MISSING_JOB),
-            "update_close": dict(_MISSING_JOB),
+            "scan": dict(unknown),
+            "execute": {**unknown, "trades": 0},
+            "update_midday": dict(unknown),
+            "update_close": dict(unknown),
         },
         "watchdog_restarts": 0,
         "events": [],
@@ -371,12 +371,21 @@ def _build_narrative_prompt(
     pipeline = day_summary.get("pipeline", {})
 
     def _job_line(job: dict, label: str) -> str:
-        if job.get("status") == "missing":
+        state = job.get("status")
+        if state == "missing":
             return f"  {label}: did not run"
+        if state == "not_scheduled":
+            return f"  {label}: not scheduled (market closed)"
+        if state == "skipped":
+            return f"  {label}: skipped"
+        if state == "unknown":
+            return f"  {label}: result unknown ({job.get('reason') or 'the log could not be read'})"
+        trades_note = f", {job.get('trades', 0)} trades" if "trades" in job else ""
+        status = "✓" if state == "ok" else "✗"
+        if job.get("ok") is None:
+            return f"  {label}: {status} {'finished' if state == 'ok' else 'failed'}{trades_note}"
         ok = job.get("ok", 0)
         failed = job.get("failed", 0)
-        trades_note = f", {job.get('trades', 0)} trades" if "trades" in job else ""
-        status = "✓" if job.get("status") == "ok" else "✗"
         return f"  {label}: {status} {ok}/{ok+failed} portfolios ok{trades_note}"
 
     pipeline_lines = "\n".join([

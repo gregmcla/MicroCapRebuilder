@@ -2,51 +2,100 @@
 import csv
 import logging
 import re
+from datetime import date as _date
 from pathlib import Path
+from typing import Optional
+
+
+# A job's counts and verdict come from the completion line its shell script writes.
+# Two formats exist: the original per-desk summary ("SCAN COMPLETE -- 2 ok, 1 failed")
+# and the current one ("=== SCAN COMPLETE (rc=0) ===", scan.sh since the single
+# `mcr fetch` call). A log with neither is "unknown", never "failed": a run that
+# is still going, was cut off, or deferred to another job cannot be told from a
+# failure by its missing last line.
+_SUMMARY_RE = r'\[(\d{2}:\d{2}):\d{2}\] (?:SCAN|EXECUTE) COMPLETE -- (\d+) ok, (\d+) failed'
+_RC_RE = r'\[(\d{2}:\d{2}):\d{2}\] =+ (?:SCAN|EXECUTE) COMPLETE \(rc=(\d+)\) =+'
+_UPDATE_RE = r'\[(\d{2}:\d{2}):\d{2}\] (?:=+ )?UPDATE COMPLETE(?: =+)?'
+
+UNKNOWN_NO_COMPLETION = (
+    "The log has no completion line, so the run may still be going, may have been "
+    "cut off, or may have deferred to another job."
+)
+
+
+def unknown_job(reason: str) -> dict:
+    """A job whose result cannot be read. Never reported as a failure."""
+    return {"status": "unknown", "ok": None, "failed": None, "ran_at": None, "reason": reason}
+
+
+def _skipped(text: str) -> Optional[dict]:
+    if "Weekend detected -- skipping" in text:
+        return {"status": "skipped", "ok": None, "failed": None, "ran_at": None,
+                "reason": "The job skips weekends."}
+    return None
 
 
 def parse_scan_execute_log(log_path: Path) -> dict:
     """
-    Parse a scan or execute log file (has count summary line).
-    Returns: { ran_at, status, ok, failed }
+    Parse a scan or execute log file.
+    Returns: { ran_at, status, ok, failed } with ok/failed None when the log
+    carries no per-desk counts (the current scan log reports only an exit code).
     """
     text = log_path.read_text()
-    m = re.search(
-        r'\[(\d{2}:\d{2}):\d{2}\] (?:SCAN|EXECUTE) COMPLETE -- (\d+) ok, (\d+) failed',
-        text,
-    )
-    if not m:
-        return {"ran_at": None, "status": "failed", "ok": 0, "failed": 0}
-    ok = int(m.group(2))
-    failed = int(m.group(3))
-    return {
-        "ran_at": m.group(1),
-        "status": "ok" if failed == 0 else "failed",
-        "ok": ok,
-        "failed": failed,
-    }
+    m = re.search(_SUMMARY_RE, text)
+    if m:
+        ok = int(m.group(2))
+        failed = int(m.group(3))
+        return {
+            "ran_at": m.group(1),
+            "status": "ok" if failed == 0 else "failed",
+            "ok": ok,
+            "failed": failed,
+        }
+    m = re.search(_RC_RE, text)
+    if m:
+        rc = int(m.group(2))
+        degraded = "SCAN DEGRADED" in text
+        out = {
+            "ran_at": m.group(1),
+            "status": "ok" if rc == 0 else "failed",
+            "ok": None,
+            "failed": None,
+        }
+        if rc != 0:
+            out["reason"] = f"The job exited with code {rc}."
+        elif degraded:
+            out["reason"] = "Finished, with one or more desks flagged degraded (see scan health)."
+        return out
+    return _skipped(text) or unknown_job(UNKNOWN_NO_COMPLETION)
 
 
 def parse_update_log(log_path: Path) -> dict:
     """
-    Parse an update log file (no count summary — count individual lines).
-    Returns: { ran_at, status, ok, failed }
+    Parse an update log file.
+    Returns: { ran_at, status, ok, failed }. The current update.sh logs no
+    per-desk lines, only "mcr fetch reported errors" when the fetch fails.
     """
     text = log_path.read_text()
     lines = text.splitlines()
-    failed = sum(1 for line in lines if "  FAILED: " in line)
+    failed_lines = sum(1 for line in lines if "  FAILED: " in line)
     updating = sum(1 for line in lines if "Updating: " in line)
-    ok = max(0, updating - failed)
+    fetch_errors = "mcr fetch reported errors" in text
 
-    m = re.search(r'\[(\d{2}:\d{2}):\d{2}\] UPDATE COMPLETE', text)
+    m = re.search(_UPDATE_RE, text)
     if not m:
-        return {"ran_at": None, "status": "failed", "ok": ok, "failed": failed}
-    return {
+        return _skipped(text) or unknown_job(UNKNOWN_NO_COMPLETION)
+    failed = failed_lines or (1 if fetch_errors else 0)
+    counted = updating > 0
+    out = {
         "ran_at": m.group(1),
         "status": "ok" if failed == 0 else "failed",
-        "ok": ok,
-        "failed": failed,
+        "ok": max(0, updating - failed_lines) if counted else None,
+        "failed": failed_lines if counted else None,
     }
+    if fetch_errors:
+        out["reason"] = "The books fetch reported errors (see the log)."
+    return out
 
 
 def parse_watchdog_log(log_path: Path) -> list[dict]:
@@ -95,29 +144,57 @@ def _missing_job() -> dict:
     return {"status": "missing", "ok": 0, "failed": 0, "ran_at": None}
 
 
-def build_day_summary(cron_logs_dir: Path, portfolios_dir: Path, date_str: str) -> dict:
+def _no_log_job(day: _date, today: _date) -> dict:
+    """No log for a job on this date. A weekend has no scheduled jobs, so it is not "missing",
+    and today's job may simply not be due yet."""
+    if day.weekday() >= 5:
+        return {"status": "not_scheduled", "ok": 0, "failed": 0, "ran_at": None,
+                "reason": "The market is closed, so no job is scheduled."}
+    if day >= today:
+        return {"status": "pending", "ok": 0, "failed": 0, "ran_at": None,
+                "reason": "No log yet today; the job may not be due yet."}
+    return _missing_job()
+
+
+def _approval_execute(day: _date) -> dict:
+    """No execute log: trades go through the operator's approval, not a scheduled execute job."""
+    if day.weekday() >= 5:
+        return {"status": "not_scheduled", "ok": 0, "failed": 0, "ran_at": None,
+                "reason": "The market is closed, so no job is scheduled."}
+    return {"status": "by_approval", "ok": None, "failed": None, "ran_at": None,
+            "reason": "Trades go through your approval, not a scheduled job."}
+
+
+def build_day_summary(
+    cron_logs_dir: Path, portfolios_dir: Path, date_str: str, today: _date | None = None,
+) -> dict:
     """Build full day summary for one date. Handles missing files gracefully."""
     date_compact = date_str.replace("-", "")
+    day = _date.fromisoformat(date_str)
+    today = today or _date.today()
 
-    def _parse_scan_execute(pattern: str) -> dict:
+    def _parse_one(parser, log_path: Path) -> dict:
+        try:
+            return parser(log_path)
+        except Exception as e:  # an unreadable log is unknown, not a failed job
+            logging.warning("Failed to parse log %s: %s", log_path, e)
+            return unknown_job(f"The log could not be read ({type(e).__name__}).")
+
+    def _parse_scan_execute(pattern: str, no_log) -> dict:
         files = sorted(cron_logs_dir.glob(pattern), key=lambda p: p.stat().st_mtime)
         if not files:
-            return _missing_job()
-        try:
-            return parse_scan_execute_log(files[-1])
-        except Exception as e:
-            logging.warning("Failed to parse log %s: %s", cron_logs_dir / pattern, e)
-            return {"status": "failed", "ok": 0, "failed": 0, "ran_at": None}
+            return no_log()
+        # A later catch-up run that deferred to a lock leaves a log with no completion
+        # line; it must not hide the run that did finish earlier the same day.
+        results = [_parse_one(parse_scan_execute_log, f) for f in files]
+        finished = [r for r in results if r["status"] in {"ok", "failed"}]
+        return (finished or results)[-1]
 
     def _parse_update(log_path: Path) -> dict:
-        try:
-            return parse_update_log(log_path)
-        except Exception as e:
-            logging.warning("Failed to parse update log %s: %s", log_path, e)
-            return {"status": "failed", "ok": 0, "failed": 0, "ran_at": None}
+        return _parse_one(parse_update_log, log_path)
 
-    scan = _parse_scan_execute(f"scan_{date_compact}_*.log")
-    execute = _parse_scan_execute(f"execute_{date_compact}_*.log")
+    scan = _parse_scan_execute(f"scan_{date_compact}_*.log", lambda: _no_log_job(day, today))
+    execute = _parse_scan_execute(f"execute_{date_compact}_*.log", lambda: _approval_execute(day))
 
     # Update: may have two files (midday + close) — sort by mtime
     update_files = sorted(
@@ -129,10 +206,10 @@ def build_day_summary(cron_logs_dir: Path, portfolios_dir: Path, date_str: str) 
         update_close = _parse_update(update_files[1])
     elif len(update_files) == 1:
         update_midday = _parse_update(update_files[0])
-        update_close = _missing_job()
+        update_close = _no_log_job(day, today)
     else:
-        update_midday = _missing_job()
-        update_close = _missing_job()
+        update_midday = _no_log_job(day, today)
+        update_close = _no_log_job(day, today)
 
     # Trade count from transactions CSVs
     trades = count_trades_for_date(portfolios_dir, date_str)
@@ -147,12 +224,17 @@ def build_day_summary(cron_logs_dir: Path, portfolios_dir: Path, date_str: str) 
     events = []
 
     def _add_pipeline_event(job: dict, event_type: str):
-        if job["status"] == "missing" or not job.get("ran_at"):
+        if job["status"] not in {"ok", "failed"} or not job.get("ran_at"):
             return
-        total = job["ok"] + job["failed"]
+        if job.get("ok") is None:
+            total = 0
+        else:
+            total = job["ok"] + (job.get("failed") or 0)
         if event_type == "execute":
             t = job.get("trades", 0)
             detail = f"{t} trade{'s' if t != 1 else ''}" if t else "no trades"
+        elif job["status"] == "failed" and not total:
+            detail = job.get("reason") or "failed"
         else:
             detail = f"{job['ok']}/{total} ok" if total else "ok"
         events.append({

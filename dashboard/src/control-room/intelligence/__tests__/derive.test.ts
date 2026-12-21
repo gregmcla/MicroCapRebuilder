@@ -4,6 +4,7 @@ import {
   filterTraces,
   filterTrades,
   lineageEventSummary,
+  lineageStatusLabel,
   mergeFactorRows,
 } from "../derive";
 
@@ -55,6 +56,21 @@ describe("Portfolio Intelligence derivations", () => {
     ).toBe("score 67.9 · Δ +1.2");
   });
 
+  it("counts a cycle whose only accepted trade was trimmed as approved", () => {
+    const now = new Date("2026-12-21T12:00:00Z").getTime();
+    const trimmedOnly = {
+      trace_id: "trace-trim",
+      timestamp: "2026-12-20T12:00:00Z",
+      approved: 0,
+      modified: 1,
+      vetoed: 0,
+      counts_recorded: true,
+      tickers: ["LIN"],
+    };
+    expect(filterTraces([trimmedOnly], "", "approved", "30D", now).map((t) => t.trace_id)).toEqual(["trace-trim"]);
+    expect(filterTraces([{ ...trimmedOnly, modified: 0 }], "", "approved", "30D", now)).toEqual([]);
+  });
+
   it("filters trade outcomes and trace outcomes independently", () => {
     const now = new Date("2026-07-30T12:00:00Z").getTime();
     const trades = [
@@ -80,5 +96,15 @@ describe("Portfolio Intelligence derivations", () => {
         now,
       ).map((trace) => trace.trace_id),
     ).toEqual(["trace-1"]);
+  });
+});
+
+describe("lineageStatusLabel", () => {
+  it("calls a trim that leaves shares partly sold and still held, never closed", () => {
+    expect(lineageStatusLabel("partly_sold")).toBe("partly sold, still held");
+    expect(lineageStatusLabel("partly_sold")).not.toMatch(/closed/);
+    expect(lineageStatusLabel("closed")).toBe("closed");
+    expect(lineageStatusLabel("held")).toBe("held");
+    expect(lineageStatusLabel(undefined)).toBe("status unavailable");
   });
 });

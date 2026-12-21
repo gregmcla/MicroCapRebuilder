@@ -330,6 +330,52 @@ def test_summary_open_position():
     assert s["total_trades"] == 0
 
 
+def test_summary_trim_that_leaves_shares_is_partly_sold_not_closed():
+    # TRC: bought 9,359, sold 4,679, still holds 4,680 (reviewer saw "Closed").
+    _seed_transactions([
+        {"transaction_id": "tx001", "date": "2026-05-01", "ticker": "TRC",
+         "action": "BUY", "shares": 9359, "price": 17.0},
+        {"transaction_id": "tx002", "date": "2026-05-15", "ticker": "TRC",
+         "action": "SELL", "shares": 4679, "price": 18.0, "reason": "SIGNAL"},
+    ])
+    s = build_summary(_TEST_PID, "TRC")
+    assert s["current_status"] == "partly_sold"
+    assert s["shares_held"] == 4680
+    assert s["total_trades"] == 1
+
+
+def test_summary_same_day_round_trip_is_closed():
+    _seed_transactions([
+        {"transaction_id": "tx001", "date": "2026-05-01", "ticker": "X",
+         "action": "BUY", "shares": 10, "price": 100.0},
+        {"transaction_id": "tx002", "date": "2026-05-01", "ticker": "X",
+         "action": "SELL", "shares": 10, "price": 101.0, "reason": "SIGNAL"},
+    ])
+    s = build_summary(_TEST_PID, "X")
+    assert s["current_status"] == "closed"
+    assert s["shares_held"] == 0
+
+
+def test_summary_reentry_after_full_close_is_held_again():
+    _seed_transactions([
+        {"transaction_id": "tx001", "date": "2026-05-01", "ticker": "X",
+         "action": "BUY", "shares": 10, "price": 100.0},
+        {"transaction_id": "tx002", "date": "2026-05-10", "ticker": "X",
+         "action": "SELL", "shares": 10, "price": 101.0, "reason": "SIGNAL"},
+        {"transaction_id": "tx003", "date": "2026-05-20", "ticker": "X",
+         "action": "BUY", "shares": 5, "price": 99.0},
+    ])
+    s = build_summary(_TEST_PID, "X")
+    assert s["current_status"] == "held"
+    assert s["shares_held"] == 5
+
+
+def test_summary_no_trades_is_unknown():
+    _seed_transactions([])
+    s = build_summary(_TEST_PID, "X")
+    assert s["current_status"] == "unknown"
+
+
 # ─── Serialization ───────────────────────────────────────────────────────────
 
 def test_event_to_dict_includes_kind_discriminator():

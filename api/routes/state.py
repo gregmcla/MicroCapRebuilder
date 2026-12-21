@@ -357,23 +357,20 @@ def _serialize_state(state):
             positions = positions.copy()
             positions["alpha"] = positions["ticker"].map(_alphas).fillna(0.0)
 
-    # Operative-stop distance (audit 0.7): % the current price sits ABOVE the
-    # stop that actually fires (effective_stop). Negative = through the stop.
-    # effective_stop / effective_stop_type ride along from positions.csv via
-    # serialize(); this adds the precomputed distance so the UI doesn't have to.
-    if not positions.empty and "effective_stop" in positions.columns:
-        positions = positions.copy()
+    # Operative-stop distance (audit 0.7): % of the CURRENT PRICE between the
+    # price and the stop that actually fires (effective_stop, else the fixed
+    # stop_loss). Negative = through the stop. One definition with the Book
+    # (derive.ts stopDistance) and the risk scoreboard. serialize() carries
+    # effective_stop along from positions.csv; this adds the precomputed
+    # distance so the UI doesn't have to.
+    if not positions.empty:
+        from risk_scoreboard import stop_distance_pct as _stop_distance_pct
 
         def _stop_dist(row):
-            try:
-                es = float(row.get("effective_stop"))
-                cp = float(row.get("current_price"))
-            except (TypeError, ValueError):
-                return None
-            if not es or es <= 0 or not cp or cp <= 0:
-                return None
-            return round((cp - es) / es * 100, 2)
+            distance = _stop_distance_pct(row)
+            return None if distance is None else round(distance, 2)
 
+        positions = positions.copy()
         positions["stop_distance_pct"] = positions.apply(_stop_dist, axis=1)
 
     return {
@@ -515,34 +512,42 @@ def get_state(portfolio_id: str = Depends(validate_portfolio_id)):
 
 
 @router.get("/equity-curve")
-def get_equity_curve(portfolio_id: str = Depends(validate_portfolio_id)):
+def get_equity_curve(full: bool = False, portfolio_id: str = Depends(validate_portfolio_id)):
     """Every recorded session's equity and day P&L, oldest first. READ-ONLY.
 
     /state carries only the last 30 snapshots; the Home cards draw each desk
     from inception. Day P&L rides along so the client can chain daily returns
     and keep deposits out of the curve, the way the fleet Book curve does.
+
+    `full=true` returns whole snapshot rows (cash, positions, day %, benchmark)
+    for the History and Record views, whose 3M / 6M / All ranges need more than
+    the 30 sessions /state carries.
     """
     from data_files import get_daily_snapshots_file
 
+    extra = ("cash", "positions_value", "day_pnl_pct", "benchmark_value", "regular_session_pnl") if full else ()
     path = get_daily_snapshots_file(portfolio_id)
     if not path.exists():
         return {"points": []}
-    df = pd.read_csv(path, usecols=lambda c: c in {"date", "total_equity", "day_pnl"})
+    df = pd.read_csv(path, usecols=lambda c: c in {"date", "total_equity", "day_pnl", *extra})
     if df.empty or "total_equity" not in df.columns:
         return {"points": []}
     df["total_equity"] = pd.to_numeric(df["total_equity"], errors="coerce")
     df = df[df["total_equity"] > 0]
     day = pd.to_numeric(df["day_pnl"], errors="coerce") if "day_pnl" in df.columns else pd.Series(index=df.index, dtype=float)
-    return {
-        "points": [
-            {
-                "date": str(d)[:10],
-                "total_equity": round(float(eq), 2),
-                "day_pnl": None if pd.isna(pnl) else round(float(pnl), 2),
-            }
-            for d, eq, pnl in zip(df["date"], df["total_equity"], day)
-        ]
-    }
+    columns = {c: pd.to_numeric(df[c], errors="coerce").tolist() if c in df.columns else [None] * len(df) for c in extra}
+    points = []
+    for i, (d, eq, pnl) in enumerate(zip(df["date"], df["total_equity"], day)):
+        point = {
+            "date": str(d)[:10],
+            "total_equity": round(float(eq), 2),
+            "day_pnl": None if pd.isna(pnl) else round(float(pnl), 2),
+        }
+        for c, values in columns.items():
+            v = values[i]
+            point[c] = None if v is None or pd.isna(v) else round(float(v), 4)
+        points.append(point)
+    return {"points": points}
 
 
 def _close_series(df: pd.DataFrame, symbol: str) -> pd.Series | None:

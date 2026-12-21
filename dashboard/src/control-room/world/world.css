@@ -275,6 +275,9 @@
 .lm-fld.sw { display: flex; justify-content: space-between; align-items: flex-start; gap: 22px; }
 .lm-fld.sw > div { min-width: 0; }
 .lm-fld.sw span { display: block; font-size: 14.5px; font-weight: 500; }
+/* A setting that only works while another switch is on: dimmed, still editable. */
+.lm-fld.inactive > div { opacity: 0.55; }
+.lm-fld.inactive .lm-inactive-note { color: var(--ink); font-style: italic; }
 .lm-sw { all: unset; cursor: pointer; flex: none; width: 40px; height: 23px; border-radius: 12px; background: rgba(255, 255, 255, 0.16); position: relative; transition: background 0.16s; margin-top: 2px; }
 .lm-sw i { position: absolute; left: 3px; top: 3px; width: 17px; height: 17px; border-radius: 50%; background: #eef0f4; transition: transform 0.16s; }
 .lm-sw.on { background: #7fe3b4; }

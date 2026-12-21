@@ -355,3 +355,17 @@ def test_regime_off_market_fit_recommendation_never_says_reduce_exposure_for_the
 def test_missing_data_is_never_listed_as_struggling():
     comp = _health_calc()._no_data("trading_edge", "Trading Edge", "no completed trades yet")
     assert comp.issues == [] and comp.reason == "no completed trades yet" and comp.score is None
+
+
+# ─── 5. Every weight names its denominator ───
+
+def test_concentration_narrative_says_it_is_a_share_of_invested_money_not_the_desk():
+    # 31% of the money invested (the Book shows a smaller share of a desk that holds cash).
+    book = pd.DataFrame(
+        [{"ticker": "RLGT", "market_value": 31.0}]
+        + [{"ticker": f"T{i}", "market_value": 17.25} for i in range(4)]
+    )
+    component = _calc()._calc_concentration(book)
+    assert component.narrative == "Elevated concentration: RLGT is 31.0% of invested"
+    ok = _calc()._calc_concentration(pd.DataFrame([{"ticker": f"T{i}", "market_value": 100.0} for i in range(10)]))
+    assert ok.narrative == "Concentration OK: largest position is 10.0% of invested"

@@ -81,6 +81,11 @@ class AllocationResult:
     plan_response: Optional[dict] = None
     plan_response_problem: Optional[str] = None
     plan_system_departures: list = field(default_factory=list)
+    # What validation and the constraint engine did to the PM's proposals, so
+    # the summary counts are real: proposals that were dropped (by action type)
+    # and accepted ones cut to a smaller size (by proposal id).
+    modified_ids: tuple = ()
+    vetoed_by_type: dict = field(default_factory=dict)
 
 
 def _stamp_proposal_ids(allocation_data: dict) -> None:
@@ -241,6 +246,8 @@ def run_ai_allocation(
     ai_mode: str = successful_ai_mode
     journal_draft: Optional[str] = None
     claim_set: list = []
+    modified_ids: tuple = ()
+    vetoed_by_type: dict = {}
 
     # Talk First: the operator's plan for this run, as an OPERATOR PLAN block.
     # A plan that cannot be rendered is not used (it stays active) rather than
@@ -802,6 +809,25 @@ def run_ai_allocation(
                         _item["_validation_status"] = f"constraint engine: {_reason}"
                         break
         reviewed.extend(ai_actions)
+        # Counted on the final accepted set, so a fallback never reports vetoes it did not make.
+        # Modified: an accepted proposal whose size is not what the PM asked for, whether the
+        # validator capped it (position cap, budget, held shares) or the constraint engine did.
+        _asked: dict = {}
+        for _key in ("allocation_plan", "sells", "trims"):
+            for _item in (allocation_data.get(_key) or []):
+                if isinstance(_item, dict) and _item.get("_proposal_id"):
+                    try:
+                        _asked[_item["_proposal_id"]] = int(float(_item.get("shares")))
+                    except (TypeError, ValueError):
+                        continue
+        modified_ids = tuple(
+            _r.original.proposal_id for _r in ai_actions
+            if _asked.get(_r.original.proposal_id) is not None
+            and int(_r.original.shares) != _asked[_r.original.proposal_id]
+        )
+        vetoed_by_type = {}
+        for _v in _rejected_proposals(allocation_data, ai_actions):
+            vetoed_by_type[_v["action_type"]] = vetoed_by_type.get(_v["action_type"], 0) + 1
         if _plan_given:
             # Safety checks run after the PM answered, so it cannot report a
             # trade they removed: a drop on a name the plan mentions is listed
@@ -906,6 +932,8 @@ def run_ai_allocation(
             # none of those actions survived canonical validation. Only the
             # explicit Layer-1 fallback may leave this branch.
             reviewed = []
+            modified_ids = ()
+            vetoed_by_type = {}
             claim_set = _rejected_proposals(allocation_data, [])
             if trace is not None:
                 try:
@@ -943,6 +971,8 @@ def run_ai_allocation(
         plan_response=_plan_response if _plan_given else None,
         plan_response_problem=_plan_response_problem,
         plan_system_departures=_plan_system_departures,
+        modified_ids=modified_ids,
+        vetoed_by_type=vetoed_by_type,
     )
 
 

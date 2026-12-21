@@ -3,6 +3,7 @@ import { useDeskState, useScanStatus, useWatchlist } from "../../lib/hooks";
 import { to } from "../../router";
 import MandatePanel from "./MandatePanel";
 import {
+  displayScore,
   freshnessAge,
   sortWatchlist,
   unmatchedSearchNames,
@@ -146,7 +147,7 @@ export default function WatchlistView({ pid }: { pid: string }) {
               <tr>
                 <th>Rank</th>
                 <th>Ticker</th>
-                <th>Score</th>
+                <th title="Raw factor score plus 0.3 of its change since the last scan. The board is ranked by it.">Blended score</th>
                 <th>Δ score</th>
                 <th>Sector</th>
                 <th>Discovery source</th>
@@ -168,7 +169,7 @@ export default function WatchlistView({ pid }: { pid: string }) {
                       {isHeld ? <span className="held-mark">HELD</span> : null}
                     </td>
                     <td className={candidate.score >= 70 ? "pos" : ""}>
-                      {(candidate.blended ?? candidate.score).toFixed(1)}
+                      {displayScore(candidate).value.toFixed(1)}
                     </td>
                     <td className={candidate.score_delta == null ? "" : candidate.score_delta >= 0 ? "pos" : "neg"}>
                       {candidate.score_delta == null

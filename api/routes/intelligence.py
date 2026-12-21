@@ -222,7 +222,7 @@ def _build_audit_context(portfolio_id: str) -> str:
 
         # Sector concentration
         sector_lines = "\n".join(
-            f"  {s}: {v['count']} positions, {v['pct']:.1f}% of portfolio"
+            f"  {s}: {v['count']} positions, {v['pct']:.1f}% of invested"
             for s, v in sorted(sector_breakdown.items(), key=lambda x: x[1]["pct"], reverse=True)
         ) or "  No positions"
 

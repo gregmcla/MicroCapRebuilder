@@ -69,6 +69,17 @@ export function useFleetHealth() {
   });
 }
 
+/** Every recorded session of one desk. /state carries only the last 30, so the 3M, 6M and All ranges read this. */
+export function useSnapshotHistory(pid: string | null) {
+  return useQuery({
+    queryKey: ["cr", "snapshot-history", pid],
+    queryFn: () => crApi.snapshotHistory(pid!),
+    enabled: !!pid,
+    staleTime: 300000,
+    meta: { silentError: true },
+  });
+}
+
 export function useOverview() {
   return useQuery({
     queryKey: ["cr", "overview"],

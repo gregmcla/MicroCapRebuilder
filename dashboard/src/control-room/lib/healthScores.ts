@@ -55,3 +55,21 @@ export function componentUnavailable(c: Pick<RiskComponent | HealthComponent, "s
   const narrative = c.narrative?.trim();
   return narrative ? sentence(narrative) : "Not scored: not enough data.";
 }
+
+// The health and risk sources end their recommendation lists with a sentence when nothing is wrong
+// ("all components healthy"). That is not an action; listed beside warnings it reads as an alarm that
+// says "healthy". (A "not enough history" note stays: it says why there is no grade.)
+const NOT_AN_ACTION = [
+  /all components healthy/i,
+  /no component with data is below/i,
+  /no risk actions flagged/i,
+  /well-managed\s*[-–—]\s*maintain current strategy/i,
+];
+
+/** Recommendations that ask for something: no all-clear sentence, no repeats. */
+export function actionableRecommendations(...lists: Array<readonly string[] | null | undefined>): string[] {
+  return lists
+    .flatMap((list) => [...(list ?? [])])
+    .filter((text, index, all) => all.indexOf(text) === index)
+    .filter((text) => !NOT_AN_ACTION.some((pattern) => pattern.test(text)));
+}

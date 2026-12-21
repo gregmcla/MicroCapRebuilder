@@ -75,7 +75,7 @@ function RowTable({ c, list, rows, empty }: { c: MandateController; list: Mandat
             <tr>
               {overrides ? <th>Ticker</th> : <SortHead k="ticker" label="Ticker" {...head} />}
               <th>Name</th>
-              {overrides ? null : <SortHead k="score" label="Score" right {...head} />}
+              {overrides ? null : <SortHead k="score" label="Raw score" right {...head} />}
               {overrides ? null : <SortHead k="rank" label="Rank" right {...head} />}
               <th>{overrides ? "Your Setting" : "Reason"}</th>
               <th>Actions</th>

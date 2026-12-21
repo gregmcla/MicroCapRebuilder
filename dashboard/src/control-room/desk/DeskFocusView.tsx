@@ -4,6 +4,7 @@
 
 import { useEffect } from "react";
 import {
+  useAllPortfolios,
   useDecisionsRecent,
   useDeskState,
   useFactorEfficacy,
@@ -11,12 +12,34 @@ import {
   useStatusVector,
 } from "../lib/hooks";
 import { deskCodes } from "../lib/derive";
+import { deskNotice, type DeskNotice } from "../lib/deskAvailability";
 import FocusTile from "./FocusTile";
 import JournalPane from "./JournalPane";
 import DockQueue from "../dock/DockQueue";
 import { to } from "../router";
 import { DESK_HUES } from "../fleet/homeModel";
 import "./desk-glass.css";
+
+function DeskNoticeBody({ id, notice, registryLoaded }: { id: string; notice: DeskNotice; registryLoaded: boolean }) {
+  // The registry answers a moment after the overview; until then the desk is not "unknown".
+  if (!registryLoaded) {
+    return <span style={{ color: "var(--ink-3)", fontFamily: "var(--mono)", fontSize: 11 }}>Loading the desk…</span>;
+  }
+  const kept = notice.state !== "unknown";
+  return (
+    <div role="status" style={{ display: "grid", gap: 8, maxWidth: 460, textAlign: "center", justifyItems: "center" }}>
+      <b style={{ color: "var(--ink)", fontSize: 16 }}>{notice.title}</b>
+      <span style={{ color: "var(--ink-2)", fontSize: 13, lineHeight: 1.5 }}>{notice.lead}</span>
+      {kept ? (
+        <span style={{ display: "flex", gap: 14, fontSize: 13 }}>
+          <a href={to.history(id)}>History</a>
+          <a href={to.watchlist(id)}>Watchlist</a>
+          <a href={to.intelligence(id)}>Intelligence</a>
+        </span>
+      ) : null}
+    </div>
+  );
+}
 
 export default function DeskFocusView({
   deskId,
@@ -36,6 +59,7 @@ export default function DeskFocusView({
   const { data: state } = useDeskState(deskId);
   const { data: efficacy } = useFactorEfficacy(deskId);
   const { data: recent } = useDecisionsRecent(deskId);
+  const { data: registry } = useAllPortfolios();
 
   const inRotation = (overview?.portfolios ?? []).filter(
     (p) => p.status !== "retired" && p.status !== "paused",
@@ -79,9 +103,11 @@ export default function DeskFocusView({
       <div className="frame">
         <main className="deskfield grid-focus" aria-label="Portfolio focus">
           <div className="tile focus" style={{ alignItems: "center", justifyContent: "center" }}>
-            <span style={{ color: "var(--ink-3)", fontFamily: "var(--mono)", fontSize: 11 }}>
-              {overview && !summary ? `Unknown portfolio: ${deskId}` : "Loading the book…"}
-            </span>
+            {overview && !summary ? (
+              <DeskNoticeBody id={deskId} registryLoaded={!!registry} notice={deskNotice(deskId, registry?.portfolios)} />
+            ) : (
+              <span style={{ color: "var(--ink-3)", fontFamily: "var(--mono)", fontSize: 11 }}>Loading the book…</span>
+            )}
           </div>
         </main>
         <DockQueue defaultCollapsed />

@@ -2,7 +2,7 @@
 import { useMemo, useState } from "react";
 import { useDeskState, useScanStatus, useWatchlist } from "../../lib/hooks";
 import { to } from "../../router";
-import { freshnessAge, unmatchedSearchNames, watchlistFreshness } from "../../portfolio/watchlist/derive";
+import { displayScore, freshnessAge, unmatchedSearchNames, watchlistFreshness } from "../../portfolio/watchlist/derive";
 import { SortHead, Stat, SourceError, type SortDir } from "./common";
 import MandateSection from "./MandateSection";
 import { dateTime, shortDate, titleWords } from "./text";
@@ -22,7 +22,7 @@ export default function WatchlistTab({ pid, name }: { pid: string; name: string 
       c,
       rank: i + 1,
       ticker: c.ticker,
-      score: c.blended ?? c.score,
+      score: displayScore(c).value,
       delta: c.score_delta ?? -Infinity,
       sector: c.sector ?? "",
       source: c.source ?? "",
@@ -93,7 +93,7 @@ export default function WatchlistTab({ pid, name }: { pid: string; name: string 
             <tr>
               <SortHead k="rank" label="Rank" right {...head} />
               <SortHead k="ticker" label="Ticker" {...head} />
-              <SortHead k="score" label="Score" right {...head} />
+              <SortHead k="score" label="Blended score" right {...head} />
               <SortHead k="delta" label="Change" right {...head} />
               <SortHead k="sector" label="Sector" {...head} />
               <SortHead k="source" label="Source" {...head} />

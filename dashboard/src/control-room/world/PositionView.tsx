@@ -4,8 +4,9 @@ import { useMemo, useRef, useState, type ReactNode } from "react";
 import type { ChartData, TickerInfo, TradeRationale } from "../../lib/types";
 import { pct, usd } from "../lib/format";
 import { useCandidateQuote, useDeskState, useLineage, useLineageSummary, usePortfolioRisk, usePortfolioWarnings, usePositionChart, usePositionRationale, useTickerDecisions, useTickerInfo, useWatchlist } from "../lib/hooks";
-import { labelize, lineageEventSummary } from "../intelligence/derive";
+import { labelize, lineageEventSummary, lineageStatusLabel } from "../intelligence/derive";
 import { marketTimeMilliseconds, operativeStop, positionAllocation, quoteIntegrity, tickerTransactions, transactionContext } from "../portfolio/position-inspector/derive";
+import { displayScore } from "../portfolio/watchlist/derive";
 import { to } from "../router";
 import { ScoreBar, SourceError } from "./sections/common";
 import { dateTime, shortDate, titleWords } from "./sections/text";
@@ -203,7 +204,7 @@ function Holding({ pid, ticker }: { pid: string; ticker: string }) {
   const quote = quoteIntegrity(state, position);
   const alloc = positionAllocation(position, state);
   const stopPrice = stop?.price ?? null;
-  const dist = stopPrice ? (position.current_price / stopPrice - 1) * 100 : null;
+  const dist = stop?.distancePct ?? null; // % of the price down to the stop, as in the Book
   const toTarget = position.take_profit > 0 ? (position.take_profit / position.current_price - 1) * 100 : null;
   const loss = stopPrice ? Math.max(0, (position.current_price - stopPrice) * position.shares) : null;
   const warnings = (warningsQ.data ?? []).filter((w) => `${w.title} ${w.description}`.toUpperCase().includes(ticker));
@@ -225,8 +226,8 @@ function Holding({ pid, ticker }: { pid: string; ticker: string }) {
         <div className="lm-cols">
           <Row k="Distance To Stop" v={dist == null ? null : dist < 0 ? `${Math.abs(dist).toFixed(1)}% Below` : `${dist.toFixed(1)}%`} tone={dist != null && dist < 3 ? "amb" : undefined} />
           <Row k="Distance To Target" v={toTarget == null ? null : `${toTarget.toFixed(1)}%`} />
-          <Row k="Loss If Stopped" v={loss == null ? null : dist != null && dist <= 0 ? "Already Past Its Stop" : usd(loss)} />
-          <Row k="Share Of Book" v={alloc.equityPct == null ? null : `${alloc.equityPct.toFixed(1)}%`} />
+          <Row k="Drop To Stop" v={loss == null ? null : dist != null && dist <= 0 ? "Already Past Its Stop" : usd(loss)} />
+          <Row k="Share Of Desk" v={alloc.equityPct == null ? null : `${alloc.equityPct.toFixed(1)}%`} />
           <Row k="Share Of Invested" v={alloc.investedPct == null ? null : `${alloc.investedPct.toFixed(1)}%`} />
           <Row k="Stop Type" v={stop?.type ? titleWords(stop.type) : null} />
           <Row k="Reward To Risk" v={stopPrice && position.take_profit > 0 && position.current_price > stopPrice ? `${((position.take_profit - position.current_price) / (position.current_price - stopPrice)).toFixed(1)} To 1` : null} />
@@ -296,7 +297,7 @@ function Holding({ pid, ticker }: { pid: string; ticker: string }) {
             <Row k="Last Traded" v={shortDate(lineage.data.last_traded)} />
             <Row k="Completed Trades" v={String(lineage.data.total_trades)} />
             <Row k="Realized P&L" v={usd(lineage.data.total_pnl, { sign: true })} tone={lineage.data.total_pnl > 0 ? "pos" : lineage.data.total_pnl < 0 ? "neg" : undefined} />
-            <Row k="Status" v={titleWords(lineage.data.current_status)} />
+            <Row k="Status" v={titleWords(lineageStatusLabel(lineage.data.current_status))} />
           </div>
         ) : (
           <p className="lm-empty">{lineage.isLoading ? "Reading lineage…" : `No lineage summary for ${ticker}.`}</p>
@@ -357,7 +358,7 @@ function Candidate({ pid, ticker }: { pid: string; ticker: string }) {
     <>
       <div className="lm-ifacts">
         {quote.data ? <Fact value={money(quote.data.price)} label={move == null ? "Price" : `Price, ${pct(move)} Today`} tone={move == null ? undefined : move >= 0 ? "pos" : "neg"} /> : null}
-        {c ? <Fact value={(c.blended ?? c.score).toFixed(1)} label="Score" /> : null}
+        {c ? <Fact value={displayScore(c).value.toFixed(1)} label={displayScore(c).label} /> : null}
         {c?.score_delta != null ? <Fact value={`${c.score_delta >= 0 ? "+" : "−"}${Math.abs(c.score_delta).toFixed(1)}`} label="Score Change" tone={c.score_delta >= 0 ? "pos" : "neg"} /> : null}
         {c?.sector ? <Fact value={c.sector} label="Sector" /> : null}
         {c?.source ? <Fact value={titleWords(c.source)} label="Discovery Source" /> : null}
@@ -373,8 +374,8 @@ function Candidate({ pid, ticker }: { pid: string; ticker: string }) {
         ) : c ? (
           <>
             <div className="lm-cols">
-              <Row k="Raw Score" v={c.score.toFixed(1)} />
-              <Row k="Blended Score" v={c.blended != null ? c.blended.toFixed(1) : null} />
+              <Row k="Raw score" v={c.score.toFixed(1)} />
+              <Row k="Blended score" v={c.blended != null ? c.blended.toFixed(1) : null} />
               <Row k="Social Heat" v={c.social_heat ? titleWords(c.social_heat) : null} />
               <Row k="Social Rank" v={c.social_rank != null ? String(c.social_rank) : null} />
               {quote.data ? <Row k="Previous Close" v={quote.data.prev_close == null ? null : money(quote.data.prev_close)} /> : null}

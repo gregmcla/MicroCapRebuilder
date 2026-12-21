@@ -327,11 +327,14 @@ class EarlyWarningSystem:
         if positions_df.empty or "stop_loss" not in positions_df.columns or "current_price" not in positions_df.columns:
             return warnings
 
-        # Calculate distance to stop
+        # Distance to the operative stop, % of the current price: the same
+        # definition as the Book and the risk scoreboard (effective_stop, else
+        # the fixed stop_loss). Rows with no usable price or stop are skipped.
+        from risk_scoreboard import stop_distance_pct
+
         positions_df = positions_df.copy()
-        positions_df["stop_distance_pct"] = (
-            (positions_df["current_price"] - positions_df["stop_loss"])
-            / positions_df["current_price"] * 100
+        positions_df["stop_distance_pct"] = pd.to_numeric(
+            positions_df.apply(stop_distance_pct, axis=1), errors="coerce"
         )
 
         # Count positions within 3% of stop

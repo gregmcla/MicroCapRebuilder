@@ -6,6 +6,7 @@ import {
   useDecisionsRecent,
   useTradeReviews,
 } from "../lib/hooks";
+import { decisionCounts, summaryEntries } from "../lib/decisionCounts";
 import { to } from "../router";
 import {
   filterTraces,
@@ -106,8 +107,8 @@ export default function RecordView({
             <option value="gain">Gain</option>
             <option value="loss">Loss</option>
             <option value="approved">Approved</option>
-            <option value="modified">Modified</option>
-            <option value="vetoed">Vetoed</option>
+            <option value="modified">Trimmed</option>
+            <option value="vetoed">Rejected</option>
           </select>
         </label>
         <span className="record-reference">
@@ -139,8 +140,8 @@ export default function RecordView({
                   <span>{trace.data.started_at?.replace("T", " ").slice(0, 19) ?? "start time unavailable"} · {trace.data.branch ?? "branch unavailable"} · {trace.data.analyze_mode ?? "mode unavailable"}</span>
                 </div>
                 <div>
-                  {Object.entries(trace.data.final_summary ?? {}).map(([key, value]) => (
-                    <span key={key}><small>{labelize(key)}</small><b>{String(value)}</b></span>
+                  {summaryEntries(trace.data.final_summary).map(([label, value]) => (
+                    <span key={label}><small>{label}</small><b>{value}</b></span>
                   ))}
                 </div>
               </div>
@@ -245,9 +246,9 @@ export default function RecordView({
                       <span>{traceTimestamp(item).replace("T", " ").slice(0, 19)} · {item.branch ?? "branch unavailable"} · {item.mode ?? "mode unavailable"}</span>
                     </div>
                     <div>
-                      <span><b>{item.approved ?? item.final_summary?.approved ?? 0}</b> approved</span>
-                      <span><b>{item.modified ?? item.final_summary?.modified ?? 0}</b> modified</span>
-                      <span><b>{item.vetoed ?? item.final_summary?.vetoed ?? 0}</b> vetoed</span>
+                      <span><b>{decisionCounts(item).approved}</b> approved</span>
+                      <span><b>{decisionCounts(item).modified ?? "—"}</b> {decisionCounts(item).modified == null ? "trimmed, not recorded" : "trimmed"}</span>
+                      <span><b>{decisionCounts(item).vetoed ?? "—"}</b> {decisionCounts(item).vetoed == null ? "rejected, not recorded" : "rejected"}</span>
                     </div>
                     <small>{(item.tickers ?? []).slice(0, 8).join(" · ")}{(item.tickers?.length ?? 0) > 8 ? ` · +${(item.tickers?.length ?? 0) - 8}` : ""}</small>
                   </a>

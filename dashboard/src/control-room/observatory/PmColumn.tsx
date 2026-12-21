@@ -355,12 +355,12 @@ function TickerCard({
         )}
         {candidate?.score != null && (
           <span>
-            Run score <b>{candidate.score.toFixed(1)}</b>
+            Raw score this run <b>{candidate.score.toFixed(1)}</b>
           </span>
         )}
         {watched && (
           <span>
-            Watchlist <b>{watched.score.toFixed(1)}</b>
+            Raw score on the watchlist <b>{watched.score.toFixed(1)}</b>
           </span>
         )}
         {(candidate?.sector || watched?.sector) && (
@@ -449,7 +449,7 @@ function SecurityBrowser({
             onClick={() => onSelect(c.ticker)}
           >
             <b>{c.ticker}</b>
-            <small>
+            <small title="Raw score">
               {proposals.some((p) => p.ticker === c.ticker)
                 ? "Proposed"
                 : (c.score?.toFixed(1) ?? "")}
@@ -671,7 +671,7 @@ export default function PmColumn(props: Props) {
                 <button type="button" onClick={() => onSelect(c.ticker)}>
                   <b>{c.ticker}</b>
                   <span>{c.sector}</span>
-                  <small>{c.score?.toFixed(1) ?? "—"}</small>
+                  <small title="Raw score">{c.score?.toFixed(1) ?? "—"}</small>
                 </button>
               </li>
             ))}

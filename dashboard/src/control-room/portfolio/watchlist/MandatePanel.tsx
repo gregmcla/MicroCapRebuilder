@@ -51,7 +51,7 @@ function RowTable({ c, list, rows, empty }: { c: MandateController; list: Mandat
             <tr>
               <th>Ticker</th>
               <th>Name</th>
-              {overrides ? null : <th>Score</th>}
+              {overrides ? null : <th>Raw score</th>}
               {overrides ? null : <th>Rank</th>}
               <th>{overrides ? "Your setting" : "Reason"}</th>
               <th>Actions</th>

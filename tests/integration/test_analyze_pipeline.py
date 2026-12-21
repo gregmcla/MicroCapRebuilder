@@ -894,3 +894,59 @@ def test_truncated_allocator_response_falls_back_no_buys(
             if getattr(getattr(a, "original", None), "action_type", None) == "BUY"
             or (isinstance(a, dict) and (a.get("original") or {}).get("action_type") == "BUY")]
     assert buys == [], "truncated allocation was parsed and produced buys"
+
+
+def _count_scenario(seed_portfolio, mock_anthropic, mock_yfinance, mock_public_com, mock_bars, *,
+                    config, tickers, shares_each, price=50.0, capital=1_000_000.0):
+    mock_yfinance.prices = {t: price for t in tickers}
+    mock_public_com.prices = {t: price for t in tickers}
+    for _i, tkr in enumerate(tickers):
+        bars = _bars([price - 10 + _i + i * 0.3 for i in range(70)])
+        mock_bars.bars[tkr] = bars
+        mock_bars.bars_by_period[(tkr, "3mo")] = bars
+        mock_bars.bars_by_period[(tkr, "1y")] = bars
+    sp = seed_portfolio(
+        starting_capital=capital,
+        config_overrides={"ai_driven": True, "full_watchlist_prompt": False,
+                          "enhanced_trading": {"enable_layers": False}, **config},
+        positions=[],
+        transactions=[],
+        watchlist=[_wl_entry(t, 85 - i) for i, t in enumerate(tickers)],
+    )
+    mock_anthropic.next_response = ai_allocator_buy_basket(tickers, shares_each=shares_each, price_each=price)
+    from unified_analysis import run_unified_analysis
+    return run_unified_analysis(dry_run=True, portfolio_id=sp.portfolio_id), sp.portfolio_id
+
+
+def test_summary_counts_proposals_the_validator_dropped(
+    seed_portfolio, mock_anthropic, mock_yfinance, mock_public_com, mock_news_off, mock_bars,
+):
+    """10 proposed, 4 allowed: the summary says 4 approved and 6 vetoed, not a fixed 0."""
+    tickers = ["AAA", "BBB", "CCC", "DDD", "EEE", "FFF", "GGG", "HHH", "III", "JJJ"]
+    result, _pid = _count_scenario(
+        seed_portfolio, mock_anthropic, mock_yfinance, mock_public_com, mock_bars,
+        config={"max_positions": 4, "enforce_max_positions": True}, tickers=tickers, shares_each=10,
+    )
+    summary = result["summary"]
+    assert summary["vetoed"] == 6
+    assert summary["counts_recorded"] is True  # a real count, not the old fixed 0
+    assert summary["approved"] + summary["modified"] == len(result["approved"]) == 4
+    assert summary["can_execute"] is True
+
+
+def test_summary_counts_a_proposal_cut_to_a_smaller_size_as_modified(
+    seed_portfolio, mock_anthropic, mock_yfinance, mock_public_com, mock_news_off, mock_bars,
+):
+    """A buy the constraint engine shrinks is 'modified', and is still executable (not double counted)."""
+    result, pid = _count_scenario(
+        seed_portfolio, mock_anthropic, mock_yfinance, mock_public_com, mock_bars,
+        config={"max_position_pct": 5.0}, tickers=["AAA", "BBB"], shares_each=4_000, capital=1_000_000.0,
+    )
+    summary = result["summary"]
+    assert summary["modified"] == 2, summary  # both asked for 4,000 shares and were capped to 1,000
+    assert summary["approved"] == 0 and summary["vetoed"] == 0
+    # The decision index carries the same counts, and says they are recorded.
+    from decision_trace import list_recent
+    rows = list_recent(pid)
+    assert rows and rows[0]["modified"] == 2 and rows[0]["vetoed"] == 0 and rows[0]["counts_recorded"] is True
+    assert summary["approved"] + summary["modified"] == len(result["approved"])

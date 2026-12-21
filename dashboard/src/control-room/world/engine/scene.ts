@@ -392,7 +392,8 @@ export function createWorldScene(
       q.h.lay = [q.x, q.y, 0];
     });
   }
-  const stopDist = (p: ScenePosition) => (p.stop ? (p.price / p.stop - 1) * 100 : 99);
+  // % of the current price down to the stop: the same definition as derive.ts stopDistance.
+  const stopDist = (p: ScenePosition) => (p.stop && p.price ? ((p.price - p.stop) / p.price) * 100 : 99);
   function applyLens(d: Orb) {
     const hs = d.hs;
     secLabels = [];

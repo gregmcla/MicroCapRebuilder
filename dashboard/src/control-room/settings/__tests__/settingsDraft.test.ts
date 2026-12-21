@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PROMPT_ONLY_KEYS, changesToSave, savesWithRescan, settingsChanges, switchValue, type FieldDef } from "../settingsDraft";
+import { PROMPT_ONLY_KEYS, changesToSave, inactiveNote, savesWithRescan, settingsChanges, switchValue, type FieldDef } from "../settingsDraft";
 import { RISK_CONTROL_FIELDS } from "../riskControls";
 import { GROUPS } from "../settingsGroups";
 
@@ -343,5 +343,34 @@ describe("Mandate gate switch", () => {
   it("explains cost and the daily cap in the detail", () => {
     expect(field.detail).toContain("about $2 per 1,000");
     expect(field.detail).toContain("up to $5 a day");
+  });
+});
+
+describe("settings that only work while Market Regime is on", () => {
+  const find = (path: string) => GROUPS.flatMap((g) => g.fields).find((f) => f.path === path)!;
+
+  it("marks exactly the two regime sub-settings, and nothing else, as regime-only", () => {
+    const dependent = GROUPS.flatMap((g) => g.fields).filter((f) => f.onlyWhenOn?.path === "regime.enabled");
+    expect(dependent.map((f) => f.path).sort()).toEqual(["regime.pm_view", "regime.stop_mode"]);
+  });
+
+  it("shows the note only while Market Regime is off, following unsaved edits first", () => {
+    const pmView = find("regime.pm_view");
+    const note = "Only used when Market Regime is on";
+    expect(inactiveNote({ regime: { enabled: false } }, {}, pmView)).toBe(note);
+    expect(inactiveNote({ regime: { enabled: true } }, {}, pmView)).toBeNull();
+    expect(inactiveNote({}, {}, pmView)).toBeNull(); // regime is on by default
+    // Toggling Market Regime in the form updates the note before saving.
+    expect(inactiveNote({ regime: { enabled: true } }, { "regime.enabled": "false" }, pmView)).toBe(note);
+    expect(inactiveNote({ regime: { enabled: false } }, { "regime.enabled": "true" }, find("regime.stop_mode"))).toBeNull();
+  });
+
+  it("does not grey Market Regime itself or an unrelated setting, and does not lock the switch", () => {
+    const off = { regime: { enabled: false } };
+    expect(inactiveNote(off, {}, find("regime.enabled"))).toBeNull();
+    expect(inactiveNote(off, {}, find("memory_enabled"))).toBeNull();
+    // Still editable: an edit while regime is off is a normal change.
+    const changes = settingsChanges({ regime: { enabled: false, pm_view: "trend_weather" } }, { "regime.pm_view": "false" }, [find("regime.pm_view")]);
+    expect(changes).toHaveLength(1);
   });
 });

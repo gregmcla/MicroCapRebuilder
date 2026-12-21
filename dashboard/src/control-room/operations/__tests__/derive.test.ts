@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   eventRows,
   filterOperations,
+  jobLabel,
   marketViewHeadline,
   marketViewHealth,
   scopedMarketViews,
@@ -79,5 +80,31 @@ describe("market view summaries", () => {
     expect(marketViewHealth(doc.views[0])).toBe("502 bars to 2026-11-16");
     expect(marketViewHealth(doc.views[1])).toBe("last bar 2026-11-10 is 4 sessions old");
     expect(marketViewHealth(doc.views[2])).toBe("480 bars to 2026-11-16; risk weather: no VIX bars");
+  });
+});
+
+describe("Pipeline job labels", () => {
+  const job = (over: Record<string, unknown>) => ({ status: "ok", ok: null, failed: null, ran_at: "06:41", ...over }) as Parameters<typeof jobLabel>[0];
+
+  it("never calls an unreadable log a failure, and never shows 0 of 0", () => {
+    expect(jobLabel(job({ status: "unknown", ran_at: null, reason: "no completion line" }))).toBe("Unknown");
+    expect(jobLabel(job({ status: "ok" }))).toBe("OK");
+    expect(jobLabel(job({ status: "ok", reason: "one or more desks flagged degraded" }))).toBe("OK, with warnings");
+    expect(jobLabel(job({ status: "failed", reason: "The job exited with code 1." }))).toBe("Failed");
+  });
+
+  it("reads a job not yet due as not run yet, and execute by its approved trades", () => {
+    expect(jobLabel(job({ status: "pending", ok: 0, failed: 0, ran_at: null }))).toBe("Not run yet");
+    expect(jobLabel(job({ status: "by_approval", ran_at: null, trades: 3 }))).toBe("3 trades");
+    expect(jobLabel(job({ status: "by_approval", ran_at: null, trades: 1 }))).toBe("1 trade");
+    expect(jobLabel(job({ status: "by_approval", ran_at: null, trades: 0 }))).toBe("No trades");
+  });
+
+  it("keeps per-desk counts when the log has them, and separates a weekend from a missing run", () => {
+    expect(jobLabel(job({ status: "ok", ok: 2, failed: 0 }))).toBe("2 of 2");
+    expect(jobLabel(job({ status: "failed", ok: 2, failed: 1 }))).toBe("Failed, 1 of 3");
+    expect(jobLabel(job({ status: "not_scheduled", ok: 0, failed: 0, ran_at: null }))).toBe("Market closed");
+    expect(jobLabel(job({ status: "missing", ok: 0, failed: 0, ran_at: null }))).toBe("Missing");
+    expect(jobLabel(undefined)).toBe("");
   });
 });

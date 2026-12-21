@@ -386,6 +386,8 @@ def _index_line(trace: DecisionTrace) -> dict:
         "approved": summary.get("approved", 0),
         "modified": summary.get("modified", 0),
         "vetoed": summary.get("vetoed", 0),
+        # False for cycles that predate real modified/vetoed counts (they always read 0).
+        "counts_recorded": bool(summary.get("counts_recorded", False)),
         "tickers": sorted(tickers),
         "proposal_ids": proposal_ids,
         "steered": bool(trace.steered),

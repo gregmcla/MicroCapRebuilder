@@ -1,7 +1,7 @@
 // Health tab: strategy health, risk, posture and what needs attention, from the intelligence brief.
 import { pct } from "../../lib/format";
 import { useIntelligenceBrief } from "../../lib/hooks";
-import { componentUnavailable, finiteScore, healthUnavailable, riskLevelLabel, riskUnavailable } from "../../lib/healthScores";
+import { actionableRecommendations, componentUnavailable, finiteScore, healthUnavailable, riskLevelLabel, riskUnavailable } from "../../lib/healthScores";
 import { sectorCss } from "../engine/scene";
 import { ScoreBar, SourceError, Stat } from "./common";
 import { titleWords } from "./text";
@@ -28,7 +28,7 @@ export default function HealthTab({ pid }: { pid: string }) {
   const sectors = Object.entries(brief.sector_breakdown ?? {})
     .filter(([n, v]) => n !== "nan" && Number.isFinite(v.pct))
     .sort((a, b) => b[1].pct - a[1].pct);
-  const recs = [...(risk?.recommended_actions ?? []), ...(health?.recommendations ?? [])].filter((x, i, all) => all.indexOf(x) === i);
+  const recs = actionableRecommendations(risk?.recommended_actions, health?.recommendations);
   const warns = brief.warnings ?? [];
   return (
     <section className="lm-sec">
@@ -36,8 +36,8 @@ export default function HealthTab({ pid }: { pid: string }) {
       <div className="lm-stats">
         <Stat value={healthScore == null ? "—" : <>{Math.round(healthScore)} {health?.grade ? <small>{health.grade}</small> : null}</>} label={healthScore == null ? "Strategy Health, Not Graded" : "Strategy Health"} />
         <Stat value={riskScore == null ? "—" : Math.round(riskScore)} label={`Risk Control, ${titleWords(riskLevelLabel(risk))}`} />
-        <Stat value={pct(brief.deployed_pct, { sign: false, dp: 0 })} label="Deployed" />
-        <Stat value={pct(brief.top3_concentration_pct, { sign: false, dp: 0 })} label="Top 3" />
+        <Stat value={pct(brief.deployed_pct, { sign: false, dp: 0 })} label="Deployed, Of Desk" />
+        <Stat value={pct(brief.top3_concentration_pct, { sign: false, dp: 0 })} label="Top 3, Of Desk" />
         <Stat value={metrics?.current_drawdown_pct == null ? "—" : pct(metrics.current_drawdown_pct)} label="Drawdown" />
         <Stat value={metrics?.volatility_annual == null ? "—" : pct(metrics.volatility_annual, { sign: false, dp: 1 })} label="Volatility" />
         <Stat value={brief.positions_near_stop?.length ?? 0} label="Positions Near Stop" />
@@ -61,7 +61,7 @@ export default function HealthTab({ pid }: { pid: string }) {
       ) : (
         <p className="lm-empty">Nothing needs attention on this desk.</p>
       )}
-      <h3>Sector Allocation</h3>
+      <h3>Sector Allocation, Of Invested</h3>
       {sectors.length ? (
         <>
           <div className="lm-stack" role="img" aria-label="Sector allocation">

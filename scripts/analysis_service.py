@@ -511,7 +511,9 @@ def analyze(
             trace_id=serialized.get("trace_id"),
             ai_mode=serialized.get("ai_mode"),
             proposed=_summary.get("total_proposed"),
-            approved=_summary.get("approved"),
+            # Every accepted trade: approved as asked plus trimmed (counted apart since 2026-12-20).
+            approved=(None if _summary.get("approved") is None
+                      else int(_summary.get("approved") or 0) + int(_summary.get("modified") or 0)),
             vetoed=_summary.get("vetoed"),
             actions=_actions[:12],
         )

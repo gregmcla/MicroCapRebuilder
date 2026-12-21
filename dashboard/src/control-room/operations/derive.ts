@@ -1,4 +1,4 @@
-import type { DayLog, Transaction } from "../../lib/types";
+import type { DayLog, PipelineJob, Transaction } from "../../lib/types";
 import type { MarketViewDoc, MarketViewRow, SystemEvent } from "../lib/types";
 
 export type OperationsStream =
@@ -122,4 +122,31 @@ export function marketViewHealth(v: MarketViewRow): string {
   if (v.status !== "OK") return v.reason ?? "No reason recorded.";
   const bars = `${v.bars_used ?? 0} bars to ${v.last_bar_date ?? "an unknown date"}`;
   return v.weather ? bars : `${bars}; risk weather: ${v.weather_reason ?? "unknown"}`;
+}
+
+/** What a pipeline job's result reads as. A log that could not be read is "Unknown", never "Failed",
+ *  and a job with no per-desk counts says what it knows (it ran, or it exited with an error). */
+export function jobLabel(job: PipelineJob | undefined): string {
+  if (!job) return "";
+  switch (job.status) {
+    case "missing":
+      return "Missing";
+    case "unknown":
+      return "Unknown";
+    case "skipped":
+      return "Skipped";
+    case "not_scheduled":
+      return "Market closed";
+    case "pending":
+      return "Not run yet";
+    case "by_approval": {
+      const n = job.trades ?? 0;
+      return n ? `${n} trade${n === 1 ? "" : "s"}` : "No trades";
+    }
+    case "failed":
+      return job.ok == null ? "Failed" : `Failed, ${job.failed ?? 0} of ${job.ok + (job.failed ?? 0)}`;
+    default:
+      if (job.ok == null) return job.reason ? "OK, with warnings" : "OK";
+      return `${job.ok} of ${job.ok + (job.failed ?? 0)}`;
+  }
 }

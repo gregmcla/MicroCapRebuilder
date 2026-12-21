@@ -951,6 +951,16 @@ def _run_ai_driven_analysis(
         approved = [r for r in approved if r.original.action_type == "SELL"]
         proposed_actions = [a for a in proposed_actions if a.action_type == "SELL"]
 
+    # Counts the validator and constraint engine really produced: `modified` is accepted
+    # proposals cut to a smaller size, `vetoed` is proposals dropped. `approved` is the
+    # accepted proposals that went through as asked, so approved + modified is every
+    # executable action. The executable list stays whole in `approved`.
+    _modified_ids = set(getattr(_alloc, "modified_ids", ()) or ())
+    _modified_n = sum(1 for r in approved if r.original.proposal_id in _modified_ids)
+    _vetoed_n = sum(
+        n for kind, n in (getattr(_alloc, "vetoed_by_type", {}) or {}).items()
+        if mode == "full" or (mode == "buys_only") == (kind == "BUY")
+    )
     result = {
         "proposed_actions": proposed_actions,
         "reviewed_actions": reviewed_actions,
@@ -959,10 +969,13 @@ def _run_ai_driven_analysis(
         "vetoed": [],
         "summary": {
             "total_proposed": len(proposed_actions),
-            "approved": len(approved),
-            "modified": 0,
-            "vetoed": 0,
+            "approved": len(approved) - _modified_n,
+            "modified": _modified_n,
+            "vetoed": _vetoed_n,
             "can_execute": len(approved) > 0,
+            # Marks counts the validator really produced. Cycles before 2026-12-20 wrote a fixed 0 for
+            # modified and vetoed, which a reader cannot tell from a real 0.
+            "counts_recorded": True,
         },
         "portfolio_context": portfolio_context,
         "regime": regime.value,
@@ -1025,9 +1038,9 @@ def _run_ai_driven_analysis(
             started_at=_dt.now().isoformat(),
             duration_ms=0,
             mode_filter=mode,
-            approved_count=len(approved),
-            modified_count=0,
-            vetoed_count=0,
+            approved_count=len(approved) - _modified_n,
+            modified_count=_modified_n,
+            vetoed_count=_vetoed_n,
             micro_position_dropped=[],
         ))
         trace.final_summary = result["summary"]

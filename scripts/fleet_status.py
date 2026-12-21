@@ -110,7 +110,7 @@ def _pending_batches(portfolio_id: str) -> list[dict]:
                 "age_s": age,
                 "trace_id": slot.get("trace_id"),
                 "counts": counts,
-                "validator_rejected": len(slot.get("vetoed") or []),
+                "validator_rejected": int((slot.get("summary") or {}).get("vetoed") or len(slot.get("vetoed") or [])),
                 "sells_fund_buys": {
                     "sells": counts.get("SELL", 0),
                     "buys": counts.get("BUY", 0),

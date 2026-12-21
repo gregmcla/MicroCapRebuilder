@@ -291,7 +291,10 @@ export interface LineageSummary {
   last_traded: string | null;
   total_trades: number;
   total_pnl: number;
-  current_status: "held" | "closed" | "unknown";
+  /** Shares still held after every buy and sale (absent on older servers). */
+  shares_held?: number;
+  /** "partly_sold" = a trim that left shares: still held, not closed. */
+  current_status: "held" | "partly_sold" | "closed" | "unknown";
 }
 
 // ── DNA Genome (Feature #16) ─────────────────────────────────────────────────
@@ -534,6 +537,7 @@ export interface RiskMetrics {
   days_tracked: number;
   benchmark_return_pct: number;
   alpha_pct: number;
+  beta?: number;
 }
 
 export interface PerformanceData {
@@ -806,11 +810,16 @@ export interface SuggestConfigResponse {
 // ── System Logs ──────────────────────────────────────────────────────────────
 
 export interface PipelineJob {
-  status: "ok" | "failed" | "missing";
-  ok: number;
-  failed: number;
+  /** unknown: the log could not be read or has no completion line. not_scheduled: a weekend.
+   *  pending: today's job has no log yet. by_approval: execute has no scheduled job; trades go through approval. */
+  status: "ok" | "failed" | "missing" | "unknown" | "skipped" | "not_scheduled" | "pending" | "by_approval";
+  /** Per-desk counts, or null when the log reports only an exit code. */
+  ok: number | null;
+  failed: number | null;
   ran_at: string | null;   // "HH:MM" or null if missing
   trades?: number;         // execute job only
+  /** Why the job reads unknown, failed or degraded. */
+  reason?: string;
 }
 
 export interface LogEvent {

@@ -405,7 +405,7 @@ export default function FieldScene({
           >
             <i />
             <b>{n.ticker}</b>
-            <small>
+            <small title="Raw score">
               {scored?.score?.toFixed(1) ?? watched?.score.toFixed(1) ?? "—"}
             </small>
           </button>

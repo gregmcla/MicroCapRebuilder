@@ -4063,6 +4063,9 @@
 .cr-root .settings-switch .switch.on::after { transform: translateX(19px); }
 .cr-root .settings-switch-row b { color: var(--ink-3); font-family: var(--sans); font-size: 12px; letter-spacing: 0; }
 .cr-root .settings-switch-row b.on { color: var(--green); }
+/* A setting that only works while another switch is on: dimmed, still editable. */
+.cr-root .settings-switch.inactive { opacity: 0.55; }
+.cr-root .settings-switch.inactive .settings-inactive-note { color: var(--ink-2); font-style: italic; }
 /* Clear Memory: the Memory section's one action. Sits under the switch, full width. */
 .cr-root .clear-memory { grid-column: 1 / -1; min-width: 0; padding-top: 16px; border-top: 1px solid var(--line); color: var(--ink-2); font-size: 13px; line-height: 1.5; }
 .cr-root .clear-memory-title { display: block; color: var(--ink); font-size: 14px; font-weight: 650; }

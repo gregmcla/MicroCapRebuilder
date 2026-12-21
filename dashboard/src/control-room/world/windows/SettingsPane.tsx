@@ -5,7 +5,7 @@ import { crApi } from "../../lib/api";
 import { usePmModels, usePortfolioConfig } from "../../lib/hooks";
 import { to } from "../../router";
 import { derivationToSave, proposalPlan, type DnaProposal } from "../../settings/dnaProposal";
-import { changesToSave, readPath, savesWithRescan, settingsChanges, switchValue, writePath, type FieldDef } from "../../settings/settingsDraft";
+import { changesToSave, inactiveNote, readPath, savesWithRescan, settingsChanges, switchValue, writePath, type FieldDef } from "../../settings/settingsDraft";
 import { GROUPS, type GroupDef } from "../../settings/settingsGroups";
 import { SourceError } from "../sections/common";
 import ClearMemoryPane from "./ClearMemoryPane";
@@ -227,10 +227,12 @@ export default function SettingsPane({ pid, name, universe }: { pid: string; nam
               const note = issue ? <small className="neg">{issue}</small> : <small>{f.detail}</small>;
               if (f.kind === "switch") {
                 const on = draft[f.path] != null ? draft[f.path] === "true" : switchValue(conf, f);
+                const idle = inactiveNote(conf, draft, f);
                 return (
-                  <div key={f.path} className="lm-fld sw">
+                  <div key={f.path} className={`lm-fld sw${idle ? " inactive" : ""}`}>
                     <div>
                       <span>{label(f.label)}</span>
+                      {idle ? <small className="lm-inactive-note">{idle}</small> : null}
                       {note}
                     </div>
                     <button type="button" className={`lm-sw ${on ? "on" : ""}`} role="switch" aria-checked={on} aria-label={f.label} onClick={() => edit(f.path, String(!on))}>

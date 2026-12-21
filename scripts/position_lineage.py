@@ -191,7 +191,12 @@ def build_summary(portfolio_id: str, ticker: str) -> dict:
     """Lightweight summary for hover-cards / overview tiles.
 
     Returns: {ticker, first_seen, first_bought, last_traded, total_trades,
-              total_pnl, current_status}
+              total_pnl, shares_held, current_status}
+
+    ``current_status`` follows the shares still held (buys minus sells), not
+    the last event: "held" (never trimmed), "partly_sold" (some sold, shares
+    remain), "closed" (nothing left), "unknown" (no trades). ``total_trades``
+    counts sales, including trims.
     """
     ticker = (ticker or "").strip().upper()
     events = build_lineage(portfolio_id, ticker, limit=10_000)
@@ -201,9 +206,13 @@ def build_summary(portfolio_id: str, ticker: str) -> dict:
     last_traded = None
     total_trades = 0
     total_pnl = 0.0
-    current_status = "unknown"
+    shares_held = 0
+    trimmed = False  # sold part of the shares held right now
+    seen_trade = False
 
-    for e in sorted(events, key=lambda x: x.timestamp or ""):
+    # Buys sort before sells that share a timestamp (dates carry no time of
+    # day), so a same-day round trip never dips below zero shares.
+    for e in sorted(events, key=lambda x: (x.timestamp or "", 0 if isinstance(x, BuyEvent) else 1)):
         ts = e.timestamp
         if first_seen is None:
             first_seen = ts
@@ -211,13 +220,25 @@ def build_summary(portfolio_id: str, ticker: str) -> dict:
             if first_bought is None:
                 first_bought = ts
             last_traded = ts
-            current_status = "held"
+            seen_trade = True
+            shares_held += int(e.shares or 0)
         elif isinstance(e, SellEvent):
             last_traded = ts
-            current_status = "closed"
+            seen_trade = True
+            shares_held = max(0, shares_held - int(e.shares or 0))
+            trimmed = shares_held > 0
             total_trades += 1
             if e.realized_pnl is not None:
                 total_pnl += float(e.realized_pnl)
+
+    if not seen_trade:
+        current_status = "unknown"
+    elif shares_held <= 0:
+        current_status = "closed"
+    elif trimmed:
+        current_status = "partly_sold"
+    else:
+        current_status = "held"
 
     return {
         "ticker": ticker,
@@ -226,6 +247,7 @@ def build_summary(portfolio_id: str, ticker: str) -> dict:
         "last_traded": last_traded,
         "total_trades": total_trades,
         "total_pnl": round(total_pnl, 2),
+        "shares_held": shares_held,
         "current_status": current_status,
     }
 

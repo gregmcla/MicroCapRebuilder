@@ -2,10 +2,10 @@
 import { useMemo, useState } from "react";
 import type { PortfolioState, Position } from "../../../lib/types";
 import { pct, usd } from "../../lib/format";
+import { stopDistance } from "../../lib/derive";
 import { useTradeReviews } from "../../lib/hooks";
 import { to } from "../../router";
 import { sectorCss } from "../engine/scene";
-import { operativeStop } from "../model";
 import { SortHead, type SortDir } from "./common";
 import MissionPanel from "./MissionPanel";
 
@@ -36,7 +36,6 @@ export default function BookTab({ pid, name, state }: { pid: string; name: strin
   const equity = state?.total_equity ?? 0;
   const rows = useMemo(() => {
     const out = (state?.positions ?? []).map((p: Position) => {
-      const stop = operativeStop(p);
       const sector = (p as { sector?: string | null }).sector ?? "";
       return {
         p,
@@ -46,7 +45,7 @@ export default function BookTab({ pid, name, state }: { pid: string; name: strin
         day: p.day_change ?? null,
         pnl: p.unrealized_pnl,
         ret: p.unrealized_pnl_pct,
-        stop: stop ? (p.current_price / stop - 1) * 100 : null,
+        stop: stopDistance(p),
         target: p.take_profit ? (p.take_profit / p.current_price - 1) * 100 : null,
         held: daysHeld(p.entry_date),
         real: realized.get(p.ticker) ?? null,
@@ -89,7 +88,7 @@ export default function BookTab({ pid, name, state }: { pid: string; name: strin
               <SortHead k="ticker" label="Ticker" {...head} />
               <SortHead k="sector" label="Sector" {...head} />
               <SortHead k="value" label="Value" right {...head} />
-              <SortHead k="share" label="Share" right {...head} />
+              <SortHead k="share" label="Share Of Desk" right {...head} />
               <SortHead k="day" label="Today" right {...head} />
               <SortHead k="pnl" label="Open P&L" right {...head} />
               <SortHead k="ret" label="Return" right {...head} />

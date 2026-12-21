@@ -7,6 +7,7 @@ import type { DeskStatus, DecisionTraceSummaryLite, FactorEfficacyDoc } from "..
 import { pct, sgn, usd } from "../lib/format";
 import { deskCalc, isHot, prettyModel, stopDistance } from "../lib/derive";
 import { Statusline } from "../fleet/DeskTile";
+import { decisionCounts } from "../lib/decisionCounts";
 import { heldDays, quoteIntegrity } from "../portfolio/position-inspector/derive";
 import { to } from "../router";
 import { ViewSwitcher, type CollectionView } from "../chrome/ViewSwitcher";
@@ -396,18 +397,23 @@ export default function FocusTile({
               </summary>
               <div style={{ marginTop: 6 }}>
                 <div className="kvrow">
-                  <span>Proposed → approved</span>
+                  <span>Proposed → accepted</span>
                   <span className="mono">
                     {lastCycle.final_summary?.total_proposed ??
                       lastCycle.proposal_ids?.length ??
                       "—"}{" "}
-                    → {lastCycle.final_summary?.approved ?? lastCycle.approved ?? "—"}
+                    → {(lastCycle.final_summary?.approved ?? lastCycle.approved ?? null) == null
+                      ? "—"
+                      : (() => {
+                          const counts = decisionCounts(lastCycle);
+                          return counts.approved + (counts.modified ?? 0);
+                        })()}
                   </span>
                 </div>
                 <div className="kvrow">
-                  <span>Vetoed by you</span>
+                  <span>Rejected by the checks</span>
                   <span className="mono">
-                    {lastCycle.final_summary?.vetoed ?? lastCycle.vetoed ?? 0}
+                    {decisionCounts(lastCycle).vetoed ?? "Not recorded"}
                   </span>
                 </div>
                 <div className="kvrow">

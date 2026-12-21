@@ -41,3 +41,27 @@ def test_curve_is_empty_without_snapshots(seed_portfolio, mock_yfinance, mock_pu
     get_daily_snapshots_file(sp.portfolio_id).unlink(missing_ok=True)
     r = _client().get(f"/api/{sp.portfolio_id}/equity-curve")
     assert r.status_code == 200 and r.json() == {"points": []}
+
+
+def test_full_curve_carries_whole_snapshot_rows(seed_portfolio, mock_yfinance, mock_public_com):
+    """History and Record need cash, positions, day % and benchmark over the whole history, not 30 sessions."""
+    from data_files import get_daily_snapshots_file
+
+    sp = seed_portfolio(starting_capital=100_000.0)
+    days = pd.bdate_range("2026-03-02", periods=45)
+    rows = [{"date": d.date().isoformat(), "cash": 5_000.0, "positions_value": 95_000.0 + i * 10,
+             "total_equity": 100_000.0 + i * 10, "day_pnl": 10.0 if i else None, "day_pnl_pct": 0.01 if i else None,
+             "benchmark_value": 500.0 + i} for i, d in enumerate(days)]
+    pd.DataFrame(rows).to_csv(get_daily_snapshots_file(sp.portfolio_id), index=False)
+
+    plain = _client().get(f"/api/{sp.portfolio_id}/equity-curve").json()["points"]
+    assert set(plain[0]) == {"date", "total_equity", "day_pnl"}  # the Home cards' payload is unchanged
+
+    r = _client().get(f"/api/{sp.portfolio_id}/equity-curve?full=true")
+    assert r.status_code == 200
+    points = r.json()["points"]
+    assert len(points) == 45
+    assert points[1]["cash"] == 5_000.0 and points[1]["positions_value"] == 95_010.0
+    assert points[1]["benchmark_value"] == 501.0 and points[1]["day_pnl_pct"] == 0.01
+    assert points[0]["day_pnl"] is None and points[0]["day_pnl_pct"] is None
+    assert points[-1]["regular_session_pnl"] is None  # column absent on older books reads as null

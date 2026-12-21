@@ -25,6 +25,9 @@ export interface FieldDef {
   // new behaviour that is on by default, so a missing key reads On. Pair with
   // `writes` to store both values.
   offValue?: unknown;
+  // This setting only does anything while another switch (by its path) is on.
+  // It stays editable; the form shows it greyed with `note` while that switch is off.
+  onlyWhenOn?: { path: string; note: string };
 }
 
 export function readPath(root: Record<string, unknown>, path: string): unknown {
@@ -50,6 +53,21 @@ export function switchValue(config: Record<string, unknown>, field: FieldDef): b
     return fieldPaths(field).every((path) => readPath(config, path) !== field.offValue);
   }
   return fieldPaths(field).every((path) => readPath(config, path) !== false);
+}
+
+/** The note to show when a setting depends on a switch that is currently off
+ *  (draft first, then the saved config), else null. The switch it names reads
+ *  on unless explicitly false, like Market Regime. */
+export function inactiveNote(
+  config: Record<string, unknown> | undefined,
+  draft: Record<string, string>,
+  field: FieldDef,
+): string | null {
+  const dependency = field.onlyWhenOn;
+  if (!dependency) return null;
+  const drafted = draft[dependency.path];
+  const on = drafted != null ? drafted === "true" : readPath(config ?? {}, dependency.path) !== false;
+  return on ? null : dependency.note;
 }
 
 export interface SettingsChange {

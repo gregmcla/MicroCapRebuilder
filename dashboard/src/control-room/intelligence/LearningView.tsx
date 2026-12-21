@@ -10,7 +10,7 @@ import {
 } from "../lib/hooks";
 import { pct, sgn, usd } from "../lib/format";
 import { to } from "../router";
-import { labelize, lineageEventSummary, mergeFactorRows } from "./derive";
+import { labelize, lineageEventSummary, lineageStatusLabel, mergeFactorRows } from "./derive";
 import LessonsPanel from "./LessonsPanel";
 
 function eventTrace(event: BaseLineageEvent): string | null {
@@ -181,7 +181,7 @@ export default function LearningView({
                     <span>Reading the summary…</span>
                   ) : (
                     <>
-                      <span>{lineageSummary.data?.current_status ?? "status unavailable"}</span>
+                      <span>{lineageStatusLabel(lineageSummary.data?.current_status)}</span>
                       <span>{lineageSummary.data?.first_seen ? `first seen ${lineageSummary.data.first_seen}` : "first seen unavailable"}</span>
                       <span>{lineageSummary.data ? `${lineageSummary.data.total_trades} closed · ${usd(lineageSummary.data.total_pnl, { sign: true })}` : "trade summary unavailable"}</span>
                     </>
