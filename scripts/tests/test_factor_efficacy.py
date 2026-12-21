@@ -167,3 +167,103 @@ def test_pearson_too_few_points_is_none():
 
 def test_gate_alias_maps_price_momentum_to_momentum():
     assert fe.GATE_FACTOR_ALIASES["price_momentum"] == "momentum"
+
+
+# ── stale reports keep their true measurement time ────────────────────────────
+
+def test_stale_carry_keeps_the_time_it_was_measured():
+    prior = {"generated_at": "2026-09-08T13:34:57", "n_observations": 800,
+             "factors": {"momentum": {"verdict": "INVERTED", "ic_mean": -0.08, "n": 800}}}
+    fresh = {"generated_at": "2026-12-21T17:40:00", "n_observations": 0, "factors": {}}
+    merged = fe.merge_forward(prior, fresh)
+    assert merged["stale"] is True
+    assert merged["generated_at"] == "2026-09-08T13:34:57"
+    assert merged["last_attempt_at"] == "2026-12-21T17:40:00"
+    assert "measured 2026-09-08" in fe.format_efficacy_block(merged)
+
+
+# ── nightly refresh: bounded, isolated, never destructive ─────────────────────
+
+@pytest.fixture
+def desks(tmp_path, monkeypatch):
+    """Throwaway data dir with a daily_scores.jsonl for desks a, b, c (not d)."""
+    monkeypatch.setenv("MCR_DATA_DIR", str(tmp_path))
+    row = json.dumps({"date": __import__("datetime").date.today().isoformat(),
+                      "ticker": "AAA", "momentum": 50})
+    for pid in ("a", "b", "c"):
+        d = tmp_path / "portfolios" / pid
+        d.mkdir(parents=True)
+        (d / "daily_scores.jsonl").write_text(row + "\n")
+    (tmp_path / "portfolios" / "d").mkdir()
+    return tmp_path
+
+
+def test_refresh_all_isolates_a_failing_desk(desks):
+    seen = []
+
+    def compute(pid):
+        seen.append(pid)
+        if pid == "b":
+            raise RuntimeError("provider down")
+        return {"portfolio_id": pid}
+
+    out = fe.refresh_all(["a", "b", "c", "d"], compute=compute, per_desk_seconds=None)
+    assert seen == ["a", "b", "c"]
+    assert out["refreshed"] == ["a", "c"]
+    assert list(out["failed"]) == ["b"] and "provider down" in out["failed"]["b"]
+    assert out["no_scores"] == ["d"]   # nothing to measure: no empty report written
+
+
+def test_refresh_all_reports_stale_and_writes_nothing_itself(desks):
+    out = fe.refresh_all(["a"], per_desk_seconds=None,
+                         compute=lambda pid: {"stale": True})
+    assert out["stale"] == ["a"] and out["refreshed"] == []
+    assert not (desks / "portfolios" / "a" / "factor_efficacy.json").exists()
+
+
+def test_refresh_all_stops_starting_desks_after_the_deadline(desks):
+    ticks = iter([0.0, 0.0, 100.0, 100.0, 100.0])
+    seen = []
+    out = fe.refresh_all(["a", "b", "c"], deadline_seconds=50, per_desk_seconds=None,
+                         compute=lambda pid: seen.append(pid) or {}, clock=lambda: next(ticks))
+    assert seen == ["a"]
+    assert out["not_reached"] == ["b", "c"]
+
+
+def test_refresh_all_abandons_a_hung_desk_and_goes_on(desks):
+    import time
+
+    def compute(pid):
+        if pid == "a":
+            time.sleep(5)
+        return {}
+
+    t0 = time.monotonic()
+    out = fe.refresh_all(["a", "b"], compute=compute, per_desk_seconds=0.2)
+    assert time.monotonic() - t0 < 3
+    assert "a" in out["failed"] and "exceeded" in out["failed"]["a"]
+    assert out["refreshed"] == ["b"]
+
+
+def test_a_failed_recompute_never_overwrites_a_good_report(desks, monkeypatch):
+    """End to end through compute_efficacy: no bars -> prior kept, marked stale."""
+    path = desks / "portfolios" / "a" / "factor_efficacy.json"
+    good = {"portfolio_id": "a", "generated_at": "2026-09-08T13:34:57", "n_observations": 800,
+            "factors": {"momentum": {"verdict": "INVERTED", "ic_mean": -0.08, "n": 800}}}
+    path.write_text(json.dumps(good))
+    monkeypatch.setattr(fe, "_close_series", lambda t: None)
+    monkeypatch.setattr(fe, "_batch_close_series", lambda tickers, **k: {})
+    out = fe.refresh_all(["a"], per_desk_seconds=None)
+    saved = json.loads(path.read_text())
+    assert out["stale"] == ["a"]
+    assert saved["factors"]["momentum"]["verdict"] == "INVERTED"
+    assert saved["stale"] is True and saved["generated_at"] == good["generated_at"]
+
+
+def test_cli_exits_zero_even_when_every_desk_fails(desks, monkeypatch, capsys):
+    monkeypatch.setattr(fe, "compute_efficacy", lambda pid, **k: (_ for _ in ()).throw(OSError("disk")))
+    monkeypatch.setattr("portfolio_registry.list_portfolios",
+                        lambda active_only=True: [type("P", (), {"id": i})() for i in ("a", "b")])
+    assert fe.main(["--refresh-all", "--per-desk", "0"]) == 0
+    out = capsys.readouterr().out
+    assert "2 failed" in out and "OSError" in out

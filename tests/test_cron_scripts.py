@@ -156,6 +156,22 @@ def test_ingest_has_hard_deadline_and_controlled_weekend_catchup():
     assert 'mcr_release_lockdir "$LOCKDIR" "$$"' in body
 
 
+def test_ingest_refreshes_factor_efficacy_as_bounded_telemetry():
+    """The nightly efficacy refresh runs after the ingest record, under its own
+    deadline inside the job budget, and can never change the ingest's exit code."""
+    body = (CRON_DIR / "ingest.sh").read_text()
+    start = body.index("Factor efficacy refresh")
+    block = body[start:body.rindex("exit $RC")]
+    assert body.index("EVALUATION GRADING") < start          # after the ingest + grading step
+    assert 'scripts/factor_efficacy.py --refresh-all' in block
+    assert 'MCR_EFFICACY_TIMEOUT_SECONDS:-1500' in block
+    assert 'JOB_BUDGET_SECONDS' in block                      # never past the job budget
+    assert 'run_with_deadline "$EFFICACY_SECONDS"' in block
+    assert 'MCR_INGEST_SKIP_EFFICACY' in block
+    assert 'RC=' not in block.replace("EFFICACY_RC=", "").replace("GRADE_RC=", "")
+    assert body.rstrip().endswith("exit $RC")
+
+
 def test_scan_wrapper_accepts_target_portfolios_for_catchup():
     """A stale desk must not make catch-up rescan the entire active fleet."""
     body = (CRON_DIR / "scan.sh").read_text()

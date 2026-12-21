@@ -288,7 +288,9 @@ describe("PM brief switches", () => {
   const tail = brief.find((field) => field.path === "candidate_tail_prompt")!;
 
   it("reads off on a desk that has never set them, on only for true", () => {
-    expect(brief.map((field) => field.path)).toEqual(["price_facts_prompt", "candidate_tail_prompt"]);
+    expect(brief.map((field) => field.path)).toEqual([
+      "price_facts_prompt", "candidate_tail_prompt", "factor_efficacy_prompt",
+    ]);
     expect(switchValue({}, priceFacts)).toBe(false);
     expect(switchValue({}, tail)).toBe(false);
     expect(switchValue({ price_facts_prompt: true }, priceFacts)).toBe(true);
@@ -309,9 +311,33 @@ describe("PM brief switches", () => {
     expect(savesWithRescan({})).toBe(false);
     expect([...PROMPT_ONLY_KEYS].sort()).toEqual([
       "ai_effort", "ai_model", "ai_provider", "audience_facts_prompt", "candidate_tail_prompt",
-      "candidate_tail_size", "journal_ai_model", "journal_ai_provider", "price_facts_prompt",
-      "social_heat_prompt",
+      "candidate_tail_size", "factor_efficacy_prompt", "journal_ai_model", "journal_ai_provider",
+      "price_facts_prompt", "social_heat_prompt",
     ]);
+  });
+});
+
+describe("Factor track record switch", () => {
+  const field = GROUPS.find((group) => group.id === "brief")!.fields
+    .find((f) => f.path === "factor_efficacy_prompt")!;
+
+  it("reads off on a desk that has never set it, on only for true", () => {
+    expect(field.kind).toBe("switch");
+    expect(switchValue({}, field)).toBe(false);
+    expect(switchValue({ factor_efficacy_prompt: false }, field)).toBe(false);
+    expect(switchValue({ factor_efficacy_prompt: true }, field)).toBe(true);
+  });
+
+  it("writes only its own boolean and saves without a rescan", () => {
+    const on = settingsChanges({}, { factor_efficacy_prompt: "true" }, [field]);
+    expect(changesToSave(on)).toEqual({ factor_efficacy_prompt: true });
+    expect(savesWithRescan(changesToSave(on))).toBe(false);
+  });
+
+  it("greys with a note while Memory is off, and not otherwise", () => {
+    expect(inactiveNote({ memory_enabled: false }, {}, field)).toBe("Only used when Memory is on");
+    expect(inactiveNote({}, {}, field)).toBeNull();
+    expect(inactiveNote({ memory_enabled: false }, { memory_enabled: "true" }, field)).toBeNull();
   });
 });
 

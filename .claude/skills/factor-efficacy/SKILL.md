@@ -43,8 +43,11 @@ Gate config and a candidate's `factor_scores` use the scorer's public names
 ## Surfaces
 
 `mcr factors [--refresh]`, `GET /api/{id}/factor-efficacy`, and the
-`FACTOR EFFICACY` allocator prompt block. Recompute is **on demand only** — not
-in cron.
+`FACTOR EFFICACY` allocator prompt block. Recompute runs every night for every
+active desk at the end of `cron/ingest.sh` (`factor_efficacy.py --refresh-all`,
+bounded, never fails the ingest); a desk keeps its prior verdicts, marked
+`stale`, when a run measures nothing. The PM block is a per-desk opt-in
+(`factor_efficacy_prompt`, off when absent, never on MAX).
 
 ## Reading a verdict
 

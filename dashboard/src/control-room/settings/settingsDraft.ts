@@ -164,6 +164,7 @@ export const PROMPT_ONLY_KEYS: ReadonlySet<string> = new Set([
   "candidate_tail_size",
   "social_heat_prompt",
   "audience_facts_prompt",
+  "factor_efficacy_prompt",
   "ai_effort",
   "ai_model",
   "ai_provider",

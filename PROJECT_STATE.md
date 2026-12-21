@@ -212,6 +212,19 @@ in both views. `PUT /config` skips the watchlist rescan when every changed key i
 `audience_facts_prompt`, `ai_effort`; scan, discovery and watchlist code read none, pinned by
 `tests/test_portfolio_config_api.py`) and says so in its message and `rescan_queued`.
 
+Factor efficacy refresh and PM switch (2026-12-21, code on a branch, not yet released): the last step of
+`cron/ingest.sh` runs `scripts/factor_efficacy.py --refresh-all` for every active desk after a completed
+full ingest (skipped when the ingest failed, in `--fundamentals-only` runs, or with
+`MCR_INGEST_SKIP_EFFICACY=1`). It has its own hard deadline, `MCR_EFFICACY_TIMEOUT_SECONDS` (default 1500 s,
+never past the job budget), no new desk starts in the last fifth of it, and each desk is abandoned after 300 s,
+so one hung desk costs one desk. A desk's failure is logged and never stops the others or changes the ingest's
+exit code; a desk with no `daily_scores.jsonl` is skipped (no empty report). `merge_forward` still keeps a
+good report when a run measures nothing, now marked `stale` with `generated_at` left at the time it was
+measured (`last_attempt_at` records the failed try). New per-desk switch `factor_efficacy_prompt` (top-level
+boolean, off when absent, in Settings > PM brief as "Factor track record" in both views, prompt-only so no
+rescan): the FACTOR EFFICACY block reaches the PM only when this is true AND Memory is on; MAX is still
+excluded. Candidate gates read the report as before (Memory on), unaffected by the switch.
+
 Mission tracker (2026-11-28, on main for v61, enabled on no desk; built for `sprint-15`): a desk with
 `"mission": {"enabled": true, "target_pct": 15.0, "floor_pct": 10.0, "on_target": "rearm",
 "on_floor": "stop"}` runs in return-target sprints (`scripts/mission.py`, ledger
