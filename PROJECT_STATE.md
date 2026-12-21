@@ -74,11 +74,18 @@ the 2026-07-29 remediation.
   Legacy slots and partial-fill retries use the persisted current book. Execution
   still re-prices independently. Blockers show actual constraint reasons and
   permitted shares; a sizing limit is not labeled as a rejected funding sell.
-- A sell whose reason claims a stop breach the risk layer did not flag (and price vs
-  stop does not confirm) is kept, not dropped: it carries a `warnings` line shown in
-  Trade Review in both views, is left out of accept-all and of `mcr approve --yes`,
-  and still funds buys only because execute re-checks cash and `max_positions` on
-  the sells actually ticked.
+- Every PM sell and trim carries a required `exit_reason` from a fixed list
+  (`scripts/exit_reasons.py`: stop_hit, thesis_broken, lock_gains, make_room,
+  risk_flag, mandate_drift); a missing or unknown one is kept unchecked and read as
+  "Reason not given". Only `stop_hit` is checked: when the risk layer did not flag
+  the ticker and price vs stop does not confirm it, the sell is kept, not dropped,
+  with a `warnings` line shown in Trade Review in both views, left out of accept-all
+  and of `mcr approve --yes`, and it still funds buys only because execute re-checks
+  cash and `max_positions` on the sells actually ticked. The old keyword detector on
+  the free-text reasoning is gone. The reason travels in the pending slot, the
+  decision trace and the sell's `trade_rationale` JSON (no new CSV column); sprint
+  close-out and mechanical-fallback sells carry system reasons (`sprint_close_out`,
+  `risk_layer`).
 - Mandate fit requires current typed evidence. Model confidence is descriptive and
   cannot authorize a trade or bypass a deterministic rule.
 - Seed tickers help create a portfolio; they do not receive a permanent gate bypass.

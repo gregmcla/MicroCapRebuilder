@@ -24,27 +24,27 @@
   "lock=2 atomic=1 books=ba14cd943f books.save_transactions [\"SELL AAA 100\"]",
   "lock=2 atomic=1 books=ba14cd943f lock.wait",
   "lock=3 atomic=1 books=ba14cd943f lock.held",
-  "lock=3 atomic=1 books=7de0b81140 lock.release",
-  "lock=2 atomic=1 books=7de0b81140 books.remove_position \"AAA\"",
-  "lock=2 atomic=1 books=7de0b81140 books.save_positions",
-  "lock=2 atomic=1 books=7de0b81140 lock.wait",
-  "lock=3 atomic=1 books=7de0b81140 lock.held",
-  "lock=3 atomic=1 books=c1fe8ea3ce lock.release",
-  "lock=2 atomic=0 books=c1fe8ea3ce lock.release",
-  "lock=1 atomic=0 books=c1fe8ea3ce atomic.exit",
-  "lock=1 atomic=0 books=c1fe8ea3ce lock.release",
-  "lock=0 atomic=0 books=c1fe8ea3ce verify_ledger",
-  "lock=0 atomic=0 books=c1fe8ea3ce alerts.set {\"kind\": \"ledger_divergence\", \"lines\": []}",
-  "lock=0 atomic=0 books=c1fe8ea3ce post_mortem.analyze {\"avg_cost\": 100.0}",
-  "lock=0 atomic=0 books=c1fe8ea3ce post_mortem.save",
-  "lock=0 atomic=0 books=c1fe8ea3ce learning.apply_weights",
-  "lock=0 atomic=0 books=c1fe8ea3ce recent_trades",
-  "lock=0 atomic=0 books=c1fe8ea3ce reflection.llm {\"regime\": \"UP\", \"trades\": 1}",
-  "lock=0 atomic=0 books=c1fe8ea3ce trace.attach_execute_step {\"drops\": [], \"fills\": [\"AAA\"]}",
-  "lock=0 atomic=0 books=c1fe8ea3ce evaluation.human_decisions",
-  "lock=0 atomic=0 books=c1fe8ea3ce evaluation.execution",
-  "lock=0 atomic=0 books=c1fe8ea3ce evaluation.cycle_closed {\"decision_origin\": \"ai_model\", \"disposition\": \"FILLED\"}",
-  "lock=0 atomic=0 books=c1fe8ea3ce journal.finalize {\"drops\": 0, \"transactions\": 1}"
+  "lock=3 atomic=1 books=9f662d802a lock.release",
+  "lock=2 atomic=1 books=9f662d802a books.remove_position \"AAA\"",
+  "lock=2 atomic=1 books=9f662d802a books.save_positions",
+  "lock=2 atomic=1 books=9f662d802a lock.wait",
+  "lock=3 atomic=1 books=9f662d802a lock.held",
+  "lock=3 atomic=1 books=5854c56769 lock.release",
+  "lock=2 atomic=0 books=5854c56769 lock.release",
+  "lock=1 atomic=0 books=5854c56769 atomic.exit",
+  "lock=1 atomic=0 books=5854c56769 lock.release",
+  "lock=0 atomic=0 books=5854c56769 verify_ledger",
+  "lock=0 atomic=0 books=5854c56769 alerts.set {\"kind\": \"ledger_divergence\", \"lines\": []}",
+  "lock=0 atomic=0 books=5854c56769 post_mortem.analyze {\"avg_cost\": 100.0}",
+  "lock=0 atomic=0 books=5854c56769 post_mortem.save",
+  "lock=0 atomic=0 books=5854c56769 learning.apply_weights",
+  "lock=0 atomic=0 books=5854c56769 recent_trades",
+  "lock=0 atomic=0 books=5854c56769 reflection.llm {\"regime\": \"UP\", \"trades\": 1}",
+  "lock=0 atomic=0 books=5854c56769 trace.attach_execute_step {\"drops\": [], \"fills\": [\"AAA\"]}",
+  "lock=0 atomic=0 books=5854c56769 evaluation.human_decisions",
+  "lock=0 atomic=0 books=5854c56769 evaluation.execution",
+  "lock=0 atomic=0 books=5854c56769 evaluation.cycle_closed {\"decision_origin\": \"ai_model\", \"disposition\": \"FILLED\"}",
+  "lock=0 atomic=0 books=5854c56769 journal.finalize {\"drops\": 0, \"transactions\": 1}"
  ],
  "files_changed": {
   "pipeline_status/_test_pipeline_golden.json": [
@@ -188,7 +188,7 @@
   "portfolios/_test_pipeline_golden/transactions.csv": [
    "transaction_id,date,ticker,action,shares,price,decision_price,total_value,stop_loss,take_profit,reason,regime_at_entry,composite_score,factor_scores,signal_rank,trade_rationale,source_proposal_id,source_trace_id,heat_at_entry,market_cap_at_entry_m",
    "seed-aaa,2026-04-01T10:00:00,AAA,BUY,100,100.0,100.0,10000.0,80.0,150.0,MIGRATION,BULL,70.0,{},1,{},,,,",
-   "00000002,2026-10-28T09:35:00,AAA,SELL,100,94.0,94.0,9400.0,,,INTELLIGENCE,,,,,\"{\"\"ai_decision\"\": \"\"APPROVE\"\", \"\"ai_confidence\"\": null, \"\"ai_reasoning\"\": \"\"exit\"\", \"\"mandate_fit\"\": null, \"\"ai_model\"\": \"\"\"\", \"\"quant_reason\"\": \"\"AI allocation\"\", \"\"regime\"\": \"\"BULL\"\", \"\"top_factors\"\": [], \"\"fill_price_source\"\": \"\"yfinance\"\", \"\"fill_quote_at\"\": \"\"\"\", \"\"fill_quote_age_seconds\"\": null, \"\"fill_quote_session\"\": \"\"OPEN\"\", \"\"fill_quote_is_live\"\": true, \"\"fill_quote_policy\"\": \"\"live_cross_checked\"\"}\",p-sell-aaa,trace-golden,,",
+   "00000002,2026-10-28T09:35:00,AAA,SELL,100,94.0,94.0,9400.0,,,INTELLIGENCE,,,,,\"{\"\"ai_decision\"\": \"\"APPROVE\"\", \"\"ai_confidence\"\": null, \"\"ai_reasoning\"\": \"\"exit\"\", \"\"mandate_fit\"\": null, \"\"ai_model\"\": \"\"\"\", \"\"quant_reason\"\": \"\"AI allocation\"\", \"\"regime\"\": \"\"BULL\"\", \"\"top_factors\"\": [], \"\"fill_price_source\"\": \"\"yfinance\"\", \"\"fill_quote_at\"\": \"\"\"\", \"\"fill_quote_age_seconds\"\": null, \"\"fill_quote_session\"\": \"\"OPEN\"\", \"\"fill_quote_is_live\"\": true, \"\"fill_quote_policy\"\": \"\"live_cross_checked\"\", \"\"exit_reason\"\": null}\",p-sell-aaa,trace-golden,,",
    ""
   ]
  },
@@ -245,7 +245,7 @@
       "take_profit": "",
       "ticker": "AAA",
       "total_value": 9400.0,
-      "trade_rationale": "{\"ai_decision\": \"APPROVE\", \"ai_confidence\": null, \"ai_reasoning\": \"exit\", \"mandate_fit\": null, \"ai_model\": \"\", \"quant_reason\": \"AI allocation\", \"regime\": \"BULL\", \"top_factors\": [], \"fill_price_source\": \"yfinance\", \"fill_quote_at\": \"\", \"fill_quote_age_seconds\": null, \"fill_quote_session\": \"OPEN\", \"fill_quote_is_live\": true, \"fill_quote_policy\": \"live_cross_checked\"}",
+      "trade_rationale": "{\"ai_decision\": \"APPROVE\", \"ai_confidence\": null, \"ai_reasoning\": \"exit\", \"mandate_fit\": null, \"ai_model\": \"\", \"quant_reason\": \"AI allocation\", \"regime\": \"BULL\", \"top_factors\": [], \"fill_price_source\": \"yfinance\", \"fill_quote_at\": \"\", \"fill_quote_age_seconds\": null, \"fill_quote_session\": \"OPEN\", \"fill_quote_is_live\": true, \"fill_quote_policy\": \"live_cross_checked\", \"exit_reason\": null}",
       "transaction_id": "00000002"
      }
     ]

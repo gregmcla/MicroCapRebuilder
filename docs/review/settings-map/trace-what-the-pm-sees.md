@@ -124,7 +124,7 @@ Global switches:
 | 26 | CAPITAL PRESERVATION (:1137-1153) | Buys halted, or size × multiplier | `risk_management.capital_preservation.{enabled, triggers.drawdown_threshold_pct=10, risk_score_threshold=40, actions.halt_new_buys=True, reduce_position_size_multiplier=0.5}` | Yes, and enforced |
 | 27 | HARD CONSTRAINTS (:1955-1960) | Cash cap, stop and target required, whole shares, use decision_price, **mandate_fit citation rule** | as above | "If the displayed facts cannot support your claim, do not buy it." |
 | 28 | YOUR AUTHORITY (:1962-1974) | You may buy low scores, skip high scores, make 0 buys, trim | none | Trim guidance: "A winner has run hard ... (sell 25-50%)" |
-| 29 | STOP BREACHES (:1976-1980) | The label is authoritative; breach claims get rejected mechanically | none | Anti-error |
+| 29 | STOP BREACHES (:1976-1980) | The label is authoritative; a `stop_hit` sell the risk layer did not flag is kept with a warning (it used to be rejected on a keyword match) | none | Anti-error |
 | 30 | REENTRY GUARD GUIDANCE (:1916-1924) | "treat it as guilty until proven innocent"; no re-buy within 7 days without improvement | memory on | **Yes, against re-buys** |
 | 31 | JSON format and DECISION NOTES (:1984-2022) | Output schema; notes ≤300-400 words | none | No |
 
@@ -138,7 +138,7 @@ Global switches:
 2. **Sells** (validated first):
    - not held → dropped
    - non-numeric shares or price, or shares < 1 → dropped
-   - **phantom stop-breach guard:** if the reasoning claims a breach that Layer 1 did not flag and now > stop (or the data is missing), the sell is kept and carries a warning the operator reads in Trade Review (changed 2026-12-21; it used to be dropped); it is left out of accept-all and `mcr approve --yes` and must be decided on its own (`_validate_ai_sells` in `ai_allocator.py`)
+   - **phantom stop-breach guard:** every sell carries a required `exit_reason` from a fixed list (`scripts/exit_reasons.py`). Only `stop_hit` is checked: if the risk layer did not flag the ticker and now > stop (or the data is missing), the sell is kept and carries a warning the operator reads in Trade Review (changed 2026-12-21; it used to be dropped on a keyword match of the reasoning); it is left out of accept-all and `mcr approve --yes` and must be decided on its own (`_validate_ai_sells` in `ai_allocator.py`). A missing or unknown reason is kept unchecked and shown as "Reason not given"
    - price pinned to the held price on >5% drift
    - shares capped to the holding
 3. **Buy budget** = cash + *validated* sell proceeds − `min_cash_pct` reserve (:2226-2232).

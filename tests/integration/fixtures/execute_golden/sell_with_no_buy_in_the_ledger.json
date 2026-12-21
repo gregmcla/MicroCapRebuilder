@@ -24,24 +24,24 @@
   "lock=2 atomic=1 books=3495c34f41 books.save_transactions [\"SELL AAA 100\"]",
   "lock=2 atomic=1 books=3495c34f41 lock.wait",
   "lock=3 atomic=1 books=3495c34f41 lock.held",
-  "lock=3 atomic=1 books=b47ce88396 lock.release",
-  "lock=2 atomic=1 books=b47ce88396 books.remove_position \"AAA\"",
-  "lock=2 atomic=1 books=b47ce88396 books.save_positions",
-  "lock=2 atomic=1 books=b47ce88396 lock.wait",
-  "lock=3 atomic=1 books=b47ce88396 lock.held",
-  "lock=3 atomic=1 books=bf9b937f85 lock.release",
-  "lock=2 atomic=0 books=bf9b937f85 lock.release",
-  "lock=1 atomic=0 books=bf9b937f85 atomic.exit",
-  "lock=1 atomic=0 books=bf9b937f85 lock.release",
-  "lock=0 atomic=0 books=bf9b937f85 verify_ledger",
-  "lock=0 atomic=0 books=bf9b937f85 alerts.set {\"kind\": \"ledger_divergence\", \"lines\": [\"_test_pipeline_golden: AAA ledger-derived shares NEGATIVE (-100) — phantom sell in ledger\"]}",
-  "lock=0 atomic=0 books=bf9b937f85 learning.apply_weights",
-  "lock=0 atomic=0 books=bf9b937f85 recent_trades",
-  "lock=0 atomic=0 books=bf9b937f85 trace.attach_execute_step {\"drops\": [], \"fills\": [\"AAA\"]}",
-  "lock=0 atomic=0 books=bf9b937f85 evaluation.human_decisions",
-  "lock=0 atomic=0 books=bf9b937f85 evaluation.execution",
-  "lock=0 atomic=0 books=bf9b937f85 evaluation.cycle_closed {\"decision_origin\": \"ai_model\", \"disposition\": \"FILLED\"}",
-  "lock=0 atomic=0 books=bf9b937f85 journal.finalize {\"drops\": 0, \"transactions\": 1}"
+  "lock=3 atomic=1 books=0dfb4454b6 lock.release",
+  "lock=2 atomic=1 books=0dfb4454b6 books.remove_position \"AAA\"",
+  "lock=2 atomic=1 books=0dfb4454b6 books.save_positions",
+  "lock=2 atomic=1 books=0dfb4454b6 lock.wait",
+  "lock=3 atomic=1 books=0dfb4454b6 lock.held",
+  "lock=3 atomic=1 books=df2da7b4e5 lock.release",
+  "lock=2 atomic=0 books=df2da7b4e5 lock.release",
+  "lock=1 atomic=0 books=df2da7b4e5 atomic.exit",
+  "lock=1 atomic=0 books=df2da7b4e5 lock.release",
+  "lock=0 atomic=0 books=df2da7b4e5 verify_ledger",
+  "lock=0 atomic=0 books=df2da7b4e5 alerts.set {\"kind\": \"ledger_divergence\", \"lines\": [\"_test_pipeline_golden: AAA ledger-derived shares NEGATIVE (-100) — phantom sell in ledger\"]}",
+  "lock=0 atomic=0 books=df2da7b4e5 learning.apply_weights",
+  "lock=0 atomic=0 books=df2da7b4e5 recent_trades",
+  "lock=0 atomic=0 books=df2da7b4e5 trace.attach_execute_step {\"drops\": [], \"fills\": [\"AAA\"]}",
+  "lock=0 atomic=0 books=df2da7b4e5 evaluation.human_decisions",
+  "lock=0 atomic=0 books=df2da7b4e5 evaluation.execution",
+  "lock=0 atomic=0 books=df2da7b4e5 evaluation.cycle_closed {\"decision_origin\": \"ai_model\", \"disposition\": \"FILLED\"}",
+  "lock=0 atomic=0 books=df2da7b4e5 journal.finalize {\"drops\": 0, \"transactions\": 1}"
  ],
  "files_changed": {
   "pipeline_status/_test_pipeline_golden.json": [
@@ -182,7 +182,7 @@
   ],
   "portfolios/_test_pipeline_golden/transactions.csv": [
    "transaction_id,date,ticker,action,shares,price,decision_price,total_value,stop_loss,take_profit,reason,regime_at_entry,composite_score,factor_scores,signal_rank,trade_rationale,source_proposal_id,source_trace_id,heat_at_entry,market_cap_at_entry_m",
-   "00000002,2026-10-28T11:00:00,AAA,SELL,100,100.0,100.0,10000.0,,,INTELLIGENCE,,,,,\"{\"\"ai_decision\"\": \"\"APPROVE\"\", \"\"ai_confidence\"\": null, \"\"ai_reasoning\"\": \"\"exit\"\", \"\"mandate_fit\"\": null, \"\"ai_model\"\": \"\"\"\", \"\"quant_reason\"\": \"\"AI allocation\"\", \"\"regime\"\": \"\"BULL\"\", \"\"top_factors\"\": [], \"\"fill_price_source\"\": \"\"yfinance\"\", \"\"fill_quote_at\"\": \"\"\"\", \"\"fill_quote_age_seconds\"\": null, \"\"fill_quote_session\"\": \"\"OPEN\"\", \"\"fill_quote_is_live\"\": true, \"\"fill_quote_policy\"\": \"\"live_cross_checked\"\"}\",p-sell-aaa,trace-golden,,",
+   "00000002,2026-10-28T11:00:00,AAA,SELL,100,100.0,100.0,10000.0,,,INTELLIGENCE,,,,,\"{\"\"ai_decision\"\": \"\"APPROVE\"\", \"\"ai_confidence\"\": null, \"\"ai_reasoning\"\": \"\"exit\"\", \"\"mandate_fit\"\": null, \"\"ai_model\"\": \"\"\"\", \"\"quant_reason\"\": \"\"AI allocation\"\", \"\"regime\"\": \"\"BULL\"\", \"\"top_factors\"\": [], \"\"fill_price_source\"\": \"\"yfinance\"\", \"\"fill_quote_at\"\": \"\"\"\", \"\"fill_quote_age_seconds\"\": null, \"\"fill_quote_session\"\": \"\"OPEN\"\", \"\"fill_quote_is_live\"\": true, \"\"fill_quote_policy\"\": \"\"live_cross_checked\"\", \"\"exit_reason\"\": null}\",p-sell-aaa,trace-golden,,",
    ""
   ]
  },
@@ -239,7 +239,7 @@
       "take_profit": "",
       "ticker": "AAA",
       "total_value": 10000.0,
-      "trade_rationale": "{\"ai_decision\": \"APPROVE\", \"ai_confidence\": null, \"ai_reasoning\": \"exit\", \"mandate_fit\": null, \"ai_model\": \"\", \"quant_reason\": \"AI allocation\", \"regime\": \"BULL\", \"top_factors\": [], \"fill_price_source\": \"yfinance\", \"fill_quote_at\": \"\", \"fill_quote_age_seconds\": null, \"fill_quote_session\": \"OPEN\", \"fill_quote_is_live\": true, \"fill_quote_policy\": \"live_cross_checked\"}",
+      "trade_rationale": "{\"ai_decision\": \"APPROVE\", \"ai_confidence\": null, \"ai_reasoning\": \"exit\", \"mandate_fit\": null, \"ai_model\": \"\", \"quant_reason\": \"AI allocation\", \"regime\": \"BULL\", \"top_factors\": [], \"fill_price_source\": \"yfinance\", \"fill_quote_at\": \"\", \"fill_quote_age_seconds\": null, \"fill_quote_session\": \"OPEN\", \"fill_quote_is_live\": true, \"fill_quote_policy\": \"live_cross_checked\", \"exit_reason\": null}",
       "transaction_id": "00000002"
      }
     ]

@@ -175,6 +175,7 @@ def build_reconciliation(claim_set: list, transactions: list,
                 "shares": tx.get("shares"),
                 "price": tx.get("price"),
                 "transaction_id": tx.get("transaction_id"),
+                "exit_reason": c.get("exit_reason"),
             })
         else:
             reason = (c.get("validation_status")
@@ -186,6 +187,7 @@ def build_reconciliation(claim_set: list, transactions: list,
                 "action": c.get("action_type"),
                 "shares": c.get("shares"),
                 "reason": reason,
+                "exit_reason": c.get("exit_reason"),
             })
     return {"executed": executed, "not_executed": not_executed}
 

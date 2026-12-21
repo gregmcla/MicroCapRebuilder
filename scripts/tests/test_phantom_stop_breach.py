@@ -22,12 +22,14 @@ buffer left; the model computed a "marginal breach" at $77.28).
 
 These tests lock down three things:
   1. The prompt labels entry vs NOW distinctly and precomputes the stop verdict.
-  2. A sell claiming a stop breach on a non-breached position is KEPT but
-     carries a warning the operator reads in Trade Review (2026-12-21: it used
-     to be dropped, which blocked 23 of 37 PM sells with no clear true positive
-     and could sink a buy that needed its slot).
+  2. A sell the PM gives the exit reason `stop_hit` on a non-breached position
+     is KEPT but carries a warning the operator reads in Trade Review
+     (2026-12-21: it used to be dropped, which blocked 23 of 37 PM sells with no
+     clear true positive and could sink a buy that needed its slot). The check
+     used to read the free-text reasoning for stop wording; it now reads the
+     structured `exit_reason` the PM must choose, and prose is never searched.
   3. The invariant: current_price > stop_loss can NEVER produce an UNWARNED
-     stop-driven sale, for any position, ever.
+     `stop_hit` sale, for any position, ever.
 """
 
 import sys
@@ -40,7 +42,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from ai_allocator import (  # noqa: E402
     _build_allocation_prompt,
-    _claims_stop_breach,
     _validate_allocation,
 )
 from market_regime import MarketRegime  # noqa: E402
@@ -136,55 +137,79 @@ def test_prompt_states_zero_breaches_when_risk_layer_flags_nothing():
     assert "ZERO stop" in prompt
 
 
-# ─── 2. Stop-claim detection ─────────────────────────────────────────────────
+# ─── 2. The exit reason, not the wording, decides ────────────────────────────
 
-@pytest.mark.parametrize("text", [
-    # The verbatim APPF rationale that executed the bad trade:
+# Free-text that the old keyword check read as a stop breach (including the
+# verbatim APPF rationale) or tripped on by accident. With any other reason
+# chosen, none of it is checked.
+_STOP_SOUNDING_TEXT = [
     "STOP BREACH: entry $167.84, stop $161.58, now trading ~$156.76 (-6.6% in 2d) "
     "— cleanly through my hard stop by ~3%. Honoring the stop, not churning.",
     "Fixed stop $228.33 broken, price $221.64, P&L -9.6%. Firing the stop.",
-    "Regime stop $346.49 broken, P&L -8.9%.",
-    "Trailing preservation stop triggered — price far below the tightened stop.",
-    "stopped out",
-    "price broke below my stop",
-    "hit the stop loss",
-])
-def test_claims_stop_breach_detects(text):
-    assert _claims_stop_breach(text) is True
+    "Exiting ahead of a pending stop-out on Monday.",
+    "Price stays under the trailing stop until the print; selling now.",
+    "NOT a stop breach — grinding 0.4% above its stop, dead money at day 17.",
+    "Exiting on thesis grounds, not because of a stop breach.",
+]
 
 
-@pytest.mark.parametrize("text", [
-    "Momentum fade — 3 closes below 5d SMA, no catalyst.",
-    "Trimming to reduce a 16.5% concentration in a single name.",
-    "Thesis broken: revenue guidance cut, gross margin compressing.",
-    "Rotating into a better template fit.",
-    "",
-])
-def test_claims_stop_breach_ignores_non_stop_rationales(text):
-    assert _claims_stop_breach(text) is False
+@pytest.mark.parametrize("reason", ["thesis_broken", "lock_gains", "make_room",
+                                    "risk_flag", "mandate_drift"])
+@pytest.mark.parametrize("text", _STOP_SOUNDING_TEXT)
+def test_stop_wording_never_triggers_a_check_under_another_reason(reason, text):
+    sells = _validate_sell(APPF, text, exit_reason=reason)
+    assert len(sells) == 1
+    assert "warnings" not in sells[0]
+    assert sells[0]["exit_reason"] == reason
 
 
-@pytest.mark.parametrize("text", [
-    "A single bad session could trigger the stop.",
-    "Holding over the weekend invites a gap-down stop-out on Monday.",
-    "Locking in the loss now is preferable to a likely stop-triggered sale at worse prices.",
-    "Down 6.3% with price only 1.8% above its stop; exiting before it breaks.",
-    "Full exit: price is 1.8% above its volatility stop. Holding over a weekend "
-    "invites a gap-down stop-out on Monday; selling now is preferable to a likely "
-    "stop-triggered sale at a worse price.",
-])
-def test_prospective_stop_risk_is_not_a_breach_claim(text):
-    """Future stop risk can justify an exit without claiming a past breach."""
-    assert _claims_stop_breach(text) is False
+@pytest.mark.parametrize("given", [None, "", "stop_loss", "STOP HIT", "sprint_close_out",
+                                   "risk_layer", 7, ["stop_hit"]])
+@pytest.mark.parametrize("text", _STOP_SOUNDING_TEXT[:2])
+def test_missing_or_unknown_reason_is_kept_unchecked_and_recorded_absent(given, text, caplog):
+    """An old-format answer, or a model that ignored the schema, costs a label,
+    not the sell: no stop check, no drop, one log line for the sell."""
+    import logging
+    with caplog.at_level(logging.WARNING):
+        sells = _validate_sell(APPF, text, exit_reason=given)
+    assert len(sells) == 1
+    assert "warnings" not in sells[0]
+    assert sells[0]["exit_reason"] is None
+    logged = [r for r in caplog.records if "pm_sell_exit_reason_absent" in r.getMessage()]
+    assert len(logged) == 1 and "APPF" in logged[0].getMessage()
 
 
-# ─── 3. Mechanical rejection ─────────────────────────────────────────────────
+def test_reason_id_is_matched_without_regard_to_case_or_padding():
+    (sell,) = _validate_sell(APPF, "x", exit_reason="  Thesis_Broken ")
+    assert sell["exit_reason"] == "thesis_broken"
 
-def _validate_sell(pos, reasoning, triggered=None):
+
+def test_a_sell_with_no_reason_key_at_all_is_kept():
+    (sell,) = _validate_allocation(
+        {"allocation_plan": [], "sells": [{
+            "ticker": "APPF", "shares": 10, "price": 167.84, "reasoning": "old format"}]},
+        available_cash=0.0, total_equity=1_000_000.0, scored_candidates=[],
+        held_tickers={"APPF"}, held_shares_map={"APPF": 10},
+        held_price_map={"APPF": 167.84}, held_stop_map={"APPF": 161.58},
+        triggered_stop_tickers=set(),
+    )[1]
+    assert sell["exit_reason"] is None and "warnings" not in sell
+
+
+def test_the_keyword_detector_is_gone():
+    import ai_allocator
+    assert not hasattr(ai_allocator, "_claims_stop_breach")
+    assert not hasattr(ai_allocator, "_STOP_CLAIM_RE")
+
+
+# ─── 3. A doubted stop_hit is warned, never dropped ─────────────────────────────────────────────────
+
+def _validate_sell(pos, reasoning, triggered=None, exit_reason="thesis_broken"):
     return _validate_allocation(
         {"allocation_plan": [], "sells": [{
             "ticker": pos["ticker"], "shares": pos["shares"],
             "price": pos["current_price"], "reasoning": reasoning,
+            "exit_reason": exit_reason,
         }]},
         available_cash=1_310_000.0,
         total_equity=5_800_000.0,
@@ -204,6 +229,7 @@ def test_phantom_stop_breach_sell_is_kept_with_a_warning(pos):
         pos,
         f"STOP BREACH: cleanly through my hard stop of ${pos['stop_loss']:.2f}. "
         f"Honoring the stop — cut losers fast.",
+        exit_reason="stop_hit",
     )
     assert len(sells) == 1, f"{pos['ticker']} sell must reach the operator"
     (warning,) = sells[0]["warnings"]
@@ -222,13 +248,14 @@ def test_non_stop_rationale_still_allowed_on_same_position(pos):
     assert len(sells) == 1
     assert sells[0]["ticker"] == pos["ticker"]
     assert "warnings" not in sells[0]
+    assert sells[0]["exit_reason"] == "thesis_broken"
 
 
 @pytest.mark.parametrize("pos", [APPF, ETSY], ids=["APPF", "ETSY"])
 def test_risk_layer_flagged_stop_breach_is_allowed(pos):
     """When the risk layer confirms the breach, the sell goes through."""
     sells = _validate_sell(pos, "Stop breached — honoring it.",
-                           triggered={pos["ticker"]})
+                           triggered={pos["ticker"]}, exit_reason="stop_hit")
     assert len(sells) == 1
     assert "warnings" not in sells[0]
 
@@ -236,7 +263,8 @@ def test_risk_layer_flagged_stop_breach_is_allowed(pos):
 def test_genuine_breach_below_stop_is_allowed():
     """current < stop: a stop-breach rationale is true and must execute."""
     breached = {**APPF, "current_price": 155.00}
-    sells = _validate_sell(breached, "Stop breach — price through $161.58.")
+    sells = _validate_sell(breached, "Stop breach — price through $161.58.",
+                           exit_reason="stop_hit")
     assert len(sells) == 1
     assert "warnings" not in sells[0]
 
@@ -251,20 +279,19 @@ def test_genuine_breach_below_stop_is_allowed():
     (0.51, 0.50),       # sub-dollar
 ])
 def test_invariant_price_above_stop_never_yields_unwarned_stop_driven_sale(now, stop):
-    """current_price > stop_loss ⇒ no UNWARNED stop-justified sale, for any values.
+    """current_price > stop_loss ⇒ no UNWARNED `stop_hit` sale, for any values.
 
-    Swept across a range of stop-breach phrasings so the guard can't be
-    defeated by rewording the rationale.
+    Swept across wordings (including none) so the warning cannot be dodged by
+    what the PM writes: it follows the reason it chose, not its prose.
     """
     pos = {"ticker": "TEST", "shares": 100, "current_price": now, "stop_loss": stop}
     for phrasing in (
         "STOP BREACH — cut it.",
-        "stop loss triggered",
-        "price broke through my hard stop",
-        "stopped out, honoring the stop",
-        "Fixed stop broken. Firing the stop, no exceptions.",
+        "cutting the loser",
+        "",
+        "Thesis broken, rotating.",
     ):
-        sells = _validate_sell(pos, phrasing)
+        sells = _validate_sell(pos, phrasing, exit_reason="stop_hit")
         assert len(sells) == 1 and sells[0]["warnings"], f"no warning on: {phrasing!r}"
 
 
@@ -311,6 +338,7 @@ def test_a_real_breach_of_the_operative_stop_carries_no_warning():
         {"allocation_plan": [], "sells": [{
             "ticker": "BRO", "shares": 11523, "price": 63.50,
             "reasoning": "Trailing/regime stop triggered — honoring the stop.",
+            "exit_reason": "stop_hit",
         }]},
         available_cash=0.0, total_equity=5_800_000.0, scored_candidates=[],
         held_tickers={"BRO"}, held_shares_map={"BRO": 11523},
@@ -327,6 +355,7 @@ def test_guard_still_warns_when_above_the_operative_stop():
         {"allocation_plan": [], "sells": [{
             "ticker": "BRO", "shares": 11523, "price": 65.47,
             "reasoning": "Stop breach — cutting.",
+            "exit_reason": "stop_hit",
         }]},
         available_cash=0.0, total_equity=5_800_000.0, scored_candidates=[],
         held_tickers={"BRO"}, held_shares_map={"BRO": 11523},
@@ -341,70 +370,6 @@ def test_guard_still_warns_when_above_the_operative_stop():
     )
 
 
-@pytest.mark.parametrize("text", [
-    # Real rationales from the 611-sell audit that must NOT read as breach claims.
-    "Underperforming energy position (-4.3%) approaching stop. Replacing with a better fit.",
-    "NUVB is at -6.1% P&L, dangerously close to the $3.98 stop loss.",
-])
-def test_approaching_a_stop_is_not_a_breach_claim(text):
-    """`\\b(?:under)\\w*` matched 'Underperforming' and flagged unrelated sells."""
-    assert _claims_stop_breach(text) is False
-
-
-@pytest.mark.parametrize("text", [
-    # Verbatim live rationales blocked 2026-07-22..26 across max / max2 /
-    # asymmetric-catalyst-hunters / quiet-strength. Every one DISCLAIMS a breach
-    # — the model was obeying "the risk-layer label is the only authority" — and
-    # the disclaimer itself tripped the guard. 11/11 blocks, 0 true positives.
-    "NOT a stop breach (NOW is 4.8% above the governing regime stop) — exiting on "
-    "thesis/event grounds exactly as my journal pre-planned.",
-    "Decisive de-risk, NOT a stop-breach claim (label says NOT BREACHED, 1.9% above "
-    "stop). Selling on broken-thesis grounds.",
-    "Completing the exit I already flagged (session 17/18) that never executed. NOT a "
-    "stop breach — NOW $66.19 sits 2.6% above stop. Selling on thesis grounds.",
-    "NOT a stop breach — grinding 0.4% above its $51.52 stop, dead money at day 17.",
-    # Full verbatim: disclaims TWICE, and the trailing "No stop-breach claim."
-    # is a second, differently-negated mention that must also not arm the guard.
-    "Dead-money laggard cull at day 19, -6.7% and sitting 0.3% above its stop (NOT a "
-    "stop breach — proactive exit). This is my legitimate laggard-cull pattern, not "
-    "churn: 19 days held with no thesis progress, consumer-cyclical name pinned at "
-    "the stop line in a softening, momentum-inverted tape. It will almost certainly "
-    "trigger mechanically next weak tick; taking it off proactively frees capital "
-    "and cuts position count back toward my 4-6 mandate. No stop-breach claim.",
-    "NOT a stop breach — PRSU is 1.6% above its $51.52 stop and I am not claiming "
-    "otherwise. This is a deliberate day-19 laggard cull.",
-    "NOT a stop breach — this is a negative-catalyst exit. Q3 print is imminent.",
-    "NOT a stop breach (stop 5.6% below). Selling on my core DNA rule: popularity "
-    "is the exit.",
-    "Trimming ~half (not a stop breach — stop 1.3% below). Momentum-only PE99 "
-    "heading into a binary 7/30 earnings print.",
-    # 2026-12-21 Quiet Strength AMPH, verbatim: a causal denial longer than the
-    # short negation window. Blocking it also cost the buy that needed the slot.
-    "The risk layer flagged AMPH for quality deterioration (score 73 to 52) with a "
-    "50% partial exit. I am exiting the full position because the thesis no longer "
-    "fits the mandate, not because of a stop breach. The stop is not breached. It is "
-    "no longer making fresh highs (20d -3.9%, RSI 42.5) and it is only 5.1% of the "
-    "book.",
-    "Exiting on thesis grounds, not due to a stop breach.",
-    "Selling on thesis grounds rather than a stop breach.",
-])
-def test_disclaimed_breach_is_not_a_breach_claim(text):
-    """A NEGATED mention ('NOT a stop breach') asserts the opposite of a breach.
-    Blocking on it punished the model for stating the guard's own precondition."""
-    assert _claims_stop_breach(text) is False
-
-
-@pytest.mark.parametrize("text", [
-    # A negation elsewhere in the rationale must NOT disarm a real breach claim.
-    "Thesis is not intact. Stop $161.58 broken, now $156.76.",
-    "No bounce, no catalyst, stop broken at $228.33.",
-    "Not trimming — full exit. Cleanly through my hard stop by ~3%.",
-    "Not because of earnings: stop breached at $41.20, now $40.10.",
-])
-def test_unrelated_negation_does_not_disarm_the_guard(text):
-    assert _claims_stop_breach(text) is True
-
-
 @pytest.mark.parametrize("pos", [APPF, ETSY], ids=["APPF", "ETSY"])
 def test_disclaimed_breach_sell_executes_on_thesis_grounds(pos):
     """End-to-end: the BRO sell blocked 5x over 4 days survives, with no warning."""
@@ -412,6 +377,7 @@ def test_disclaimed_breach_sell_executes_on_thesis_grounds(pos):
         pos,
         "NOT a stop breach (NOW is 4.8% above the governing regime stop) — exiting "
         "ahead of Monday Q2 earnings on a negative-expectancy sector.",
+        exit_reason="risk_flag",
     )
     assert [s["ticker"] for s in sells] == [pos["ticker"]]
     assert sells[0]["shares"] == pos["shares"]
@@ -427,6 +393,7 @@ def test_breach_claim_on_stopless_position_is_warned_as_unverifiable():
         {"allocation_plan": [], "sells": [{
             "ticker": "NOSTOP", "shares": 100, "price": 50.0,
             "reasoning": "Stop breach — cutting the loser.",
+            "exit_reason": "stop_hit",
         }]},
         available_cash=1_000_000.0, total_equity=5_000_000.0, scored_candidates=[],
         held_tickers={"NOSTOP"}, held_shares_map={"NOSTOP": 100},
@@ -447,6 +414,7 @@ def test_breach_claim_with_no_live_price_is_warned_as_unverifiable():
         {"allocation_plan": [], "sells": [{
             "ticker": "NOPX", "shares": 100, "price": 50.0,
             "reasoning": "Fixed stop broken — firing the stop.",
+            "exit_reason": "stop_hit",
         }]},
         available_cash=1_000_000.0, total_equity=5_000_000.0, scored_candidates=[],
         held_tickers={"NOPX"}, held_shares_map={"NOPX": 100},
@@ -490,6 +458,7 @@ def test_warned_sell_still_funds_a_buy_at_analyze_time():
             "sells": [{
                 "ticker": "APPF", "shares": 4982, "price": 175.0,
                 "reasoning": "STOP BREACH — cleanly through my hard stop.",
+                "exit_reason": "stop_hit",
             }],
         },
         available_cash=500_000.0, total_equity=5_800_000.0,
@@ -579,21 +548,23 @@ def test_validated_sell_proceeds_do_fund_a_buy():
 def test_warning_is_carried_onto_the_reviewed_action():
     from ai_allocator import _convert_to_reviewed_actions
 
-    sells = _validate_sell(APPF, "STOP BREACH — cut it.")
+    sells = _validate_sell(APPF, "STOP BREACH — cut it.", exit_reason="stop_hit")
     (action,) = _convert_to_reviewed_actions([], sells, MarketRegime.SIDEWAYS)
     assert action.warnings == sells[0]["warnings"] and action.warnings
     assert action.decision == "APPROVE"
+    assert action.exit_reason == "stop_hit"
 
     (clean,) = _convert_to_reviewed_actions(
         [], _validate_sell(APPF, "Thesis broken — rotating out."), MarketRegime.SIDEWAYS)
     assert clean.warnings == []
+    assert clean.exit_reason == "thesis_broken"
 
 
 def test_kept_sell_is_not_reported_as_dropped_and_labels_stay_accurate():
     from ai_allocator import _convert_to_reviewed_actions, _rejected_proposals
 
     kept = {"ticker": "APPF", "shares": 10, "price": 167.84,
-            "reasoning": "STOP BREACH", "_proposal_id": "kept"}
+            "reasoning": "STOP BREACH", "exit_reason": "stop_hit", "_proposal_id": "kept"}
     gone = {"ticker": "NOPE", "shares": 10, "price": 5.0,
             "reasoning": "x", "_proposal_id": "gone"}
     sells = _validate_allocation(

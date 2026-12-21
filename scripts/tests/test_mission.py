@@ -422,9 +422,10 @@ def test_close_out_sells_cover_every_holding():
     assert by["BBB"]["shares"] == 40 and by["BBB"]["_mission_close_out"]  # trim becomes a full sell
     assert by["CCC"]["shares"] == 10 and by["CCC"]["price"] == 9.0
     assert len(out) == 3
-    # The wording never claims a stop breach (the phantom-breach guard would block it).
-    from ai_allocator import _claims_stop_breach
-    assert not any(_claims_stop_breach(s["reasoning"]) for s in out)
+    # The sells the system added are labelled as the system's, never as a stop hit,
+    # so the stop check cannot touch them; the PM's own full sell keeps the PM's.
+    assert by["BBB"]["exit_reason"] == by["CCC"]["exit_reason"] == "sprint_close_out"
+    assert "exit_reason" not in by["AAA"]
     # Running: untouched.
     running = mission.build_view(BASE_CONFIG, _running(), equity=mission.Equity(1.0, True), now=NOW)
     assert mission.close_out_sells(running, pm, positions) == pm

@@ -75,7 +75,7 @@ STOP BREACHES — THE RISK LAYER IS AUTHORITATIVE (non-negotiable):
 - A position has breached its stop IF AND ONLY IF the CURRENT POSITIONS line says "STOP ... → BREACHED", or the ticker appears under POSITIONS FLAGGED BY RISK ANALYSIS with a stop trigger.
 - Do NOT derive prices yourself. "NOW $X" is the live market price. Do NOT multiply it by the P&L% — that double-counts the loss and invents a breach that does not exist. This exact error closed a healthy position at a real loss on 2026-07-22.
 - If your arithmetic disagrees with the "BREACHED / NOT BREACHED" label, the label is right and you are wrong. Say so and move on.
-- You may still sell a NOT-BREACHED position for other reasons (broken thesis, dead money, sector trim, better opportunity) — but you must justify it on those grounds and must NOT call it a stop breach. Sells whose stated reason claims a stop breach on a NOT-BREACHED position are rejected mechanically before execution.
+- You may still sell a NOT-BREACHED position for other reasons (broken thesis, dead money, sector trim, better opportunity) — but pick the exit_reason that fits (below) and do not use stop_hit for it. A stop_hit sell on a position the risk layer did not flag is shown to the operator with a warning.
 
 
 
@@ -108,6 +108,7 @@ Respond ONLY with valid JSON in this exact format (no markdown, no extra text):
       "ticker": "SYMBOL",
       "shares": 5,
       "price": 200.00,
+      "exit_reason": "thesis_broken",
       "reasoning": "Why selling — include flagged positions you agree with AND any others misaligned with strategy. For TRIMS, set shares < held quantity and explain (e.g. 'Trimming 50% to lock gains, keep half for further upside')."
     }
   ],
@@ -116,6 +117,13 @@ Respond ONLY with valid JSON in this exact format (no markdown, no extra text):
 }
 
 "allocation_plan" = new buys. "sells" = all sells you want to execute — flagged positions you agree should be sold plus any others. You propose; validation and the human retain approval authority. If no buys or sells, return empty arrays.
+Every entry in "sells", full sells and trims alike, must carry an "exit_reason": exactly one of the following. Pick the closest one and put the detail in "reasoning".
+- stop_hit: the position's stop is marked BREACHED by the risk layer (see STOP BREACHES). Use it only then.
+- thesis_broken: the reason you held it no longer stands, or it is dead money.
+- lock_gains: you are taking profit on a winner, in part or in full.
+- make_room: you are selling to fund a buy or to free a position slot.
+- risk_flag: you agree with a flag under POSITIONS FLAGGED BY RISK ANALYSIS other than a breached stop.
+- mandate_drift: the holding no longer fits your mandate, or has outgrown a size or sector limit.
 Note: buy validation uses current cash + proceeds from your sells[], so you can plan sells and buys together.
 
 DECISION NOTES: Target at most 300 words and never exceed 400 words total across every field, including subject text; at most 12 notes. These are UNVERIFIED INTENT for the post-execution finalizer, not a replacement journal. Never assert a proposal was approved or filled. Use [] when no notes are needed. Portfolio thesis: at most 150 words. Per-action reasoning: concise thesis, principal risk and invalidation; at most 1200 characters. Target 4000-6000 visible output tokens. Each decision note has subject, hypothesis, watch_condition, and invalidation string fields. Retain every required action field and exact citation.

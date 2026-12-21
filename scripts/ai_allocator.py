@@ -37,6 +37,7 @@ from llm_provider import (
     normalize_provider,
 )
 from reentry_guard import _format_reentry_block
+from exit_reasons import RISK_LAYER, STOP_HIT, normalize_exit_reason
 from macro_context import get_macro_context
 from mandate_evidence import (
     EvidenceFact,
@@ -297,6 +298,7 @@ def run_ai_allocation(
                 decision=ReviewDecision.APPROVE,
                 ai_reasoning=sell_action.reason,
                 confidence=None,
+                exit_reason=RISK_LAYER,
             ))
         # Structured return on EVERY exit — this outage branch returned a bare
         # list after the contract-2 refactor, which would have crashed the
@@ -438,6 +440,7 @@ def run_ai_allocation(
                 decision=ReviewDecision.APPROVE,
                 ai_reasoning=sell_action.reason,
                 confidence=None,
+                exit_reason=RISK_LAYER,
             )
             for sell_action in layer1_sells
         ]
@@ -879,6 +882,7 @@ def run_ai_allocation(
                     "action_type": r.original.action_type,
                     "shares": r.original.shares,
                     "price": r.original.price,
+                    "exit_reason": getattr(r, "exit_reason", None),
                     "stop_loss": r.original.stop_loss,
                     "take_profit": r.original.take_profit,
                     "accepted": True,
@@ -900,6 +904,7 @@ def run_ai_allocation(
                     "price": _rej["price"],
                     "stop_loss": _rej.get("stop_loss"),
                     "take_profit": _rej.get("take_profit"),
+                    "exit_reason": _rej.get("exit_reason"),
                     "accepted": False, "modifications": [],
                     "rejection_reason": _rej["validation_status"],
                     "mandate_evidence": _rej.get("mandate_evidence"),
@@ -957,6 +962,7 @@ def run_ai_allocation(
                     decision=ReviewDecision.APPROVE,
                     ai_reasoning=sell_action.reason,
                     confidence=None,
+                    exit_reason=RISK_LAYER,
                 ))
 
     return AllocationResult(
@@ -1013,6 +1019,11 @@ def _rejected_proposals(allocation_data: dict, ai_actions: list) -> list:
                 "stop_loss": item.get("stop_loss"),
                 "take_profit": item.get("take_profit"),
                 "validation_status": item.get("_validation_status") or validation_status,
+                "exit_reason": (
+                    normalize_exit_reason(item.get("exit_reason"),
+                                          allow_system=bool(item.get("_mission_close_out")))
+                    if action_type == "SELL" else None
+                ),
                 "mandate_fit": mandate_fit,
                 "mandate_evidence": mandate_validation,
             })
@@ -1029,6 +1040,7 @@ def _build_claim_set(allocation_data: dict, ai_actions: list) -> list:
             "shares": a.original.shares,
             "price": a.original.price,
             "validation_status": None,
+            "exit_reason": getattr(a, "exit_reason", None),
             "mandate_fit": a.original.mandate_fit,
             "mandate_evidence": (
                 a.original.mandate_fit.get("validation")
@@ -1093,92 +1105,6 @@ def _pos_float(pos, key: str) -> float:
     except (TypeError, ValueError):
         return 0.0
     return 0.0 if math.isnan(v) else v
-
-
-# Phrases that mean "this sell is justified by a stop being hit". If Claude uses
-# any of these, the risk layer is the only authority allowed to confirm it —
-# see _validate_allocation's stop-breach guard.
-# The two halves of a breach claim must sit inside one clause, so an unrelated
-# "Thesis broken. Stop $161.58" doesn't read as a breach claim. _CLAUSE is "any
-# char except a clause break", where a "." only counts as a break when it isn't
-# a decimal point — otherwise "$346.49 broken" would be split mid-price.
-_BREACH_VERB = r"breach|broke|broken|break|trigger|violat|blown|blew|hit|exceed"
-_CLAUSE = r"(?:[^.;\n]|\.(?=\d))"
-_STOP_CLAIM_RE = re.compile(
-    # "stop $346.49 broken", "stop loss triggered", "stop breach"
-    rf"\bstop\w*(?:[\s\-_]*loss(?:es)?)?\b{_CLAUSE}{{0,40}}?\b(?:{_BREACH_VERB})"
-    # "broke below my hard stop", "cleanly through my stop".
-    # `\w*` is NOT allowed after through/below/under — "Underperforming"
-    # matched "under" and flagged unrelated sells (audit of 611 live sells).
-    rf"|\b(?:{_BREACH_VERB})\w*\b{_CLAUSE}{{0,40}}?\bstop\b"
-    rf"|\b(?:through|below|under)\b{_CLAUSE}{{0,40}}?\bstop\b"
-    # "stopped out"
-    r"|\bstop\w*[\s\-_]+out\b"
-    # "honoring the stop", "firing the stop"
-    r"|\b(?:honou?r|fir)\w*[\s\-_]+(?:the|my|its|a)?[\s\-_]*stop\b",
-    re.IGNORECASE,
-)
-
-
-# A breach claim that is DENIED is not a claim. The prompt tells the PM the risk
-# layer is the only authority on breaches, so it says "NOT a stop breach" — and
-# that disclaimer used to trip the guard, blocking 11/11 live sells 2026-07-22..26
-# (BRO 5x over 4 days) with zero true positives. Only "not"/"never"/"n't" count,
-# and only immediately before the claim inside the SAME clause: "no bounce, stop
-# broken" and "Thesis is not intact. Stop $161.58 broken" must still block.
-_NEGATION_RE = re.compile(r"\b(?:not|never|n't)\b", re.IGNORECASE)
-# "not/never/n't" may sit a few words back inside the clause ("NOT a stop
-# breach"). Bare "no" only counts when it directly abuts the claim ("No
-# stop-breach claim") — otherwise "No bounce, stop broken" would disarm itself.
-# A causal denial ("not because of a stop breach", "rather than a stop breach")
-# runs past the 12-character window above, so it is matched by phrase: on
-# 2026-12-21 Quiet Strength's AMPH exit was blocked by exactly that wording,
-# which also cost the buy that needed its slot.
-_NEG_TAIL_RE = re.compile(
-    rf"(?:\b(?:not|never|n't)\b{_CLAUSE}{{0,12}}?|\bno\b[\s\-]*"
-    r"|\b(?:not|never)\s+(?:because\s+of|due\s+to|owing\s+to|on\s+account\s+of|for|over|from|on)"
-    r"\s+(?:(?:a|an|the|any|my|its)\s+)?"
-    r"|\b(?:rather\s+than|instead\s+of)\s+(?:(?:a|an|the|any)\s+)?"
-    r")[\s\-—,(]*$",
-    re.IGNORECASE,
-)
-_PROSPECTIVE_STOP_RE = re.compile(
-    r"\b(?:could|would|may|might|likely|before|approach\w*|near\w*|proximity|"
-    r"risk(?:s|ed|ing)?\s+of|invite\w*)\b[^.;\n]{0,45}$",
-    re.IGNORECASE,
-)
-_PROSPECTIVE_STOP_MATCH_RE = re.compile(
-    r"\bstop[-\s]+triggered\s+(?:sale|exit)|\bstop\w*[\s\-_]+out\b[^.;\n]{0,20}\b(?:next|future|later)\b",
-    re.IGNORECASE,
-)
-
-
-def _claims_stop_breach(reasoning: str) -> bool:
-    """True if the sell rationale ASSERTS a stop was hit/breached.
-
-    A negated mention ("NOT a stop breach", "not a stop-breach claim") asserts
-    the opposite and does not arm the guard. One un-negated claim anywhere still
-    blocks — the guard stays fail-safe.
-    """
-    if not reasoning:
-        return False
-    text = str(reasoning)
-    for m in _STOP_CLAIM_RE.finditer(text):
-        # Negation sitting inside the match ("stop (NOT a stop breach"), or
-        # directly before it ("NOT a " + "stop breach").
-        if _NEGATION_RE.search(m.group(0)):
-            continue
-        if _NEG_TAIL_RE.search(text[:m.start()]):
-            continue
-        # A forward-looking risk is not an assertion that the stop has already
-        # fired. This distinction matters for proactive exits near a stop.
-        clause_lead = text[max(0, m.start() - 55):m.start()]
-        if _PROSPECTIVE_STOP_RE.search(clause_lead):
-            continue
-        if _PROSPECTIVE_STOP_MATCH_RE.search(m.group(0)):
-            continue
-        return True  # an un-negated breach claim
-    return False
 
 
 def _format_typed_evidence(candidate: dict) -> tuple[str, str]:
@@ -2650,7 +2576,7 @@ STOP BREACHES — THE RISK LAYER IS AUTHORITATIVE (non-negotiable):
 - A position has breached its stop IF AND ONLY IF the CURRENT POSITIONS line says "STOP ... → BREACHED", or the ticker appears under POSITIONS FLAGGED BY RISK ANALYSIS with a stop trigger.
 - Do NOT derive prices yourself. "NOW $X" is the live market price. Do NOT multiply it by the P&L% — that double-counts the loss and invents a breach that does not exist. This exact error closed a healthy position at a real loss on 2026-07-22.
 - If your arithmetic disagrees with the "BREACHED / NOT BREACHED" label, the label is right and you are wrong. Say so and move on.
-- You may still sell a NOT-BREACHED position for other reasons (broken thesis, dead money, sector trim, better opportunity) — but you must justify it on those grounds and must NOT call it a stop breach. Sells whose stated reason claims a stop breach on a NOT-BREACHED position are rejected mechanically before execution.
+- You may still sell a NOT-BREACHED position for other reasons (broken thesis, dead money, sector trim, better opportunity) — but pick the exit_reason that fits (below) and do not use stop_hit for it. A stop_hit sell on a position the risk layer did not flag is shown to the operator with a warning.
 
 {_reentry_guidance}
 
@@ -2683,6 +2609,7 @@ Respond ONLY with valid JSON in this exact format (no markdown, no extra text):
       "ticker": "SYMBOL",
       "shares": 5,
       "price": 200.00,
+      "exit_reason": "thesis_broken",
       "reasoning": "Why selling — include flagged positions you agree with AND any others misaligned with strategy. For TRIMS, set shares < held quantity and explain (e.g. 'Trimming 50% to lock gains, keep half for further upside')."
     }}
   ],
@@ -2691,6 +2618,13 @@ Respond ONLY with valid JSON in this exact format (no markdown, no extra text):
 }}
 {_plan_response_required}
 "allocation_plan" = new buys. "sells" = all sells you want to execute — flagged positions you agree should be sold plus any others. You propose; validation and the human retain approval authority. If no buys or sells, return empty arrays.
+Every entry in "sells", full sells and trims alike, must carry an "exit_reason": exactly one of the following. Pick the closest one and put the detail in "reasoning".
+- stop_hit: the position's stop is marked BREACHED by the risk layer (see STOP BREACHES). Use it only then.
+- thesis_broken: the reason you held it no longer stands, or it is dead money.
+- lock_gains: you are taking profit on a winner, in part or in full.
+- make_room: you are selling to fund a buy or to free a position slot.
+- risk_flag: you agree with a flag under POSITIONS FLAGGED BY RISK ANALYSIS other than a breached stop.
+- mandate_drift: the holding no longer fits your mandate, or has outgrown a size or sector limit.
 Note: buy validation uses current cash + proceeds from your sells[], so you can plan sells and buys together.
 {_journal_instructions}"""
 
@@ -2780,10 +2714,14 @@ def _validate_ai_sells(
     triggered_stop_tickers: set,
 ) -> list:
     """Validate the AI's proposed sells against held positions, and attach a
-    warning to any that claim a stop breach the risk layer did not flag (the
-    sell is kept; the operator sees the warning). Extracted so it can run BEFORE
-    buy validation, so the buy budget reflects only proceeds from sells that
-    survive validation (audit 3.5).
+    warning to any whose stated exit reason is `stop_hit` when the risk layer
+    did not flag a breach (the sell is kept; the operator sees the warning).
+    Extracted so it can run BEFORE buy validation, so the buy budget reflects
+    only proceeds from sells that survive validation (audit 3.5).
+
+    Every sell carries an `exit_reason` from a fixed list (exit_reasons.py).
+    Only `stop_hit` is checked. A missing or unknown reason is recorded as
+    absent (None): the sell is kept, nothing is checked, and it is logged once.
     """
     ai_sells: list = []
     for sell in allocation_data.get("sells", []):
@@ -2803,19 +2741,27 @@ def _validate_ai_sells(
             print(f"  [Validate] Skipping sell {ticker}: not held")
             continue
 
-        # ── Phantom stop-breach guard (2026-07-22 incident) ──────────────────
-        # The risk layer is the sole authority on stop breaches. A sell whose
-        # rationale claims a breach the risk layer didn't flag, and that price
-        # vs stop doesn't confirm, is KEPT but carries a warning the operator
-        # reads in Trade Review before deciding. It used to be dropped: the
-        # detector is a keyword match, it fired on 23 of the 37 PM sells it saw
-        # between July and December with no clear true positive, and a dropped
-        # sell also sank the buy that needed its slot. Every trade is approved
-        # by the operator (nothing auto-executes), so the sale of 2026-07-22
-        # (APPF, $23,564.86) is a decision he now makes with the warning shown.
         reasoning = sell.get("reasoning", "AI-initiated sell")
+        # Sells the code itself generated (a sprint close-out) carry a system
+        # reason; a PM sell resolves only to one of the PM's six.
+        exit_reason = normalize_exit_reason(
+            sell.get("exit_reason"), allow_system=bool(sell.get("_mission_close_out")))
+        if exit_reason is None:
+            logging.warning("pm_sell_exit_reason_absent ticker=%s given=%r",
+                            ticker, sell.get("exit_reason"))
         sell_warnings: list[str] = []
-        if _claims_stop_breach(reasoning) and ticker not in triggered_stop_tickers:
+
+        # ── Phantom stop-breach guard (2026-07-22 incident) ──────────────────
+        # The risk layer is the sole authority on stop breaches. A sell the PM
+        # gives as `stop_hit` that the risk layer didn't flag, and that price
+        # vs stop doesn't confirm, is KEPT but carries a warning the operator
+        # reads in Trade Review before deciding. This used to be a keyword
+        # match on the free-text reasoning; it fired on 23 of the 37 PM sells it
+        # saw between July and December with no clear true positive, and a
+        # dropped sell also sank the buy that needed its slot. The reason is
+        # now a field the PM chooses, so the check no longer reads prose. Every
+        # trade is approved by the operator (nothing auto-executes).
+        if exit_reason == STOP_HIT and ticker not in triggered_stop_tickers:
             stop_px = held_stop_map.get(ticker) or 0
             now_px = held_price_map.get(ticker) or 0
             try:
@@ -2837,8 +2783,8 @@ def _validate_ai_sells(
                     sell_warnings.append(
                         f"{lead} There is no stop or price on file to check it against."
                     )
-                print(f"  [Validate] WARNING sell {ticker}: rationale claims a stop breach, "
-                      f"but the risk layer did not flag it. Kept, with a warning for the operator.")
+                print(f"  [Validate] WARNING sell {ticker}: reason is stop_hit, "
+                      f"but the risk layer did not flag a breach. Kept, with a warning for the operator.")
                 logging.warning(
                     "phantom_stop_breach_warned ticker=%s now=%.2f stop=%.2f reasoning=%r",
                     ticker, now_px, stop_px, str(reasoning)[:300],
@@ -2860,6 +2806,7 @@ def _validate_ai_sells(
             "shares": shares,
             "price": price,
             "reasoning": reasoning,
+            "exit_reason": exit_reason,
             # Validation builds a NEW dict rather than passing `sell` through,
             # so the parse-time ID must be carried explicitly. Dropping it here
             # would silently un-identify every validated sell — the
@@ -3234,6 +3181,7 @@ def _convert_to_reviewed_actions(
             confidence=None,
             ai_model=ai_model,
             warnings=list(sell.get("warnings") or []),
+            exit_reason=sell.get("exit_reason"),
         ))
 
     return result

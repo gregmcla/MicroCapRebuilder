@@ -5,6 +5,7 @@
 import type { ReviewedAction } from "../lib/types";
 import { num, usd } from "../lib/format";
 import { REASONS, reasonLabel, type ReviewAction, type RowDecision } from "./state";
+import { exitReasonLabel } from "./exitReasons";
 import { play } from "../../lib/sounds";
 import RangeBar from "../phone/RangeBar";
 
@@ -64,6 +65,7 @@ export default function ProposalRow({
         </div>
         <div className="pp2 mono">
           {num(shares)} at {usd(o.price, { cents: true })}
+          {isBuy ? "" : ` · ${exitReasonLabel(r.exit_reason)}`}
         </div>
         {dependent ? <div className="pp-warn">Size or constraint limit</div> : null}
         {fundCut ? <div className="pp-warn">Funding removed</div> : null}
@@ -128,6 +130,7 @@ export default function ProposalRow({
           <span className="pk">{o.ticker}</span>
           <span className="pd">
             {num(shares)} @ {usd(o.price, { cents: true })}
+            {isBuy ? "" : ` · ${exitReasonLabel(r.exit_reason)}`}
           </span>
           {dependent ? <span className="deptag">⚠ SIZE / CONSTRAINT LIMIT</span> : null}
           {fundCut ? <span className="fundtag">✕ FUNDING REMOVED</span> : null}

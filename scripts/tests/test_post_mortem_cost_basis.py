@@ -188,7 +188,7 @@ def _rationale(reasoning):
     reviewed = SimpleNamespace(decision="APPROVE", confidence=0.8, ai_reasoning=reasoning,
                                ai_model="m")
     action = SimpleNamespace(factor_scores={}, mandate_fit=None, reason="", regime="BULL",
-                             ticker="ASML")
+                             ticker="ASML", action_type="BUY")
     quotes = SimpleNamespace(quote_times={}, quote_sources={}, quote_provenance={},
                              public_tickers=set())
     return json.loads(ua._trade_rationale_json(reviewed, action, quotes=quotes,
