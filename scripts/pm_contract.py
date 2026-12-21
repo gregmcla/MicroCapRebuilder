@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import contextvars
+import copy
 import hashlib
 import json
 import math
@@ -11,6 +12,8 @@ import time
 from datetime import datetime, timezone
 
 from jsonschema import Draft202012Validator
+
+from exit_reasons import PM_EXIT_REASONS
 
 PRIMARY_TOKENS = 48_000
 RECOVERY_TOKENS = 64_000
@@ -64,6 +67,13 @@ CITATION = obj({"field": string(120), "value": {"type": ["string", "number", "bo
                 "kind": string(60), "semantic": string(60)})
 ACTION = {"ticker": string(20), "shares": {"type": "integer", "minimum": 1},
           "price": {"type": "number", "exclusiveMinimum": 0}, "reasoning": string(1200)}
+# A sell or trim also says why, from a fixed list (exit_reasons.py). The schema
+# the provider sees requires it; parse_plan below accepts a sell without one, so
+# a model that ignores the schema costs the operator a label, not the plan.
+SELL_ACTION = {"ticker": ACTION["ticker"], "shares": ACTION["shares"],
+               "price": ACTION["price"],
+               "exit_reason": {"enum": list(PM_EXIT_REASONS)},
+               "reasoning": ACTION["reasoning"]}
 LOCAL_SCHEMA = obj({
     "allocation_plan": {"type": "array", "items": obj({**ACTION,
         "stop_loss": {"type": "number", "exclusiveMinimum": 0},
@@ -71,12 +81,30 @@ LOCAL_SCHEMA = obj({
         "mandate_fit": obj({"dna_quote": string(600),
             "citations": {"type": "array", "minItems": 1, "items": CITATION},
             "reasoning": string(1000)})})},
-    "sells": {"type": "array", "items": obj(ACTION)},
+    "sells": {"type": "array", "items": obj(SELL_ACTION)},
     "portfolio_thesis": string(1400),
     "decision_notes": {"type": "array", "maxItems": 12, "items": obj({
         "subject": string(100), "hypothesis": string(500),
         "watch_condition": string(300), "invalidation": string(300)})},
 })
+
+
+def _core_schema():
+    """LOCAL_SCHEMA with `exit_reason` optional and unchecked on sells.
+
+    Anthropic's structured output enforces the reason, but the plan must still
+    parse when it is missing or off the list (an older run, a model that ignored
+    the schema): the sell is kept and the reason is recorded as absent by
+    ai_allocator._validate_ai_sells.
+    """
+    schema = copy.deepcopy(LOCAL_SCHEMA)
+    sells = schema["properties"]["sells"]["items"]
+    sells["properties"]["exit_reason"] = {}
+    sells["required"] = [k for k in sells["required"] if k != "exit_reason"]
+    return schema
+
+
+CORE_SCHEMA = _core_schema()
 
 
 # The PM's answer to an OPERATOR PLAN (Talk First). Items are the plan's
@@ -147,7 +175,7 @@ def parse_plan(text, cleanup_applied=None, plan_given=False):
     raw_notes = data.get("decision_notes", missing)
     data["portfolio_thesis"] = ""
     data["decision_notes"] = []
-    Draft202012Validator(LOCAL_SCHEMA).validate(data)
+    Draft202012Validator(CORE_SCHEMA).validate(data)
 
     def drop(field, reason):
         if cleanup_applied is not None:

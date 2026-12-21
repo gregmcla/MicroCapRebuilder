@@ -720,6 +720,8 @@ def close_out_sells(view: Optional[dict], sells: Optional[list], positions) -> l
             "shares": held,
             "price": price,
             "reasoning": f"Mission close-out: sprint {n} {why}. Selling the full position.",
+            # A sell the system adds, not the PM's: labelled as such in Trade Review.
+            "exit_reason": "sprint_close_out",
             "_proposal_id": uuid.uuid4().hex,
             "_mission_close_out": True,
         })

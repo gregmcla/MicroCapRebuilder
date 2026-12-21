@@ -21,8 +21,8 @@ def _no_claude_client(monkeypatch):
     monkeypatch.setattr(reflection, "get_ai_client", lambda: None)
 
 
-WARNING = ("The PM’s reason mentions a stop breach, but the risk layer did not "
-           "flag one. The price now is $50.00, 11.1% above the $45.00 stop.")
+WARNING = ("The PM says the stop was hit, but the risk layer did not "
+           "flag a breach. The price now is $50.00, 11.1% above the $45.00 stop.")
 
 
 def _action(kind: str, ticker: str, pid: str, shares: int, price: float,

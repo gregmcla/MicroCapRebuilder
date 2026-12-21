@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, type MutableRefObject, type RefOb
 import { play } from "../../lib/sounds";
 import { useDecisionTrace, useLatestCall, usePortfolioConfig, useWatchlist } from "../lib/hooks";
 import { num, usd } from "../lib/format";
+import { exitReasonLabel } from "../review/exitReasons";
 import { closeoutLine, deskJournalOn, executionDisposition, isWarned, quoteProvenanceLabel, REASONS, reasonLabel } from "../review/state";
 import { useTradeReview } from "../review/useTradeReview";
 import type { ExecuteResult, ReviewedAction } from "../lib/types";
@@ -221,6 +222,7 @@ export default function ReviewWorld({
         </button>
         {dependent ? <p className="lm-warn" style={{ margin: "0 0 6px" }}>A size or cash limit stops this as approved.</p> : null}
         {fundCut ? <p className="lm-warn" style={{ margin: "0 0 6px" }}>Rejecting this removed funding the buys need.</p> : null}
+        {f.sell ? <p className="planflag">{exitReasonLabel(r.exit_reason)}</p> : null}
         {[...(r.warnings ?? []), ...(planFlags.get(f.id) ?? [])].map((t) => <p key={t} className="planflag">{t}</p>)}
         {isOpen ? (
           <div className="bd">

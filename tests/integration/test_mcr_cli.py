@@ -283,13 +283,13 @@ def test_approve_yes_refuses_a_warned_proposal_unless_it_is_named(
     sp = _seed(seed_portfolio)
     slot = _write_slot(sp)
     data = json.loads(slot.read_text())
-    data["approved"][0]["warnings"] = ["The PM’s reason mentions a stop breach."]
+    data["approved"][0]["warnings"] = ["The PM says the stop was hit."]
     slot.write_text(json.dumps(data))
 
     rc = _run(["approve", "--portfolio", sp.portfolio_id, "--yes"])
     assert rc == 2
     out = capsys.readouterr().out
-    assert "Warning: The PM’s reason mentions a stop breach." in out
+    assert "Warning: The PM says the stop was hit." in out
     assert slot.exists(), "refused approval must leave the slot pending"
     assert pd.read_csv(sp.transactions_path()).empty or \
         "AAPL" not in pd.read_csv(sp.transactions_path())["ticker"].tolist()

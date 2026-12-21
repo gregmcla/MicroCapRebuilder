@@ -54,6 +54,10 @@ class ReviewedAction:
     # (e.g. a sell whose reason claims a stop breach the risk layer did not
     # flag). Display only: they never change what executes.
     warnings: list = field(default_factory=list)
+    # Why a SELL was proposed: an id from exit_reasons.py (the PM's six, or a
+    # system reason for sells the code generated). None means no valid reason
+    # was given; Trade Review then reads "Reason not given". Always None on buys.
+    exit_reason: Optional[str] = None
 
 
 def get_ai_client():

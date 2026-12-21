@@ -1399,6 +1399,7 @@ def _normalize_reviewed_action(r):
             modified_target=r.get("modified_target"),
             ai_model=r.get("ai_model"),
             warnings=list(r.get("warnings") or []),
+            exit_reason=r.get("exit_reason"),
         )
     return r  # already a ReviewedAction dataclass
 
@@ -2438,7 +2439,7 @@ def _trade_rationale_json(reviewed, action, *, quotes: _FillQuotes, _off_session
         key=lambda x: x["score"], reverse=True
     )[:3]
     _ai_decision = reviewed.decision.value if hasattr(reviewed.decision, "value") else str(reviewed.decision)
-    _trade_rationale = json.dumps({
+    _rationale = {
         "ai_decision": _ai_decision,
         "ai_confidence": (
             round(float(reviewed.confidence), 3)
@@ -2474,7 +2475,11 @@ def _trade_rationale_json(reviewed, action, *, quotes: _FillQuotes, _off_session
             (quote_provenance.get(action.ticker) or {}).get("policy")
             if _off_session else "live_cross_checked"
         ),
-    })
+    }
+    if action.action_type == "SELL":
+        # Why the sell was proposed (exit_reasons.py). null when none was given.
+        _rationale["exit_reason"] = getattr(reviewed, "exit_reason", None)
+    _trade_rationale = json.dumps(_rationale)
     return _trade_rationale
 
 

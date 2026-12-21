@@ -190,6 +190,7 @@ def _count_proposals(result: dict):
 def cmd_approve(args) -> int:
     """Human gate for AI proposals — same authorization semantics as the dashboard approval."""
     import analysis_service
+    from exit_reasons import exit_reason_label
 
     if not args.portfolio:
         print("approve needs --portfolio ID")
@@ -203,10 +204,13 @@ def cmd_approve(args) -> int:
 
     rows = []
     warnings_by_id: dict[str, list] = {}
+    reason_by_id: dict[str, str] = {}
     for bucket in ("approved", "modified"):
         for a in pending.get(bucket, []) or []:
             o = a.get("original") or {}
             rows.append(o)
+            if o.get("action_type") == "SELL":
+                reason_by_id[str(o.get("proposal_id"))] = exit_reason_label(a.get("exit_reason"))
             if a.get("warnings"):
                 warnings_by_id[str(o.get("proposal_id"))] = list(a["warnings"])
     if not rows:
@@ -226,6 +230,8 @@ def cmd_approve(args) -> int:
         if side == "BUY":
             extra = f"  stop ${o.get('stop_loss')} / target ${o.get('take_profit')}"
         print(f"  {side:<4} {o.get('ticker'):<6} {o.get('shares')} sh @ ${o.get('price')}{extra}")
+        if str(o.get("proposal_id")) in reason_by_id:
+            print(f"       Reason: {reason_by_id[str(o.get('proposal_id'))]}")
         for line in warnings_by_id.get(str(o.get("proposal_id")), []):
             print(f"       Warning: {line}")
 

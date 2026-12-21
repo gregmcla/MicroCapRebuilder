@@ -188,6 +188,9 @@ export interface ReviewedAction {
   /** Plain lines the operator reads before deciding (e.g. a sell reason that
    *  claims a stop breach the risk layer did not flag). Absent on older slots. */
   warnings?: string[];
+  /** Why a SELL was proposed: an id from review/exitReasons.ts. Null or absent
+   *  (older slots, a model that gave none) reads "Reason not given". Buys have none. */
+  exit_reason?: string | null;
 }
 
 /* ---------- Talk First: the operator's run plan ---------- */
