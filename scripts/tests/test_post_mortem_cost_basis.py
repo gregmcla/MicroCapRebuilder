@@ -207,19 +207,49 @@ def test_a_contract_length_thesis_is_stored_whole():
     assert len(_rationale("z" * 5000)) == 1200      # beyond the contract is still bounded
 
 
+# ── build_outcome_analysis is what analyze_trade uses ──────────────────────────
+
+def test_build_outcome_analysis_is_what_analyze_trade_writes(monkeypatch, tmp_path):
+    monkeypatch.setattr(post_mortem, "TRANSACTIONS_FILE", tmp_path / "none.csv")
+    monkeypatch.setattr(post_mortem, "RATIONALES_FILE", tmp_path / "none.jsonl")
+    factors = {"momentum": 82.0, "volatility": 75.0, "quality": 40.0}
+    buy = _row("b1", "BUY", "2026-01-02", 100, 50.0, ticker="X")
+    buy.update(signal_rank=1, regime_at_entry="BULL", factor_scores=json.dumps(factors))
+    sell = _row("s1", "SELL", "2026-01-04", 100, 45.0, ticker="X")
+    sell["reason"] = "STOP_LOSS"
+    pm = post_mortem.PostMortemAnalyzer().analyze_trade(sell, buy, "BEAR")
+    expected = post_mortem.build_outcome_analysis(
+        ticker="X", pnl=pm.pnl, pnl_pct=-10.0, holding_days=pm.holding_days,
+        exit_reason="STOP_LOSS", regime_at_entry="BULL", current_regime="BEAR",
+        signal_rank=1, factor_scores=factors)
+    assert (pm.summary, pm.what_worked, pm.what_failed, pm.pattern_tags, pm.recommendation) == (
+        expected["summary"], expected["what_worked"], expected["what_failed"],
+        expected["pattern_tags"], expected["recommendation"])
+    assert pm.summary == "Stop loss: X lost 10.0% in 2 days"
+    assert set(pm.pattern_tags) == {"quick_stop", "regime_change", "top_pick_loser",
+                                    "momentum_reversal", "volatility_spike"}
+
+
 # ── the restatement script ─────────────────────────────────────────────────────
 
-def _pm_row(tx_id, ticker, entry, exit_price, shares, days, close_date):
+def _pm_row(tx_id, ticker, entry, exit_price, shares, days, close_date, buy_id="bx"):
     pnl = (exit_price - entry) * shares
+    pnl_pct = (exit_price - entry) / entry * 100
+    # the text as analyze_trade wrote it from these numbers (entry buy: BULL, rank 1, no factors)
+    text = post_mortem.build_outcome_analysis(
+        ticker=ticker, pnl=pnl, pnl_pct=pnl_pct, holding_days=days, exit_reason="SIGNAL",
+        regime_at_entry="BULL", current_regime="BULL", signal_rank=1, factor_scores={})
     return {
-        "transaction_id": tx_id, "buy_transaction_id": "bx", "ticker": ticker,
+        "transaction_id": tx_id, "buy_transaction_id": buy_id, "ticker": ticker,
         "close_date": close_date, "entry_price": entry, "exit_price": exit_price,
-        "pnl": round(pnl, 2), "pnl_pct": round((exit_price - entry) / entry * 100, 2),
+        "pnl": round(pnl, 2), "pnl_pct": round(pnl_pct, 2),
         "exit_reason": "SIGNAL", "holding_days": days, "regime_at_entry": "BULL",
         "regime_at_exit": "BULL", "composite_score_at_entry": 70.0,
-        "signal_rank_at_entry": 1, "summary": "Profitable exit, with, commas",
-        "what_worked": '["a \\"quoted\\" thing"]', "what_failed": "[]",
-        "pattern_tags": "[]", "recommendation": "Continue",
+        "signal_rank_at_entry": 1, "summary": text["summary"],
+        "what_worked": json.dumps(text["what_worked"]),
+        "what_failed": json.dumps(text["what_failed"]),
+        "pattern_tags": json.dumps(text["pattern_tags"]),
+        "recommendation": text["recommendation"],
     }
 
 
@@ -239,9 +269,9 @@ def data_dir(tmp_path):
     ledger.to_csv(desk / "transactions.csv", index=False)
     old_avg = (100 * 10.0 + 100 * 50.0) / 200      # what the old code stored for s2: 30
     pms = [
-        _pm_row("s0", "OLD", 10.0, 11.0, 100, 28, "2026-01-30"),           # already right
-        _pm_row("s1", "DFIN", 10.0, 14.0, 100, 8, "2026-01-10"),           # already right
-        _pm_row("s2", "DFIN", old_avg, 49.5, 100, 19, "2026-11-20"),       # re-entry: wrong
+        _pm_row("s0", "OLD", 10.0, 11.0, 100, 28, "2026-01-30", "b0"),           # already right
+        _pm_row("s1", "DFIN", 10.0, 14.0, 100, 8, "2026-01-10", "b1"),           # already right
+        _pm_row("s2", "DFIN", old_avg, 49.5, 100, 19, "2026-11-20", "b2"),       # re-entry: wrong
         _pm_row("gone", "ZZZ", 1.0, 2.0, 10, 3, "2026-02-01"),             # not in ledger
     ]
     pd.DataFrame(pms).to_csv(desk / "post_mortems.csv", index=False)
@@ -262,6 +292,10 @@ def test_restate_dry_run_reports_and_writes_nothing(data_dir, capsys):
     assert "3 matched to the ledger" in out and "1 re-entry sells" in out
     assert "1 would change (1 >0.5pt, 1 >2pt, 1 win/loss flips)" in out
     assert "re-entry" in out and "DFIN" in out
+    assert "text regenerated on 1 rows" in out
+    # the example shows the old write-up becoming the new one
+    assert "Profitable exit: DFIN closed at +65.0%  →  Loss taken: DFIN closed at -1.0%" in out
+    assert "2/2 reproduce their stored text" in out
     assert pm_file.read_bytes() == before
     assert not list(pm_file.parent.glob("*.pre-costbasis-*"))
 
@@ -313,3 +347,62 @@ def test_restate_skips_a_desk_without_both_files(tmp_path, capsys):
     (tmp_path / "portfolios" / "empty").mkdir(parents=True)
     assert restate.main(["--data-dir", str(tmp_path)]) == 0
     assert "skipped" in capsys.readouterr().out
+
+
+def test_a_flipped_row_gets_a_loss_write_up(data_dir):
+    desk = data_dir / "portfolios" / "desk"
+    before = _read(desk / "post_mortems.csv")[2]
+    assert before["summary"].startswith("Profitable exit")
+    restate.main(["--data-dir", str(data_dir), "--apply"])
+    after = _read(desk / "post_mortems.csv")[2]
+    assert after["summary"] == "Loss taken: DFIN closed at -1.0%"
+    assert json.loads(after["what_worked"]) == []
+    assert json.loads(after["what_failed"]) == [
+        "Trade lost money: -1.0%",
+        "Was top-ranked pick but still lost - scoring may need adjustment"]
+    assert json.loads(after["pattern_tags"]) == ["top_pick_loser"]    # rank 1 on the entry buy
+    assert after["recommendation"].startswith("Review scoring weights")
+
+
+def test_restated_text_matches_what_analyze_trade_writes(data_dir, monkeypatch, tmp_path):
+    monkeypatch.setattr(post_mortem, "TRANSACTIONS_FILE", tmp_path / "none.csv")
+    monkeypatch.setattr(post_mortem, "RATIONALES_FILE", tmp_path / "none.jsonl")
+    restate.main(["--data-dir", str(data_dir), "--apply"])
+    desk = data_dir / "portfolios" / "desk"
+    fixed = _read(desk / "post_mortems.csv")[2]
+    ledger = pd.read_csv(desk / "transactions.csv")
+    buy = ua.post_mortem_entry_for_sale(ledger, "DFIN", "s2")
+    pm = post_mortem.PostMortemAnalyzer().analyze_trade(
+        ledger[ledger["transaction_id"] == "s2"].iloc[0].to_dict(), buy[0], "BULL", avg_cost=buy[1])
+    assert fixed["summary"] == pm.summary
+    assert json.loads(fixed["what_failed"]) == pm.what_failed
+    assert json.loads(fixed["pattern_tags"]) == pm.pattern_tags
+    assert fixed["recommendation"] == pm.recommendation
+    assert int(fixed["holding_days"]) == pm.holding_days
+
+
+def test_a_restated_row_whose_entry_buy_is_gone_keeps_its_old_text(data_dir, capsys):
+    desk = data_dir / "portfolios" / "desk"
+    df = pd.read_csv(desk / "post_mortems.csv")
+    df.loc[df["transaction_id"] == "s2", "buy_transaction_id"] = "missing"
+    df.to_csv(desk / "post_mortems.csv", index=False)
+    old = _read(desk / "post_mortems.csv")[2]
+    restate.main(["--data-dir", str(data_dir), "--apply"])
+    out = capsys.readouterr().out
+    new = _read(desk / "post_mortems.csv")[2]
+    assert "1 keep their old text" in out
+    assert float(new["pnl_pct"]) == pytest.approx(-1.0)       # numbers restated
+    for col in restate.TEXT_COLUMNS:                           # text left as it was
+        assert new[col] == old[col]
+
+
+def test_text_of_unchanged_rows_is_byte_identical_even_if_it_would_regenerate_differently(data_dir):
+    desk = data_dir / "portfolios" / "desk"
+    df = pd.read_csv(desk / "post_mortems.csv")
+    df.loc[df["transaction_id"] == "s1", "summary"] = "hand-edited summary"
+    df.to_csv(desk / "post_mortems.csv", index=False)
+    before = _read(desk / "post_mortems.csv")
+    restate.main(["--data-dir", str(data_dir), "--apply"])
+    after = _read(desk / "post_mortems.csv")
+    assert after[1] == before[1] and after[1]["summary"] == "hand-edited summary"
+    assert after[0] == before[0] and after[3] == before[3]

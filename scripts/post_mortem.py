@@ -146,93 +146,19 @@ class PostMortemAnalyzer:
         composite_score = buy_txn.get("composite_score", 0)
         signal_rank = buy_txn.get("signal_rank", 0)
 
-        # Parse factor scores
-        factor_scores = {}
-        factor_scores_str = buy_txn.get("factor_scores", "")
-        if factor_scores_str and isinstance(factor_scores_str, str):
-            try:
-                factor_scores = json.loads(factor_scores_str)
-            except json.JSONDecodeError:
-                pass
-
+        factor_scores = parse_factor_scores(buy_txn.get("factor_scores", ""))
         exit_reason = sell_txn.get("reason", "MANUAL")
-
-        # Analyze what worked and what failed
-        what_worked = []
-        what_failed = []
-        pattern_tags = []
-
-        # Outcome-based analysis
-        if pnl >= 0:
-            what_worked.append(f"Trade was profitable: {pnl_pct:+.1f}%")
-            if exit_reason == "TAKE_PROFIT":
-                what_worked.append("Hit take profit target as planned")
-        else:
-            what_failed.append(f"Trade lost money: {pnl_pct:.1f}%")
-            if exit_reason == "STOP_LOSS":
-                what_failed.append("Stop loss triggered - thesis invalidated")
-
-        # Factor-based analysis
-        if factor_scores:
-            top_factor = max(factor_scores.items(), key=lambda x: x[1])
-            if pnl >= 0:
-                what_worked.append(f"Strong {top_factor[0]} score ({top_factor[1]:.0f}) contributed to success")
-            else:
-                what_failed.append(f"High {top_factor[0]} score ({top_factor[1]:.0f}) didn't prevent loss")
-
-        # Holding period analysis
-        if holding_days <= 3:
-            if pnl < 0:
-                pattern_tags.append("quick_stop")
-                what_failed.append("Stopped out very quickly - entry timing may be off")
-        elif holding_days <= 5 and exit_reason == "TAKE_PROFIT":
-            pattern_tags.append("quick_profit")
-            what_worked.append("Quick profit - momentum thesis played out fast")
-        elif holding_days >= 30:
-            pattern_tags.append("extended_hold")
-
-        # Regime analysis
-        if regime_at_entry != current_regime and regime_at_entry != "UNKNOWN":
-            pattern_tags.append("regime_change")
-            if pnl < 0:
-                what_failed.append(f"Regime changed from {regime_at_entry} to {current_regime} during hold")
-
-        # Rank analysis
-        if signal_rank == 1 and pnl < 0:
-            pattern_tags.append("top_pick_loser")
-            what_failed.append("Was top-ranked pick but still lost - scoring may need adjustment")
-        elif signal_rank >= 3 and pnl >= 0:
-            pattern_tags.append("low_rank_winner")
-            what_worked.append(f"Ranked #{signal_rank} but still profitable - diversification pays")
-
-        # Factor-specific patterns
-        if factor_scores:
-            momentum = factor_scores.get("momentum", 0)
-            volatility = factor_scores.get("volatility", 0)
-
-            if momentum >= 70 and pnl < 0:
-                pattern_tags.append("momentum_reversal")
-                what_failed.append("High momentum didn't sustain - possible reversal")
-
-            if volatility >= 70 and exit_reason == "STOP_LOSS":
-                pattern_tags.append("volatility_spike")
-
-        # Generate summary
-        if pnl >= 0:
-            if exit_reason == "TAKE_PROFIT":
-                summary = f"Successful trade: {ticker} hit target for {pnl_pct:+.1f}% in {holding_days} days"
-            else:
-                summary = f"Profitable exit: {ticker} closed at {pnl_pct:+.1f}%"
-        else:
-            if exit_reason == "STOP_LOSS":
-                summary = f"Stop loss: {ticker} lost {abs(pnl_pct):.1f}% in {holding_days} days"
-            else:
-                summary = f"Loss taken: {ticker} closed at {pnl_pct:.1f}%"
-
-        # Generate recommendation
-        recommendation = self._generate_recommendation(
-            pnl_pct, exit_reason, pattern_tags, what_failed, factor_scores
+        analysis = build_outcome_analysis(
+            ticker=ticker, pnl=pnl, pnl_pct=pnl_pct, holding_days=holding_days,
+            exit_reason=exit_reason, regime_at_entry=regime_at_entry,
+            current_regime=current_regime, signal_rank=signal_rank,
+            factor_scores=factor_scores,
         )
+        summary = analysis["summary"]
+        what_worked = analysis["what_worked"]
+        what_failed = analysis["what_failed"]
+        pattern_tags = analysis["pattern_tags"]
+        recommendation = analysis["recommendation"]
 
         return PostMortem(
             transaction_id=sell_txn.get("transaction_id", ""),
@@ -265,28 +191,155 @@ class PostMortemAnalyzer:
         factor_scores: Dict[str, float],
     ) -> str:
         """Generate actionable recommendation from analysis."""
-        if pnl_pct >= 0:
-            if "quick_profit" in pattern_tags:
-                return "Consider trailing stops to capture more upside on quick movers"
-            return "Continue current strategy - trade executed as planned"
+        return generate_recommendation(pnl_pct, exit_reason, pattern_tags, what_failed, factor_scores)
 
-        # Loss-based recommendations
-        if "quick_stop" in pattern_tags:
-            return "Review entry timing - consider waiting for pullbacks before entry"
 
-        if "momentum_reversal" in pattern_tags:
-            return "Add confirmation signals before buying high-momentum stocks"
+def parse_factor_scores(value) -> Dict[str, float]:
+    """The factor-score dict stored on a ledger buy row (empty when absent or unparsable)."""
+    factor_scores = {}
+    if value and isinstance(value, str):
+        try:
+            factor_scores = json.loads(value)
+        except json.JSONDecodeError:
+            pass
+    return factor_scores
 
-        if "regime_change" in pattern_tags:
-            return "Monitor regime more closely - consider tighter stops during transitions"
 
-        if "top_pick_loser" in pattern_tags:
-            return "Review scoring weights - top picks shouldn't consistently lose"
+def build_outcome_analysis(
+    *,
+    ticker: str,
+    pnl: float,
+    pnl_pct: float,
+    holding_days: int,
+    exit_reason: str,
+    regime_at_entry,
+    current_regime: str,
+    signal_rank,
+    factor_scores: Dict[str, float],
+) -> Dict[str, object]:
+    """The rule-based write-up of one closed trade: summary, what worked/failed, tags, recommendation.
 
+    Pure and deterministic (no model call, no I/O): everything follows from the
+    numbers and entry context passed in. ``PostMortemAnalyzer.analyze_trade`` and
+    the cost-basis restatement both call it, so a restated row reads the way a
+    freshly written one would.
+    """
+    # Analyze what worked and what failed
+    what_worked = []
+    what_failed = []
+    pattern_tags = []
+
+    # Outcome-based analysis
+    if pnl >= 0:
+        what_worked.append(f"Trade was profitable: {pnl_pct:+.1f}%")
+        if exit_reason == "TAKE_PROFIT":
+            what_worked.append("Hit take profit target as planned")
+    else:
+        what_failed.append(f"Trade lost money: {pnl_pct:.1f}%")
         if exit_reason == "STOP_LOSS":
-            return "Stop loss worked as intended - review if stop level was appropriate"
+            what_failed.append("Stop loss triggered - thesis invalidated")
 
-        return "Document lessons and move on - losses are part of trading"
+    # Factor-based analysis
+    if factor_scores:
+        top_factor = max(factor_scores.items(), key=lambda x: x[1])
+        if pnl >= 0:
+            what_worked.append(f"Strong {top_factor[0]} score ({top_factor[1]:.0f}) contributed to success")
+        else:
+            what_failed.append(f"High {top_factor[0]} score ({top_factor[1]:.0f}) didn't prevent loss")
+
+    # Holding period analysis
+    if holding_days <= 3:
+        if pnl < 0:
+            pattern_tags.append("quick_stop")
+            what_failed.append("Stopped out very quickly - entry timing may be off")
+    elif holding_days <= 5 and exit_reason == "TAKE_PROFIT":
+        pattern_tags.append("quick_profit")
+        what_worked.append("Quick profit - momentum thesis played out fast")
+    elif holding_days >= 30:
+        pattern_tags.append("extended_hold")
+
+    # Regime analysis
+    if regime_at_entry != current_regime and regime_at_entry != "UNKNOWN":
+        pattern_tags.append("regime_change")
+        if pnl < 0:
+            what_failed.append(f"Regime changed from {regime_at_entry} to {current_regime} during hold")
+
+    # Rank analysis
+    if signal_rank == 1 and pnl < 0:
+        pattern_tags.append("top_pick_loser")
+        what_failed.append("Was top-ranked pick but still lost - scoring may need adjustment")
+    elif signal_rank >= 3 and pnl >= 0:
+        pattern_tags.append("low_rank_winner")
+        what_worked.append(f"Ranked #{signal_rank} but still profitable - diversification pays")
+
+    # Factor-specific patterns
+    if factor_scores:
+        momentum = factor_scores.get("momentum", 0)
+        volatility = factor_scores.get("volatility", 0)
+
+        if momentum >= 70 and pnl < 0:
+            pattern_tags.append("momentum_reversal")
+            what_failed.append("High momentum didn't sustain - possible reversal")
+
+        if volatility >= 70 and exit_reason == "STOP_LOSS":
+            pattern_tags.append("volatility_spike")
+
+    # Generate summary
+    if pnl >= 0:
+        if exit_reason == "TAKE_PROFIT":
+            summary = f"Successful trade: {ticker} hit target for {pnl_pct:+.1f}% in {holding_days} days"
+        else:
+            summary = f"Profitable exit: {ticker} closed at {pnl_pct:+.1f}%"
+    else:
+        if exit_reason == "STOP_LOSS":
+            summary = f"Stop loss: {ticker} lost {abs(pnl_pct):.1f}% in {holding_days} days"
+        else:
+            summary = f"Loss taken: {ticker} closed at {pnl_pct:.1f}%"
+
+    # Generate recommendation
+    recommendation = generate_recommendation(
+        pnl_pct, exit_reason, pattern_tags, what_failed, factor_scores
+    )
+
+    return {
+        "summary": summary,
+        "what_worked": what_worked,
+        "what_failed": what_failed,
+        "pattern_tags": pattern_tags,
+        "recommendation": recommendation,
+    }
+
+
+def generate_recommendation(
+    pnl_pct: float,
+    exit_reason: str,
+    pattern_tags: List[str],
+    what_failed: List[str],
+    factor_scores: Dict[str, float],
+) -> str:
+    """Generate actionable recommendation from analysis."""
+    if pnl_pct >= 0:
+        if "quick_profit" in pattern_tags:
+            return "Consider trailing stops to capture more upside on quick movers"
+        return "Continue current strategy - trade executed as planned"
+
+    # Loss-based recommendations
+    if "quick_stop" in pattern_tags:
+        return "Review entry timing - consider waiting for pullbacks before entry"
+
+    if "momentum_reversal" in pattern_tags:
+        return "Add confirmation signals before buying high-momentum stocks"
+
+    if "regime_change" in pattern_tags:
+        return "Monitor regime more closely - consider tighter stops during transitions"
+
+    if "top_pick_loser" in pattern_tags:
+        return "Review scoring weights - top picks shouldn't consistently lose"
+
+    if exit_reason == "STOP_LOSS":
+        return "Stop loss worked as intended - review if stop level was appropriate"
+
+    return "Document lessons and move on - losses are part of trading"
 
 
 def save_post_mortem(post_mortem: PostMortem, portfolio_id: str = None):
