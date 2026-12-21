@@ -185,6 +185,9 @@ export interface ReviewedAction {
   modified_stop?: number | null;
   modified_target?: number | null;
   ai_model?: string | null;
+  /** Plain lines the operator reads before deciding (e.g. a sell reason that
+   *  claims a stop breach the risk layer did not flag). Absent on older slots. */
+  warnings?: string[];
 }
 
 /* ---------- Talk First: the operator's run plan ---------- */

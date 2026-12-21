@@ -228,7 +228,7 @@ def test_guard_drop_on_plan_ticker_is_system_departure(run):
     out = run(FakeAnthropic(_body(RESPONSE)), operator_plan=PLAN)
     assert out.plan_system_departures == [{
         "ticker": "SPCX", "action_type": "SELL", "proposal_id": out.claim_set[0]["proposal_id"],
-        "because": "dropped in validation (not-held / phantom stop-breach / share-cap)",
+        "because": "dropped in validation (not-held / share-cap / bad numbers)",
         "source": "system"}]
 
 

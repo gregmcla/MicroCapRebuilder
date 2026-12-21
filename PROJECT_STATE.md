@@ -74,6 +74,11 @@ the 2026-07-29 remediation.
   Legacy slots and partial-fill retries use the persisted current book. Execution
   still re-prices independently. Blockers show actual constraint reasons and
   permitted shares; a sizing limit is not labeled as a rejected funding sell.
+- A sell whose reason claims a stop breach the risk layer did not flag (and price vs
+  stop does not confirm) is kept, not dropped: it carries a `warnings` line shown in
+  Trade Review in both views, is left out of accept-all and of `mcr approve --yes`,
+  and still funds buys only because execute re-checks cash and `max_positions` on
+  the sells actually ticked.
 - Mandate fit requires current typed evidence. Model confidence is descriptive and
   cannot authorize a trade or bypass a deterministic rule.
 - Seed tickers help create a portfolio; they do not receive a permanent gate bypass.

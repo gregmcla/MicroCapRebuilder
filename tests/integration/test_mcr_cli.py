@@ -274,6 +274,31 @@ def test_approve_cherry_pick_by_proposal_id(
     assert set(txns["ticker"]) == {"MSFT"}
 
 
+def test_approve_yes_refuses_a_warned_proposal_unless_it_is_named(
+    seed_portfolio, mock_yfinance, mock_public_com, capsys,
+):
+    """--yes skips the question, so it must not carry a warned trade along."""
+    mock_yfinance.prices = {"AAPL": 100.0}
+    mock_public_com.prices = {"AAPL": 100.0}
+    sp = _seed(seed_portfolio)
+    slot = _write_slot(sp)
+    data = json.loads(slot.read_text())
+    data["approved"][0]["warnings"] = ["The PM’s reason mentions a stop breach."]
+    slot.write_text(json.dumps(data))
+
+    rc = _run(["approve", "--portfolio", sp.portfolio_id, "--yes"])
+    assert rc == 2
+    out = capsys.readouterr().out
+    assert "Warning: The PM’s reason mentions a stop breach." in out
+    assert slot.exists(), "refused approval must leave the slot pending"
+    assert pd.read_csv(sp.transactions_path()).empty or \
+        "AAPL" not in pd.read_csv(sp.transactions_path())["ticker"].tolist()
+
+    # Naming it is a deliberate choice, and goes through.
+    rc = _run(["approve", "--portfolio", sp.portfolio_id, "--tickers", "AAPL", "--yes"])
+    assert rc == 0
+
+
 def test_approve_no_pending(seed_portfolio):
     sp = _seed(seed_portfolio)
     rc = _run(["approve", "--portfolio", sp.portfolio_id, "--yes"])

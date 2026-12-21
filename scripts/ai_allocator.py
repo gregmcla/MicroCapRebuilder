@@ -747,7 +747,7 @@ def run_ai_allocation(
         # Pass REAL cash — _validate_allocation now validates sells first and
         # adds only the VALIDATED proceeds to the buy budget (audit 3.5). The old
         # code added raw proceeds here, so a sell that validation later rejected
-        # (e.g. a phantom stop-breach) still funded buys that then got silently
+        # (e.g. a not-held one) still funded buys that then got silently
         # share-capped at execute time.
 
         # A won or failed sprint sells every holding: the PM's full sells stand,
@@ -986,7 +986,7 @@ def _rejected_proposals(allocation_data: dict, ai_actions: list) -> list:
         ("allocation_plan", "BUY",
          "dropped in validation (off-universe / cap / budget / stop-target)"),
         ("sells", "SELL",
-         "dropped in validation (not-held / phantom stop-breach / share-cap)"),
+         "dropped in validation (not-held / share-cap / bad numbers)"),
     ):
         for item in (allocation_data.get(key) or []):
             if not isinstance(item, dict):
@@ -2779,9 +2779,11 @@ def _validate_ai_sells(
     held_stop_map: dict,
     triggered_stop_tickers: set,
 ) -> list:
-    """Validate the AI's proposed sells against held positions + the phantom-
-    breach guard. Extracted so it can run BEFORE buy validation, so the buy
-    budget reflects only proceeds from sells that actually survive (audit 3.5).
+    """Validate the AI's proposed sells against held positions, and attach a
+    warning to any that claim a stop breach the risk layer did not flag (the
+    sell is kept; the operator sees the warning). Extracted so it can run BEFORE
+    buy validation, so the buy budget reflects only proceeds from sells that
+    survive validation (audit 3.5).
     """
     ai_sells: list = []
     for sell in allocation_data.get("sells", []):
@@ -2802,11 +2804,17 @@ def _validate_ai_sells(
             continue
 
         # ── Phantom stop-breach guard (2026-07-22 incident) ──────────────────
-        # The risk layer is the sole authority on stop breaches. A sell that
-        # claims a breach the risk layer didn't flag, and that we can't confirm
-        # from price vs stop, is rejected — cost of a wrong block is one cycle;
-        # cost of the wrong execution was $23,564.86 on APPF.
+        # The risk layer is the sole authority on stop breaches. A sell whose
+        # rationale claims a breach the risk layer didn't flag, and that price
+        # vs stop doesn't confirm, is KEPT but carries a warning the operator
+        # reads in Trade Review before deciding. It used to be dropped: the
+        # detector is a keyword match, it fired on 23 of the 37 PM sells it saw
+        # between July and December with no clear true positive, and a dropped
+        # sell also sank the buy that needed its slot. Every trade is approved
+        # by the operator (nothing auto-executes), so the sale of 2026-07-22
+        # (APPF, $23,564.86) is a decision he now makes with the warning shown.
         reasoning = sell.get("reasoning", "AI-initiated sell")
+        sell_warnings: list[str] = []
         if _claims_stop_breach(reasoning) and ticker not in triggered_stop_tickers:
             stop_px = held_stop_map.get(ticker) or 0
             now_px = held_price_map.get(ticker) or 0
@@ -2814,24 +2822,27 @@ def _validate_ai_sells(
                 stop_px, now_px = float(stop_px), float(now_px)
             except (TypeError, ValueError):
                 stop_px, now_px = 0.0, 0.0
-            # now>stop → phantom (block); now<=stop → genuine (allow);
-            # no data → unverifiable (block, audit E9 — no fail-open).
-            if stop_px > 0 and now_px > 0 and now_px <= stop_px:
-                pass
-            else:
+            # now<=stop → genuine (no warning); now>stop → doubted;
+            # no data → unverifiable (still warned, audit E9 — no fail-open).
+            if not (stop_px > 0 and now_px > 0 and now_px <= stop_px):
+                lead = ("The PM’s reason mentions a stop breach, but the risk "
+                        "layer did not flag one.")
                 if stop_px > 0 and now_px > 0:
-                    detail = (f"NOW ${now_px:.2f} is "
-                              f"{(now_px - stop_px) / stop_px * 100:.1f}% ABOVE stop ${stop_px:.2f}")
+                    sell_warnings.append(
+                        f"{lead} The price now is ${now_px:,.2f}, "
+                        f"{(now_px - stop_px) / stop_px * 100:.1f}% above the "
+                        f"${stop_px:,.2f} stop."
+                    )
                 else:
-                    detail = (f"and the breach is UNVERIFIABLE "
-                              f"(stop={stop_px or 'none'}, now={now_px or 'none'})")
-                print(f"  [Validate] REJECTED sell {ticker}: rationale claims a stop breach, "
-                      f"but the risk layer did not flag it {detail}. Blocked.")
-                logging.error(
-                    "phantom_stop_breach_blocked ticker=%s now=%.2f stop=%.2f reasoning=%r",
+                    sell_warnings.append(
+                        f"{lead} There is no stop or price on file to check it against."
+                    )
+                print(f"  [Validate] WARNING sell {ticker}: rationale claims a stop breach, "
+                      f"but the risk layer did not flag it. Kept, with a warning for the operator.")
+                logging.warning(
+                    "phantom_stop_breach_warned ticker=%s now=%.2f stop=%.2f reasoning=%r",
                     ticker, now_px, stop_px, str(reasoning)[:300],
                 )
-                continue
 
         # Pin sell price to the real held-position price.
         trusted_price = held_price_map.get(ticker, 0)
@@ -2844,7 +2855,7 @@ def _validate_ai_sells(
             shares = actual_shares
         if shares < 1:
             continue
-        ai_sells.append({
+        kept = {
             "ticker": ticker,
             "shares": shares,
             "price": price,
@@ -2854,7 +2865,10 @@ def _validate_ai_sells(
             # would silently un-identify every validated sell — the
             # "fetched but not plumbed" class. Pinned by test.
             "_proposal_id": sell.get("_proposal_id"),
-        })
+        }
+        if sell_warnings:
+            kept["warnings"] = sell_warnings
+        ai_sells.append(kept)
     return ai_sells
 
 
@@ -2928,8 +2942,11 @@ def _validate_allocation(
 
     # Validate sells FIRST so the buy budget reflects only proceeds from sells
     # that survive validation (audit 3.5 / alloc-4). A rejected funding sell
-    # (e.g. a blocked phantom stop-breach) previously still inflated the budget:
+    # (e.g. a not-held one) previously still inflated the budget:
     # $500K real cash + $871,850 phantom proceeds → $1.37M of buys approved.
+    # A sell kept WITH A WARNING still funds buys: the operator sees the warning
+    # before deciding, and execute re-runs the constraint engine on exactly the
+    # sells he ticks, so unticking it shrinks or drops the buys that needed it.
     ai_sells = _validate_ai_sells(
         allocation_data, held_tickers, held_shares_map, held_price_map,
         held_stop_map, triggered_stop_tickers,
@@ -3216,6 +3233,7 @@ def _convert_to_reviewed_actions(
             ai_reasoning=sell["reasoning"],
             confidence=None,
             ai_model=ai_model,
+            warnings=list(sell.get("warnings") or []),
         ))
 
     return result

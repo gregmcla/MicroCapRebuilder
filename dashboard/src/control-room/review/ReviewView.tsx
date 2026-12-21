@@ -32,6 +32,7 @@ import {
   deskJournalOn,
   derive,
   executionDisposition,
+  isWarned,
   quoteProvenanceLabel,
 } from "./state";
 import { useTradeReview, type DevState } from "./useTradeReview";
@@ -102,6 +103,10 @@ export default function ReviewView({
     slot?.trace_id && latestCall?.trace_id === slot.trace_id ? (latestCall.thesis ?? "").trim() : "";
   const planReview = slot?.operator_plan ?? null;
   const planFlags = flagsByProposal(planReview);
+  // Warned trades are left out of accept-all: each needs its own decision.
+  const bulkRows = rows.filter((r) => !isWarned(r));
+  const bulkAccepted = bulkRows.every((r) => model.rows[r.original.proposal_id]?.decision === "accept");
+  const flagsFor = (r: ReviewedAction) => [...(r.warnings ?? []), ...(planFlags.get(r.original.proposal_id) ?? [])];
   const pendingObligation = (obligations?.items ?? []).find(
     (o) => o.kind === "pending_batch" && o.portfolio_id === pid,
   );
@@ -241,23 +246,31 @@ export default function ReviewView({
                   </span>
                 ) : null}
                 <div className="review-batch-actions">
-                  <button
-                    type="button"
-                    className="acceptall"
-                    aria-label={`Accept all ${d.total} proposed trades`}
-                    disabled={locked || (d.allDecided && d.approvedIds.length === d.total)}
-                    onClick={() => {
-                      play("approve");
-                      dispatch({
-                        type: "acceptAll",
-                        ids: rows.map((row) => row.original.proposal_id),
-                      });
-                    }}
-                  >
-                    {d.allDecided && d.approvedIds.length === d.total
-                      ? "All accepted ✓"
-                      : `Accept all ${d.total}`}
-                  </button>
+                  {bulkRows.length ? (
+                    <button
+                      type="button"
+                      className="acceptall"
+                      aria-label={
+                        bulkRows.length < d.total
+                          ? `Accept the ${bulkRows.length} proposed trades without warnings`
+                          : `Accept all ${d.total} proposed trades`
+                      }
+                      disabled={locked || bulkAccepted}
+                      onClick={() => {
+                        play("approve");
+                        dispatch({
+                          type: "acceptAll",
+                          ids: bulkRows.map((row) => row.original.proposal_id),
+                        });
+                      }}
+                    >
+                      {bulkAccepted
+                        ? bulkRows.length < d.total ? "Accepted ✓" : "All accepted ✓"
+                        : bulkRows.length < d.total
+                          ? `Accept the other ${bulkRows.length}`
+                          : `Accept all ${d.total}`}
+                    </button>
+                  ) : null}
                   <button
                     type="button"
                     className="expandall"
@@ -326,7 +339,7 @@ export default function ReviewView({
                       }
                       dispatch={dispatch}
                       phone={phone}
-                      planFlags={planFlags.get(r.original.proposal_id)}
+                      planFlags={flagsFor(r)}
                     />
                   ))}
                 </div>
@@ -356,7 +369,7 @@ export default function ReviewView({
                         }
                         dispatch={dispatch}
                         phone={phone}
-                        planFlags={planFlags.get(r.original.proposal_id)}
+                        planFlags={flagsFor(r)}
                       />
                     ))}
                   </div>

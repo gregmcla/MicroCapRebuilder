@@ -10,7 +10,7 @@ the Anthropic client factory. Importing this module also loads the repository
 import os
 from pathlib import Path
 from typing import Optional
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from enhanced_structures import ProposedAction
 
@@ -50,6 +50,10 @@ class ReviewedAction:
     modified_target: Optional[float] = None
     # Model identifier — populated from response.model; used for cohort analysis
     ai_model: Optional[str] = None
+    # Plain-language cautions the operator reads in Trade Review before deciding
+    # (e.g. a sell whose reason claims a stop breach the risk layer did not
+    # flag). Display only: they never change what executes.
+    warnings: list = field(default_factory=list)
 
 
 def get_ai_client():
