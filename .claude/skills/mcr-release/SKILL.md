@@ -117,12 +117,13 @@ but runs across both. Launch so the deploy ends before 09:30 (a window by about
 09:22), or after 09:37. If a waiter launched before the open hasn't started by
 about 09:23, cancel it (below) and relaunch after 09:37.
 
-**Weekends and holidays:** the ingest runs on weekdays only. A waiter launched at
-or after 17:00 on a Saturday, at any time on a Sunday, or on Monday before that
-day's ingest finishes waits for an ingest that never comes. When it can't deploy,
-it gives up after 3 hours with "no clear window", having started nothing. So on a
-weekend, launch on Saturday before 17:00, or wait until Monday evening. A waiter
-that gave up changed nothing; relaunch it in the next valid window.
+**Weekends and holidays:** since v74 the waiter's ingest check uses the most
+recent Mon–Fri 17:00 ET that has already passed, so a launch on Saturday, Sunday,
+or Monday before that day's ingest accepts Friday's ingest and deploys normally
+(v74 went out on a Sunday evening). Keep that check when rolling the generator
+forward. On a market holiday no ingest runs, so the waiter waits for one that never
+comes and gives up after 3 hours with "no clear window", having started nothing;
+a waiter that gave up changed nothing; relaunch it in the next valid window.
 
 Once a window opens, it runs the preflight, snapshots API state, deploys
 under `systemd-run --unit=mcr-deploy-vNN-r1`, compares API state before and after,
