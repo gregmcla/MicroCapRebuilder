@@ -585,7 +585,10 @@ def cmd_correct(args) -> int:
                 if old is not None and pm_file.exists():
                     pms = pd.read_csv(pm_file)
                     _write_atomic_csv(pms[pms["transaction_id"].astype(str) != args.replaces], pm_file)
-                pm = PostMortemAnalyzer().analyze_trade(transaction, buys.iloc[-1].to_dict(), "UNKNOWN", avg_cost=avg_cost)
+                from unified_analysis import post_mortem_entry_for_sale
+                entry = post_mortem_entry_for_sale(pd.read_csv(tx_file), ticker, transaction["transaction_id"])
+                buy_txn, pm_cost = entry if entry is not None else (buys.iloc[-1].to_dict(), avg_cost)
+                pm = PostMortemAnalyzer().analyze_trade(transaction, buy_txn, "UNKNOWN", avg_cost=pm_cost)
                 save_post_mortem(pm, portfolio_id=pid)
         except Exception as e:  # the ledger is already correct; the write-up is optional
             print(f"  (post-mortem not written: {e})")

@@ -3192,18 +3192,24 @@ def _convert_to_reviewed_actions(
 _VLTY_RULE = ("vlty is a CALMNESS score: HIGHER = CALMER / less volatile. "
               "A LOW vlty means a JUMPY stock. Do not read it as 'more volatile'.")
 
+_VOLM_RULE = ("volm is RELATIVE VOLUME: the last 5 days' volume against the last 20 "
+              "(50 = normal, 100 = double the usual). It measures unusual trading "
+              "activity, NOT liquidity: a thinly traded stock can score 100.")
+
 _FACTOR_KEY_COMPACT = (
     "  FACTOR KEY — all 0-100, HIGHER IS ALWAYS BETTER:\n"
-    "    pm=price momentum · vt=value timing · volm=VOLUME (higher=more liquid) "
+    "    pm=price momentum · vt=value timing · volm=relative VOLUME "
     "· vlty=VOLATILITY score\n"
     f"    {_VLTY_RULE}\n"
-    "    volm and vlty are DIFFERENT factors — volm is liquidity, vlty is calmness."
+    f"    {_VOLM_RULE}\n"
+    "    volm and vlty are DIFFERENT factors — volm is unusual activity, vlty is calmness."
 )
 
 _FACTOR_KEY_FULL = (
     "  FACTOR KEY — all 0-100, HIGHER IS ALWAYS BETTER "
     "(price_momentum, earnings_growth, quality, volume, volatility, value_timing).\n"
-    f"    {_VLTY_RULE}"
+    f"    {_VLTY_RULE}\n"
+    f"    {_VOLM_RULE}"
 )
 
 

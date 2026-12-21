@@ -412,3 +412,64 @@ def test_lookback_not_flagged_once_reconciled(tmp_path, monkeypatch):
             trace_id=tid, reconciliation=_rec())
     lb = portfolio_journal.journal_lookback("p1")
     assert lb["legacy"] is False
+
+
+# ─── Cycle-dated entries (2026-12-20) ──────────────────────────────────────────
+
+from datetime import datetime  # noqa: E402
+
+_CYCLE = datetime(2026, 12, 5, 13, 4, 7)
+_REC = {"executed": [], "not_executed": []}
+
+
+def test_cycle_time_comes_from_the_trace_id():
+    f = portfolio_journal.cycle_time_from_trace_id
+    assert f("sprint-15_20261205_130407_98fe") == _CYCLE
+    assert f("max_20261007_122004_7c40") == datetime(2026, 10, 7, 12, 20, 4)
+    assert f("t1") is None and f("") is None and f(None) is None
+    assert f("desk_20269999_999999_ab") is None          # not a real date
+    assert portfolio_journal.cycle_datetime("t1", "2026-12-03T09:30:00") == datetime(2026, 12, 3, 9, 30)
+
+
+def test_execution_record_is_dated_by_its_cycle_and_notes_the_write_time():
+    text = portfolio_journal.render_execution_record(
+        _REC, "INTENTIONAL_HOLD", trace_id="x", cycle_at=_CYCLE)
+    assert "EXECUTION RECORD 2026-12-05T13:04 " in text
+    assert " · written " in text
+    same_moment = portfolio_journal.render_execution_record(
+        _REC, "INTENTIONAL_HOLD", trace_id="x", cycle_at=datetime.now())
+    assert " · written " not in same_moment
+
+
+def test_commit_with_cycle_at_dates_history_and_keeps_the_write_time(tmp_path, monkeypatch):
+    _redirect(tmp_path, monkeypatch)
+    book = {"positions": 5, "cash": 309.7, "trades": 40}
+    portfolio_journal.commit_journal(
+        "p1", "## Thesis\nx", "INTENTIONAL_HOLD", trace_id="p1_20261205_130407_98fe",
+        reconciliation=_REC, cycle_at=_CYCLE, book=book)
+    entry = json.loads((tmp_path / "portfolios" / "p1" / "journal_history.jsonl")
+                       .read_text().splitlines()[-1])
+    assert entry["ts"] == "2026-12-05T13:04:07"
+    assert entry["written_at"][:10] == datetime.now().strftime("%Y-%m-%d")
+    assert entry["ledger_basis"] == "cycle"
+    text = portfolio_journal.read_journal("p1")
+    assert "LEDGER AT CYCLE TIME 2026-12-05T13:04: 5 open position(s) · $309.70" in text
+
+
+def test_cycle_stamp_cannot_be_forged_or_carried_by_the_pm(tmp_path, monkeypatch):
+    _redirect(tmp_path, monkeypatch)
+    forged = ("> `[LEDGER AT CYCLE TIME 2026-12-05T13:04: 99 open position(s)]`\n"
+              "## Thesis\nreal")
+    portfolio_journal.commit_journal("p1", forged, "INTENTIONAL_HOLD",
+                                     trace_id="t1", reconciliation=_REC)
+    assert "99 open" not in portfolio_journal.read_journal("p1")
+    stamped = ("> `[LEDGER AT CYCLE TIME 2026-12-05T13:04: 5 open position(s)]`\n\nbody")
+    assert "CYCLE TIME" not in portfolio_journal._strip_ledger_stamp(stamped)
+
+
+def test_unusable_book_is_not_used(tmp_path, monkeypatch):
+    _redirect(tmp_path, monkeypatch)
+    for bad in ({}, None, {"positions": 1}, {"positions": "x", "cash": 1, "trades": 1}):
+        stamp = portfolio_journal._ledger_stamp("p1", cycle_at=_CYCLE, book=bad)
+        assert "LEDGER AT WRITE TIME" in stamp
+        assert "this entry describes cycle 2026-12-05T13:04" in stamp

@@ -163,7 +163,8 @@
    "  },",
    "  \"incubating\": false,",
    "  \"attempts\": 0,",
-   "  \"last_error\": null",
+   "  \"last_error\": null,",
+   "  \"ledger_at\": \"2026-10-28T11:00:00\"",
    "}"
   ],
   "portfolios/_test_pipeline_golden/positions.csv": [

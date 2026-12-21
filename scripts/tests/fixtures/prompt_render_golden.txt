@@ -38,6 +38,7 @@ POSITIONS FLAGGED BY RISK ANALYSIS: NONE. The risk layer evaluated every held po
 WATCHLIST CANDIDATES (top 2 by quant score — advisory data for your reasoning, sorted highest to lowest):
   FACTOR KEY — all 0-100, HIGHER IS ALWAYS BETTER (price_momentum, earnings_growth, quality, volume, volatility, value_timing).
     vlty is a CALMNESS score: HIGHER = CALMER / less volatile. A LOW vlty means a JUMPY stock. Do not read it as 'more volatile'.
+    volm is RELATIVE VOLUME: the last 5 days' volume against the last 20 (50 = normal, 100 = double the usual). It measures unusual trading activity, NOT liquidity: a thinly traded stock can score 100.
 TYPED FACT SCHEMA: revenue_growth[RAW_VALUE/GROWTH/yfinance.info],unrealized_pnl_pct[RAW_VALUE/PERFORMANCE/yfinance.info]
   ABCD: decision price $21.00    factor_coverage=6/6 (coverage, not accuracy or confidence)    decision_price: source=scan_bar as_of=2026-12-17T16:00:00   OVERLAP: none (new sector)    typed_facts: {"revenue_growth":0.31}
     fact_provenance: yfinance.info@2026-12-17|1d|CURRENT

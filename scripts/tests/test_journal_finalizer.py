@@ -12,6 +12,7 @@ import json
 import os
 import sys
 import time
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -1029,3 +1030,178 @@ def test_pending_health_reports_whether_the_journal_is_enabled(desk):
     assert jf.pending_health(PID)["journal_enabled"] is True
     (desk / "config.json").write_text(json.dumps({"journal_enabled": False}))
     assert jf.pending_health(PID)["journal_enabled"] is False
+
+
+# ─── Deferred entries are dated by their cycle (2026-12-20) ───────────────────
+#
+# A drain used to stamp the entry with ITS clock and ITS book while the prose
+# described the original cycle: sprint-15's 12-05 cycle landed as a 12-18 entry.
+
+CYCLE_A = "testdesk_20261205_130407_98fe"
+CYCLE_B = "testdesk_20261206_101500_aa01"
+CYCLE_C = "testdesk_20261207_140000_bb02"
+BOOK = {"positions": 3, "cash": 1234.5, "trades": 9, "incubating": False}
+
+
+def _cycle_record(trace_id, *, created_at=None, ledger=None, ticker="X", **extra):
+    rec = _pending(trace_id, created_at or "2026-12-18T09:00:00", ticker=ticker)
+    rec["ledger"] = dict(BOOK) if ledger is None else ledger
+    rec.update(extra)
+    return rec
+
+
+def _history(desk):
+    return [json.loads(line) for line in
+            (desk / "journal_history.jsonl").read_text().splitlines() if line.strip()]
+
+
+def test_drained_entry_is_dated_by_its_cycle_not_the_drain(desk, monkeypatch):
+    jf.write_pending(PID, _cycle_record(CYCLE_A, ledger_at="2026-12-05T13:09:00"))
+    _mock_model(monkeypatch, "## Thesis\nrecovered")
+    assert jf.finalize_pending(PID)["committed"] == 1
+
+    entry = _history(desk)[-1]
+    assert entry["ts"] == "2026-12-05T13:04:07"
+    assert entry["cycle_at"] == "2026-12-05T13:04:07"
+    assert entry["written_at"][:10] == datetime.now().strftime("%Y-%m-%d")
+    assert entry["ledger_basis"] == "cycle"
+    text = pj.read_journal(PID)
+    assert "EXECUTION RECORD 2026-12-05T13:04 " in text
+    assert " · written " in text
+    # the book is the cycle's, taken from the pending record, not the live ledger
+    assert "LEDGER AT CYCLE TIME 2026-12-05T13:09" in text
+    assert "3 open position(s) · $1,234.50 cash · 9 trade(s)" in text
+    assert "LEDGER AT WRITE TIME" not in text
+
+
+def test_record_without_a_captured_book_is_labelled_not_passed_off(desk, monkeypatch):
+    jf.write_pending(PID, _cycle_record(CYCLE_A, ledger={}))
+    _mock_model(monkeypatch, "## Thesis\nrecovered")
+    jf.finalize_pending(PID)
+
+    entry = _history(desk)[-1]
+    assert entry["ts"] == "2026-12-05T13:04:07"
+    assert entry["ledger_basis"] == "write_time"
+    text = pj.read_journal(PID)
+    assert "LEDGER AT WRITE TIME" in text and "LEDGER AT CYCLE TIME" not in text
+    assert "this entry describes cycle 2026-12-05T13:04" in text
+    assert "not that cycle's" in text
+
+
+def test_cycle_time_falls_back_to_created_at_when_the_id_has_none(desk, monkeypatch):
+    jf.write_pending(PID, _cycle_record("t1", created_at="2026-12-03T09:30:00"))
+    _mock_model(monkeypatch, "## Thesis\nrecovered")
+    jf.finalize_pending(PID)
+    assert _history(desk)[-1]["ts"] == "2026-12-03T09:30:00"
+
+
+def test_synchronous_finalize_still_stamps_now(desk, monkeypatch):
+    _mock_model(monkeypatch, "## Thesis\nlive")
+    jf.finalize(PID, trace_id=CYCLE_A, draft="d",
+                reconciliation=jf.build_reconciliation([], []),
+                outcome=pj.OUTCOME_INTENTIONAL_HOLD, ledger=dict(BOOK))
+    entry = _history(desk)[-1]
+    assert "cycle_at" not in entry
+    assert entry["ts"][:10] == datetime.now().strftime("%Y-%m-%d")
+    assert "LEDGER AT WRITE TIME" in pj.read_journal(PID)
+
+
+def test_several_cycles_draining_at_once_land_in_cycle_order(desk, monkeypatch):
+    # created in a scrambled order, with created_at values that would sort wrongly
+    jf.write_pending(PID, _cycle_record(CYCLE_C, created_at="2026-12-18T09:00:01"))
+    jf.write_pending(PID, _cycle_record(CYCLE_A, created_at="2026-12-18T09:00:03"))
+    jf.write_pending(PID, _cycle_record(CYCLE_B, created_at="2026-12-18T09:00:02"))
+    _mock_model(monkeypatch, "## Thesis\nrecovered")
+    assert jf.finalize_pending(PID)["committed"] == 3
+
+    entries = _history(desk)
+    assert [e["trace_id"] for e in entries] == [CYCLE_A, CYCLE_B, CYCLE_C]
+    stamps = [e["ts"] for e in entries]
+    assert stamps == sorted(stamps)
+    # the current journal is the newest cycle's
+    assert f"trace={CYCLE_C}" in pj.read_journal(PID)
+
+
+def test_finalizer_prompt_dates_the_cycle(desk, monkeypatch):
+    jf.write_pending(PID, _cycle_record(CYCLE_A))
+    calls = _mock_model(monkeypatch, "## Thesis\nrecovered")
+    jf.finalize_pending(PID)
+    assert "This cycle ran 2026-12-05 13:04" in calls[0]["prompt"]
+
+
+def test_lookback_shows_the_cycle_date(desk, monkeypatch):
+    for trace in (CYCLE_A, CYCLE_B):
+        jf.write_pending(PID, _cycle_record(trace))
+    _mock_model(monkeypatch, "## Thesis\nrecovered")
+    jf.finalize_pending(PID)
+    lb = pj.journal_lookback(PID, versions_back=1)
+    assert lb["ts"].startswith("2026-12-05")
+    assert lb["written_at"][:10] == datetime.now().strftime("%Y-%m-%d")
+
+
+def test_unreconciled_block_shows_when_the_cycle_ran(desk):
+    jf.write_pending(PID, _cycle_record(CYCLE_A, ticker="ZZZ"))
+    assert "ran 2026-12-05T13:04" in jf.render_unreconciled_block(PID)
+
+
+def test_capture_time_is_stamped_once_and_never_by_a_retry(desk, monkeypatch):
+    jf.write_pending(PID, _cycle_record(CYCLE_A))
+    assert jf.list_pending(PID)[0]["ledger_at"]
+    # an old record that never had one must not acquire the drain's clock
+    path = jf.pending_dir(PID) / f"{CYCLE_B}.json"
+    path.write_text(json.dumps(_cycle_record(CYCLE_B)))
+    (jf.pending_dir(PID) / f"{CYCLE_A}.json").unlink()
+    monkeypatch.setattr(jf, "_call_model", lambda p, m, **k: None)
+    assert jf.finalize_pending(PID)["blocked"] == CYCLE_B
+    assert "ledger_at" not in json.loads(path.read_text())
+
+
+# ─── Retry cap vs the legacy generic error ────────────────────────────────────
+
+
+def _legacy(trace_id, created_at, attempts=3, error="finalization failed"):
+    rec = _pending(trace_id, created_at, attempts=attempts)
+    rec["last_error"] = error
+    return rec
+
+
+def test_records_that_only_failed_blind_are_not_degraded(desk):
+    jf.write_pending(PID, _legacy("t1", "2026-12-01T10:00:00"))
+    jf.write_pending(PID, _legacy("t2", "2026-12-01T11:00:00", attempts=2))
+    assert jf.pending_health(PID)["degraded"] == 0
+    assert all(jf.effective_attempts(r) == 0 for r in jf.list_pending(PID))
+
+
+def test_a_recorded_failure_at_the_cap_stays_degraded(desk):
+    jf.write_pending(PID, _legacy("t1", "2026-12-01T10:00:00",
+                                  error="candidate too long: 950 words (limit 900)"))
+    assert jf.pending_health(PID)["degraded"] == 1
+    # a provider receipt is also a real reason, whatever last_error says
+    rec = _legacy("t2", "2026-12-01T11:00:00")
+    rec["openai_failure_receipts"] = [{"status": 500}]
+    jf.write_pending(PID, rec)
+    assert jf.pending_health(PID)["degraded"] == 2
+
+
+def test_blind_record_at_the_cap_is_retried_and_can_commit(desk, monkeypatch):
+    jf.write_pending(PID, _legacy("t1", "2026-12-01T10:00:00"))
+    calls = _mock_model(monkeypatch, "## Thesis\nrecovered")
+    summary = jf.finalize_pending(PID)
+    assert len(calls) == 1 and summary["committed"] == 1
+    assert jf.list_pending(PID) == []
+
+
+def test_blind_record_that_fails_again_starts_a_fresh_count_with_a_reason(desk, monkeypatch):
+    jf.write_pending(PID, _legacy("t1", "2026-12-01T10:00:00"))
+    monkeypatch.setattr(jf, "_call_model", lambda p, m, **k: None)
+    summary = jf.finalize_pending(PID)
+    assert summary["blocked"] == "t1"
+    rec = jf.list_pending(PID)[0]
+    assert rec["attempts"] == 1                      # fresh count, not 4
+    assert rec["attempts_before_reasons"] == 3       # audit trail kept
+    assert rec["last_error"] != "finalization failed"
+    assert not rec.get("degraded")
+    # and a real reason counts toward the cap from here on
+    for _ in range(jf.MAX_ATTEMPTS - 1):
+        jf.finalize_pending(PID)
+    assert jf._is_degraded(jf.list_pending(PID)[0])

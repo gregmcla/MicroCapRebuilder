@@ -54,6 +54,42 @@ from typing import Optional
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 
+# A cycle's id is minted at analyze time as <portfolio>_<YYYYMMDD>_<HHMMSS>_<hex4>
+# (decision_trace.new_trace). That timestamp is when the cycle ran, and it is the
+# date an entry written from that cycle must carry — no matter how much later a
+# deferred drain gets round to committing it.
+_TRACE_TS_RE = re.compile(r"_(\d{8})_(\d{6})_[0-9A-Fa-f]+$")
+
+
+def cycle_time_from_trace_id(trace_id) -> Optional[datetime]:
+    """The moment a cycle ran, read off its id; None when the id carries none."""
+    m = _TRACE_TS_RE.search(str(trace_id or "").strip())
+    if not m:
+        return None
+    try:
+        return datetime.strptime(m.group(1) + m.group(2), "%Y%m%d%H%M%S")
+    except ValueError:
+        return None
+
+
+def _parse_naive(value) -> Optional[datetime]:
+    if isinstance(value, datetime):
+        return value.replace(tzinfo=None)
+    try:
+        return datetime.fromisoformat(str(value)).replace(tzinfo=None)
+    except (TypeError, ValueError):
+        return None
+
+
+def cycle_datetime(trace_id, created_at=None) -> Optional[datetime]:
+    """When the cycle ran: the id's timestamp, else the pending record's creation time."""
+    return cycle_time_from_trace_id(trace_id) or _parse_naive(created_at)
+
+
+def _minute(dt: datetime) -> str:
+    return dt.isoformat(timespec="minutes")
+
+
 # Bumped when the journal's trust semantics change. Contract 2 = every
 # allocator-authored version is reconciled against real fills before it lands.
 JOURNAL_CONTRACT = 2
@@ -151,7 +187,11 @@ def journal_lookback(portfolio_id: str, versions_back: int = 3,
     except (TypeError, ValueError):
         graded_contract = 0
     return {
+        # The cycle's date for a deferred entry (see commit_journal), so the
+        # accountability block and its "realized since" window start when the
+        # thesis was formed, not when a drain got to writing it up.
         "ts": str(target.get("ts") or ""),
+        "written_at": str(target.get("written_at") or target.get("ts") or ""),
         "excerpt": excerpt,
         "versions_back": (len(versions) - 1) - idx,
         "journal_contract": graded_contract,
@@ -160,6 +200,14 @@ def journal_lookback(portfolio_id: str, versions_back: int = 3,
 
 
 _STAMP_MARKER = "LEDGER AT WRITE TIME"
+# A deferred entry carries the book its cycle left behind, captured when the cycle
+# executed, not the book on the day a drain finally wrote it up.
+_CYCLE_STAMP_MARKER = "LEDGER AT CYCLE TIME"
+_STAMP_MARKERS = (_STAMP_MARKER, _CYCLE_STAMP_MARKER)
+
+
+def _is_stamp_line(line: str) -> bool:
+    return any(m in line for m in _STAMP_MARKERS)
 
 
 def _ledger_facts(portfolio_id: str) -> dict:
@@ -230,7 +278,7 @@ def _strip_stamps(text: str) -> str:
             else:
                 i += 1  # unterminated: drop the marker only
             continue
-        if _STAMP_MARKER not in lines[i]:
+        if not _is_stamp_line(lines[i]):
             out.append(lines[i])
         i += 1
     return "\n".join(out).strip()
@@ -245,7 +293,7 @@ def _strip_ledger_stamp(text: str) -> str:
     """
     return "\n".join(
         line for line in (text or "").splitlines()
-        if _STAMP_MARKER not in line
+        if not _is_stamp_line(line)
     ).strip()
 
 
@@ -330,7 +378,8 @@ def _marker_from_journal(portfolio_id: str) -> dict:
 
 def render_execution_record(reconciliation: dict, outcome: str,
                             incubating: bool = False,
-                            trace_id: str = "") -> str:
+                            trace_id: str = "",
+                            cycle_at: Optional[datetime] = None) -> str:
     """The unspoofable half of the contract: what the ledger actually did.
 
     Built from proposal_id -> transaction matching, never from prose. Emitted
@@ -341,11 +390,17 @@ def render_execution_record(reconciliation: dict, outcome: str,
     executed = list((reconciliation or {}).get("executed") or [])
     not_executed = list((reconciliation or {}).get("not_executed") or [])
 
+    # Dated by its cycle. A deferred entry records when it was written too, so a
+    # reader can tell a Dec 5 cycle committed on Dec 18 from a same-day one.
+    now = datetime.now()
+    when = cycle_at or now
+    written = (f" · written {_minute(now)}"
+               if cycle_at is not None and _minute(cycle_at) != _minute(now) else "")
     body = [
-        f"`[EXECUTION RECORD {datetime.now().isoformat(timespec='minutes')} · "
+        f"`[EXECUTION RECORD {_minute(when)} · "
         f"contract={JOURNAL_CONTRACT} · trace={trace_id or 'unknown'} · "
         f"outcome={outcome} · {len(executed)} executed / "
-        f"{len(executed) + len(not_executed)} proposed]`",
+        f"{len(executed) + len(not_executed)} proposed{written}]`",
     ]
     if incubating:
         body.append("**RESEARCH — EXECUTION DISABLED (incubating).** This desk "
@@ -378,15 +433,68 @@ def _fmt_price(v) -> str:
         return "?"
 
 
-def _ledger_stamp(portfolio_id: str) -> str:
+def _usable_book(book) -> Optional[dict]:
+    """A cycle-time book captured on a pending record, or None if it can't be trusted.
+
+    Records written before the fix carry the same keys (positions/cash/trades,
+    read right after execution), but a test or hand-built record may carry `{}`.
+    """
+    if not isinstance(book, dict):
+        return None
+    try:
+        return {"positions": int(book["positions"]), "cash": float(book["cash"]),
+                "trades": int(book["trades"])}
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+_STAMP_TAIL = ("Proposals are NOT fills — nothing trades until it is approved and "
+               "executed. System-generated; not the PM's words.]`")
+
+
+def render_cycle_stamp(book: dict, at: datetime, written: str,
+                       incubating: bool = False) -> str:
+    """The stamp for a book captured when a cycle executed (also used by the repair)."""
+    gate = (" · EXECUTE DISABLED (incubating: analyze-only until promoted)"
+            if incubating else "")
+    return (
+        f"> `[{_CYCLE_STAMP_MARKER} {_minute(at)}: "
+        f"{book['positions']} open position(s) · ${book['cash']:,.2f} cash · "
+        f"{book['trades']} trade(s) executed ever{gate}. "
+        f"This is the book as the cycle left it, not the book when the entry "
+        f"was written ({written}). {_STAMP_TAIL}"
+    )
+
+
+def _ledger_stamp(portfolio_id: str, *, cycle_at: Optional[datetime] = None,
+                  book: Optional[dict] = None, book_at=None,
+                  incubating: Optional[bool] = None) -> str:
+    """The machine ledger header.
+
+    Plain call: the live book, stamped now (unchanged).
+
+    With `cycle_at` (a deferred entry whose cycle ran earlier):
+      * a usable captured `book` -> the book as that cycle left it, under the
+        CYCLE TIME marker, with the write time recorded alongside;
+      * no usable book -> the live book is still shown, but labelled as the
+        write-time book and not the cycle's. It is never passed off as the cycle's.
+    """
+    now = datetime.now()
+    captured = _usable_book(book) if cycle_at is not None else None
+    if captured is not None:
+        return render_cycle_stamp(captured, _parse_naive(book_at) or cycle_at,
+                                  _minute(now), bool(incubating))
     f = _ledger_facts(portfolio_id)
     gate = " · EXECUTE DISABLED (incubating: analyze-only until promoted)" if f["incubating"] else ""
+    deferred = ""
+    if cycle_at is not None:
+        deferred = (f"Ledger at write time {now:%Y-%m-%d}; this entry describes cycle "
+                    f"{_minute(cycle_at)}, and the book above is not that cycle's. ")
     return (
-        f"> `[{_STAMP_MARKER} {datetime.now().isoformat(timespec='minutes')}: "
+        f"> `[{_STAMP_MARKER} {_minute(now)}: "
         f"{f['positions']} open position(s) · ${f['cash']:,.2f} cash · "
         f"{f['trades']} trade(s) executed ever{gate}. "
-        f"Proposals are NOT fills — nothing trades until it is approved and executed. "
-        f"System-generated; not the PM's words.]`"
+        f"{deferred}{_STAMP_TAIL}"
     )
 
 
@@ -580,7 +688,10 @@ def commit_journal(portfolio_id: str, content: str, outcome: str, *,
                    trace_id: str, reconciliation: Optional[dict] = None,
                    incubating: bool = False,
                    expected_digest: Optional[str] = None,
-                   source: str = "ai_allocator") -> bool:
+                   source: str = "ai_allocator",
+                   cycle_at: Optional[datetime] = None,
+                   book: Optional[dict] = None,
+                   book_at=None) -> bool:
     """The ONLY path from an allocator draft to journal.md (contract 2).
 
     Unlike `write_journal`, this cannot be called without an outcome and a
@@ -595,6 +706,13 @@ def commit_journal(portfolio_id: str, content: str, outcome: str, *,
     before the (unlocked, slow) model call. If journal.md changed in the
     meantime — another mode finalizing concurrently — this raises
     JournalConflict rather than clobbering that cycle.
+
+    `cycle_at` is for a DEFERRED commit: the entry is dated by the cycle it
+    describes (history `ts`, the EXECUTION RECORD time and the ledger stamp), and
+    `written_at` records when it actually landed. `book` is the post-trade book
+    captured when that cycle executed; without a usable one the stamp says
+    plainly that it shows the write-time book. Left None, behaviour is the
+    original: stamped now, from the live book.
     """
     if outcome not in COMMITTABLE_OUTCOMES:
         raise ValueError(f"refusing to commit journal with outcome={outcome!r}")
@@ -618,10 +736,11 @@ def commit_journal(portfolio_id: str, content: str, outcome: str, *,
                     f"(expected {expected_digest[:12] or 'empty'}, "
                     f"found {current[:12] or 'empty'})")
 
-        stamp = _ledger_stamp(portfolio_id)
+        stamp = _ledger_stamp(portfolio_id, cycle_at=cycle_at, book=book,
+                              book_at=book_at, incubating=incubating)
         record = render_execution_record(reconciliation or {}, outcome,
                                          incubating=incubating,
-                                         trace_id=trace_id)
+                                         trace_id=trace_id, cycle_at=cycle_at)
         header = f"{stamp}\n\n{record}"
 
         # Reserve room for the header, the blank lines around it, AND the
@@ -646,9 +765,20 @@ def commit_journal(portfolio_id: str, content: str, outcome: str, *,
             tmp.unlink(missing_ok=True)
             raise
 
-        _append_history(portfolio_id, source=source, content=body, extra={
+        extra = {
             "journal_contract": JOURNAL_CONTRACT,
             "trace_id": trace_id,
             "outcome": outcome,
-        })
+        }
+        if cycle_at is not None:
+            # `ts` is the date every reader (dashboard, accountability lookback,
+            # strategy-change check) shows: the cycle's, not the drain's.
+            extra.update({
+                "ts": cycle_at.isoformat(timespec="seconds"),
+                "cycle_at": cycle_at.isoformat(timespec="seconds"),
+                "written_at": datetime.now().isoformat(timespec="seconds"),
+                "ledger_basis": ("cycle" if _usable_book(book) is not None
+                                 else "write_time"),
+            })
+        _append_history(portfolio_id, source=source, content=body, extra=extra)
     return True

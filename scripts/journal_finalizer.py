@@ -71,6 +71,13 @@ WORD_HARD_LIMIT = 900
 # eligible for consolidation into a later cycle (see finalize_pending).
 MAX_ATTEMPTS = 3
 
+# Before 2026-12-18 every failure recorded this constant instead of a reason, so a
+# record whose only error is this text has never told us why it failed, and the
+# attempts it burned (the 3-failure cap above) were spent blind. Such a record gets
+# a fresh set of attempts the next time it is drained, rather than sitting at the
+# cap forever. A failure with a recorded reason still counts toward the cap.
+LEGACY_GENERIC_ERRORS = frozenset({"finalization failed"})
+
 # The execute caller writes the per-trace pending record after finalize(False).
 # Keep its provider receipt in that same context so concurrent desk calls cannot
 # attach one cycle's diagnostic to another cycle's recovery record.
@@ -297,7 +304,15 @@ def build_finalization_prompt(*, prior_journal: str, prior_is_legacy: bool,
                               outcome: str, incubating: bool,
                               carried: Optional[list] = None,
                               violations: Optional[list] = None,
-                              too_long_words: Optional[int] = None) -> str:
+                              too_long_words: Optional[int] = None,
+                              cycle_at: Optional[datetime] = None) -> str:
+    cycle_note = ""
+    if cycle_at is not None:
+        cycle_note = (
+            f"\n## WHEN THIS CYCLE RAN\nThis cycle ran {cycle_at:%Y-%m-%d %H:%M}; "
+            f"it is being written up later ({datetime.now():%Y-%m-%d %H:%M}). Date "
+            "anything you say about it by the cycle, not by today.\n"
+        )
     legacy_note = ""
     if prior_is_legacy:
         legacy_note = (
@@ -315,7 +330,7 @@ def build_finalization_prompt(*, prior_journal: str, prior_is_legacy: bool,
     if carried:
         rows = []
         for c in carried:
-            rows.append(f"  cycle {c.get('trace_id')} ({c.get('created_at')}):")
+            rows.append(f"  cycle {c.get('trace_id')} ({_cycle_label(c)}):")
             rows.append(_reconciliation_block(c.get("reconciliation") or {}))
         carried_block = (
             "\n## EARLIER UNRECONCILED CYCLES (fold these facts in — they never "
@@ -366,7 +381,7 @@ you MEANT to do. It is not evidence that anything happened.
 
 ## POST-TRADE LEDGER (authoritative)
 {_ledger_block(ledger)}
-{research_note}{violation_block}
+{research_note}{cycle_note}{violation_block}
 ## RULES
 - Do not narrate purchases, sales, fills, balances or position counts. The machine execution record supplies transactional facts. Write only hypotheses, observations and watch conditions, at most 600 words.
 - Past tense ONLY for actions in the EXECUTED list above.
@@ -546,8 +561,14 @@ def _strip_fences(text: str) -> str:
 def finalize(portfolio_id: str, *, trace_id: str, draft: str,
              reconciliation: dict, outcome: str, ledger: dict,
              incubating: bool = False, config: Optional[dict] = None,
-             carried: Optional[list] = None) -> bool:
+             carried: Optional[list] = None,
+             cycle_at: Optional[datetime] = None,
+             ledger_at=None) -> bool:
     """Produce and commit the reconciled journal for one cycle.
+
+    `cycle_at` marks a DEFERRED write-up (a drained pending record): the entry is
+    dated by the cycle it describes and `ledger` is stamped as that cycle's book.
+    A synchronous caller omits it and gets the original write-time stamp.
 
     Returns True when journal.md was committed (or already had been). False
     means the caller should persist a pending record for retry — trades are
@@ -610,6 +631,7 @@ def finalize(portfolio_id: str, *, trace_id: str, draft: str,
                 draft=draft, reconciliation=reconciliation, ledger=ledger,
                 outcome=outcome, incubating=incubating, carried=carried,
                 violations=violations or None, too_long_words=too_long_words,
+                cycle_at=cycle_at,
             )
             raw = _call_model(
                 prompt, model, provider=provider, effort=effort
@@ -653,6 +675,7 @@ def finalize(portfolio_id: str, *, trace_id: str, draft: str,
                 portfolio_id, text, outcome,
                 trace_id=trace_id, reconciliation=reconciliation,
                 incubating=incubating, expected_digest=expected_digest,
+                cycle_at=cycle_at, book=ledger, book_at=ledger_at,
             )
             if committed:
                 _openai_failure_receipt.set(None)
@@ -672,7 +695,20 @@ def finalize(portfolio_id: str, *, trace_id: str, draft: str,
 # ─── Pending records (per-trace, atomic) ──────────────────────────────────────
 
 
-def write_pending(portfolio_id: str, record: dict) -> Optional[Path]:
+def _capture_stamp(payload: dict) -> None:
+    """Note when the record's book was read, once, at creation.
+
+    `ledger` is read right after the cycle executes, so "now" is the moment the
+    book is as that cycle left it. A retry rewrite must never call this: by then
+    "now" is a drain day, and stamping it would pass the drain's clock off as the
+    cycle's.
+    """
+    if payload.get("ledger") and not payload.get("ledger_at"):
+        payload["ledger_at"] = datetime.now().isoformat(timespec="seconds")
+
+
+def write_pending(portfolio_id: str, record: dict, *,
+                  capture_stamp: bool = True) -> Optional[Path]:
     """Persist one cycle's facts for retry. One file per trace_id.
 
     A single shared file would let a second failure clobber the first; each
@@ -683,6 +719,8 @@ def write_pending(portfolio_id: str, record: dict) -> Optional[Path]:
     if not trace_id:
         return None
     payload = dict(record)
+    if capture_stamp:
+        _capture_stamp(payload)
     current = _openai_failure_receipt.get()
     if (current is not None and current[0] == portfolio_id
             and current[1] == trace_id and current[2]):
@@ -706,7 +744,11 @@ def write_pending(portfolio_id: str, record: dict) -> Optional[Path]:
 
 
 def list_pending(portfolio_id: str) -> list:
-    """Pending records, strictly oldest-first by created_at."""
+    """Pending records, strictly oldest-first by the cycle's own time.
+
+    Several can drain at once (agenteconomy committed six in one pass); sorting
+    by when each cycle ran keeps the journal history in cycle order.
+    """
     d = pending_dir(portfolio_id)
     if not d.exists():
         return []
@@ -718,8 +760,24 @@ def list_pending(portfolio_id: str) -> list:
             continue
         rec["_path"] = str(f)
         out.append(rec)
-    out.sort(key=lambda r: (str(r.get("created_at") or ""), str(r.get("trace_id") or "")))
+    out.sort(key=_cycle_sort_key)
     return out
+
+
+def record_cycle_at(rec: dict) -> Optional[datetime]:
+    """When this pending record's cycle ran (id timestamp, else created_at)."""
+    return pj.cycle_datetime(rec.get("trace_id"), rec.get("created_at"))
+
+
+def _cycle_label(rec: dict) -> str:
+    at = record_cycle_at(rec)
+    return pj._minute(at) if at is not None else str(rec.get("created_at") or "unknown time")
+
+
+def _cycle_sort_key(rec: dict) -> tuple:
+    at = record_cycle_at(rec)
+    return (at.isoformat() if at is not None else str(rec.get("created_at") or ""),
+            str(rec.get("trace_id") or ""))
 
 
 def _archive(portfolio_id: str, rec: dict, **extra) -> None:
@@ -738,11 +796,31 @@ def _archive(portfolio_id: str, rec: dict, **extra) -> None:
         print(f"  [journal] archive failed for {rec.get('trace_id')}: {e}")
 
 
-def _is_degraded(rec: dict) -> bool:
+def _is_legacy_generic_failure(rec: dict) -> bool:
+    """True when the record's only failure evidence is the pre-reason constant."""
+    if rec.get("openai_failure_receipts"):
+        return False  # a provider receipt is a real, recorded reason
+    err = str(rec.get("last_error") or "").strip().lower().rstrip(".")
+    return err in LEGACY_GENERIC_ERRORS
+
+
+def effective_attempts(rec: dict) -> int:
+    """Attempts that count toward MAX_ATTEMPTS.
+
+    Failures that never recorded why are not held against the record: those
+    attempts were the generic-message era's, and the cap would otherwise orphan
+    the record for good (nothing retries a degraded record on its own).
+    """
+    if _is_legacy_generic_failure(rec):
+        return 0
     try:
-        return int(rec.get("attempts") or 0) >= MAX_ATTEMPTS
+        return int(rec.get("attempts") or 0)
     except (TypeError, ValueError):
-        return False
+        return 0
+
+
+def _is_degraded(rec: dict) -> bool:
+    return effective_attempts(rec) >= MAX_ATTEMPTS
 
 
 def finalize_pending(portfolio_id: str, consolidate_only: bool = False) -> dict:
@@ -785,9 +863,12 @@ def finalize_pending(portfolio_id: str, consolidate_only: bool = False) -> dict:
             prior, merged, outcome,
             prior_is_legacy=pj.is_legacy_journal(portfolio_id))
         trace_id = str(records[-1].get("trace_id"))
+        newest = records[-1]
         ok = pj.commit_journal(
             portfolio_id, text, outcome,
-            trace_id=trace_id, reconciliation=merged, incubating=incubating)
+            trace_id=trace_id, reconciliation=merged, incubating=incubating,
+            cycle_at=record_cycle_at(newest), book=newest.get("ledger"),
+            book_at=newest.get("ledger_at"))
         if ok:
             for r in records:
                 _archive(portfolio_id, r, consolidated_into=trace_id,
@@ -819,6 +900,8 @@ def finalize_pending(portfolio_id: str, consolidate_only: bool = False) -> dict:
             incubating=incubating,
             config=config,
             carried=[{k: v for k, v in c.items() if k != "_path"} for c in carried],
+            cycle_at=record_cycle_at(rec),
+            ledger_at=rec.get("ledger_at"),
         )
         if ok:
             committed += 1
@@ -829,17 +912,24 @@ def finalize_pending(portfolio_id: str, consolidate_only: bool = False) -> dict:
             _archive(portfolio_id, rec, resolution="finalized")
             continue
 
-        rec["attempts"] = int(rec.get("attempts") or 0) + 1
+        if _is_legacy_generic_failure(rec):
+            # Fresh start for a record that only ever failed blind; keep the old
+            # count for the audit trail.
+            rec["attempts_before_reasons"] = int(rec.get("attempts") or 0)
+        rec["attempts"] = effective_attempts(rec) + 1
         reason = last_failure_reason() or "finalization failed (no reason recorded)"
         rec["last_error"] = reason
         rec["last_attempt_at"] = datetime.now().isoformat(timespec="seconds")
         if rec["attempts"] >= MAX_ATTEMPTS:
             rec["degraded"] = True
+        else:
+            rec.pop("degraded", None)
         # This line lands in the drain log (journal_pending/drain.log).
         print(f"  [journal] {portfolio_id} {trace_id}: attempt {rec['attempts']}/"
               f"{MAX_ATTEMPTS} failed — {reason}"
               + (" [degraded]" if rec.get("degraded") else ""))
-        write_pending(portfolio_id, {k: v for k, v in rec.items() if k != "_path"})
+        write_pending(portfolio_id, {k: v for k, v in rec.items() if k != "_path"},
+                      capture_stamp=False)
         return {"pending": len(records), "committed": committed,
                 "carried": len(carried), "blocked": trace_id}
 
@@ -887,7 +977,7 @@ def render_unreconciled_block(portfolio_id: str) -> Optional[str]:
     ]
     for rec in records:
         rc = rec.get("reconciliation") or {}
-        lines.append(f"— cycle {rec.get('trace_id')} ({rec.get('created_at')}):")
+        lines.append(f"— cycle {rec.get('trace_id')} (ran {_cycle_label(rec)}):")
         for e in (rc.get("executed") or []):
             lines.append(f"    EXECUTED {e.get('action')} {e.get('shares')} "
                          f"{e.get('ticker')} @ ${e.get('price')}")
@@ -920,6 +1010,8 @@ def enqueue_pending(portfolio_id: str, record: dict) -> bool:
     import uuid
     directory = pending_dir(portfolio_id)
     directory.mkdir(parents=True, exist_ok=True)
+    record = dict(record)
+    _capture_stamp(record)
     path = directory / f"{record['trace_id']}.json"
     temporary = directory / f".{uuid.uuid4().hex}.tmp"
     try:

@@ -259,7 +259,9 @@
   "portfolios/_test_pipeline_golden/daily_snapshots.csv",
   "portfolios/_test_pipeline_golden/watchlist.jsonl"
  ],
- "logs": [],
+ "logs": [
+  "WARNING unified_analysis: post-mortem _test_pipeline_golden AAA: no open position before sale 00000003 in the ledger; using the all-buys average cost"
+ ],
  "runs": [
   {
    "analysis_argument_changed": false,

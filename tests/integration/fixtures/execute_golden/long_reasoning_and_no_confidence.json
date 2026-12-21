@@ -21,23 +21,23 @@
   "lock=2 atomic=1 books=09fd9183c9 books.save_transactions [\"BUY AAA 80\"]",
   "lock=2 atomic=1 books=09fd9183c9 lock.wait",
   "lock=3 atomic=1 books=09fd9183c9 lock.held",
-  "lock=3 atomic=1 books=f6c0ed2bf9 lock.release",
-  "lock=2 atomic=1 books=f6c0ed2bf9 books.update_position [\"AAA\", 80, 100.0]",
-  "lock=2 atomic=1 books=f6c0ed2bf9 books.save_positions",
-  "lock=2 atomic=1 books=f6c0ed2bf9 lock.wait",
-  "lock=3 atomic=1 books=f6c0ed2bf9 lock.held",
-  "lock=3 atomic=1 books=bdfff69d82 lock.release",
-  "lock=2 atomic=0 books=bdfff69d82 lock.release",
-  "lock=1 atomic=0 books=bdfff69d82 atomic.exit",
-  "lock=1 atomic=0 books=bdfff69d82 lock.release",
-  "lock=0 atomic=0 books=bdfff69d82 verify_ledger",
-  "lock=0 atomic=0 books=bdfff69d82 alerts.set {\"kind\": \"ledger_divergence\", \"lines\": []}",
-  "lock=0 atomic=0 books=bdfff69d82 recent_trades",
-  "lock=0 atomic=0 books=bdfff69d82 trace.attach_execute_step {\"drops\": [], \"fills\": [\"AAA\"]}",
-  "lock=0 atomic=0 books=bdfff69d82 evaluation.human_decisions",
-  "lock=0 atomic=0 books=bdfff69d82 evaluation.execution",
-  "lock=0 atomic=0 books=bdfff69d82 evaluation.cycle_closed {\"decision_origin\": \"ai_model\", \"disposition\": \"FILLED\"}",
-  "lock=0 atomic=0 books=bdfff69d82 journal.finalize {\"drops\": 0, \"transactions\": 1}"
+  "lock=3 atomic=1 books=d056ca837f lock.release",
+  "lock=2 atomic=1 books=d056ca837f books.update_position [\"AAA\", 80, 100.0]",
+  "lock=2 atomic=1 books=d056ca837f books.save_positions",
+  "lock=2 atomic=1 books=d056ca837f lock.wait",
+  "lock=3 atomic=1 books=d056ca837f lock.held",
+  "lock=3 atomic=1 books=0ab93a029d lock.release",
+  "lock=2 atomic=0 books=0ab93a029d lock.release",
+  "lock=1 atomic=0 books=0ab93a029d atomic.exit",
+  "lock=1 atomic=0 books=0ab93a029d lock.release",
+  "lock=0 atomic=0 books=0ab93a029d verify_ledger",
+  "lock=0 atomic=0 books=0ab93a029d alerts.set {\"kind\": \"ledger_divergence\", \"lines\": []}",
+  "lock=0 atomic=0 books=0ab93a029d recent_trades",
+  "lock=0 atomic=0 books=0ab93a029d trace.attach_execute_step {\"drops\": [], \"fills\": [\"AAA\"]}",
+  "lock=0 atomic=0 books=0ab93a029d evaluation.human_decisions",
+  "lock=0 atomic=0 books=0ab93a029d evaluation.execution",
+  "lock=0 atomic=0 books=0ab93a029d evaluation.cycle_closed {\"decision_origin\": \"ai_model\", \"disposition\": \"FILLED\"}",
+  "lock=0 atomic=0 books=0ab93a029d journal.finalize {\"drops\": 0, \"transactions\": 1}"
  ],
  "files_changed": {
   "pipeline_status/_test_pipeline_golden.json": [
@@ -155,7 +155,7 @@
   ],
   "portfolios/_test_pipeline_golden/transactions.csv": [
    "transaction_id,date,ticker,action,shares,price,decision_price,total_value,stop_loss,take_profit,reason,regime_at_entry,composite_score,factor_scores,signal_rank,trade_rationale,source_proposal_id,source_trace_id,heat_at_entry,market_cap_at_entry_m",
-   "00000002,2026-10-28T11:00:00,AAA,BUY,80,100.0,100.0,8000.0,90.0,130.0,SIGNAL,BULL,71.5,\"{\"\"price_momentum\"\": 80.25, \"\"quality\"\": 61.0, \"\"value\"\": 41.0, \"\"volume\"\": 55.5, \"\"composite\"\": 71.5}\",,\"{\"\"ai_decision\"\": \"\"APPROVE\"\", \"\"ai_confidence\"\": null, \"\"ai_reasoning\"\": \"\"why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why \"\", \"\"mandate_fit\"\": \"\"fits\"\", \"\"ai_model\"\": \"\"model-x\"\", \"\"quant_reason\"\": \"\"AI allocation\"\", \"\"regime\"\": \"\"BULL\"\", \"\"top_factors\"\": [{\"\"name\"\": \"\"price_momentum\"\", \"\"score\"\": 80.2}, {\"\"name\"\": \"\"quality\"\", \"\"score\"\": 61.0}, {\"\"name\"\": \"\"volume\"\", \"\"score\"\": 55.5}], \"\"fill_price_source\"\": \"\"yfinance\"\", \"\"fill_quote_at\"\": \"\"\"\", \"\"fill_quote_age_seconds\"\": null, \"\"fill_quote_session\"\": \"\"OPEN\"\", \"\"fill_quote_is_live\"\": true, \"\"fill_quote_policy\"\": \"\"live_cross_checked\"\"}\",p-buy-aaa,trace-golden,,",
+   "00000002,2026-10-28T11:00:00,AAA,BUY,80,100.0,100.0,8000.0,90.0,130.0,SIGNAL,BULL,71.5,\"{\"\"price_momentum\"\": 80.25, \"\"quality\"\": 61.0, \"\"value\"\": 41.0, \"\"volume\"\": 55.5, \"\"composite\"\": 71.5}\",,\"{\"\"ai_decision\"\": \"\"APPROVE\"\", \"\"ai_confidence\"\": null, \"\"ai_reasoning\"\": \"\"why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why \"\", \"\"mandate_fit\"\": \"\"fits\"\", \"\"ai_model\"\": \"\"model-x\"\", \"\"quant_reason\"\": \"\"AI allocation\"\", \"\"regime\"\": \"\"BULL\"\", \"\"top_factors\"\": [{\"\"name\"\": \"\"price_momentum\"\", \"\"score\"\": 80.2}, {\"\"name\"\": \"\"quality\"\", \"\"score\"\": 61.0}, {\"\"name\"\": \"\"volume\"\", \"\"score\"\": 55.5}], \"\"fill_price_source\"\": \"\"yfinance\"\", \"\"fill_quote_at\"\": \"\"\"\", \"\"fill_quote_age_seconds\"\": null, \"\"fill_quote_session\"\": \"\"OPEN\"\", \"\"fill_quote_is_live\"\": true, \"\"fill_quote_policy\"\": \"\"live_cross_checked\"\"}\",p-buy-aaa,trace-golden,,",
    ""
   ]
  },
@@ -214,7 +214,7 @@
       "take_profit": 130.0,
       "ticker": "AAA",
       "total_value": 8000.0,
-      "trade_rationale": "{\"ai_decision\": \"APPROVE\", \"ai_confidence\": null, \"ai_reasoning\": \"why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why \", \"mandate_fit\": \"fits\", \"ai_model\": \"model-x\", \"quant_reason\": \"AI allocation\", \"regime\": \"BULL\", \"top_factors\": [{\"name\": \"price_momentum\", \"score\": 80.2}, {\"name\": \"quality\", \"score\": 61.0}, {\"name\": \"volume\", \"score\": 55.5}], \"fill_price_source\": \"yfinance\", \"fill_quote_at\": \"\", \"fill_quote_age_seconds\": null, \"fill_quote_session\": \"OPEN\", \"fill_quote_is_live\": true, \"fill_quote_policy\": \"live_cross_checked\"}",
+      "trade_rationale": "{\"ai_decision\": \"APPROVE\", \"ai_confidence\": null, \"ai_reasoning\": \"why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why why \", \"mandate_fit\": \"fits\", \"ai_model\": \"model-x\", \"quant_reason\": \"AI allocation\", \"regime\": \"BULL\", \"top_factors\": [{\"name\": \"price_momentum\", \"score\": 80.2}, {\"name\": \"quality\", \"score\": 61.0}, {\"name\": \"volume\", \"score\": 55.5}], \"fill_price_source\": \"yfinance\", \"fill_quote_at\": \"\", \"fill_quote_age_seconds\": null, \"fill_quote_session\": \"OPEN\", \"fill_quote_is_live\": true, \"fill_quote_policy\": \"live_cross_checked\"}",
       "transaction_id": "00000002"
      }
     ]

@@ -178,7 +178,7 @@
   ],
   "portfolios/_test_pipeline_golden/post_mortems.csv": [
    "transaction_id,buy_transaction_id,ticker,close_date,entry_price,exit_price,pnl,pnl_pct,exit_reason,holding_days,regime_at_entry,regime_at_exit,composite_score_at_entry,signal_rank_at_entry,summary,what_worked,what_failed,pattern_tags,recommendation",
-   "00000002,seed-2,AAA,2026-10-28T11:00:00,110.0,130.0,4000.0,18.18,INTELLIGENCE,180,BULL,BULL,70.0,1,Profitable exit: AAA closed at +18.2%,\"[\"\"Trade was profitable: +18.2%\"\"]\",[],\"[\"\"extended_hold\"\"]\",Continue current strategy - trade executed as planned",
+   "00000002,seed-2,AAA,2026-10-28T11:00:00,110.0,130.0,4000.0,18.18,INTELLIGENCE,210,BULL,BULL,70.0,1,Profitable exit: AAA closed at +18.2%,\"[\"\"Trade was profitable: +18.2%\"\"]\",[],\"[\"\"extended_hold\"\"]\",Continue current strategy - trade executed as planned",
    ""
   ],
   "portfolios/_test_pipeline_golden/stale_prices.json": [

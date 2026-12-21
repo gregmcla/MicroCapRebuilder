@@ -34,6 +34,7 @@ from market_regime import PM_VIEW_TREND_WEATHER, pm_view, regime_enabled
 from enhanced_structures import ProposedAction
 from analytics import PortfolioAnalytics
 from ai_review import ReviewDecision
+from pm_contract import ACTION as _PM_ACTION_SCHEMA
 from post_mortem import PostMortemAnalyzer, save_post_mortem
 from factor_learning import FactorLearner  # kept for Intelligence Panel read-only use
 from bayesian_weights import update_weights_for_portfolio as _apply_weight_adjustments
@@ -77,6 +78,10 @@ load_dotenv()
 from logging_setup import get_logger as _get_diag_logger
 from pandas_compat import as_text, set_cell
 _diag = _get_diag_logger(__name__)
+# The PM contract's per-action reasoning limit: what is stored must be able to
+# hold everything the contract lets the PM write (the old [:500] cut a thesis
+# mid-sentence).
+_PM_REASONING_MAX_CHARS = _PM_ACTION_SCHEMA["reasoning"]["maxLength"]
 from risk_layer import RiskLayer
 from stock_discovery import prewarm_info_for_tickers
 from data_files import get_watchlist_file
@@ -2425,7 +2430,7 @@ def _trade_rationale_json(reviewed, action, *, quotes: _FillQuotes, _off_session
             round(float(reviewed.confidence), 3)
             if reviewed.confidence is not None else None
         ),
-        "ai_reasoning": (reviewed.ai_reasoning or "")[:500],
+        "ai_reasoning": (reviewed.ai_reasoning or "")[:_PM_REASONING_MAX_CHARS],
         "mandate_fit": action.mandate_fit,
         "ai_model": getattr(reviewed, "ai_model", None) or "",
         "quant_reason": action.reason or "",
@@ -2727,6 +2732,85 @@ def _check_ledger_after_execute(portfolio_id: str | None) -> None:
         ])
 
 
+_LEDGER_BUY_ACTIONS = frozenset({"BUY", "ADD"})
+_LEDGER_SELL_ACTIONS = frozenset({"SELL", "TRIM"})
+
+
+def sell_cost_bases(transactions) -> dict:
+    """Cost basis of every sell in a ledger, keyed by the sell's transaction_id.
+
+    Walks the rows in FILE ORDER (dates tie and the file is authoritative) and
+    keeps, per ticker, a running average-cost position that resets when the
+    shares return to zero. A sell's basis is the average cost of the shares held
+    at that row, so buys from an earlier, already-closed round trip never leak
+    into a re-entry. Partial sells leave the average cost unchanged. Each value:
+
+      avg_cost      running average cost of the shares held just before the sell
+      episode_start the date of the first buy of the open episode
+      last_buy      the last buy row of the open episode (entry context)
+      prior_closed  how many earlier episodes in this ticker closed flat
+      oversold      the ledger sold more than it held (basis is then approximate)
+
+    A sell with nothing held before it has no entry in the result.
+    """
+    open_episode: dict = {}   # ticker -> running state
+    closed_count: dict = {}   # ticker -> episodes closed flat so far
+    result: dict = {}
+    for row in transactions.to_dict("records"):
+        ticker = row.get("ticker")
+        action = str(row.get("action") or "").upper()
+        if action in _LEDGER_BUY_ACTIONS:
+            shares, price = float(row["shares"]), float(row["price"])
+            ep = open_episode.get(ticker)
+            if ep is None:
+                open_episode[ticker] = {"shares": shares, "cost": shares * price,
+                                        "start": row.get("date"), "last_buy": row}
+            else:
+                ep["shares"] += shares
+                ep["cost"] += shares * price
+                ep["last_buy"] = row
+        elif action in _LEDGER_SELL_ACTIONS:
+            ep = open_episode.get(ticker)
+            if ep is None or ep["shares"] <= 0:
+                continue
+            sold = float(row["shares"])
+            avg_cost = ep["cost"] / ep["shares"]
+            tx_id = row.get("transaction_id")
+            if tx_id is not None and str(tx_id) != "nan":
+                result[str(tx_id)] = {
+                    "avg_cost": avg_cost,
+                    "episode_start": ep["start"],
+                    "last_buy": ep["last_buy"],
+                    "prior_closed": closed_count.get(ticker, 0),
+                    "oversold": sold > ep["shares"] + 1e-9,
+                }
+            ep["shares"] -= sold
+            ep["cost"] = avg_cost * ep["shares"]
+            if ep["shares"] <= 1e-9:
+                del open_episode[ticker]
+                closed_count[ticker] = closed_count.get(ticker, 0) + 1
+    return result
+
+
+
+def post_mortem_entry_for_sale(ledger, ticker, sell_tx_id):
+    """(entry buy row, average cost) for one sale, over its own round trip only.
+
+    The shared rule for every post-mortem writer (analyze/execute, the manual
+    Sell and Close All routes, the mcr correction command): the cost is the
+    running average of the open episode and the buy row is that episode's last
+    buy, dated by its FIRST buy so days held covers the whole hold. None when
+    the ledger shows nothing held before the sale; the caller keeps its old
+    fallback then.
+    """
+    rows = ledger[ledger["ticker"] == ticker]
+    basis = sell_cost_bases(rows).get(str(sell_tx_id))
+    if basis is None:
+        return None
+    buy_txn = dict(basis["last_buy"])
+    buy_txn["date"] = basis["episode_start"]
+    return buy_txn, basis["avg_cost"]
+
 def _write_post_mortems(state, sell_pairs: list, analysis_result: dict,
                         portfolio_id: str | None) -> None:
     """One post-mortem per sale. A failure is logged; the trades already happened."""
@@ -2736,29 +2820,50 @@ def _write_post_mortems(state, sell_pairs: list, analysis_result: dict,
         print("\n  Generating post-mortems...")
         try:
             analyzer = PostMortemAnalyzer()
+            ledger = state.transactions
             for reviewed, sell_tx in sell_data:
                 ticker = sell_tx["ticker"]
-                buy_txns = state.transactions[
-                    (state.transactions["ticker"] == ticker) &
-                    (state.transactions["action"] == "BUY")
-                ]
-                if not buy_txns.empty:
+                ticker_rows = ledger[ledger["ticker"] == ticker]
+                try:
+                    basis = sell_cost_bases(ticker_rows).get(str(sell_tx.get("transaction_id")))
+                    basis_failed = False
+                except Exception as _basis_exc:
+                    _diag.warning("post-mortem %s %s: average cost unavailable, "
+                                  "using none: %s", portfolio_id, ticker, _basis_exc)
+                    basis, basis_failed = None, True
+                if basis is not None:
+                    # Cost and days run over the CURRENT open episode only (the sale's
+                    # own round trip), not every buy the ticker ever had. The entry
+                    # context comes from the episode's last buy; its date is replaced
+                    # by the episode's first buy so days held counts the whole hold.
+                    buy_txn = dict(basis["last_buy"])
+                    buy_txn["date"] = basis["episode_start"]
+                    _avg_cost = basis["avg_cost"]
+                else:
+                    buy_txns = ticker_rows[ticker_rows["action"] == "BUY"]
+                    if buy_txns.empty:
+                        continue
                     buy_txn = buy_txns.iloc[-1].to_dict()
-                    # Weighted-average cost across all buys (audit 11.5) — not the
-                    # last buy's price, which mis-attributes P&L on multi-buy names.
-                    try:
-                        _sh = buy_txns["shares"].astype(float)
-                        _px = buy_txns["price"].astype(float)
-                        _avg_cost = float((_sh * _px).sum() / _sh.sum()) if _sh.sum() > 0 else None
-                    except Exception as _avg_exc:
-                        _diag.warning("post-mortem %s %s: average cost unavailable, "
-                                      "using none: %s", portfolio_id, ticker, _avg_exc)
-                        _avg_cost = None
-                    pm = analyzer.analyze_trade(sell_tx, buy_txn,
-                                                analysis_result.get("regime", "UNKNOWN"),
-                                                avg_cost=_avg_cost)
-                    save_post_mortem(pm, portfolio_id=portfolio_id)
-                    print(f"    📝 {ticker}: {pm.summary}")
+                    _avg_cost = None
+                    if not basis_failed:
+                        # The ledger shows nothing held before this sale (or the row is
+                        # not in it): fall back to the all-buys average, and say so.
+                        _diag.warning("post-mortem %s %s: no open position before sale %s "
+                                      "in the ledger; using the all-buys average cost",
+                                      portfolio_id, ticker, sell_tx.get("transaction_id"))
+                        try:
+                            _sh = buy_txns["shares"].astype(float)
+                            _px = buy_txns["price"].astype(float)
+                            _avg_cost = (float((_sh * _px).sum() / _sh.sum())
+                                         if _sh.sum() > 0 else None)
+                        except Exception as _avg_exc:
+                            _diag.warning("post-mortem %s %s: average cost unavailable, "
+                                          "using none: %s", portfolio_id, ticker, _avg_exc)
+                pm = analyzer.analyze_trade(sell_tx, buy_txn,
+                                            analysis_result.get("regime", "UNKNOWN"),
+                                            avg_cost=_avg_cost)
+                save_post_mortem(pm, portfolio_id=portfolio_id)
+                print(f"    📝 {ticker}: {pm.summary}")
         except Exception as e:
             _diag.warning("post-mortem generation failed for %s: %s", portfolio_id, e)
 
