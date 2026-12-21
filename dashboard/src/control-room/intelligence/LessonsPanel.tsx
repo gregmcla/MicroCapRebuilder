@@ -1,8 +1,8 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { crApi } from "../lib/api";
 
-import { STATUS_LABEL, lessonAction, lessonFacts } from "./lessons";
+import { STATUS_LABEL, lessonAction, lessonFacts, mergeLessons, reachCount } from "./lessons";
 
 const SHOWN_AT_FIRST = 8;
 
@@ -20,9 +20,9 @@ export default function LessonsPanel({ pid }: { pid: string }) {
       crApi.decideLesson(pid, id, decision),
     onSettled: () => queryClient.invalidateQueries({ queryKey: ["cr", "lessons", pid] }),
   });
-  const lessons = view.data?.lessons ?? [];
+  const lessons = useMemo(() => mergeLessons(view.data?.lessons ?? []), [view.data]);
   const shown = showAll ? lessons : lessons.slice(0, SHOWN_AT_FIRST);
-  const reach = view.data?.reach_pm ?? 0;
+  const reach = reachCount(lessons);
 
   return (
     <section className="intel-panel lessons-panel" aria-label="Lessons">

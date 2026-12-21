@@ -1,12 +1,12 @@
 // The PM tab: who it is and what it has learned. Strategy DNA is shown here and edited only in Settings.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { DNA_AXES, type DnaAxis, type DnaGenome } from "../../../lib/types";
 import { crApi } from "../../lib/api";
 import { pct, usd } from "../../lib/format";
 import { useDeskState, useDnaProfile, useFactorEfficacy, useIntelligenceBrief, usePmModels, usePortfolioConfig } from "../../lib/hooks";
 import { mergeFactorRows } from "../../intelligence/derive";
-import { STATUS_LABEL, lessonAction, lessonFacts } from "../../intelligence/lessons";
+import { STATUS_LABEL, lessonAction, lessonFacts, mergeLessons, reachCount } from "../../intelligence/lessons";
 import { SourceError, Stat } from "./common";
 import { titleWords } from "./text";
 
@@ -66,13 +66,13 @@ function Lessons({ pid }: { pid: string }) {
     mutationFn: ({ id, decision }: { id: string; decision: "approve" | "demote" }) => crApi.decideLesson(pid, id, decision),
     onSettled: () => qc.invalidateQueries({ queryKey: ["cr", "lessons", pid] }),
   });
-  const lessons = view.data?.lessons ?? [];
+  const lessons = useMemo(() => mergeLessons(view.data?.lessons ?? []), [view.data]);
   const shown = all ? lessons : lessons.slice(0, 8);
   return (
     <>
       <h3>
         Lessons
-        {view.data ? <small className="lm-h3n">{view.data.memory_enabled ? `${view.data.reach_pm ?? 0} Of ${lessons.length} Reach The PM` : `${lessons.length} ${lessons.length === 1 ? "Lesson" : "Lessons"}`}</small> : null}
+        {view.data ? <small className="lm-h3n">{view.data.memory_enabled ? `${reachCount(lessons)} Of ${lessons.length} Reach The PM` : `${lessons.length} ${lessons.length === 1 ? "Lesson" : "Lessons"}`}</small> : null}
       </h3>
       {view.data && !view.data.memory_enabled ? <p className="lm-lead">Memory is off for this desk, so no lesson reaches the PM, approved or not.</p> : null}
       {decide.isError ? <p className="lm-warn"><b>That Didn’t Save</b> {(decide.error as Error).message}</p> : null}

@@ -141,7 +141,7 @@ The 3-way label is still worked out, recorded on trades (`regime_at_entry`) and 
 `should_buy_new_positions` (never called) and the all-1.0 position-size multiplier are
 gone; `strategy_health` and the digest read each desk's own benchmark.
 
-**Lesson approval (2026-11-06).** The Learning view lets the operator approve or demote each lesson. An approved lesson reaches that desk's PM while Memory is on, labelled as approved by the operator, and lapses if its wording or the desk's DNA changes. Ledger-bound promotion is unchanged and has never fired. See `docs/learning-governance.md`.
+**Lesson approval (2026-11-06).** The Learning view lets the operator approve or demote each lesson. An approved lesson reaches that desk's PM while Memory is on, labelled as approved by the operator, and lapses if its wording or the desk's DNA changes. Ledger-bound promotion is unchanged and has never fired. See `docs/learning-governance.md`. Both views show "Based On N Trades" per lesson (the closed-trade count `ledger_stats` took from `post_mortems.csv` for the cited tickers; "Model Says N Trades" when unchecked; nothing when no count) and show records with identical wording and regime as one row. Display only: Approve and Demote still act on that row's one record (`lessons.ts` `mergeLessons`).
 
 ## PM response contract (2026-09-07)
 

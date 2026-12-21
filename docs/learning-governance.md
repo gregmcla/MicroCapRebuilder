@@ -71,6 +71,13 @@ desk's strategy DNA changes, and a retired lesson can't use it. Reflection canno
 grant it, and its revisions arrive as new unapproved records. Decisions are appended
 to `lesson_decisions.jsonl` in the desk (`scripts/lesson_decisions.py`).
 
+The Learning view shows each lesson's trade count (`sample_size`: the closed trades in the
+desk's `post_mortems.csv` for the tickers the lesson cites, when `stats_source` is `ledger`;
+labelled as the model's own number otherwise; nothing when absent). Records on the same desk
+with identical wording (ignoring case, spacing and end punctuation) and the same regime show
+as one row, led by the first record in the API's order. That is display only: every record
+stays stored, and Approve or Demote changes exactly the row's one record, never its copies.
+
 ## Cross-desk evidence
 
 Cross-DNA transfer is disabled. Shared observations are retained as source-
