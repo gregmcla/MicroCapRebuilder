@@ -1130,8 +1130,16 @@ _NEGATION_RE = re.compile(r"\b(?:not|never|n't)\b", re.IGNORECASE)
 # "not/never/n't" may sit a few words back inside the clause ("NOT a stop
 # breach"). Bare "no" only counts when it directly abuts the claim ("No
 # stop-breach claim") — otherwise "No bounce, stop broken" would disarm itself.
+# A causal denial ("not because of a stop breach", "rather than a stop breach")
+# runs past the 12-character window above, so it is matched by phrase: on
+# 2026-12-21 Quiet Strength's AMPH exit was blocked by exactly that wording,
+# which also cost the buy that needed its slot.
 _NEG_TAIL_RE = re.compile(
-    rf"(?:\b(?:not|never|n't)\b{_CLAUSE}{{0,12}}?|\bno\b[\s\-]*)[\s\-—,(]*$",
+    rf"(?:\b(?:not|never|n't)\b{_CLAUSE}{{0,12}}?|\bno\b[\s\-]*"
+    r"|\b(?:not|never)\s+(?:because\s+of|due\s+to|owing\s+to|on\s+account\s+of|for|over|from|on)"
+    r"\s+(?:(?:a|an|the|any|my|its)\s+)?"
+    r"|\b(?:rather\s+than|instead\s+of)\s+(?:(?:a|an|the|any)\s+)?"
+    r")[\s\-—,(]*$",
     re.IGNORECASE,
 )
 _PROSPECTIVE_STOP_RE = re.compile(

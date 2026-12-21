@@ -359,6 +359,15 @@ def test_approaching_a_stop_is_not_a_breach_claim(text):
     "is the exit.",
     "Trimming ~half (not a stop breach — stop 1.3% below). Momentum-only PE99 "
     "heading into a binary 7/30 earnings print.",
+    # 2026-12-21 Quiet Strength AMPH, verbatim: a causal denial longer than the
+    # short negation window. Blocking it also cost the buy that needed the slot.
+    "The risk layer flagged AMPH for quality deterioration (score 73 to 52) with a "
+    "50% partial exit. I am exiting the full position because the thesis no longer "
+    "fits the mandate, not because of a stop breach. The stop is not breached. It is "
+    "no longer making fresh highs (20d -3.9%, RSI 42.5) and it is only 5.1% of the "
+    "book.",
+    "Exiting on thesis grounds, not due to a stop breach.",
+    "Selling on thesis grounds rather than a stop breach.",
 ])
 def test_disclaimed_breach_is_not_a_breach_claim(text):
     """A NEGATED mention ('NOT a stop breach') asserts the opposite of a breach.
@@ -371,6 +380,7 @@ def test_disclaimed_breach_is_not_a_breach_claim(text):
     "Thesis is not intact. Stop $161.58 broken, now $156.76.",
     "No bounce, no catalyst, stop broken at $228.33.",
     "Not trimming — full exit. Cleanly through my hard stop by ~3%.",
+    "Not because of earnings: stop breached at $41.20, now $40.10.",
 ])
 def test_unrelated_negation_does_not_disarm_the_guard(text):
     assert _claims_stop_breach(text) is True
