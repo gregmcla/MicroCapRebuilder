@@ -22,9 +22,12 @@ buffer left; the model computed a "marginal breach" at $77.28).
 
 These tests lock down three things:
   1. The prompt labels entry vs NOW distinctly and precomputes the stop verdict.
-  2. A sell claiming a stop breach on a non-breached position is rejected.
-  3. The invariant: current_price > stop_loss can NEVER produce a stop-driven
-     sale, for any position, ever.
+  2. A sell claiming a stop breach on a non-breached position is KEPT but
+     carries a warning the operator reads in Trade Review (2026-12-21: it used
+     to be dropped, which blocked 23 of 37 PM sells with no clear true positive
+     and could sink a buy that needed its slot).
+  3. The invariant: current_price > stop_loss can NEVER produce an UNWARNED
+     stop-driven sale, for any position, ever.
 """
 
 import sys
@@ -195,14 +198,21 @@ def _validate_sell(pos, reasoning, triggered=None):
 
 
 @pytest.mark.parametrize("pos", [APPF, ETSY], ids=["APPF", "ETSY"])
-def test_phantom_stop_breach_sell_is_rejected(pos):
-    """The APPF trade that lost $23,564.86 must not survive validation."""
+def test_phantom_stop_breach_sell_is_kept_with_a_warning(pos):
+    """The APPF trade that lost $23,564.86 reaches the operator WITH a warning."""
     sells = _validate_sell(
         pos,
         f"STOP BREACH: cleanly through my hard stop of ${pos['stop_loss']:.2f}. "
         f"Honoring the stop — cut losers fast.",
     )
-    assert sells == [], f"{pos['ticker']} phantom breach was not blocked"
+    assert len(sells) == 1, f"{pos['ticker']} sell must reach the operator"
+    (warning,) = sells[0]["warnings"]
+    pct = (pos["current_price"] - pos["stop_loss"]) / pos["stop_loss"] * 100
+    assert warning == (
+        "The PM’s reason mentions a stop breach, but the risk layer did not flag one. "
+        f"The price now is ${pos['current_price']:,.2f}, {pct:.1f}% above the "
+        f"${pos['stop_loss']:,.2f} stop."
+    )
 
 
 @pytest.mark.parametrize("pos", [APPF, ETSY], ids=["APPF", "ETSY"])
@@ -211,6 +221,7 @@ def test_non_stop_rationale_still_allowed_on_same_position(pos):
     sells = _validate_sell(pos, "Thesis broken — guidance cut, rotating out.")
     assert len(sells) == 1
     assert sells[0]["ticker"] == pos["ticker"]
+    assert "warnings" not in sells[0]
 
 
 @pytest.mark.parametrize("pos", [APPF, ETSY], ids=["APPF", "ETSY"])
@@ -219,6 +230,7 @@ def test_risk_layer_flagged_stop_breach_is_allowed(pos):
     sells = _validate_sell(pos, "Stop breached — honoring it.",
                            triggered={pos["ticker"]})
     assert len(sells) == 1
+    assert "warnings" not in sells[0]
 
 
 def test_genuine_breach_below_stop_is_allowed():
@@ -226,6 +238,7 @@ def test_genuine_breach_below_stop_is_allowed():
     breached = {**APPF, "current_price": 155.00}
     sells = _validate_sell(breached, "Stop breach — price through $161.58.")
     assert len(sells) == 1
+    assert "warnings" not in sells[0]
 
 
 # ─── 4. The invariant ────────────────────────────────────────────────────────
@@ -237,8 +250,8 @@ def test_genuine_breach_below_stop_is_allowed():
     (1000.0, 1.00),     # miles above
     (0.51, 0.50),       # sub-dollar
 ])
-def test_invariant_price_above_stop_never_yields_stop_driven_sale(now, stop):
-    """current_price > stop_loss ⇒ no stop-justified sale, for any values.
+def test_invariant_price_above_stop_never_yields_unwarned_stop_driven_sale(now, stop):
+    """current_price > stop_loss ⇒ no UNWARNED stop-justified sale, for any values.
 
     Swept across a range of stop-breach phrasings so the guard can't be
     defeated by rewording the rationale.
@@ -251,7 +264,8 @@ def test_invariant_price_above_stop_never_yields_stop_driven_sale(now, stop):
         "stopped out, honoring the stop",
         "Fixed stop broken. Firing the stop, no exceptions.",
     ):
-        assert _validate_sell(pos, phrasing) == [], f"leaked on: {phrasing!r}"
+        sells = _validate_sell(pos, phrasing)
+        assert len(sells) == 1 and sells[0]["warnings"], f"no warning on: {phrasing!r}"
 
 
 # ─── 5. The OPERATIVE stop is RiskLayer's, not positions.csv's ───────────────
@@ -284,7 +298,7 @@ def test_prompt_shows_operative_stop_not_stored_stop():
     assert "1.4% ABOVE stop" in line
 
 
-def test_guard_allows_a_real_breach_of_the_operative_stop():
+def test_a_real_breach_of_the_operative_stop_carries_no_warning():
     """Price between the fixed and operative stop IS a genuine breach.
 
     The first version of this guard compared against the stored fixed stop and
@@ -305,9 +319,10 @@ def test_guard_allows_a_real_breach_of_the_operative_stop():
         triggered_stop_tickers=set(),
     )[1]
     assert len(sells) == 1, "a real operative-stop breach must not be blocked"
+    assert "warnings" not in sells[0], "a real breach must not be warned"
 
 
-def test_guard_still_blocks_when_above_the_operative_stop():
+def test_guard_still_warns_when_above_the_operative_stop():
     sells = _validate_allocation(
         {"allocation_plan": [], "sells": [{
             "ticker": "BRO", "shares": 11523, "price": 65.47,
@@ -319,7 +334,11 @@ def test_guard_still_blocks_when_above_the_operative_stop():
         held_stop_map={"BRO": BRO_EFFECTIVE},
         triggered_stop_tickers=set(),
     )[1]
-    assert sells == []
+    assert len(sells) == 1
+    assert sells[0]["warnings"][0].endswith(
+        f"The price now is $65.47, {(65.47 - BRO_EFFECTIVE) / BRO_EFFECTIVE * 100:.1f}% "
+        f"above the ${BRO_EFFECTIVE:,.2f} stop."
+    )
 
 
 @pytest.mark.parametrize("text", [
@@ -388,7 +407,7 @@ def test_unrelated_negation_does_not_disarm_the_guard(text):
 
 @pytest.mark.parametrize("pos", [APPF, ETSY], ids=["APPF", "ETSY"])
 def test_disclaimed_breach_sell_executes_on_thesis_grounds(pos):
-    """End-to-end: the BRO sell blocked 5x over 4 days must survive validation."""
+    """End-to-end: the BRO sell blocked 5x over 4 days survives, with no warning."""
     sells = _validate_sell(
         pos,
         "NOT a stop breach (NOW is 4.8% above the governing regime stop) — exiting "
@@ -396,13 +415,14 @@ def test_disclaimed_breach_sell_executes_on_thesis_grounds(pos):
     )
     assert [s["ticker"] for s in sells] == [pos["ticker"]]
     assert sells[0]["shares"] == pos["shares"]
+    assert "warnings" not in sells[0]
 
 
 # ─── 6. The guard must not FAIL OPEN on a missing stop (audit E9) ─────────────
 
-def test_breach_claim_on_stopless_position_is_rejected():
+def test_breach_claim_on_stopless_position_is_warned_as_unverifiable():
     """A sell claiming a stop breach on a position with NO stored stop, that the
-    risk layer did not flag, is unverifiable — it must be blocked, not passed."""
+    risk layer did not flag, is unverifiable — it is warned, never passed clean."""
     sells = _validate_allocation(
         {"allocation_plan": [], "sells": [{
             "ticker": "NOSTOP", "shares": 100, "price": 50.0,
@@ -414,11 +434,15 @@ def test_breach_claim_on_stopless_position_is_rejected():
         held_stop_map={"NOSTOP": 0.0},          # no stop on file
         triggered_stop_tickers=set(),           # risk layer did not flag it
     )[1]
-    assert sells == [], "unverifiable breach claim (no stop) must be blocked"
+    assert len(sells) == 1
+    assert sells[0]["warnings"] == [
+        "The PM’s reason mentions a stop breach, but the risk layer did not flag one. "
+        "There is no stop or price on file to check it against."
+    ]
 
 
-def test_breach_claim_with_no_live_price_is_rejected():
-    """No current price to check against → unverifiable → blocked."""
+def test_breach_claim_with_no_live_price_is_warned_as_unverifiable():
+    """No current price to check against → unverifiable → warned."""
     sells = _validate_allocation(
         {"allocation_plan": [], "sells": [{
             "ticker": "NOPX", "shares": 100, "price": 50.0,
@@ -430,7 +454,7 @@ def test_breach_claim_with_no_live_price_is_rejected():
         held_stop_map={"NOPX": 45.0},
         triggered_stop_tickers=set(),
     )[1]
-    assert sells == [], "unverifiable breach claim (no live price) must be blocked"
+    assert len(sells) == 1 and "no stop or price on file" in sells[0]["warnings"][0]
 
 
 def test_invariant_holds_under_capital_preservation_tightening():
@@ -451,11 +475,12 @@ def test_invariant_holds_under_capital_preservation_tightening():
 
 # ─── 7. Buy budget uses VALIDATED sell proceeds, not raw (audit 3.5) ──────────
 
-def test_rejected_funding_sell_does_not_fund_a_buy():
-    """A phantom-breach sell is blocked; its proceeds must NOT fund the buy.
-
-    The live case: $500K real cash + a phantom APPF sell claiming $871,850 of
-    proceeds previously approved $1.37M of buys."""
+def test_warned_sell_still_funds_a_buy_at_analyze_time():
+    """A warned sell is a real proposal, so its proceeds fund the buy it was
+    meant to fund (dropping it used to sink buys that needed its cash or slot).
+    Whether the buy survives the operator UNTICKING it is decided at execute by
+    the constraint engine: see test_unticked_warned_sell_cannot_overspend_or_overfill.
+    """
     buys, sells = _validate_allocation(
         {
             "allocation_plan": [{
@@ -472,14 +497,55 @@ def test_rejected_funding_sell_does_not_fund_a_buy():
                             "factor_scores": {}, "composite_score": 70.0}],
         held_tickers={"APPF"}, held_shares_map={"APPF": 4982},
         held_price_map={"APPF": 167.84, "NEWBUY": 100.0},
-        held_stop_map={"APPF": 161.58},   # NOW 167.84 > stop → phantom
+        held_stop_map={"APPF": 161.58},   # NOW 167.84 > stop → doubted
         triggered_stop_tickers=set(),
     )
-    assert sells == [], "phantom funding sell must be blocked"
-    # Buy budget is only the $500K real cash → at $100 that's <= 5,000 shares,
-    # NOT the 13,718 the phantom proceeds would have funded.
+    assert len(sells) == 1 and sells[0]["warnings"]
+    # Budget = $500K cash + 4982 x $175 (within 5% of the held price, so kept).
+    proceeds = 4982 * 175.0
     total_buy_cost = sum(b["shares"] * b["price"] for b in buys)
-    assert total_buy_cost <= 500_000.0 + 1, f"buys exceeded real cash: ${total_buy_cost:,.0f}"
+    assert 500_000.0 < total_buy_cost <= 500_000.0 + proceeds + 1
+
+
+def test_unticked_warned_sell_cannot_overspend_or_overfill():
+    """The operator unticks the warned sell: the buys it funded must shrink or
+    drop at execute. Same engine execute_approved_actions re-runs under the lock
+    (execution_recheck=True) on exactly the proposals he ticked."""
+    from portfolio_constraints import (
+        Action, BookSnapshot, ConstraintOutcome, ConstraintPolicy, Position,
+        Proposal, ReasonCode, evaluate,
+    )
+    book = BookSnapshot(
+        total_equity=1_000_000.0,
+        cash=100_000.0,
+        positions=(
+            Position(ticker="APPF", shares=1000, price=100.0, operative_stop=90.0),
+            Position(ticker="B", shares=1000, price=100.0, operative_stop=90.0),
+        ),
+    )
+    policy = ConstraintPolicy(max_positions=2)   # full: a new name needs a slot
+    warned_sell = Proposal(proposal_id="s1", ticker="APPF", action=Action.SELL,
+                           shares=1000, price=100.0)
+    buy = Proposal(proposal_id="b1", ticker="NEW", action=Action.BUY,
+                   shares=900, price=100.0, stop_price=90.0)
+
+    with_sell = evaluate(policy, book, [warned_sell, buy])
+    assert with_sell.decisions[1].outcome is not ConstraintOutcome.REJECT
+    assert with_sell.decisions[1].authorized_shares == 900     # $90K funded by $100K sale + $100K cash
+
+    without_sell = evaluate(policy, book, [buy])
+    d = without_sell.decisions[0]
+    assert d.authorized_shares == 0 and d.outcome is ConstraintOutcome.REJECT
+    assert ReasonCode.MAX_POSITIONS in d.reason_codes          # no slot without the sale
+    assert without_sell.final_book.cash == 100_000.0           # nothing spent
+
+    # Slot is free (3 slots) but cash is not: the buy is cut to what cash allows.
+    roomy = ConstraintPolicy(max_positions=3)
+    big_buy = Proposal(proposal_id="b2", ticker="NEW", action=Action.BUY,
+                       shares=1500, price=100.0, stop_price=90.0)
+    cut = evaluate(roomy, book, [big_buy]).decisions[0]
+    assert cut.authorized_shares == 1000                       # $100K cash / $100
+    assert evaluate(roomy, book, [big_buy]).final_book.cash >= 0.0
 
 
 def test_validated_sell_proceeds_do_fund_a_buy():
@@ -506,3 +572,41 @@ def test_validated_sell_proceeds_do_fund_a_buy():
     assert len(sells) == 1  # legitimate sell survives
     # Budget = 500K + 300K proceeds = 800K → the full 8000-share ($800K) buy fits.
     assert sum(b["shares"] for b in buys) == 8000
+
+
+# ─── 8. The warning travels, and the rejection label stays honest ─────────────
+
+def test_warning_is_carried_onto_the_reviewed_action():
+    from ai_allocator import _convert_to_reviewed_actions
+
+    sells = _validate_sell(APPF, "STOP BREACH — cut it.")
+    (action,) = _convert_to_reviewed_actions([], sells, MarketRegime.SIDEWAYS)
+    assert action.warnings == sells[0]["warnings"] and action.warnings
+    assert action.decision == "APPROVE"
+
+    (clean,) = _convert_to_reviewed_actions(
+        [], _validate_sell(APPF, "Thesis broken — rotating out."), MarketRegime.SIDEWAYS)
+    assert clean.warnings == []
+
+
+def test_kept_sell_is_not_reported_as_dropped_and_labels_stay_accurate():
+    from ai_allocator import _convert_to_reviewed_actions, _rejected_proposals
+
+    kept = {"ticker": "APPF", "shares": 10, "price": 167.84,
+            "reasoning": "STOP BREACH", "_proposal_id": "kept"}
+    gone = {"ticker": "NOPE", "shares": 10, "price": 5.0,
+            "reasoning": "x", "_proposal_id": "gone"}
+    sells = _validate_allocation(
+        {"allocation_plan": [], "sells": [kept, gone]},
+        available_cash=0.0, total_equity=1_000_000.0, scored_candidates=[],
+        held_tickers={"APPF"}, held_shares_map={"APPF": 10},
+        held_price_map={"APPF": 167.84}, held_stop_map={"APPF": 161.58},
+        triggered_stop_tickers=set(),
+    )[1]
+    actions = _convert_to_reviewed_actions([], sells, MarketRegime.SIDEWAYS)
+    rejected = _rejected_proposals(
+        {"allocation_plan": [], "sells": [kept, gone]}, actions)
+    assert [r["proposal_id"] for r in rejected] == ["gone"]
+    status = rejected[0]["validation_status"]
+    assert status == "dropped in validation (not-held / share-cap / bad numbers)"
+    assert "phantom" not in status

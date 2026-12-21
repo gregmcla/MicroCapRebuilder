@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   derive,
   executionDisposition,
+  isWarned,
   quoteProvenanceLabel,
   reviewReducer,
   type ReviewModel,
@@ -199,5 +200,14 @@ describe("closeoutLine", () => {
     expect(closeoutLine(false, null)).not.toMatch(/journal/i);
     expect(closeoutLine(true, false)).toContain("The journal is off for this desk.");
     expect(closeoutLine(true, null)).not.toMatch(/journal/i);
+  });
+});
+
+describe("isWarned", () => {
+  it("is true only for a trade carrying at least one warning line", () => {
+    const plain = ra("a", "SELL", "AAA");
+    expect(isWarned(plain)).toBe(false);
+    expect(isWarned({ ...plain, warnings: [] })).toBe(false);
+    expect(isWarned({ ...plain, warnings: ["The PM’s reason mentions a stop breach, but the risk layer did not flag one."] })).toBe(true);
   });
 });

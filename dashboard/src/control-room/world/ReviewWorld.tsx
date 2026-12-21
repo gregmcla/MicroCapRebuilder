@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, type MutableRefObject, type RefOb
 import { play } from "../../lib/sounds";
 import { useDecisionTrace, useLatestCall, usePortfolioConfig, useWatchlist } from "../lib/hooks";
 import { num, usd } from "../lib/format";
-import { closeoutLine, deskJournalOn, executionDisposition, quoteProvenanceLabel, REASONS, reasonLabel } from "../review/state";
+import { closeoutLine, deskJournalOn, executionDisposition, isWarned, quoteProvenanceLabel, REASONS, reasonLabel } from "../review/state";
 import { useTradeReview } from "../review/useTradeReview";
 import type { ExecuteResult, ReviewedAction } from "../lib/types";
 import { string, traceStep } from "../observatory/fieldModel";
@@ -180,7 +180,9 @@ export default function ReviewWorld({
   };
 
   const cardRow = card ? rows.find((r) => r.original.ticker === card.ticker) : null;
-  const allAccepted = d.allDecided && d.approvedIds.length === d.total;
+  // Warned trades are left out of Approve All: each needs its own decision.
+  const bulkRows = rows.filter((r) => !isWarned(r));
+  const allAccepted = bulkRows.every((r) => model.rows[r.original.proposal_id]?.decision === "accept");
   const totals = useMemo(() => {
     let sellV = 0;
     let buyV = 0;
@@ -219,7 +221,7 @@ export default function ReviewWorld({
         </button>
         {dependent ? <p className="lm-warn" style={{ margin: "0 0 6px" }}>A size or cash limit stops this as approved.</p> : null}
         {fundCut ? <p className="lm-warn" style={{ margin: "0 0 6px" }}>Rejecting this removed funding the buys need.</p> : null}
-        {(planFlags.get(f.id) ?? []).map((t) => <p key={t} className="planflag">{t}</p>)}
+        {[...(r.warnings ?? []), ...(planFlags.get(f.id) ?? [])].map((t) => <p key={t} className="planflag">{t}</p>)}
         {isOpen ? (
           <div className="bd">
             <div className="lm-lv">
@@ -403,17 +405,21 @@ export default function ReviewWorld({
                 </div>
               ) : (
                 <div className="lm-acts">
-                  <button
-                    type="button"
-                    className="lm-btn"
-                    disabled={locked || allAccepted}
-                    onClick={() => {
-                      play("approve");
-                      dispatch({ type: "acceptAll", ids: rows.map((r) => r.original.proposal_id) });
-                    }}
-                  >
-                    {allAccepted ? "All Approved" : rows.length === 1 ? "Approve" : `Approve All ${rows.length}`}
-                  </button>
+                  {bulkRows.length ? (
+                    <button
+                      type="button"
+                      className="lm-btn"
+                      disabled={locked || allAccepted}
+                      onClick={() => {
+                        play("approve");
+                        dispatch({ type: "acceptAll", ids: bulkRows.map((r) => r.original.proposal_id) });
+                      }}
+                    >
+                      {bulkRows.length < rows.length
+                        ? allAccepted ? "Approved" : `Approve The ${bulkRows.length} Without Warnings`
+                        : allAccepted ? "All Approved" : rows.length === 1 ? "Approve" : `Approve All ${rows.length}`}
+                    </button>
+                  ) : null}
                   <button type="button" className="lm-btn" disabled={locked || rv.devState != null} onClick={() => setConfirmDiscard(true)}>
                     Discard Run
                   </button>

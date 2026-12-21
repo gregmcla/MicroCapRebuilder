@@ -139,7 +139,7 @@ def test_missing_items_are_not_an_error():
 
 REJECTED = [
     {"proposal_id": "p1", "ticker": "SPCX", "action_type": "SELL",
-     "validation_status": "dropped in validation (not-held / phantom stop-breach / share-cap)"},
+     "validation_status": "dropped in validation (not-held / share-cap / bad numbers)"},
     {"proposal_id": "p2", "ticker": "ABCD", "action_type": "BUY",
      "validation_status": "dropped in validation (off-universe / cap / budget / stop-target)"},
 ]

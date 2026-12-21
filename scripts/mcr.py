@@ -202,10 +202,13 @@ def cmd_approve(args) -> int:
         return 1
 
     rows = []
+    warnings_by_id: dict[str, list] = {}
     for bucket in ("approved", "modified"):
         for a in pending.get(bucket, []) or []:
             o = a.get("original") or {}
             rows.append(o)
+            if a.get("warnings"):
+                warnings_by_id[str(o.get("proposal_id"))] = list(a["warnings"])
     if not rows:
         print("Analysis exists but proposes no actions.")
         return 0
@@ -223,6 +226,8 @@ def cmd_approve(args) -> int:
         if side == "BUY":
             extra = f"  stop ${o.get('stop_loss')} / target ${o.get('take_profit')}"
         print(f"  {side:<4} {o.get('ticker'):<6} {o.get('shares')} sh @ ${o.get('price')}{extra}")
+        for line in warnings_by_id.get(str(o.get("proposal_id")), []):
+            print(f"       Warning: {line}")
 
     selected_ids = None
     selected_labels = None
@@ -247,6 +252,11 @@ def cmd_approve(args) -> int:
         selected_labels = sorted(selected_tickers)
     if selected_labels is not None:
         print(f"  (cherry-pick: only {', '.join(selected_labels)})")
+    if args.yes and warnings_by_id and selected_ids is None:
+        # --yes skips the question, so a warned trade must be named on purpose.
+        print("Some proposals carry a warning (above). With --yes, name the trades "
+              "you accept using --tickers or --proposal-ids.")
+        return 2
 
     if not _confirm(f"Execute {len(selected_ids) if selected_ids is not None else len(rows)} action(s) on {pid}?", args.yes):
         print("Aborted — analysis left pending.")

@@ -1398,6 +1398,7 @@ def _normalize_reviewed_action(r):
             modified_stop=r.get("modified_stop"),
             modified_target=r.get("modified_target"),
             ai_model=r.get("ai_model"),
+            warnings=list(r.get("warnings") or []),
         )
     return r  # already a ReviewedAction dataclass
 
@@ -3468,4 +3469,14 @@ if __name__ == "__main__":
     print(f"Can Execute: {result['summary']['can_execute']}")
 
     if args.execute and result['summary']['can_execute']:
-        execute_approved_actions(result, portfolio_id=args.portfolio)
+        # A warned proposal needs the operator's own decision in Trade Review
+        # (or `mcr approve`); this one-shot path has no screen to show the
+        # warning on, so it never executes one.
+        _warned = [r for r in result.get("approved", []) if getattr(r, "warnings", None)]
+        if _warned:
+            for _r in _warned:
+                print(f"  HELD BACK {_r.original.action_type} {_r.original.ticker}: "
+                      + " ".join(_r.warnings))
+            result = {**result, "approved": [r for r in result["approved"] if r not in _warned]}
+        if result["approved"]:
+            execute_approved_actions(result, portfolio_id=args.portfolio)

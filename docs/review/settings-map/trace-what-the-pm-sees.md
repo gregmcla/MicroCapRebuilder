@@ -138,7 +138,7 @@ Global switches:
 2. **Sells** (validated first):
    - not held → dropped
    - non-numeric shares or price, or shares < 1 → dropped
-   - **phantom stop-breach guard:** if the reasoning claims a breach that Layer 1 did not flag and now > stop (or the data is missing), the sell is blocked (:2100-2124)
+   - **phantom stop-breach guard:** if the reasoning claims a breach that Layer 1 did not flag and now > stop (or the data is missing), the sell is kept and carries a warning the operator reads in Trade Review (changed 2026-12-21; it used to be dropped); it is left out of accept-all and `mcr approve --yes` and must be decided on its own (`_validate_ai_sells` in `ai_allocator.py`)
    - price pinned to the held price on >5% drift
    - shares capped to the holding
 3. **Buy budget** = cash + *validated* sell proceeds − `min_cash_pct` reserve (:2226-2232).

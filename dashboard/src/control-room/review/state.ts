@@ -28,6 +28,12 @@ export function reasonLabel(r: ReasonCode): string {
   return r.replace(/_/g, " ");
 }
 
+/** A trade the system doubts. It never rides along with an accept-all: the
+ *  operator decides it on its own line, after reading the warning. */
+export function isWarned(r: ReviewedAction): boolean {
+  return (r.warnings?.length ?? 0) > 0;
+}
+
 export type ReviewAction =
   | { type: "decide"; id: string; decision: TriDecision }
   | { type: "reason"; id: string; reason: ReasonCode }
