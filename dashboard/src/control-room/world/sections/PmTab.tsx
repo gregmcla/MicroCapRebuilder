@@ -76,6 +76,7 @@ function Lessons({ pid }: { pid: string }) {
       </h3>
       {view.data && !view.data.memory_enabled ? <p className="lm-lead">Memory is off for this desk, so no lesson reaches the PM, approved or not.</p> : null}
       {decide.isError ? <p className="lm-warn"><b>That Didn’t Save</b> {(decide.error as Error).message}</p> : null}
+      {view.isLoading ? <p className="lm-empty">Reading the lessons…</p> : null}
       {view.isError ? <p className="lm-empty">Lessons could not be loaded.</p> : null}
       {view.data && !lessons.length ? <p className="lm-empty">No lessons yet. The model writes them after trades on this desk.</p> : null}
       {shown.map((l) => {
@@ -117,7 +118,10 @@ export default function PmTab({ pid, onSettings }: { pid: string; onSettings(): 
   const conf = cfg.data as Record<string, unknown> | undefined;
   const modelId = state.data?.pm_model ?? (conf?.ai_model as string | undefined);
   const modelList = models.data?.models ?? [];
-  const modelName = modelList.find((m) => m.id === modelId)?.label ?? modelId ?? "Not Set";
+  // Until the desk's settings and state have answered, the model, memory and DNA are unknown, not "Not Set", "On" or "none written".
+  const settingsLoading = cfg.isLoading || (state.isLoading && !modelId);
+  const modelName = settingsLoading ? "Loading…" : (modelList.find((m) => m.id === modelId)?.label ?? modelId ?? "Not Set");
+  const memory = cfg.isLoading ? "Loading…" : cfg.isError ? "—" : conf?.memory_enabled === false ? "Off" : "On";
   const text = (conf?.strategy_dna as string | undefined) ?? "";
   const rows = mergeFactorRows(eff.data, brief.data?.factor_summary?.factors ?? []);
   const warns = align.data?.warnings ?? [];
@@ -128,11 +132,17 @@ export default function PmTab({ pid, onSettings }: { pid: string; onSettings(): 
         <div>
           <div className="lm-stats">
             <Stat value={modelName} label="Model" />
-            <Stat value={conf?.memory_enabled === false ? "Off" : "On"} label="Memory" />
+            <Stat value={memory} label="Memory" />
             <Stat value={titleWords(state.data?.session_status ?? "") || "—"} label="Session" />
           </div>
           <h3>Strategy DNA</h3>
-          {cfg.isError ? <SourceError title="Settings Unavailable" error={cfg.error} onRetry={() => cfg.refetch()} /> : <p className="lm-quote lm-dna">{text || "No Strategy DNA is written for this desk."}</p>}
+          {cfg.isLoading ? (
+            <p className="lm-empty">Loading the Strategy DNA…</p>
+          ) : cfg.isError ? (
+            <SourceError title="Settings Unavailable" error={cfg.error} onRetry={() => cfg.refetch()} />
+          ) : (
+            <p className="lm-quote lm-dna">{text || "No Strategy DNA is written for this desk."}</p>
+          )}
           <button type="button" className="lm-lnk" onClick={onSettings}>Edit In Settings</button>
           {warns.length ? (
             <p className="lm-warn" style={{ marginTop: 12 }}>
@@ -189,6 +199,8 @@ export default function PmTab({ pid, onSettings }: { pid: string; onSettings(): 
         </>
       ) : eff.isError ? (
         <SourceError title="Factor Efficacy Unavailable" error={eff.error} onRetry={() => eff.refetch()} />
+      ) : eff.isLoading || brief.isLoading ? (
+        <p className="lm-empty">Reading the factor record…</p>
       ) : (
         <p className="lm-empty">No factor learning yet.</p>
       )}

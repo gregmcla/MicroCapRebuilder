@@ -38,8 +38,10 @@ export default function WatchlistView({ pid }: { pid: string }) {
     [sort, watchlist.data?.candidates],
   );
   const freshness = watchlistFreshness(scan.data?.last_scanned);
-  const status =
-    scan.data?.status === "running"
+  // No scan status yet is not "no scan recorded"; that verdict waits for the answer.
+  const status = scan.isLoading
+    ? "loading"
+    : scan.data?.status === "running"
       ? "running"
       : scan.data?.status === "error"
         ? "failed"
@@ -59,10 +61,12 @@ export default function WatchlistView({ pid }: { pid: string }) {
           </p>
         </div>
         <div className={`watchlist-status ${status}`}>
-          <span className={`led ${status === "current" ? "ok" : "warn"}`} aria-hidden="true" />
+          <span className={`led ${status === "current" ? "ok" : status === "loading" ? "off" : "warn"}`} aria-hidden="true" />
           <div>
             <b>
-              {status === "running"
+              {status === "loading"
+                ? "Reading the scan record…"
+                : status === "running"
                 ? "Scan running"
                 : status === "failed"
                   ? "Scan failed"
@@ -77,7 +81,9 @@ export default function WatchlistView({ pid }: { pid: string }) {
             <span>
               {scan.data?.last_scanned
                 ? `${fmtDate(scan.data.last_scanned)} · ${freshnessAge(freshness.ageMs)}`
-                : "Last-completed time unavailable"}
+                : status === "loading"
+                  ? ""
+                  : "Last-completed time unavailable"}
             </span>
           </div>
         </div>
@@ -100,16 +106,16 @@ export default function WatchlistView({ pid }: { pid: string }) {
 
       <div className="watchlist-facts">
         <div><span>Board</span><b>{watchlist.data?.total ?? "—"}</b></div>
-        <div><span>Held on board</span><b>{candidates.filter((row) => held.has(row.ticker.toUpperCase())).length}</b></div>
-        <div><span>Evaluated</span><b>{result?.evaluated ?? "Not in last status"}</b></div>
-        <div><span>Discovered</span><b>{result?.discovered ?? "Not in last status"}</b></div>
+        <div><span>Held on board</span><b>{watchlist.data ? candidates.filter((row) => held.has(row.ticker.toUpperCase())).length : "—"}</b></div>
+        <div><span>Evaluated</span><b>{result?.evaluated ?? (scan.isLoading ? "—" : "Not in last status")}</b></div>
+        <div><span>Discovered</span><b>{result?.discovered ?? (scan.isLoading ? "—" : "Not in last status")}</b></div>
         <div><span>Active after scan</span><b>{result?.total_active ?? watchlist.data?.total ?? "—"}</b></div>
       </div>
 
       <MandatePanel pid={pid} />
 
       <div className="watchlist-controls">
-        <span>{candidates.length} verified rows</span>
+        <span>{watchlist.data ? `${candidates.length} verified rows` : "Reading rows…"}</span>
         <div aria-label="Sort watchlist">
           {(["rank", "delta", "ticker"] as WatchlistSort[]).map((value) => (
             <button

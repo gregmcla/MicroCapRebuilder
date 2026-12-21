@@ -419,22 +419,30 @@ export interface PortfolioState {
 
 export interface RiskComponent {
   name: string;
-  score: number;
+  /** null when the component's input is missing: a missing input is not a grade. */
+  score: number | null;
   weight: number;
   value: number;
   threshold_warning: number;
   threshold_danger: number;
-  status: "OK" | "WARNING" | "DANGER";
+  status: "OK" | "WARNING" | "DANGER" | "NO_DATA";
   narrative: string;
+  available?: boolean;
+  /** What is missing, when the component is not scored. */
+  reason?: string | null;
+  /** Positions behind a warning (Stop Proximity, Concentration). */
+  tickers?: string[];
 }
 
 export interface RiskScoreboard {
-  overall_score: number;
+  /** null (risk_level "UNKNOWN", risk_color "gray") when too few components have data. */
+  overall_score: number | null;
   risk_level: string;
   risk_color: string;
   components: RiskComponent[];
   narrative: string;
   recommended_actions: string[];
+  unavailable_reason?: string | null;
 }
 
 export interface Warning {
@@ -454,17 +462,22 @@ export interface Warning {
 
 export interface HealthComponent {
   name: string;
-  score: number;
+  /** null (with grade null) when the component's input is missing. */
+  score: number | null;
   weight: number;
-  grade: string;
+  grade: string | null;
   details: Record<string, unknown>;
   issues: string[];
   strengths: string[];
+  available?: boolean;
+  /** What is missing, when the component is not scored. */
+  reason?: string | null;
 }
 
 export interface StrategyHealth {
-  score: number;
-  grade: string;
+  /** null (with grade null, pivot_urgency "unknown") when there is too little data to grade. */
+  score: number | null;
+  grade: string | null;
   grade_description: string;
   components: HealthComponent[];
   diagnosis: string;
@@ -472,7 +485,9 @@ export interface StrategyHealth {
   what_struggling: string[];
   recommendations: string[];
   pivot_recommended: boolean;
+  /** none, low, medium, high, critical, or "unknown" when the strategy is not graded. */
   pivot_urgency: string;
+  unavailable_reason?: string | null;
 }
 
 export interface FactorAttribution {

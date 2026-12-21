@@ -11,6 +11,7 @@ import type {
   Transaction,
 } from "../../../lib/types";
 import { pct, sgn, usd } from "../../lib/format";
+import { finiteScore, riskLevelLabel, riskUnavailable } from "../../lib/healthScores";
 import {
   useDeskState,
   useLineageSummary,
@@ -364,7 +365,7 @@ function ThesisSection({
   );
 }
 
-function RiskSection({
+export function RiskSection({
   position,
   state,
   riskQuery,
@@ -423,10 +424,10 @@ function RiskSection({
         <SourceLoading source="risk scoreboard" />
       ) : riskQuery.data ? (
         <div className="risk-score-line">
-          <strong>{riskQuery.data.overall_score.toFixed(0)}</strong>
+          <strong>{finiteScore(riskQuery.data.overall_score)?.toFixed(0) ?? "—"}</strong>
           <div>
-            <span>{riskQuery.data.risk_level}</span>
-            <p>{riskQuery.data.narrative}</p>
+            <span>{riskLevelLabel(riskQuery.data)}</span>
+            <p>{riskQuery.data.narrative || riskUnavailable(riskQuery.data)}</p>
           </div>
         </div>
       ) : null}

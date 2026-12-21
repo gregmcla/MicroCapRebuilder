@@ -5,6 +5,7 @@ import { useJournal } from "../lib/hooks";
 import { journalHtml } from "../lib/journalHtml";
 import { to } from "../router";
 import { splitJournal } from "../phone/journalText";
+import { ledgerCheckStatement } from "../lib/journalCheck";
 
 type JournalVersion = Record<string, unknown>;
 
@@ -62,12 +63,13 @@ export default function JournalPane({
   const parts = useMemo(() => (phone ? splitJournal(text) : null), [phone, text]);
   const totalSessions = Math.max(journal?.total_versions ?? versions.length, versions.length);
   const sessionNo = selected ? selectedIndex + 1 : totalSessions;
-  const source = metaString(selected?.raw ?? versions.at(-1)?.raw ?? null, "source");
-  const timestamp =
-    metaString(selected?.raw ?? versions.at(-1)?.raw ?? null, "ts") ??
-    metaString(selected?.raw ?? versions.at(-1)?.raw ?? null, "timestamp");
-  const traceId = metaString(selected?.raw ?? versions.at(-1)?.raw ?? null, "trace_id");
-  const outcome = metaString(selected?.raw ?? versions.at(-1)?.raw ?? null, "outcome");
+  const metaVersion = selected?.raw ?? versions.at(-1)?.raw ?? null;
+  const source = metaString(metaVersion, "source");
+  const timestamp = metaString(metaVersion, "ts") ?? metaString(metaVersion, "timestamp");
+  const traceId = metaString(metaVersion, "trace_id");
+  const outcome = metaString(metaVersion, "outcome");
+  // Only a loaded, valid entry that carries a real reconciliation result gets a "checked" line.
+  const ledgerCheck = isLoading || isError || invalidVersion ? null : ledgerCheckStatement(metaVersion);
   const olderIndex = selected
     ? selectedIndex - 1
     : versions.length >= 2
@@ -80,11 +82,14 @@ export default function JournalPane({
     return (
       <article className="phone-journal" aria-label={`${deskName} journal`}>
         <h2 className="phone-deskname">Journal</h2>
-        <p className="phone-meta">
-          Session {sessionNo || "—"}
-          {timestamp ? ` · ${timestamp.replace("T", " ").slice(0, 16)}` : ""}
-          {outcome ? ` · ${outcome.toLowerCase().replace(/_/g, " ")}` : ""} · checked against the ledger
-        </p>
+        {isLoading ? null : (
+          <p className="phone-meta">
+            Session {sessionNo || "—"}
+            {timestamp ? ` · ${timestamp.replace("T", " ").slice(0, 16)}` : ""}
+            {outcome ? ` · ${outcome.toLowerCase().replace(/_/g, " ")}` : ""}
+            {ledgerCheck ? ` · ${ledgerCheck.toLowerCase()}` : ""}
+          </p>
+        )}
         {isLoading ? (
           <p className="phone-summary">Loading the journal…</p>
         ) : isError ? (
@@ -142,14 +147,16 @@ export default function JournalPane({
     <aside className="dock reading" aria-label={`Reading pane — ${deskName} journal`}>
       <div className="rdhead">
         <h2>
-          {deskName} — Journal, session {sessionNo || "—"}
+          {deskName} — Journal{isLoading ? "" : `, session ${sessionNo || "—"}`}
         </h2>
-        <span className="verify">Claims verified against the ledger ✓</span>
-        <span className="mono">
-          {source ? `source ${source}` : "source unavailable"}
-          {timestamp ? ` · ${timestamp.replace("T", " ")}` : ""}
-          {outcome ? ` · ${outcome}` : ""}
-        </span>
+        {ledgerCheck ? <span className="verify">{ledgerCheck}</span> : null}
+        {isLoading ? null : (
+          <span className="mono">
+            {source ? `source ${source}` : "source unavailable"}
+            {timestamp ? ` · ${timestamp.replace("T", " ")}` : ""}
+            {outcome ? ` · ${outcome}` : ""}
+          </span>
+        )}
         {traceId ? (
           <a className="journal-trace" href={to.intelligence(deskId, "record", { trace: traceId })}>
             Decision trace · {traceId}

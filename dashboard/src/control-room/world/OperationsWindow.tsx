@@ -5,7 +5,7 @@ import { setWorldOn } from "./worldSwitch";
 import { useIntegrity } from "../chrome/useIntegrity";
 import { crApi } from "../lib/api";
 import { pct, usd } from "../lib/format";
-import { useFleetHealth, useMarketView, useOperatorHealth, useSystemEvents, useSystemLogs } from "../lib/hooks";
+import { useFleetHealth, useMarketView, useObligations, useOperatorHealth, useSystemEvents, useSystemLogs } from "../lib/hooks";
 import type { Obligation } from "../lib/types";
 import {
   eventRows,
@@ -15,6 +15,7 @@ import {
   scopedMarketViews,
   type OperationsStream,
 } from "../operations/derive";
+import { useFleetTradeRows } from "../operations/useFleetTrades";
 import { to } from "../router";
 import type { SceneDesk } from "./engine/scene";
 
@@ -47,6 +48,7 @@ function SystemTab({ obligations, desks }: { obligations: Obligation[]; desks: S
   const fleet = useFleetHealth();
   const market = useMarketView();
   const logs = useSystemLogs();
+  const oblQ = useObligations();
   const narrative = useQuery({ queryKey: ["cr", "operational-narrative"], queryFn: () => crApi.systemNarrative(), enabled: false, retry: false, meta: { silentError: true } });
   const md = operator.data?.market_data;
   const mt = operator.data?.maintenance;
@@ -57,13 +59,17 @@ function SystemTab({ obligations, desks }: { obligations: Obligation[]; desks: S
         {lights.map((l) => (
           <div key={l.key} className={l.led === "ok" ? "" : "bad"}>
             <b>{titleCase(l.key)}</b>
-            <span>{l.led === "ok" ? "OK" : l.led === "fault" ? "Fault" : "Needs A Look"}</span>
+            <span>{l.pending ? "Reading…" : l.led === "ok" ? "OK" : l.led === "fault" ? "Fault" : "Needs A Look"}</span>
             <p>{l.detail.join(" ")}</p>
           </div>
         ))}
       </div>
       <h3>Needs Attention</h3>
-      {obligations.length ? (
+      {oblQ.isLoading ? (
+        <p className="lm-empty">Reading…</p>
+      ) : oblQ.isError && !oblQ.data ? (
+        <p className="lm-empty">Attention list unavailable.</p>
+      ) : obligations.length ? (
         obligations.map((o) => (
           <p key={`${o.kind}:${o.portfolio_id}`} className="lm-warn">
             <b>{o.name}: {titleCase(o.headline.split(" · ")[0].replace(/^⚠\s*/, ""))}</b> {o.detail}
@@ -96,7 +102,7 @@ function SystemTab({ obligations, desks }: { obligations: Obligation[]; desks: S
               <div><b>{jf.degraded}</b><span>Degraded</span></div>
             </div>
           ) : (
-            <p className="lm-empty">Journal health source missing.</p>
+            <p className="lm-empty">{operator.isLoading ? "Reading…" : "Journal health source missing."}</p>
           )}
         </div>
       </div>
@@ -133,7 +139,7 @@ function SystemTab({ obligations, desks }: { obligations: Obligation[]; desks: S
             return (
               <tr key={d.id}>
                 <td style={{ color: d.text }}>{d.name}</td>
-                <td className={h?.degraded ? "amb" : ""}>{h ? (h.degraded ? "Degraded" : "Healthy") : ""}</td>
+                <td className={h?.degraded ? "amb" : ""}>{h ? (h.degraded ? "Degraded" : "Healthy") : fleet.isLoading ? "Reading…" : fleet.isError ? "Unavailable" : ""}</td>
                 <td className="r">{h?.universe?.toLocaleString("en-US") ?? ""}</td>
                 <td className="r">{h?.board?.toLocaleString("en-US") ?? ""}</td>
                 <td className="r">{h?.coverage_pct != null ? `${Math.round(h.coverage_pct <= 1.5 ? h.coverage_pct * 100 : h.coverage_pct)}%` : ""}</td>
@@ -144,11 +150,13 @@ function SystemTab({ obligations, desks }: { obligations: Obligation[]; desks: S
         </tbody>
       </table>
       <h3>Maintenance</h3>
-      <div className="lm-ro"><span>Last Run</span><b>{mt?.finished_at ? `${shortD(mt.finished_at)}, ${clock(mt.finished_at)}, ${titleCase(mt.status)}` : "Not Recorded"}</b></div>
+      <div className="lm-ro"><span>Last Run</span><b>{mt?.finished_at ? `${shortD(mt.finished_at)}, ${clock(mt.finished_at)}, ${titleCase(mt.status)}` : operator.isLoading ? "Reading…" : "Not Recorded"}</b></div>
       {(mt?.tasks ?? []).map((t) => (
         <div key={t.name} className="lm-ro"><span>{titleCase(t.name)}</span><b style={{ fontWeight: 450 }}>{t.reason}</b></div>
       ))}
-      <h3>Pipeline, Last {logs.data?.days.length ?? 0} Days</h3>
+      <h3>{logs.data ? `Pipeline, Last ${logs.data.days.length} Days` : "Pipeline"}</h3>
+      {logs.isLoading ? <p className="lm-empty">Reading…</p> : null}
+      {logs.isError && !logs.data ? <p className="lm-empty">Pipeline log unavailable.</p> : null}
       <table className="lm-tb">
         <thead><tr><th>Date</th><th>Scan</th><th>Execute</th><th>Midday Update</th><th>Close Update</th></tr></thead>
         <tbody>
@@ -192,7 +200,14 @@ function RecordTab({ desks }: { desks: SceneDesk[] }) {
   const events = useSystemEvents();
   const logs = useSystemLogs();
   const [stream, setStream] = useState<OperationsStream>("ALL");
-  const rows = useMemo(() => filterOperations([...eventRows(events.data ?? []), ...pipelineRows(logs.data?.days ?? [])], stream, null), [events.data, logs.data?.days, stream]);
+  // Trades live in each desk's ledger, so that stream reads them from there.
+  const trades = useFleetTradeRows(useMemo(() => desks.map((d) => d.id), [desks]), stream === "TRADES");
+  const rows = useMemo(
+    () => filterOperations([...eventRows(events.data ?? []), ...pipelineRows(logs.data?.days ?? []), ...trades.rows], stream, null),
+    [events.data, logs.data?.days, trades.rows, stream],
+  );
+  // Rows come from several sources; "no records" is only true once all of them have answered.
+  const loading = events.isLoading || logs.isLoading || trades.loading;
   return (
     <>
       <div className="lm-fline">
@@ -203,6 +218,7 @@ function RecordTab({ desks }: { desks: SceneDesk[] }) {
         </div>
       </div>
       {events.isError ? <p className="lm-warn"><b>Event Ledger Unavailable</b> Try again in a moment.</p> : null}
+      {trades.failed ? <p className="lm-warn"><b>Some Ledgers Unavailable</b> Those desks’ trades are missing from this list.</p> : null}
       {rows.length ? (
         rows.slice(0, 200).map((r) => {
           const d = desks.find((q) => q.id === r.portfolioId);
@@ -215,6 +231,8 @@ function RecordTab({ desks }: { desks: SceneDesk[] }) {
             </div>
           );
         })
+      ) : loading ? (
+        <p className="lm-empty">Reading the records…</p>
       ) : (
         <p className="lm-empty">No records match this view.</p>
       )}

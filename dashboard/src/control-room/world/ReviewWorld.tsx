@@ -2,9 +2,9 @@
 // useTradeReview, the same hook Classic uses. This file only decides how it looks.
 import { useEffect, useMemo, useRef, useState, type MutableRefObject, type RefObject } from "react";
 import { play } from "../../lib/sounds";
-import { useDecisionTrace, useLatestCall, useWatchlist } from "../lib/hooks";
+import { useDecisionTrace, useLatestCall, usePortfolioConfig, useWatchlist } from "../lib/hooks";
 import { num, usd } from "../lib/format";
-import { executionDisposition, quoteProvenanceLabel, REASONS, reasonLabel } from "../review/state";
+import { closeoutLine, deskJournalOn, executionDisposition, quoteProvenanceLabel, REASONS, reasonLabel } from "../review/state";
 import { useTradeReview } from "../review/useTradeReview";
 import type { ExecuteResult, ReviewedAction } from "../lib/types";
 import { string, traceStep } from "../observatory/fieldModel";
@@ -494,6 +494,7 @@ export default function ReviewWorld({
 
 function ExecResult({ pid, name, mode, result, rejectedN, passedN, approvedN, onBack }: { pid: string; name: string; mode: AnalysisMode; result: { status: number; body: ExecuteResult & { detail?: string } }; rejectedN: number; passedN: number; approvedN: number; onBack(): void }) {
   const { status, body } = result;
+  const journalOn = deskJournalOn(usePortfolioConfig(pid).data);
   const dispo = executionDisposition(status, body.executed ?? 0, approvedN, { retryable: body.retryable, blocked: body.blocked });
   if (status >= 400 || status === 0)
     return (
@@ -556,9 +557,7 @@ function ExecResult({ pid, name, mode, result, rejectedN, passedN, approvedN, on
           {passedN ? ` Your ${passedN} ${passedN === 1 ? "pass" : "passes"} stayed with you, and the PM was not told.` : ""}
         </p>
         <p className="lm-lead">
-          {body.retryable
-            ? "This batch stays open. Your decisions were kept, and finished fills can’t replay. The journal and evaluation close once it resolves."
-            : "This batch is closed. The journal and evaluation record are being written from this result."}
+          {closeoutLine(body.retryable, journalOn)}
         </p>
       </div>
       <div className="lm-foot">

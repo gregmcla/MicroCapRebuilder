@@ -39,10 +39,15 @@ export default function LearningView({
   const selectedTicker = ticker ?? held[0] ?? null;
   const lineage = useLineage(pid, selectedTicker);
   const lineageSummary = useLineageSummary(pid, selectedTicker);
+  // Nothing to say about the factors until both sources have answered (or one has, with rows).
   const factorRows = mergeFactorRows(
     efficacy.data,
     brief.data?.factor_summary?.factors ?? [],
   );
+
+  const factorsLoading = factorRows.length === 0 && (efficacy.isLoading || brief.isLoading);
+  // With no ticker in the route, the first held position is the default; until the book has loaded there is none yet.
+  const lineageWaitingOnBook = !ticker && state.isLoading;
 
   return (
     <div className="intel-view learning-view">
@@ -53,18 +58,23 @@ export default function LearningView({
             <span>
               {efficacy.data
                 ? `${efficacy.data.lookback_days ?? "—"}D · ${efficacy.data.benchmark ?? "benchmark unspecified"}`
-                : "Source pending"}
+                : efficacy.isLoading
+                  ? "Reading efficacy…"
+                  : "Source pending"}
             </span>
           </header>
           {efficacy.isError && !brief.data?.factor_summary ? (
             <div className="intel-inline-error">
               Efficacy source unavailable · <button type="button" onClick={() => efficacy.refetch()}>retry</button>
             </div>
+          ) : factorsLoading ? (
+            <div className="intel-inline-loading">Reading the factor record…</div>
           ) : (
             <>
               <div className="factor-head">
                 <span>Factor</span><span>Verdict</span><span>IC mean</span><span>n</span><span>Win rate</span><span>P&L contribution</span>
               </div>
+              {factorRows.length === 0 ? <div className="intel-empty">No factor learning yet.</div> : null}
               <div className="factor-rows">
                 {factorRows.map((row) => (
                   <div key={row.key}>
@@ -81,14 +91,20 @@ export default function LearningView({
               </div>
               <footer>
                 <span>{efficacy.data?.generated_at ? `Measured ${efficacy.data.generated_at.replace("T", " ")}` : "No efficacy timestamp supplied"}</span>
-                <span>{brief.data?.factor_summary?.total_analyzed_trades ?? 0} closed trades in attribution source</span>
+                <span>
+                  {brief.data
+                    ? `${brief.data.factor_summary?.total_analyzed_trades ?? 0} closed trades in attribution source`
+                    : brief.isLoading
+                      ? "Reading the attribution source…"
+                      : "Attribution source unavailable"}
+                </span>
               </footer>
             </>
           )}
         </article>
 
         <article className="intel-panel dna-panel">
-          <header><span className="microlabel">Strategy DNA</span><span>STATED vs OBSERVED</span></header>
+          <header><span className="microlabel">Strategy DNA</span><span>Stated vs observed</span></header>
           {dna.isError ? (
             <div className="intel-inline-error">
               DNA source unavailable · <button type="button" onClick={() => dna.refetch()}>retry</button>
@@ -130,7 +146,7 @@ export default function LearningView({
       <section className="intel-panel lineage-panel">
         <header>
           <span className="microlabel">Position lineage</span>
-          <span>{selectedTicker ? `${selectedTicker} · ${lineage.data?.events.length ?? "—"} events` : "No ticker"}</span>
+          <span>{selectedTicker ? `${selectedTicker} · ${lineage.data?.events.length ?? "—"} events` : lineageWaitingOnBook ? "Reading the book…" : "No ticker"}</span>
         </header>
         <div className="lineage-layout">
           <nav aria-label="Choose position lineage">
@@ -144,10 +160,12 @@ export default function LearningView({
                 {item}
               </a>
             ))}
-            {selectedTicker && !held.includes(selectedTicker) ? <b>{selectedTicker} · CLOSED</b> : null}
+            {selectedTicker && !held.includes(selectedTicker) ? <b>{selectedTicker} · closed</b> : null}
           </nav>
           <div className="lineage-record">
-            {!selectedTicker ? (
+            {!selectedTicker && lineageWaitingOnBook ? (
+              <div className="intel-inline-loading">Reading the book…</div>
+            ) : !selectedTicker ? (
               <div className="intel-empty">No position is available for lineage inspection.</div>
             ) : lineage.isError ? (
               <div className="intel-inline-error">
@@ -159,10 +177,19 @@ export default function LearningView({
               <>
                 <div className="lineage-summary">
                   <b>{selectedTicker}</b>
-                  <span>{lineageSummary.data?.current_status ?? "status unavailable"}</span>
-                  <span>{lineageSummary.data?.first_seen ? `first seen ${lineageSummary.data.first_seen}` : "first seen unavailable"}</span>
-                  <span>{lineageSummary.data ? `${lineageSummary.data.total_trades} closed · ${usd(lineageSummary.data.total_pnl, { sign: true })}` : "trade summary unavailable"}</span>
+                  {lineageSummary.isLoading ? (
+                    <span>Reading the summary…</span>
+                  ) : (
+                    <>
+                      <span>{lineageSummary.data?.current_status ?? "status unavailable"}</span>
+                      <span>{lineageSummary.data?.first_seen ? `first seen ${lineageSummary.data.first_seen}` : "first seen unavailable"}</span>
+                      <span>{lineageSummary.data ? `${lineageSummary.data.total_trades} closed · ${usd(lineageSummary.data.total_pnl, { sign: true })}` : "trade summary unavailable"}</span>
+                    </>
+                  )}
                 </div>
+                {lineage.data && lineage.data.events.length === 0 ? (
+                  <div className="intel-empty">No lineage events are recorded for {selectedTicker}.</div>
+                ) : null}
                 <div className="lineage-events">
                   {(lineage.data?.events ?? []).map((event, index) => {
                     const trace = eventTrace(event);

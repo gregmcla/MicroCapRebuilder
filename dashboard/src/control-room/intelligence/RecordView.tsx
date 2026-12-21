@@ -113,7 +113,9 @@ export default function RecordView({
         <span className="record-reference">
           {referenceMs
             ? `Windows end at latest record · ${new Date(referenceMs).toISOString().slice(0, 10)}`
-            : "No record date available"}
+            : reviews.isLoading || decisions.isLoading
+              ? "Reading the record…"
+              : "No record date available"}
         </span>
       </section>
 
@@ -192,7 +194,7 @@ export default function RecordView({
           <article className="intel-panel record-column">
             <header>
               <span className="microlabel">Completed trades</span>
-              <span>{trades.length} OF {reviews.data?.trades.length ?? "—"}</span>
+              <span>{reviews.data ? `${trades.length} of ${reviews.data.trades.length}` : "—"}</span>
             </header>
             {reviews.isError ? (
               <div className="intel-inline-error">Trade-review source unavailable · <button type="button" onClick={() => reviews.refetch()}>retry</button></div>
@@ -228,7 +230,7 @@ export default function RecordView({
           <article className="intel-panel record-column">
             <header>
               <span className="microlabel">Decision traces</span>
-              <span>{traces.length} OF {decisions.data?.length ?? "—"}</span>
+              <span>{decisions.data ? `${traces.length} of ${decisions.data.length}` : "—"}</span>
             </header>
             {decisions.isError ? (
               <div className="intel-inline-error">Decision source unavailable · <button type="button" onClick={() => decisions.refetch()}>retry</button></div>

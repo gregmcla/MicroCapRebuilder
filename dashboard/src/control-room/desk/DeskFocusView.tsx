@@ -79,8 +79,8 @@ export default function DeskFocusView({
       <div className="frame">
         <main className="deskfield grid-focus" aria-label="Portfolio focus">
           <div className="tile focus" style={{ alignItems: "center", justifyContent: "center" }}>
-            <span style={{ color: "var(--ink-3)", fontFamily: "var(--mono)", fontSize: 11, letterSpacing: "0.1em" }}>
-              {overview && !summary ? `UNKNOWN PORTFOLIO — ${deskId}` : "LOADING THE BOOK…"}
+            <span style={{ color: "var(--ink-3)", fontFamily: "var(--mono)", fontSize: 11 }}>
+              {overview && !summary ? `Unknown portfolio: ${deskId}` : "Loading the book…"}
             </span>
           </div>
         </main>

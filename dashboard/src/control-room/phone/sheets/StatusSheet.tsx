@@ -18,7 +18,7 @@ export default function StatusSheet() {
         <small>{open ? "Open." : overview?.execution_window?.message ?? "Closed."}</small>
       </div>
       {lights.map((light) => (
-        <div key={light.key} className={`phone-act static${light.led === "ok" ? "" : " warn"}`}>
+        <div key={light.key} className={`phone-act static${light.led === "ok" || light.pending ? "" : " warn"}`}>
           <b>{TITLE[light.key]}</b>
           {light.detail.map((line) => (
             <small key={line}>{line}</small>

@@ -1,6 +1,7 @@
 // Health tab: strategy health, risk, posture and what needs attention, from the intelligence brief.
 import { pct } from "../../lib/format";
 import { useIntelligenceBrief } from "../../lib/hooks";
+import { componentUnavailable, finiteScore, healthUnavailable, riskLevelLabel, riskUnavailable } from "../../lib/healthScores";
 import { sectorCss } from "../engine/scene";
 import { ScoreBar, SourceError, Stat } from "./common";
 import { titleWords } from "./text";
@@ -16,8 +17,13 @@ export default function HealthTab({ pid }: { pid: string }) {
         <SourceError title="Health Source Unavailable" error={q.error ?? (brief?.error ? new Error(brief.error) : undefined)} onRetry={() => q.refetch()} />
       </section>
     );
-  const health = brief.health && typeof brief.health.score === "number" ? brief.health : null;
-  const risk = brief.risk && typeof brief.risk.overall_score === "number" ? brief.risk : null;
+  // A null score keeps the rest of the payload (diagnosis, components, recommendations) on screen.
+  const health = brief.health ?? null;
+  const risk = brief.risk ?? null;
+  const healthScore = finiteScore(health?.score);
+  const riskScore = finiteScore(risk?.overall_score);
+  const healthWhy = healthUnavailable(health);
+  const riskWhy = riskUnavailable(risk);
   const metrics = brief.metrics;
   const sectors = Object.entries(brief.sector_breakdown ?? {})
     .filter(([n, v]) => n !== "nan" && Number.isFinite(v.pct))
@@ -28,8 +34,8 @@ export default function HealthTab({ pid }: { pid: string }) {
     <section className="lm-sec">
       <h2>Health</h2>
       <div className="lm-stats">
-        <Stat value={health ? <>{Math.round(health.score)} <small>{health.grade}</small></> : "—"} label="Strategy Health" />
-        <Stat value={risk ? Math.round(risk.overall_score) : "—"} label={`Risk Control${risk?.risk_level ? `, ${titleWords(risk.risk_level)}` : ""}`} />
+        <Stat value={healthScore == null ? "—" : <>{Math.round(healthScore)} {health?.grade ? <small>{health.grade}</small> : null}</>} label={healthScore == null ? "Strategy Health, Not Graded" : "Strategy Health"} />
+        <Stat value={riskScore == null ? "—" : Math.round(riskScore)} label={`Risk Control, ${titleWords(riskLevelLabel(risk))}`} />
         <Stat value={pct(brief.deployed_pct, { sign: false, dp: 0 })} label="Deployed" />
         <Stat value={pct(brief.top3_concentration_pct, { sign: false, dp: 0 })} label="Top 3" />
         <Stat value={metrics?.current_drawdown_pct == null ? "—" : pct(metrics.current_drawdown_pct)} label="Drawdown" />
@@ -37,6 +43,7 @@ export default function HealthTab({ pid }: { pid: string }) {
         <Stat value={brief.positions_near_stop?.length ?? 0} label="Positions Near Stop" />
       </div>
       {health?.diagnosis ? <p className="lm-quote">{health.diagnosis}</p> : null}
+      {healthWhy && !health?.diagnosis ? <p className="lm-empty">{healthWhy}</p> : null}
       <h3>Needs Attention</h3>
       {warns.length || recs.length ? (
         <>
@@ -76,8 +83,8 @@ export default function HealthTab({ pid }: { pid: string }) {
       <div className="lm-two">
         <div>
           <h3>Strategy Health</h3>
-          {(health?.components ?? []).map((c) => <ScoreBar key={c.name} name={c.name} score={c.score} grade={c.grade} />)}
-          {!health?.components?.length ? <p className="lm-empty">Not scored yet.</p> : null}
+          {(health?.components ?? []).map((c) => <ScoreBar key={c.name} name={c.name} score={c.score} grade={c.grade} unavailable={componentUnavailable(c)} />)}
+          {!health?.components?.length ? <p className="lm-empty">No components were returned.</p> : null}
           {health?.what_working?.length ? (
             <>
               <h3>Working</h3>
@@ -94,8 +101,9 @@ export default function HealthTab({ pid }: { pid: string }) {
         <div>
           <h3>Risk</h3>
           {risk?.narrative ? <p className="lm-lead">{risk.narrative}</p> : null}
-          {(risk?.components ?? []).map((c) => <ScoreBar key={c.name} name={c.name} score={c.score} note={c.narrative} />)}
-          {!risk?.components?.length ? <p className="lm-empty">Not scored yet.</p> : null}
+          {riskWhy && !risk?.narrative ? <p className="lm-empty">{riskWhy}</p> : null}
+          {(risk?.components ?? []).map((c) => <ScoreBar key={c.name} name={c.name} score={c.score} note={c.narrative} unavailable={componentUnavailable(c)} />)}
+          {!risk?.components?.length ? <p className="lm-empty">No components were returned.</p> : null}
         </div>
       </div>
     </section>

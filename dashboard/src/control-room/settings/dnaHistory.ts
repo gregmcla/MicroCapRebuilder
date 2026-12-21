@@ -87,9 +87,13 @@ export function restoreDiff(
   const lines: RestoreLine[] = [];
   const recorded = entry.settings ?? {};
   for (const field of RESTORED_FIELDS) {
-    if (!(field.path in recorded)) continue;
-    const now = orNull(readPath(config ?? {}, field.path));
-    const restored = orNull(recorded[field.path]);
+    // A version records the key a restore writes. Market caps are recorded
+    // under universe.filters while Settings shows discovery.filters, so match
+    // any key the field owns and compare at that key.
+    const key = (field.paths ?? [field.path]).find((path) => path in recorded);
+    if (key === undefined) continue;
+    const now = orNull(readPath(config ?? {}, key));
+    const restored = orNull(recorded[key]);
     if (JSON.stringify(now) === JSON.stringify(restored)) continue;
     lines.push({
       label: title ? titleCase(field.label) : field.label,

@@ -40,6 +40,7 @@ export default function LessonsPanel({ pid }: { pid: string }) {
         <p className="lessons-note">Memory is off for this desk, so no lesson reaches the PM, approved or not.</p>
       ) : null}
       {decide.isError ? <p className="lessons-error">{(decide.error as Error).message}</p> : null}
+      {view.isLoading ? <div className="lessons-empty">Reading the lessons…</div> : null}
       {view.isError ? <div className="lessons-empty">Lessons could not be loaded.</div> : null}
       {view.data && lessons.length === 0 ? (
         <div className="lessons-empty">No lessons yet. The model writes them after trades on this desk.</div>

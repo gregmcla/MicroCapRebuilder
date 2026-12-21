@@ -6,6 +6,7 @@ import {
   useFleetHealth,
   useMarketView,
   useOperatorHealth,
+  useOverview,
   useSystemEvents,
   useSystemLogs,
 } from "../lib/hooks";
@@ -21,10 +22,14 @@ import {
   transactionRows,
   type OperationsStream,
 } from "./derive";
+import { useFleetTradeRows } from "./useFleetTrades";
 
 const STREAMS: OperationsStream[] = [
   "ALL", "TRADES", "ANALYZE", "EXECUTE", "SCAN", "BOOKS", "MAINT", "WARNINGS",
 ];
+
+/** What a tile or panel says while its source has not answered yet; never a value or a "missing" verdict. */
+const READING = "Reading…";
 
 function SourceError({ label, retry }: { label: string; retry: () => void }) {
   return (
@@ -50,8 +55,15 @@ export default function OperationsLedger({ pid }: { pid: string | null }) {
         .sort((a, b) => Number(a.status === "OK") - Number(b.status === "OK"))
         .map((v) => `${v.symbol}: ${marketViews.length > 1 ? `${marketViewHeadline(v)}, ` : ""}${marketViewHealth(v)}`)
         .join(" · ")
-    : market.data ? "no active desk benchmark" : "market view source missing";
+    : market.isLoading ? READING : market.data ? "no active desk benchmark" : "market view source missing";
   const state = useDeskState(pid);
+  // At fleet scope the trades live in each desk's ledger; they are read only for the Trades stream.
+  const overview = useOverview();
+  const fleetDeskIds = useMemo(
+    () => (overview.data?.portfolios ?? []).filter((p) => p.status !== "retired").map((p) => p.id),
+    [overview.data],
+  );
+  const fleetTrades = useFleetTradeRows(fleetDeskIds, !pid && stream === "TRADES");
   const narrative = useQuery({
     queryKey: ["cr", "operational-narrative"],
     queryFn: () => crApi.systemNarrative(),
@@ -66,15 +78,19 @@ export default function OperationsLedger({ pid }: { pid: string | null }) {
           ...eventRows(events.data ?? []),
           ...(pid && state.data ? transactionRows(state.data.transactions, pid) : []),
           ...(!pid ? pipelineRows(logs.data?.days ?? []) : []),
+          ...fleetTrades.rows,
         ],
         stream,
         pid,
       ),
-    [events.data, logs.data?.days, pid, state.data, stream],
+    [events.data, fleetTrades.rows, logs.data?.days, pid, state.data, stream],
   );
   const scopeHealth = pid
     ? fleet.data?.desks.find((desk) => desk.portfolio_id === pid)
     : null;
+  // A row count or an empty-state line only means something once every source feeding the rows has answered.
+  const rowsLoading =
+    events.isLoading || (!!pid && state.isLoading) || (!pid && logs.isLoading) || (!pid && stream === "TRADES" && (overview.isLoading || fleetTrades.loading));
 
   return (
     <ContextDrawer
@@ -102,23 +118,25 @@ export default function OperationsLedger({ pid }: { pid: string | null }) {
         <section className="ops-health">
           <article className={operator.data?.needs_attention ? "warn" : "ok"}>
             <span className="microlabel">Operator</span>
-            <b>{operator.data?.needs_attention ? "ATTENTION" : operator.data ? "HEALTHY" : "UNAVAILABLE"}</b>
-            <small>{operator.data?.maintenance.finished_at?.replace("T", " ") ?? "no maintenance completion supplied"}</small>
+            <b>{operator.isLoading ? READING : operator.data?.needs_attention ? "ATTENTION" : operator.data ? "HEALTHY" : "UNAVAILABLE"}</b>
+            <small>{operator.isLoading ? "" : operator.data?.maintenance.finished_at?.replace("T", " ") ?? "no maintenance completion supplied"}</small>
           </article>
           <article className={(scopeHealth?.degraded ?? fleet.data?.degraded_count) ? "warn" : "ok"}>
             <span className="microlabel">Scan contract</span>
-            <b>{scopeHealth ? scopeHealth.status.toUpperCase() : fleet.data ? `${fleet.data.desks.length - fleet.data.degraded_count}/${fleet.data.desks.length} HEALTHY` : "UNAVAILABLE"}</b>
-            <small>{scopeHealth?.coverage_pct == null ? `${fleet.data?.degraded_count ?? "—"} degraded` : `${(scopeHealth.coverage_pct * 100).toFixed(1)}% real-bar coverage`}</small>
+            <b>{fleet.isLoading ? READING : scopeHealth ? scopeHealth.status.toUpperCase() : fleet.data ? `${fleet.data.desks.length - fleet.data.degraded_count}/${fleet.data.desks.length} HEALTHY` : "UNAVAILABLE"}</b>
+            <small>{fleet.isLoading ? "" : scopeHealth?.coverage_pct == null ? `${fleet.data?.degraded_count ?? "—"} degraded` : `${(scopeHealth.coverage_pct * 100).toFixed(1)}% real-bar coverage`}</small>
           </article>
           <article className={operator.data?.market_data.needs_attention ? "warn" : "ok"}>
             <span className="microlabel">Market data</span>
-            <b>{operator.data?.market_data.status.toUpperCase() ?? "UNAVAILABLE"}</b>
-            <small>{operator.data?.market_data.reason ?? "ingest health source missing"}</small>
+            <b>{operator.isLoading ? READING : operator.data?.market_data.status.toUpperCase() ?? "UNAVAILABLE"}</b>
+            <small>{operator.isLoading ? "" : operator.data?.market_data.reason ?? "ingest health source missing"}</small>
           </article>
           <article className={marketUnknown ? "warn" : "ok"}>
             <span className="microlabel">Market view</span>
             <b>
-              {!market.data
+              {market.isLoading
+                ? READING
+                : !market.data
                 ? "UNAVAILABLE"
                 : marketViews.length === 1
                   ? marketViewHeadline(marketViews[0])
@@ -128,12 +146,12 @@ export default function OperationsLedger({ pid }: { pid: string | null }) {
           </article>
           <article className={(operator.data?.journal_finalizations.pending ?? 0) > 0 ? "warn" : "ok"}>
             <span className="microlabel">Working memory</span>
-            <b>{operator.data ? `${operator.data.journal_finalizations.pending} PENDING` : "UNAVAILABLE"}</b>
-            <small>{operator.data ? `${operator.data.journal_finalizations.degraded} degraded finalizations` : "journal health source missing"}</small>
+            <b>{operator.isLoading ? READING : operator.data ? `${operator.data.journal_finalizations.pending} PENDING` : "UNAVAILABLE"}</b>
+            <small>{operator.isLoading ? "" : operator.data ? `${operator.data.journal_finalizations.degraded} degraded finalizations` : "journal health source missing"}</small>
           </article>
           <article>
             <span className="microlabel">Visible rows</span>
-            <b>{rows.length}</b>
+            <b>{rowsLoading ? "—" : rows.length}</b>
             <small>{stream.toLowerCase()} · {pid ?? "fleet"}</small>
           </article>
         </section>
@@ -143,6 +161,7 @@ export default function OperationsLedger({ pid }: { pid: string | null }) {
         {operator.isError ? <SourceError label="Operator health" retry={() => void operator.refetch()} /> : null}
         {fleet.isError ? <SourceError label="Fleet scan health" retry={() => void fleet.refetch()} /> : null}
         {market.isError ? <SourceError label="Market view" retry={() => void market.refetch()} /> : null}
+        {fleetTrades.failed ? <SourceError label="Some desk ledgers" retry={fleetTrades.retry} /> : null}
         {state.isError && pid ? <SourceError label="Transaction ledger" retry={() => void state.refetch()} /> : null}
 
         <section className="ops-grid">
@@ -166,7 +185,11 @@ export default function OperationsLedger({ pid }: { pid: string | null }) {
                     {Object.keys(row.meta).length ? <pre>{JSON.stringify(row.meta, null, 2)}</pre> : null}
                   </div>
                 </details>
-              )) : <div className="intel-empty">No records match this scope and stream.</div>}
+              )) : rowsLoading ? (
+                <div className="intel-inline-loading">Reading the records…</div>
+              ) : (
+                <div className="intel-empty">No records match this scope and stream.</div>
+              )}
             </div>
           </article>
 
@@ -193,6 +216,7 @@ export default function OperationsLedger({ pid }: { pid: string | null }) {
             {!pid ? (
               <article className="intel-panel ops-pipeline">
                 <header><span className="microlabel">Pipeline status</span><span>LAST 7 DAYS</span></header>
+                {logs.isLoading ? <div className="intel-inline-loading">Reading the pipeline log…</div> : null}
                 {(logs.data?.days ?? []).slice(0, 7).map((day) => (
                   <div key={day.date}>
                     <span>{day.date}</span>
@@ -205,7 +229,7 @@ export default function OperationsLedger({ pid }: { pid: string | null }) {
               </article>
             ) : (
               <article className="intel-panel ops-scan-detail">
-                <header><span className="microlabel">Scan provenance</span><span>{scopeHealth?.status ?? "UNAVAILABLE"}</span></header>
+                <header><span className="microlabel">Scan provenance</span><span>{fleet.isLoading ? READING : scopeHealth?.status ?? "UNAVAILABLE"}</span></header>
                 {scopeHealth ? (
                   <>
                     <b>{scopeHealth.bars_covered?.toLocaleString() ?? "—"} / {scopeHealth.universe?.toLocaleString() ?? "—"} real bars</b>
@@ -214,7 +238,11 @@ export default function OperationsLedger({ pid }: { pid: string | null }) {
                     {scopeHealth.reasons.map((reason) => <p key={reason}>{reason}</p>)}
                     {(scopeHealth.warnings ?? []).map((warning) => <p key={warning}>{warning}</p>)}
                   </>
-                ) : <div className="intel-empty">No scan-health record for this scope.</div>}
+                ) : fleet.isLoading ? (
+                  <div className="intel-inline-loading">Reading the scan record…</div>
+                ) : (
+                  <div className="intel-empty">No scan-health record for this scope.</div>
+                )}
               </article>
             )}
           </aside>

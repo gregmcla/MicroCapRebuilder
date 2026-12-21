@@ -13,7 +13,8 @@ export default function StatusButton() {
   const button = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const worst = lights.reduce((w, l) => (RANK[l.led] > RANK[w] ? l.led : w), lights[0]?.led ?? "ok");
-  const warnings = lights.filter((l) => l.led !== "ok");
+  const pending = lights.some((l) => l.pending);
+  const warnings = lights.filter((l) => l.led !== "ok" && !l.pending);
 
   useEffect(() => {
     if (!open) return;
@@ -52,7 +53,7 @@ export default function StatusButton() {
         title="Quotes, scan, portfolios and ledgers"
       >
         <span className={`led ${worst}`} aria-hidden="true" />
-        {warnings.length ? warnings.map((l) => l.label).join("  ") : "Status ✓"}
+        {warnings.length ? warnings.map((l) => l.label).join("  ") : pending ? "Status …" : "Status ✓"}
       </button>
       {open && anchor && (
         <div ref={panel} className="statuspanel" role="dialog" aria-label="System status" style={anchor}>

@@ -13,6 +13,7 @@ import {
   useDecisionsRecent,
   useFactorEfficacy,
   useLatestCall,
+  usePortfolioConfig,
 } from "../lib/hooks";
 import type {
   ExecuteResult,
@@ -28,6 +29,7 @@ import "../desk/desk-glass.css";
 import ProposalRow from "./ProposalRow";
 import FeasibilityDetails from "./FeasibilityDetails";
 import {
+  deskJournalOn,
   derive,
   executionDisposition,
   quoteProvenanceLabel,
@@ -566,6 +568,9 @@ function ResultPanel({
   pid: string;
   mode: AnalysisMode;
 }) {
+  // The backend writes a journal only for desks with journal_enabled on, so the
+  // closing lines name the journal only when this desk has one.
+  const journalOn = deskJournalOn(usePortfolioConfig(pid).data);
   /* dev display states synthesize CLEARLY-LABELED display rows from the real batch */
   if (devState === "alldrops") {
     return (
@@ -586,8 +591,9 @@ function ResultPanel({
           remains in this cycle.
         </p>
         <p className="note">
-          <b>Slot: retained · state RETRYABLE.</b> Decisions survive, the journal and evaluation
-          cycle remain open, and no completed fill can replay.
+          <b>Slot: retained · state RETRYABLE.</b> Decisions survive, the{" "}
+          {journalOn === false ? "evaluation cycle remains" : journalOn === true ? "journal and evaluation cycle remain" : "evaluation cycle remains"}{" "}
+          open, and no completed fill can replay.
         </p>
         <div className="nextaction">
           <a href={to.review(pid)} onClick={(event) => {
@@ -714,6 +720,7 @@ function FillList({
   retryable?: boolean;
   retryableCount?: number;
 }) {
+  const journalOn = deskJournalOn(usePortfolioConfig(pid).data);
   const partial = drops.length > 0 || fills.length < totalApproved;
   const allDropped = fills.length === 0;
   return (
@@ -769,8 +776,11 @@ function FillList({
       {retryable ? (
         <>
           <p className="note">
-            <b>Slot: retained · state RETRYABLE.</b> Operator decisions survived. Journal
-            finalization and evaluation closure are deferred until the retained batch resolves.
+            <b>Slot: retained · state RETRYABLE.</b> Operator decisions survived.{" "}
+            {journalOn === true
+              ? "Journal finalization and evaluation closure are"
+              : "Evaluation closure is"}{" "}
+            deferred until the retained batch resolves.{journalOn === false ? " The journal is off for this desk." : ""}{" "}
             Any completed fills are durable and excluded from the retry slot, so they cannot replay.
           </p>
           <div className="nextaction">
@@ -788,7 +798,11 @@ function FillList({
               Slot: consumed · disposition{" "}
               {allDropped ? "EXECUTION_DROPPED" : partial ? "PARTIALLY_FILLED" : "FILLED"}.
             </b>{" "}
-            Journal finalization queued from the terminal result; evaluation events appended.
+            {journalOn === true
+              ? "Journal finalization queued from the terminal result; evaluation events appended."
+              : journalOn === false
+                ? "Evaluation events appended. The journal is off for this desk, so no journal entry is queued."
+                : "Evaluation events appended."}
           </p>
           <div className="nextaction">
             <a href={to.desk(pid)}>VIEW THE UPDATED BOOK →</a>

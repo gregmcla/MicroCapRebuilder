@@ -127,6 +127,27 @@ export function derive(rows: ReviewedAction[], model: ReviewModel): ReviewDerive
   };
 }
 
+/** What the closing line of an execute result may say about the journal.
+ *  The backend writes a journal only when the desk's `journal_enabled` is not
+ *  false (a missing key means on). `null` while the desk config is loading or
+ *  unreadable: the line then makes no claim about the journal. */
+export function deskJournalOn(config: Record<string, unknown> | null | undefined): boolean | null {
+  if (!config) return null;
+  return config.journal_enabled !== false;
+}
+
+/** The sentence under an execute result about the journal and evaluation record. */
+export function closeoutLine(retryable: boolean | undefined, journalOn: boolean | null): string {
+  if (retryable) {
+    if (journalOn === true) return "This batch stays open. Your decisions were kept, and finished fills can’t replay. The journal and evaluation close once it resolves.";
+    if (journalOn === false) return "This batch stays open. Your decisions were kept, and finished fills can’t replay. The evaluation record closes once it resolves. The journal is off for this desk.";
+    return "This batch stays open. Your decisions were kept, and finished fills can’t replay. The evaluation record closes once it resolves.";
+  }
+  if (journalOn === true) return "This batch is closed. The journal and evaluation record are being written from this result.";
+  if (journalOn === false) return "This batch is closed. The evaluation record is being written from this result. The journal is off for this desk, so no journal entry is written.";
+  return "This batch is closed. The evaluation record is being written from this result.";
+}
+
 export function executionDisposition(
   status: number,
   executed: number,

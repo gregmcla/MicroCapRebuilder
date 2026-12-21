@@ -42,8 +42,10 @@ export default function WatchlistTab({ pid, name }: { pid: string; name: string 
     }
   };
   const fresh = watchlistFreshness(scan.data?.last_scanned);
-  const status =
-    scan.data?.status === "running"
+  // No scan status yet is not "no scan recorded"; that verdict waits for the answer.
+  const status = scan.isLoading
+    ? "Reading The Scan Record"
+    : scan.data?.status === "running"
       ? "Scan Running"
       : scan.data?.status === "error"
         ? "Scan Failed"
@@ -54,7 +56,7 @@ export default function WatchlistTab({ pid, name }: { pid: string; name: string 
             : fresh.state === "invalid"
               ? "Freshness Unknown"
               : "Watchlist Current";
-  const bad = status !== "Watchlist Current" && status !== "Scan Running";
+  const bad = status !== "Watchlist Current" && status !== "Scan Running" && !scan.isLoading;
   const result = scan.data?.result;
   const unmatched = unmatchedSearchNames(scan.data?.screener_names);
   const head = { sort, dir, onSort };

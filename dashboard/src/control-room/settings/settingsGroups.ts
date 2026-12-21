@@ -203,44 +203,58 @@ export const GROUPS: GroupDef[] = [
   {
     id: "discovery",
     label: "Discovery",
-    detail: "The candidate universe’s explicit market and liquidity bounds.",
+    detail:
+      "The size, price and volume limits the scan enforces when it builds the candidate board. " +
+      "Saving also updates the matching limits used when reading ETF holdings, so the two agree.",
+    // Each field shows the value the scan reads (discovery.filters.*, see
+    // StockDiscovery._passes_filters) and saves it there and to the same key
+    // under universe.filters, which the ETF holdings source reads. The server
+    // mirrors a universe.filters edit into discovery.filters, so both keys
+    // always arrive equal.
     fields: [
       {
-        path: "universe.filters.min_market_cap_m",
+        path: "discovery.filters.min_market_cap_m",
+        paths: ["discovery.filters.min_market_cap_m", "universe.filters.min_market_cap_m"],
         label: "Minimum market cap ($M)",
-        detail: "Lower market-cap boundary for discovery.",
+        detail: "The scan drops companies smaller than this. A name with no market cap on file is not dropped.",
         kind: "number",
         min: 0,
         step: 1,
       },
       {
-        path: "universe.filters.max_market_cap_m",
+        path: "discovery.filters.max_market_cap_m",
+        paths: ["discovery.filters.max_market_cap_m", "universe.filters.max_market_cap_m"],
         label: "Maximum market cap ($M)",
-        detail: "Upper market-cap boundary for discovery.",
+        detail: "The scan drops companies larger than this. A name with no market cap on file is not dropped.",
         kind: "number",
         min: 0,
         step: 1,
       },
       {
-        path: "universe.filters.min_avg_volume",
+        path: "discovery.filters.min_avg_volume",
+        paths: ["discovery.filters.min_avg_volume", "universe.filters.min_avg_volume"],
         label: "Minimum average volume",
-        detail: "Minimum average daily share volume.",
+        detail:
+          "Shares per day, averaged over 20 days. A name below it still passes if its last 5 days average at least twice this number, " +
+          "unless the desk requires the average strictly.",
         kind: "number",
         min: 0,
         step: 1000,
       },
       {
-        path: "universe.filters.min_price",
+        path: "discovery.filters.min_price",
+        paths: ["discovery.filters.min_price", "universe.filters.min_price"],
         label: "Minimum price",
-        detail: "Lower price boundary for discovery.",
+        detail: "The scan drops names priced below this. It must be above zero, because the scan reads zero as $5.",
         kind: "number",
-        min: 0,
+        min: 0.01,
         step: 0.01,
       },
       {
-        path: "universe.filters.max_price",
+        path: "discovery.filters.max_price",
+        paths: ["discovery.filters.max_price", "universe.filters.max_price"],
         label: "Maximum price",
-        detail: "Upper price boundary for discovery.",
+        detail: "The scan drops names priced above this.",
         kind: "number",
         min: 0,
         step: 0.01,

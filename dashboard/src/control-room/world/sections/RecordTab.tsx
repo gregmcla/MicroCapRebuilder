@@ -55,10 +55,10 @@ interface Ev {
   journal?: string;
 }
 
-function EquityCurve({ points, hue, day, onDay, decisionDays }: { points: Snapshot[]; hue: string; day: string | null; onDay(d: string | null): void; decisionDays: Set<string> }) {
+function EquityCurve({ points, hue, day, onDay, decisionDays, loading = false }: { points: Snapshot[]; hue: string; day: string | null; onDay(d: string | null): void; decisionDays: Set<string>; loading?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   const [hover, setHover] = useState<{ i: number; u: number } | null>(null);
-  if (points.length < 2) return <p className="lm-empty">No multi-session history exists for this range.</p>;
+  if (points.length < 2) return <p className="lm-empty">{loading ? "Reading the history…" : "No multi-session history exists for this range."}</p>;
   const v = points.map((p) => p.total_equity);
   const lo = Math.min(...v);
   const hi = Math.max(...v);
@@ -288,6 +288,17 @@ export default function RecordTab({ pid, hue, initialTrace, initialTicker }: { p
     return L;
   }, [evs, kind, ticker, day, outcome, dateWin]);
 
+  // A list for a kind is only "empty" once the source behind that kind has answered.
+  const loadingBy: Record<Exclude<Kind, "all">, boolean> = {
+    dec: decisions.isLoading,
+    trade: stateQ.isLoading,
+    closed: reviews.isLoading,
+    journal: journal.isLoading,
+    sys: events.isLoading,
+    warn: events.isLoading,
+  };
+  const readingMore = kind === "all" ? Object.values(loadingBy).some(Boolean) : loadingBy[kind];
+
   const start = state?.starting_capital ?? all[0]?.total_equity;
   return (
     <section className="lm-sec">
@@ -309,7 +320,7 @@ export default function RecordTab({ pid, hue, initialTrace, initialTicker }: { p
           </button>
         ))}
       </div>
-      <EquityCurve points={points} hue={hue} day={day} onDay={setDay} decisionDays={decisionDays} />
+      <EquityCurve points={points} hue={hue} day={day} onDay={setDay} decisionDays={decisionDays} loading={stateQ.isLoading} />
       {perf.isError ? (
         <SourceError title="Analytics Unavailable, Desk History Stays Live" error={perf.error} onRetry={() => perf.refetch()} />
       ) : perf.data?.attribution?.narrative ? (
@@ -382,17 +393,20 @@ export default function RecordTab({ pid, hue, initialTrace, initialTicker }: { p
               </div>
             );
           })}
+          {readingMore ? <p className="lm-empty">Still reading the rest of the record…</p> : null}
           {shown.length > show ? (
             <button type="button" className="lm-btn" style={{ marginTop: 12 }} onClick={() => setShow(show + 80)}>
               Show More, {shown.length - show} Left
             </button>
           ) : null}
         </>
+      ) : readingMore ? (
+        <p className="lm-empty">Reading the record…</p>
       ) : (
         <p className="lm-empty">{day ? `Nothing recorded on ${shortDate(day)}.` : "Nothing in the record matches this."}</p>
       )}
       <details className="lm-dt" style={{ marginTop: 18 }}>
-        <summary>Raw Snapshots, {all.length} Sessions</summary>
+        <summary>{stateQ.isLoading ? "Raw Snapshots" : `Raw Snapshots, ${all.length} Sessions`}</summary>
         <table className="lm-tb">
           <thead>
             <tr>

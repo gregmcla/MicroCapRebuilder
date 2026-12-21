@@ -100,8 +100,14 @@ def generate_report(portfolio_id: str | None = None) -> str:
     lines.append("-" * 40)
     try:
         risk = get_risk_scoreboard()
-        lines.append(f"Overall Risk Score: {risk.overall_score:.0f}/100 ({risk.risk_level})")
+        if risk.overall_score is None:
+            lines.append(f"Overall Risk Score: not scored ({risk.unavailable_reason})")
+        else:
+            lines.append(f"Overall Risk Score: {risk.overall_score:.0f}/100 ({risk.risk_level})")
         for c in risk.components:
+            if c.score is None:
+                lines.append(f"  {c.name:<15}   n/a (no data: {c.reason})")
+                continue
             status_icon = "✓" if c.status == "OK" else ("⚠" if c.status == "WARNING" else "✗")
             lines.append(f"  {c.name:<15} {c.score:>5.0f}/100 {status_icon}")
         lines.append("")

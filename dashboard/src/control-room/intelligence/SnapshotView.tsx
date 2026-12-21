@@ -1,5 +1,14 @@
 import { pct, sgn } from "../lib/format";
 import { useIntelligenceBrief } from "../lib/hooks";
+import {
+  componentUnavailable,
+  finiteScore,
+  healthGradeLabel,
+  healthUnavailable,
+  pivotLabel,
+  riskLevelLabel,
+  riskUnavailable,
+} from "../lib/healthScores";
 import { to } from "../router";
 
 function scoreTone(score: number | null | undefined): string {
@@ -12,10 +21,13 @@ function scoreTone(score: number | null | undefined): string {
 export default function SnapshotView({ pid }: { pid: string }) {
   const query = useIntelligenceBrief(pid);
   const brief = query.data;
-  const health =
-    brief?.health && typeof brief.health.score === "number" ? brief.health : null;
-  const risk =
-    brief?.risk && typeof brief.risk.overall_score === "number" ? brief.risk : null;
+  // A null score keeps the rest of the payload (diagnosis, components, recommendations) on screen.
+  const health = brief?.health ?? null;
+  const risk = brief?.risk ?? null;
+  const healthScore = finiteScore(health?.score);
+  const riskScore = finiteScore(risk?.overall_score);
+  const healthWhy = healthUnavailable(health);
+  const riskWhy = riskUnavailable(risk);
   const metrics = brief?.metrics;
   const sectors = Object.entries(brief?.sector_breakdown ?? {})
     .filter(([name, item]) => name !== "nan" && Number.isFinite(item.pct))
@@ -42,19 +54,19 @@ export default function SnapshotView({ pid }: { pid: string }) {
       <section className="intel-hero">
         <div>
           <span className="microlabel">Strategy health</span>
-          <strong className={scoreTone(health?.score)}>
-            {health ? Math.round(health.score) : "—"}
+          <strong className={scoreTone(healthScore)}>
+            {healthScore == null ? "—" : Math.round(healthScore)}
           </strong>
-          <b>{health?.grade ?? "Unavailable"}</b>
-          <small>{health?.grade_description ?? "No health classification supplied"}</small>
+          <b>{healthGradeLabel(health)}</b>
+          <small>{healthWhy ?? health?.grade_description ?? ""}</small>
         </div>
         <div>
           <span className="microlabel">Risk control</span>
-          <strong className={scoreTone(risk?.overall_score)}>
-            {risk ? Math.round(risk.overall_score) : "—"}
+          <strong className={scoreTone(riskScore)}>
+            {riskScore == null ? "—" : Math.round(riskScore)}
           </strong>
-          <b>{risk?.risk_level ?? "Unavailable"}</b>
-          <small>Higher score means stronger control</small>
+          <b>{riskLevelLabel(risk)}</b>
+          <small>{riskWhy ?? "Higher score means stronger control"}</small>
         </div>
         <div>
           <span className="microlabel">Total return</span>
@@ -76,18 +88,30 @@ export default function SnapshotView({ pid }: { pid: string }) {
         <article className="intel-panel health-panel">
           <header>
             <span className="microlabel">Health assessment</span>
-            <span>{health?.pivot_recommended ? "Pivot flagged" : "No pivot flag"}</span>
+            <span>{pivotLabel(health)}</span>
           </header>
           <p className="intel-lede">{health?.diagnosis ?? "No health diagnosis supplied."}</p>
           <div className="health-components">
-            {(health?.components ?? []).map((component) => (
-              <div key={component.name}>
-                <span>{component.name}</span>
-                <i><b style={{ width: `${Math.max(0, Math.min(100, component.score))}%` }} /></i>
-                <strong>{Math.round(component.score)}</strong>
-                <small>{component.grade}</small>
-              </div>
-            ))}
+            {(health?.components ?? []).map((component) => {
+              const why = componentUnavailable(component);
+              const score = finiteScore(component.score);
+              if (why || score == null) {
+                return (
+                  <div key={component.name} className="no-data">
+                    <span>{component.name}</span>
+                    <small className="reason">{why}</small>
+                  </div>
+                );
+              }
+              return (
+                <div key={component.name}>
+                  <span>{component.name}</span>
+                  <i><b style={{ width: `${Math.max(0, Math.min(100, score))}%` }} /></i>
+                  <strong>{Math.round(score)}</strong>
+                  <small>{component.grade}</small>
+                </div>
+              );
+            })}
           </div>
           <div className="health-evidence">
             <div>
@@ -108,7 +132,7 @@ export default function SnapshotView({ pid }: { pid: string }) {
             <div><span>Cash</span><b>{pct(brief.cash_pct, { sign: false })}</b></div>
             <div><span>Top 3</span><b>{pct(brief.top3_concentration_pct, { sign: false })}</b></div>
             <div><span>Positions</span><b>{brief.num_positions}</b></div>
-            <div><span>Drawdown</span><b className="bad">{metrics?.current_drawdown_pct == null ? "—" : pct(metrics.current_drawdown_pct)}</b></div>
+            <div><span>Drawdown</span><b className={metrics?.current_drawdown_pct == null ? undefined : "bad"}>{metrics?.current_drawdown_pct == null ? "—" : pct(metrics.current_drawdown_pct)}</b></div>
             <div><span>Volatility</span><b>{metrics?.volatility_annual == null ? "—" : pct(metrics.volatility_annual, { sign: false })}</b></div>
           </div>
           <div className="near-stop">
@@ -125,16 +149,28 @@ export default function SnapshotView({ pid }: { pid: string }) {
         </article>
 
         <article className="intel-panel risk-panel">
-          <header><span className="microlabel">Risk components</span><span>{risk?.risk_level ?? "UNAVAILABLE"}</span></header>
+          <header><span className="microlabel">Risk components</span><span>{riskLevelLabel(risk)}</span></header>
           <p className="intel-lede">{risk?.narrative ?? "No risk narrative supplied."}</p>
           <div className="risk-components">
-            {(risk?.components ?? []).map((component) => (
-              <div key={component.name} className={component.status.toLowerCase()}>
-                <span>{component.name}</span>
-                <b>{Math.round(component.score)}</b>
-                <small>{component.narrative}</small>
-              </div>
-            ))}
+            {(risk?.components ?? []).map((component) => {
+              const why = componentUnavailable(component);
+              const score = finiteScore(component.score);
+              if (why || score == null) {
+                return (
+                  <div key={component.name} className="no-data">
+                    <span>{component.name}</span>
+                    <small>{why}</small>
+                  </div>
+                );
+              }
+              return (
+                <div key={component.name} className={component.status.toLowerCase()}>
+                  <span>{component.name}</span>
+                  <b>{Math.round(score)}</b>
+                  <small>{component.narrative}</small>
+                </div>
+              );
+            })}
           </div>
         </article>
 

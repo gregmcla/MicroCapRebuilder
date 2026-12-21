@@ -3330,6 +3330,8 @@
 .cr-root .health-components i b { display: block; height: 100%; background: var(--green); }
 .cr-root .health-components strong { color: var(--ink-2); font-family: var(--mono); font-size: 11.5px; text-align: right; }
 .cr-root .health-components small { color: var(--ink-3); font-family: var(--mono); font-size: 11.5px; text-align: right; }
+.cr-root .health-components > div.no-data { grid-template-columns: 120px minmax(0, 1fr); align-items: baseline; padding: 4px 0; }
+.cr-root .health-components > div.no-data small { text-align: left; font-family: var(--sans); line-height: 1.35; }
 .cr-root .health-evidence {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -3366,6 +3368,7 @@
 .cr-root .risk-components .warning b { color: var(--amber); }
 .cr-root .risk-components .danger b { color: var(--red); }
 .cr-root .risk-components small { color: var(--ink-3); font-size: 11.5px; line-height: 1.35; }
+.cr-root .risk-components > div.no-data { grid-template-columns: 105px 1fr; }
 .cr-root .sector-bars { padding: 9px 12px 13px; }
 .cr-root .sector-bars > div {
   display: grid;

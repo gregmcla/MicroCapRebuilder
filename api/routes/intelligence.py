@@ -13,7 +13,7 @@ from portfolio_state import load_portfolio_state
 from strategy_health import get_strategy_health
 from analytics import PortfolioAnalytics
 from factor_learning import FactorLearner, get_weight_suggestions
-from risk_scoreboard import get_risk_scoreboard
+from risk_scoreboard import get_risk_scoreboard, stop_distance_pct
 from early_warning import get_warnings
 
 router = APIRouter(prefix="/api/{portfolio_id}")
@@ -103,18 +103,24 @@ def _factor_deltas(config: dict, learning_factors: list) -> dict[str, float]:
     return deltas
 
 
-def _positions_near_stop(positions, threshold_pct: float = 5.0) -> list[str]:
-    """Return tickers where (current_price - stop_loss) / current_price < threshold."""
+# The same line the risk scoreboard's Stop Proximity and the Book's hot marker use.
+NEAR_STOP_PCT = 3.0
+
+
+def _positions_near_stop(positions, threshold_pct: float = NEAR_STOP_PCT) -> list[str]:
+    """Tickers whose price sits within ``threshold_pct`` of the stop that fires.
+
+    Distance is to the operative stop (``effective_stop``, trailing included;
+    fixed ``stop_loss`` only when it was never computed), the same definition as
+    the Book and the risk scoreboard.
+    """
     near: list[str] = []
     if positions is None or len(positions) == 0:
         return near
     for _, row in positions.iterrows():
-        price = _safe_float(row.get("current_price", 0))
-        stop = _safe_float(row.get("stop_loss", 0))
-        if price > 0 and stop > 0:
-            dist_pct = (price - stop) / price * 100
-            if dist_pct < threshold_pct:
-                near.append(str(row.get("ticker", "")))
+        dist_pct = stop_distance_pct(row)
+        if dist_pct is not None and dist_pct < threshold_pct:
+            near.append(str(row.get("ticker", "")))
     return near
 
 
@@ -157,7 +163,7 @@ def _build_audit_context(portfolio_id: str) -> str:
         # Strategy health
         try:
             health = get_strategy_health(portfolio_id=portfolio_id)
-            grade = health.grade
+            grade = health.grade or "not graded"
             diagnosis = health.diagnosis
             struggling = health.what_struggling
             recommendations = health.recommendations
@@ -170,7 +176,10 @@ def _build_audit_context(portfolio_id: str) -> str:
             risk_score = risk.overall_score
             risk_level = risk.risk_level
         except Exception:
-            risk_score, risk_level = 0, "unknown"
+            risk_score, risk_level = None, "unknown"
+        risk_score_text = (
+            f"{risk_score}/100 ({risk_level})" if risk_score is not None else "not scored (not enough history)"
+        )
 
         # Warnings
         try:
@@ -233,7 +242,7 @@ PERFORMANCE:
 CURRENT PORTFOLIO:
   {num_positions} positions | {deployed_pct}% deployed | {cash_pct}% cash
   Avg position age: {_avg_position_age(positions):.1f} days
-  Positions near stop loss: {near_stop or "none"}
+  Positions within {NEAR_STOP_PCT:.0f}% of their stop: {near_stop or "none"}
 
 SECTOR BREAKDOWN:
 {sector_lines}
@@ -247,7 +256,7 @@ FACTOR INTELLIGENCE:
 
 ACTIVE RISK WARNINGS ({len(active_warnings)}):
 {chr(10).join(active_warnings) or "  None"}
-  Overall risk score: {risk_score}/100 ({risk_level})
+  Overall risk score: {risk_score_text}
 
 STRATEGY HEALTH:
   What's struggling: {"; ".join(struggling) or "nothing flagged"}

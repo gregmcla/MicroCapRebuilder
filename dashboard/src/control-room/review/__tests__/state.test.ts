@@ -186,3 +186,18 @@ describe("execution result semantics", () => {
     })).toContain("observed extended 1m");
   });
 });
+
+import { closeoutLine, deskJournalOn } from "../state";
+
+describe("closeoutLine", () => {
+  it("names the journal only when the desk writes one", () => {
+    expect(deskJournalOn({ journal_enabled: false })).toBe(false);
+    expect(deskJournalOn({})).toBe(true);
+    expect(deskJournalOn(undefined)).toBeNull();
+    expect(closeoutLine(false, true)).toBe("This batch is closed. The journal and evaluation record are being written from this result.");
+    expect(closeoutLine(false, false)).toBe("This batch is closed. The evaluation record is being written from this result. The journal is off for this desk, so no journal entry is written.");
+    expect(closeoutLine(false, null)).not.toMatch(/journal/i);
+    expect(closeoutLine(true, false)).toContain("The journal is off for this desk.");
+    expect(closeoutLine(true, null)).not.toMatch(/journal/i);
+  });
+});

@@ -10,18 +10,29 @@ export function Stat({ value, label, tone }: { value: ReactNode; label: string; 
   );
 }
 
-export function ScoreBar({ name, score, grade, note }: { name: string; score: number | null | undefined; grade?: string; note?: string }) {
+export function ScoreBar({ name, score, grade, note, unavailable }: { name: string; score: number | null | undefined; grade?: string | null; note?: string; unavailable?: string | null }) {
+  // A score the source could not compute shows its reason, not a number or an empty bar.
+  if (unavailable || score == null) {
+    return (
+      <div className="lm-bar">
+        <div className="h">
+          <span>{name}</span>
+        </div>
+        <p>{unavailable ?? "Not scored: not enough data."}</p>
+      </div>
+    );
+  }
   return (
     <div className="lm-bar">
       <div className="h">
         <span>{name}</span>
         <b>
-          {score == null ? "" : Math.round(score)}
+          {Math.round(score)}
           {grade ? <small> {grade}</small> : null}
         </b>
       </div>
       <i>
-        <u style={{ width: `${Math.max(0, Math.min(100, score ?? 0))}%` }} />
+        <u style={{ width: `${Math.max(0, Math.min(100, score))}%` }} />
       </i>
       {note ? <p>{note}</p> : null}
     </div>
